@@ -671,8 +671,6 @@ let lgSourceLive = false;
 let lgEffectTimer = null;
 let lgPending = null;
 
-let lgSenderUid = null;
-
 const lgFormat = value =>
   Number(value || 0).toLocaleString("en-US");
 
@@ -777,48 +775,18 @@ function updateLgSend() {
 
   /* PENDING TRANSACTION */
 
-/* ==========================================
-   PENDING TRANSACTION OWNER VALIDATION
-========================================== */
+  if (lgPending) {
 
-if (lgPending) {
+    btn.disabled = !(
+      socket.connected &&
+      lgJoined
+    );
 
-  const sameAccount =
+    btn.textContent = "CHECK / RETRY";
 
-    !!lgSenderUid &&
-
-    lgPending.expectedSenderUid === lgSenderUid;
-
-
-  btn.disabled = !(
-
-    socket.connected &&
-
-    lgJoined &&
-
-    sameAccount
-
-  );
-
-
-  btn.textContent = sameAccount
-
-    ? "CHECK / RETRY"
-
-    : "ACCOUNT CHECK";
-
-
-  if (lgSenderUid && !sameAccount) {
-
-    lg("lgMessage").textContent =
-
-      "Unconfirmed gift belongs to an unverified sender. Contact support.";
+    return;
 
   }
-
-  return;
-
-}
 
   /* GIFT UNAVAILABLE */
 
@@ -997,8 +965,6 @@ function loadLgCatalog() {
 
   lgEnabled = false;
 
-  lgSenderUid = null;
-
   updateLgSend();
 
   socket.timeout(8000).emit(
@@ -1025,11 +991,7 @@ function loadLgCatalog() {
 
       }
 
-      lgSenderUid = reply.authenticated
-  ? reply.senderUid
-  : null;
-
-renderLinkedOwner(reply.owner);
+      renderLinkedOwner(reply.owner);
 
       lgCatalog = Array.isArray(reply.gifts)
         ? reply.gifts
@@ -1152,34 +1114,6 @@ lg("lgSend").onclick = () => {
   ) return;
 
 
-
-  /* ==========================================
-   VERIFY PENDING TRANSACTION OWNER
-========================================== */
-
-if (
-
-  !lgSenderUid ||
-
-  (
-    lgPending &&
-
-    lgPending.expectedSenderUid !== lgSenderUid
-  )
-
-) {
-
-  lg("lgMessage").textContent =
-
-    "Unconfirmed gift belongs to an unverified sender. Contact support.";
-
-  updateLgSend();
-
-  return;
-
-}
-
-
   if (!lgPending) {
 
     if (
@@ -1195,23 +1129,21 @@ if (
     if (lgCoins < total) return;
 
 
-lgPending = {
+    lgPending = {
 
-  roomId,
+      roomId,
 
-  giftId: lgSelected.id,
+      giftId: lgSelected.id,
 
-  quantity: lgQuantity,
+      quantity: lgQuantity,
 
-  expectedOwnerUid: lgOwner.uid,
+      expectedOwnerUid: lgOwner.uid,
 
-  expectedSenderUid: lgSenderUid,
+      expectedCost: total,
 
-  expectedCost: total,
+      requestId: crypto.randomUUID()
 
-  requestId: crypto.randomUUID()
-
-};
+    };
 
   }
 
@@ -1225,16 +1157,18 @@ lgPending = {
       JSON.stringify(lgPending)
     );
 
-} catch {
+  } catch {
 
-  lg("lgMessage").textContent =
-    "Unable to secure transaction. Please retry.";
+    lgPending = null;
 
-  updateLgSend();
+    lg("lgMessage").textContent =
+      "Unable to secure transaction. Please retry.";
 
-  return;
+    updateLgSend();
 
-}
+    return;
+
+  }
 
 
   lgSending = true;
@@ -1271,34 +1205,12 @@ lgPending = {
       }
 
 
-/* ==========================================
-   VIRTUAL LIVE GIFT
-   SAFE TRANSACTION RETRY V1.2
-========================================== */
+      lgPending = null;
 
-if (reply.retrySameRequest === true) {
-
-  lg("lgMessage").textContent =
-
-    reply.error ||
-
-    "Payment status unknown. Retry the same transaction.";
-
-  updateLgSend();
-
-  return;
-
-}
+      sessionStorage.removeItem(lgPendingKey);
 
 
-/* CLEAR ONLY AFTER SERVER RESPONSE */
-
-lgPending = null;
-
-sessionStorage.removeItem(lgPendingKey);
-
-
-if (!reply.ok) {
+      if (!reply.ok) {
 
         lg("lgMessage").textContent =
           reply.error || "Unable to send gift.";
@@ -1407,8 +1319,6 @@ giftImage.alt = data.giftName || "Gift";
 socket.on("disconnect", () => {
 
   lgJoined = false;
-
-  lgSenderUid = null;
 
   lgEnabled = false;
 

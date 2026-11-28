@@ -784,9 +784,7 @@ function observeStatus(source, status) {
 
     "TEST_MODE",
 
-    "UNVERIFIED",
-
-    "INCOMPLETE"
+    "UNVERIFIED"
 
   ].includes(status);
 
@@ -1041,20 +1039,11 @@ async function collect() {
 
         backupStatus(db),
 
-offsite:
+      offsite:
 
-  offsiteStatus(db?.offsite),
+        offsiteStatus(db?.offsite),
 
-
-/* RECEIPT ARCHIVE V1.8C */
-
-receiptArchive:
-
-  db?.receiptArchive?.status ||
-  "UNAVAILABLE",
-
-
-ids:
+      ids:
 
         idsData?.status === "ACTIVE"
 
@@ -1193,15 +1182,6 @@ ids:
               : null
 
       },
-
-      /* ======================================
-   FINANCIAL RECEIPT ARCHIVE MONITOR
-====================================== */
-
-receiptArchive:
-
-  db?.receiptArchive || null,
-
 
       backup: {
 
