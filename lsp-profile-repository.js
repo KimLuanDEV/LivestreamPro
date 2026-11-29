@@ -1281,7 +1281,10 @@ async function main() {
 
 module.exports = {
   VERSION,
-  createProfileRepository
+  createProfileRepository,
+  readSource,
+  fingerprint,
+  compareProfiles
 };
 
 if (require.main === module) {
