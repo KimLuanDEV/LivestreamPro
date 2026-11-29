@@ -23,7 +23,16 @@ const {
 
 const db = require("./lsp-database");
 
-const VERSION = "V3.0I.4B.1";
+const VERSION = "V3.0I.4B.3";
+
+const backup = require("./lsp-pg-backup");
+
+const MIGRATION_LOCK_ID = 303001;
+const BACKUP_LOCK_ID = 303007;
+
+const BASELINE_15_FINGERPRINT =
+  "7f598d9e47577887ed60fecf361e66573eb015d8f8228115daf14bebe4334c9e";
+
 
 const USERS_FILE =
   "/opt/render/project/data/users.json";
@@ -1449,6 +1458,1349 @@ async function rehearsal() {
 }
 
 
+"use strict";
+
+/* ==========================================
+   PERSISTENT CREDENTIAL REPOSITORY
+   V3.0I.4B.3
+
+   ATOMIC IMPORT
+   NO OVERWRITE
+   FOREIGN KEY PROTECTION
+   BACKUP MANIFEST V3
+========================================== */
+
+
+/* ==========================================
+   MIGRATION AND BACKUP LOCKS
+========================================== */
+
+async function acquireCredentialLocks(client) {
+
+  for (const lockId of [
+    MIGRATION_LOCK_ID,
+    BACKUP_LOCK_ID
+  ]) {
+
+    const result = await client.query(`
+
+      SELECT pg_try_advisory_xact_lock(
+        $1::bigint
+      ) AS locked
+
+    `, [lockId]);
+
+    ensure(
+      result.rows[0].locked === true,
+      "CREDENTIAL_MIGRATION_LOCK_BUSY"
+    );
+
+  }
+
+  pass("CREDENTIAL_MIGRATION_LOCK");
+
+  pass("BACKUP_SCHEDULER_COORDINATION");
+
+}
+
+
+/* ==========================================
+   VERIFY BACKUP ENGINE SUPPORT
+========================================== */
+
+function verifyManifestSupport() {
+
+  ensure(
+
+    typeof backup.manifestTables ===
+      "function" &&
+
+    typeof backup.validManifestPair ===
+      "function" &&
+
+    backup.validManifestPair(3, 16) &&
+
+    backup.manifestTables(3).length === 16 &&
+
+    backup.manifestTables(3)[15][0] ===
+      "lsp_accounts.credentials",
+
+    "BACKUP_MANIFEST_V3_REQUIRED"
+
+  );
+
+  pass("BACKUP_MANIFEST_V3_SUPPORT");
+
+}
+
+
+/* ==========================================
+   CREATE PERSISTENT CREDENTIAL TABLE
+
+   Reuse tested temporary schema.
+========================================== */
+
+async function createPersistentSchema(client) {
+
+  await client.query(`
+
+    CREATE TABLE lsp_accounts.credentials (
+
+      LIKE pg_temp.lsp_credentials_rehearsal
+
+      INCLUDING ALL
+
+    );
+
+
+    ALTER TABLE lsp_accounts.credentials
+
+      ADD CONSTRAINT credentials_profile_fk
+
+      FOREIGN KEY (uid)
+
+      REFERENCES lsp_accounts.profiles(uid)
+
+      ON DELETE RESTRICT;
+
+
+    REVOKE ALL
+
+      ON TABLE lsp_accounts.credentials
+
+      FROM PUBLIC;
+
+  `);
+
+  pass("PERSISTENT_CREDENTIAL_SCHEMA_CREATED");
+
+}
+
+
+/* ==========================================
+   PERSISTENT IMPORT
+
+   No UPSERT.
+   No overwriting existing accounts.
+========================================== */
+
+async function importPersistent(client) {
+
+  const result = await client.query(`
+
+    INSERT INTO lsp_accounts.credentials (
+
+      uid,
+
+      credential_data,
+
+      authorization_data
+
+    )
+
+    SELECT
+
+      uid,
+
+      credential_data,
+
+      authorization_data
+
+    FROM pg_temp.lsp_credentials_rehearsal
+
+  `);
+
+  pass("PERSISTENT_CREDENTIAL_IMPORT");
+
+  return result.rowCount;
+
+}
+
+
+/* ==========================================
+   READ PERSISTENT CREDENTIALS
+========================================== */
+
+async function readPersistent(client) {
+
+  const result = await client.query(`
+
+    SELECT
+
+      uid,
+
+      credential_data,
+
+      authorization_data
+
+    FROM lsp_accounts.credentials
+
+    ORDER BY uid COLLATE "C"
+
+    LIMIT $1
+
+  `, [MAX_ACCOUNTS + 1]);
+
+  ensure(
+
+    result.rows.length <= MAX_ACCOUNTS,
+
+    "PERSISTENT_CREDENTIAL_LIMIT"
+
+  );
+
+  const credentials = new Map();
+
+  for (const row of result.rows) {
+
+    ensure(
+
+      !credentials.has(row.uid) &&
+
+      isObject(row.credential_data) &&
+
+      isObject(row.authorization_data),
+
+      "INVALID_PERSISTENT_CREDENTIAL"
+
+    );
+
+    credentials.set(row.uid, {
+
+      credential_data:
+        row.credential_data,
+
+      authorization_data:
+        row.authorization_data
+
+    });
+
+  }
+
+  return credentials;
+
+}
+
+
+/* ==========================================
+   VERIFY PERSISTENT TABLE STRUCTURE
+========================================== */
+
+async function verifyCredentialStructure(
+  client,
+  compareTemporary = false
+) {
+
+  const columns = await client.query(`
+
+    SELECT
+
+      a.attname AS name,
+
+      pg_catalog.format_type(
+
+        a.atttypid,
+
+        a.atttypmod
+
+      ) AS type,
+
+      a.attnotnull AS required,
+
+      col.collname AS collation
+
+    FROM pg_catalog.pg_attribute a
+
+    LEFT JOIN pg_catalog.pg_collation col
+
+      ON col.oid = a.attcollation
+
+    WHERE a.attrelid =
+
+      'lsp_accounts.credentials'::regclass
+
+      AND a.attnum > 0
+
+      AND NOT a.attisdropped
+
+    ORDER BY a.attnum
+
+  `);
+
+
+  ensure(
+
+    isDeepStrictEqual(
+
+      columns.rows,
+
+      [
+
+        {
+          name: "uid",
+          type: "text",
+          required: true,
+          collation: "C"
+        },
+
+        {
+          name: "credential_data",
+          type: "jsonb",
+          required: true,
+          collation: null
+        },
+
+        {
+          name: "authorization_data",
+          type: "jsonb",
+          required: true,
+          collation: null
+        }
+
+      ]
+
+    ),
+
+    "CREDENTIAL_COLUMN_STRUCTURE_MISMATCH"
+
+  );
+
+  pass("PERSISTENT_CREDENTIAL_COLUMNS");
+
+
+  /* Verify CHECK constraint inventory */
+
+  const constraints = await client.query(`
+
+    SELECT
+
+      conname AS name,
+
+      contype AS type,
+
+      convalidated AS validated,
+
+      pg_get_constraintdef(oid)
+        AS definition
+
+    FROM pg_catalog.pg_constraint
+
+    WHERE conrelid =
+
+      'lsp_accounts.credentials'::regclass
+
+      AND contype IN ('c', 'p', 'f')
+
+    ORDER BY conname COLLATE "C"
+
+  `);
+
+
+  const expectedChecks = [
+
+    "valid_credential_uid",
+
+    "credential_object",
+
+    "credential_allowlist",
+
+    "password_hash_format",
+
+    "security_hash_format",
+
+    "authorization_object",
+
+    "authorization_allowlist"
+
+  ].sort();
+
+
+  const actualChecks = constraints.rows
+
+    .filter(row => row.type === "c")
+
+    .map(row => row.name)
+
+    .sort();
+
+
+  ensure(
+
+    isDeepStrictEqual(
+
+      actualChecks,
+
+      expectedChecks
+
+    ) &&
+
+    constraints.rows.length === 9 &&
+
+    constraints.rows.every(
+
+      row => row.validated === true
+
+    ),
+
+    "CREDENTIAL_CONSTRAINT_INVENTORY_MISMATCH"
+
+  );
+
+  pass("PERSISTENT_CONSTRAINT_INVENTORY");
+
+
+  /* Verify copied CHECK definitions */
+
+  if (compareTemporary) {
+
+    const temporary = await client.query(`
+
+      SELECT
+
+        conname AS name,
+
+        pg_get_constraintdef(oid)
+          AS definition
+
+      FROM pg_catalog.pg_constraint
+
+      WHERE conrelid =
+
+        'pg_temp.lsp_credentials_rehearsal'
+          ::regclass
+
+        AND contype = 'c'
+
+      ORDER BY conname COLLATE "C"
+
+    `);
+
+
+    const copied = constraints.rows
+
+      .filter(row => row.type === "c")
+
+      .map(row => ({
+
+        name: row.name,
+
+        definition: row.definition
+
+      }));
+
+
+    ensure(
+
+      isDeepStrictEqual(
+
+        copied,
+
+        temporary.rows
+
+      ),
+
+      "COPIED_CONSTRAINT_DEFINITION_MISMATCH"
+
+    );
+
+    pass("EXACT_CHECK_CONSTRAINT_COPY");
+
+  }
+
+
+  /* Verify primary key */
+
+  const primaryKeys = constraints.rows
+
+    .filter(row => row.type === "p");
+
+  ensure(
+
+    primaryKeys.length === 1 &&
+
+    primaryKeys[0].definition ===
+      "PRIMARY KEY (uid)",
+
+    "CREDENTIAL_PRIMARY_KEY_MISMATCH"
+
+  );
+
+  pass("CREDENTIAL_PRIMARY_KEY");
+
+
+  /* Verify foreign key target and columns */
+
+  const foreignKey = await client.query(`
+
+    SELECT
+
+      COUNT(*)::integer AS valid_keys
+
+    FROM pg_catalog.pg_constraint
+
+    WHERE conrelid =
+
+      'lsp_accounts.credentials'::regclass
+
+      AND confrelid =
+
+      'lsp_accounts.profiles'::regclass
+
+      AND conname = 'credentials_profile_fk'
+
+      AND contype = 'f'
+
+      AND convalidated
+
+      AND NOT condeferrable
+
+      AND confdeltype = 'r'
+
+      AND conkey = ARRAY[1]::smallint[]
+
+      AND confkey = ARRAY[1]::smallint[]
+
+  `);
+
+  ensure(
+
+    foreignKey.rows[0].valid_keys === 1,
+
+    "CREDENTIAL_FOREIGN_KEY_INVALID"
+
+  );
+
+  pass("CREDENTIAL_PROFILE_FOREIGN_KEY");
+
+
+  /* ======================================
+     CHECK PUBLIC PRIVILEGES
+  ====================================== */
+
+  const privileges = await client.query(`
+
+    SELECT
+
+      EXISTS (
+
+        SELECT 1
+
+        FROM pg_catalog.pg_class c
+
+        CROSS JOIN LATERAL aclexplode(
+
+          COALESCE(
+
+            c.relacl,
+
+            acldefault('r', c.relowner)
+
+          )
+
+        ) acl
+
+        WHERE c.oid =
+
+          'lsp_accounts.credentials'::regclass
+
+          AND acl.grantee = 0
+
+      ) AS public_table_access,
+
+
+      EXISTS (
+
+        SELECT 1
+
+        FROM pg_catalog.pg_attribute a
+
+        CROSS JOIN LATERAL
+
+          aclexplode(a.attacl) acl
+
+        WHERE a.attrelid =
+
+          'lsp_accounts.credentials'::regclass
+
+          AND a.attnum > 0
+
+          AND NOT a.attisdropped
+
+          AND acl.grantee = 0
+
+      ) AS public_column_access
+
+  `);
+
+
+  ensure(
+
+    privileges.rows[0]
+      .public_table_access === false &&
+
+    privileges.rows[0]
+      .public_column_access === false,
+
+    "CREDENTIAL_PUBLIC_ACCESS_DETECTED"
+
+  );
+
+  pass("CREDENTIAL_PUBLIC_ACCESS_RESTRICTED");
+
+}
+
+
+/* ==========================================
+   ACCOUNT AND TOMBSTONE INTEGRITY
+========================================== */
+
+async function verifyCredentialCoverage(client) {
+
+  const result = await client.query(`
+
+    SELECT
+
+      (
+
+        SELECT COUNT(*)::integer
+
+        FROM lsp_accounts.credentials c
+
+        FULL JOIN lsp_accounts.profiles p
+
+          ON p.uid = c.uid
+
+        WHERE c.uid IS NULL
+
+           OR p.uid IS NULL
+
+      ) AS profile_mismatches,
+
+
+      (
+
+        SELECT COUNT(*)::integer
+
+        FROM lsp_accounts.credentials c
+
+        JOIN lsp_deletion_stage.tombstones t
+
+          ON t.uid_hash = encode(
+
+            pg_catalog.sha256(
+
+              convert_to(c.uid, 'UTF8')
+
+            ),
+
+            'hex'
+
+          )
+
+      ) AS tombstone_conflicts,
+
+
+      (
+
+        SELECT COUNT(*)::integer
+
+        FROM lsp_accounts.credentials
+
+        WHERE credential_data ?| ARRAY[
+
+          'trusted',
+
+          'coins',
+
+          'coinReceived',
+
+          'bank'
+
+        ]::text[]
+
+      ) AS forbidden_fields
+
+  `);
+
+
+  const row = result.rows[0];
+
+  ensure(
+
+    row.profile_mismatches === 0,
+
+    "CREDENTIAL_PROFILE_COVERAGE_MISMATCH"
+
+  );
+
+  pass("PERSISTENT_PROFILE_COVERAGE");
+
+
+  ensure(
+
+    row.tombstone_conflicts === 0,
+
+    "PERSISTENT_TOMBSTONE_CONFLICT"
+
+  );
+
+  pass("PERSISTENT_TOMBSTONE_GUARD");
+
+
+  ensure(
+
+    row.forbidden_fields === 0,
+
+    "FORBIDDEN_CREDENTIAL_FIELDS"
+
+  );
+
+  pass("PERSISTENT_SENSITIVE_FIELD_ISOLATION");
+
+}
+
+
+/* ==========================================
+   FOREIGN KEY NEGATIVE TEST
+
+   Synthetic credential only.
+========================================== */
+
+async function testPersistentForeignKey(client) {
+
+  const uid =
+    "LSP_FK_TEST_" + crypto.randomUUID();
+
+  const hash =
+    "$2b$10$" + "A".repeat(53);
+
+  let errorCode = null;
+
+  await client.query(
+    "SAVEPOINT credential_fk_test"
+  );
+
+  try {
+
+    await client.query(`
+
+      INSERT INTO lsp_accounts.credentials (
+
+        uid,
+
+        credential_data,
+
+        authorization_data
+
+      )
+
+      VALUES (
+
+        $1,
+
+        $2::jsonb,
+
+        $3::jsonb
+
+      )
+
+    `, [
+
+      uid,
+
+      JSON.stringify({
+
+        password: hash,
+
+        securityCode: hash
+
+      }),
+
+      JSON.stringify({
+
+        account: {},
+
+        profile: {}
+
+      })
+
+    ]);
+
+  } catch (error) {
+
+    errorCode = error.code;
+
+  } finally {
+
+    await client.query(
+
+      "ROLLBACK TO SAVEPOINT credential_fk_test"
+
+    );
+
+    await client.query(
+
+      "RELEASE SAVEPOINT credential_fk_test"
+
+    );
+
+  }
+
+  ensure(
+
+    errorCode === "23503",
+
+    "CREDENTIAL_FOREIGN_KEY_TEST_FAILED"
+
+  );
+
+  pass("ORPHAN_CREDENTIAL_REJECTED");
+
+}
+
+
+/* ==========================================
+   PERSISTENT MIGRATION / VERIFY
+========================================== */
+
+async function runPersistent(mode) {
+
+  const initialize =
+    mode === "--init";
+
+  verifyManifestSupport();
+
+  const source = readSource();
+
+  pass("LEGACY_CREDENTIAL_SOURCE");
+
+  await db.healthCheck();
+
+  const client =
+    await db.getPool().connect();
+
+  let transaction = false;
+
+  let commitAttempted = false;
+
+  let imported = 0;
+
+  let created = false;
+
+
+  try {
+
+    await client.query(
+
+      "BEGIN ISOLATION LEVEL " +
+
+      "REPEATABLE READ " +
+
+      (
+
+        initialize
+
+          ? "READ WRITE"
+
+          : "READ ONLY"
+
+      )
+
+    );
+
+    transaction = true;
+
+
+    await client.query(
+
+      "SET LOCAL statement_timeout = '30s'"
+
+    );
+
+    await client.query(
+
+      "SET LOCAL lock_timeout = '3s'"
+
+    );
+
+    await client.query(
+
+      "SET LOCAL TIME ZONE 'UTC'"
+
+    );
+
+
+    if (initialize) {
+
+      await acquireCredentialLocks(client);
+
+    }
+
+
+    /* ======================================
+       RECONCILE LEGACY AND STAGING
+    ====================================== */
+
+    const staging = await readStaging(
+      client
+    );
+
+    const authComparison = reconcile(
+
+      source.accounts,
+
+      staging
+
+    );
+
+    ensure(
+
+      authComparison.matched,
+
+      "AUTH_SOURCE_STAGING_DRIFT"
+
+    );
+
+    pass("EXACT_AUTH_SOURCE_MATCH");
+
+
+    const expected = new Map();
+
+    for (const [uid, account]
+      of source.accounts) {
+
+      expected.set(
+
+        uid,
+
+        projectCredential(account)
+
+      );
+
+    }
+
+
+    /* ======================================
+       CHECK EXISTING SCHEMA
+    ====================================== */
+
+    const inventory = await client.query(`
+
+      SELECT
+
+        to_regclass(
+
+          'lsp_accounts.credentials'
+
+        ) IS NOT NULL AS exists
+
+    `);
+
+    const exists =
+      inventory.rows[0].exists;
+
+
+    if (!exists) {
+
+      ensure(
+
+        initialize,
+
+        "PERSISTENT_CREDENTIAL_TABLE_MISSING"
+
+      );
+
+
+      /* Validate 15-table baseline first */
+
+      const before = await backup.fingerprint(
+
+        client,
+
+        2
+
+      );
+
+      ensure(
+
+        before.databaseFingerprint ===
+          BASELINE_15_FINGERPRINT,
+
+        "PRE_MIGRATION_BASELINE_MISMATCH"
+
+      );
+
+      pass("PRE_MIGRATION_15_TABLE_BASELINE");
+
+
+      /* Reuse previously tested schema */
+
+      await createTemporarySchema(client);
+
+      const staged = await importTemporary(
+        client
+      );
+
+      ensure(
+
+        staged === expected.size,
+
+        "TEMP_CREDENTIAL_IMPORT_MISMATCH"
+
+      );
+
+
+      const temporary = await readTemporary(
+        client
+      );
+
+      ensure(
+
+        reconcile(
+
+          expected,
+
+          temporary
+
+        ).matched,
+
+        "TEMP_CREDENTIAL_RECONCILIATION_FAILED"
+
+      );
+
+      pass("TEMP_CREDENTIAL_RECONCILIATION");
+
+
+      /* Repeat the existing SQL tests */
+
+      await testConstraints(client);
+
+
+      /* Create permanent table atomically */
+
+      await createPersistentSchema(client);
+
+      created = true;
+
+
+      imported = await importPersistent(client);
+
+      ensure(
+
+        imported === expected.size,
+
+        "PERSISTENT_IMPORT_COUNT_MISMATCH"
+
+      );
+
+
+      await verifyCredentialStructure(
+
+        client,
+
+        true
+
+      );
+
+      await testPersistentForeignKey(client);
+
+    } else {
+
+      pass("EXISTING_PERSISTENT_CREDENTIAL_TABLE");
+
+      await verifyCredentialStructure(
+
+        client,
+
+        false
+
+      );
+
+    }
+
+
+    /* ======================================
+       EXACT PERSISTENT RECONCILIATION
+    ====================================== */
+
+    const candidate = await readPersistent(
+      client
+    );
+
+    const comparison = reconcile(
+
+      expected,
+
+      candidate
+
+    );
+
+    ensure(
+
+      comparison.matched,
+
+      "PERSISTENT_CREDENTIAL_DATA_MISMATCH"
+
+    );
+
+    pass("EXACT_PERSISTENT_CREDENTIAL_MATCH");
+
+
+    await verifyCredentialCoverage(client);
+
+
+    /* ======================================
+       VERIFY ALL 16 TABLES BEFORE COMMIT
+    ====================================== */
+
+    const integrity = await backup.fingerprint(
+
+      client,
+
+      3
+
+    );
+
+    ensure(
+
+      integrity.tables.length === 16,
+
+      "MANIFEST_V3_TABLE_COUNT_MISMATCH"
+
+    );
+
+
+    /* Verify all previous tables unchanged */
+
+    const previousFingerprint = sha256(
+
+      JSON.stringify(
+
+        integrity.tables.slice(0, 15)
+
+      )
+
+    );
+
+
+    ensure(
+
+      previousFingerprint ===
+        BASELINE_15_FINGERPRINT,
+
+      "LEGACY_15_TABLE_FINGERPRINT_CHANGED"
+
+    );
+
+    pass("LEGACY_15_TABLES_PRESERVED");
+
+
+    const credentialDigest =
+      integrity.tables.find(
+
+        item =>
+
+          item.name ===
+            "lsp_accounts.credentials"
+
+      );
+
+
+    ensure(
+
+      credentialDigest &&
+
+      credentialDigest.records ===
+        expected.size &&
+
+      /^[a-f0-9]{64}$/.test(
+        credentialDigest.digest
+      ),
+
+      "CREDENTIAL_TABLE_DIGEST_INVALID"
+
+    );
+
+    pass("CREDENTIAL_TABLE_FINGERPRINT");
+
+    pass("MANIFEST_V3_DATABASE_FINGERPRINT");
+
+
+    /* Verify legacy source before commit */
+
+    ensure(
+
+      readSource().digest === source.digest,
+
+      "CREDENTIAL_SOURCE_CHANGED_BEFORE_COMMIT"
+
+    );
+
+    pass("CREDENTIAL_SOURCE_STABILITY");
+
+
+    /* ======================================
+       COMMIT
+    ====================================== */
+
+    commitAttempted = true;
+
+    await client.query("COMMIT");
+
+    transaction = false;
+
+    pass("CREDENTIAL_TRANSACTION_COMMITTED");
+
+
+    /* Check source after commit */
+
+    const sourceStable =
+
+      readSource().digest ===
+        source.digest;
+
+
+    const status = sourceStable
+
+      ? "PASS_PERSISTENT_CREDENTIALS"
+
+      : "SOURCE_CHANGED_REAUDIT_REQUIRED";
+
+
+    if (!sourceStable) {
+
+      process.exitCode = 2;
+
+    }
+
+
+    console.log(
+
+      "\n[PERSISTENT CREDENTIAL REPORT]"
+
+    );
+
+    console.log(JSON.stringify({
+
+      version: VERSION,
+
+      mode,
+
+      authoritativeSource: "users.json",
+
+      repositoryMode: "CANDIDATE_ONLY",
+
+      schema: "lsp_accounts",
+
+      table: "credentials",
+
+      sourceAccounts:
+        source.accounts.size,
+
+      stagingAccounts:
+        staging.size,
+
+      persistentCredentials:
+        candidate.size,
+
+      imported,
+
+      persistentTableCreated:
+        created,
+
+      authComparison,
+
+      credentialComparison:
+        comparison,
+
+      credentialFingerprint:
+        credentialDigest.digest,
+
+      legacy15Fingerprint:
+        previousFingerprint,
+
+      databaseFingerprint:
+        integrity.databaseFingerprint,
+
+      manifestVersion: 3,
+
+      tablesVerified: 16,
+
+      exactConstraintCopyVerified:
+        created,
+
+      foreignKeyNegativeTestPassed:
+        created,
+
+      publicAccessRestricted: true,
+
+      tombstoneConflicts: 0,
+
+      rawTrustedTokensCopied: false,
+
+      existingCredentialsOverwritten: false,
+
+      sourceStable,
+
+      stagingDataModified: false,
+
+      jsonFilesModified: false,
+
+      authenticationSourceChanged: false,
+
+      runtimeAuthenticationEnabled: false,
+
+      offsiteBackupVerified: false,
+
+      restoreVerified: false,
+
+      productionCutoverReady: false,
+
+      productionCutover: false,
+
+      status
+
+    }, null, 2));
+
+
+  } catch (error) {
+
+    if (transaction) {
+
+      try {
+
+        await client.query("ROLLBACK");
+
+      } catch {
+
+        // Discard connection below.
+
+      }
+
+    }
+
+
+    if (commitAttempted) {
+
+      console.error(
+
+        "[CREDENTIAL] COMMIT_ATTEMPTED_REVERIFY_REQUIRED"
+
+      );
+
+    }
+
+    throw error;
+
+  } finally {
+
+    client.release(true);
+
+  }
+
+}
+
+
 /* ==========================================
    SYNTHETIC SELF TEST
 ========================================== */
@@ -1654,17 +3006,27 @@ async function main() {
 
       selfTest();
 
-    } else if (mode === "--rehearse") {
+} else if (mode === "--rehearse") {
 
-      await rehearsal();
+  await rehearsal();
 
-    } else {
+} else if (
 
-      throw new Error(
-        "INVALID_CREDENTIAL_COMMAND"
-      );
+  mode === "--init" ||
 
-    }
+  mode === "--verify"
+
+) {
+
+  await runPersistent(mode);
+
+} else {
+
+  throw new Error(
+    "INVALID_CREDENTIAL_COMMAND"
+  );
+
+}
 
   } catch (error) {
 
