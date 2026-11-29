@@ -3072,7 +3072,11 @@ module.exports = {
 
   projectCredential,
 
-  reconcile
+  reconcile,
+
+  readSource,
+
+  readStaging
 
 };
 
