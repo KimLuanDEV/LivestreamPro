@@ -1805,6 +1805,19 @@ manifestV2Receipts:
     ).length,
 
 
+manifestV3Receipts:
+
+  Object.values(state.receipts)
+
+    .filter(r =>
+
+      r.manifestVersion === 3
+
+    ).length,
+
+    
+
+
 manifestV4Receipts:
 
   Object.values(state.receipts)

@@ -22,7 +22,11 @@ const {
   reconcile
 } = require("./lsp-auth-repository");
 
-const VERSION = "V3.0I.4C.1";
+
+const VERSION = "V3.0I.4C.3";
+
+const MIGRATION_LOCK_ID = 303001;
+const BACKUP_LOCK_ID = 303007;
 
 const MAX_TOKENS = 10000;
 
@@ -1177,6 +1181,1105 @@ async function rehearsal() {
 }
 
 
+"use strict";
+
+/* ==========================================
+   PERSISTENT TRUSTED DEVICE REPOSITORY
+   V3.0I.4C.3
+
+   ATOMIC IMPORT
+   DIGEST ONLY
+   NO OVERWRITE
+   NO RUNTIME CUTOVER
+========================================== */
+
+
+/* ==========================================
+   MIGRATION LOCKS
+========================================== */
+
+async function acquireDeviceLocks(client) {
+  for (const lockId of [
+    MIGRATION_LOCK_ID,
+    BACKUP_LOCK_ID
+  ]) {
+    const result = await client.query(`
+      SELECT pg_try_advisory_xact_lock(
+        $1::bigint
+      ) AS locked
+    `, [lockId]);
+
+    ensure(
+      result.rows[0].locked === true,
+      "TRUSTED_MIGRATION_LOCK_BUSY"
+    );
+  }
+
+  pass("TRUSTED_MIGRATION_LOCK");
+  pass("BACKUP_SCHEDULER_COORDINATION");
+}
+
+
+/* ==========================================
+   MANIFEST V4 SUPPORT
+========================================== */
+
+function verifyManifestV4Support() {
+  ensure(
+    typeof backup.manifestTables === "function" &&
+    typeof backup.fingerprintPrefix === "function" &&
+    backup.validManifestPair(4, 17) &&
+    backup.manifestTables(4).length === 17 &&
+    backup.manifestTables(4)[16][0] ===
+      "lsp_accounts.trusted_devices",
+
+    "BACKUP_MANIFEST_V4_REQUIRED"
+  );
+
+  pass("BACKUP_MANIFEST_V4_SUPPORT");
+}
+
+
+/* ==========================================
+   CREATE PERSISTENT TABLE
+========================================== */
+
+async function createPersistentTable(client) {
+  await client.query(`
+
+    CREATE TABLE lsp_accounts.trusted_devices (
+
+      LIKE pg_temp.lsp_trusted_rehearsal
+      INCLUDING ALL
+
+    );
+
+    ALTER TABLE lsp_accounts.trusted_devices
+
+      ADD CONSTRAINT trusted_credentials_fk
+
+      FOREIGN KEY (uid)
+
+      REFERENCES lsp_accounts.credentials(uid)
+
+      ON DELETE RESTRICT;
+
+    REVOKE ALL
+
+      ON TABLE lsp_accounts.trusted_devices
+
+      FROM PUBLIC;
+
+  `);
+
+  pass("PERSISTENT_TRUSTED_SCHEMA_CREATED");
+}
+
+
+/* ==========================================
+   DIGEST-ONLY PERSISTENT IMPORT
+========================================== */
+
+async function importPersistentDevices(client) {
+  const result = await client.query(`
+
+    INSERT INTO lsp_accounts.trusted_devices (
+
+      uid,
+      token_digest,
+      expires_at_ms,
+      revoked_at_ms
+
+    )
+
+    SELECT
+
+      uid,
+      token_digest,
+      expires_at_ms,
+      revoked_at_ms
+
+    FROM pg_temp.lsp_trusted_rehearsal
+
+  `);
+
+  pass("PERSISTENT_DIGEST_IMPORT");
+
+  return result.rowCount;
+}
+
+
+/* ==========================================
+   PERSISTENT DEVICE READER
+========================================== */
+
+async function readPersistentDevices(client) {
+  const result = await client.query(`
+
+    SELECT
+
+      uid,
+
+      token_digest,
+
+      expires_at_ms::text,
+
+      revoked_at_ms::text
+
+    FROM lsp_accounts.trusted_devices
+
+    ORDER BY
+
+      uid COLLATE "C",
+
+      token_digest COLLATE "C"
+
+    LIMIT $1
+
+  `, [MAX_TOKENS + 1]);
+
+  ensure(
+    result.rows.length <= MAX_TOKENS,
+    "PERSISTENT_DEVICE_LIMIT"
+  );
+
+  const devices = new Map();
+
+  for (const row of result.rows) {
+    ensure(
+      typeof row.uid === "string" &&
+      row.uid.length > 0 &&
+      /^[a-f0-9]{64}$/.test(row.token_digest),
+
+      "INVALID_PERSISTENT_DEVICE_RECORD"
+    );
+
+    const key = deviceKey(
+      row.uid,
+      row.token_digest
+    );
+
+    ensure(
+      !devices.has(key),
+      "DUPLICATE_PERSISTENT_DEVICE"
+    );
+
+    devices.set(key, row);
+  }
+
+  return devices;
+}
+
+
+/* ==========================================
+   VERIFY COLUMN STRUCTURE
+========================================== */
+
+async function verifyDeviceStructure(
+  client,
+  compareTemporary = false
+) {
+  const columns = await client.query(`
+
+    SELECT
+
+      a.attname AS name,
+
+      pg_catalog.format_type(
+        a.atttypid,
+        a.atttypmod
+      ) AS type,
+
+      a.attnotnull AS required,
+
+      col.collname AS collation
+
+    FROM pg_catalog.pg_attribute a
+
+    LEFT JOIN pg_catalog.pg_collation col
+      ON col.oid = a.attcollation
+
+    WHERE a.attrelid =
+      'lsp_accounts.trusted_devices'::regclass
+
+      AND a.attnum > 0
+      AND NOT a.attisdropped
+
+    ORDER BY a.attnum
+
+  `);
+
+  const expected = [
+    {
+      name: "uid",
+      type: "text",
+      required: true,
+      collation: "C"
+    },
+    {
+      name: "token_digest",
+      type: "text",
+      required: true,
+      collation: "C"
+    },
+    {
+      name: "expires_at_ms",
+      type: "bigint",
+      required: true,
+      collation: null
+    },
+    {
+      name: "revoked_at_ms",
+      type: "bigint",
+      required: false,
+      collation: null
+    }
+  ];
+
+  ensure(
+    JSON.stringify(columns.rows) ===
+      JSON.stringify(expected),
+
+    "TRUSTED_COLUMN_STRUCTURE_MISMATCH"
+  );
+
+  pass("PERSISTENT_TRUSTED_COLUMNS");
+
+
+  /* ======================================
+     VERIFY CONSTRAINTS
+  ====================================== */
+
+  const constraints = await client.query(`
+
+    SELECT
+
+      conname AS name,
+
+      contype AS type,
+
+      convalidated AS validated,
+
+      pg_get_constraintdef(oid)
+        AS definition
+
+    FROM pg_catalog.pg_constraint
+
+    WHERE conrelid =
+      'lsp_accounts.trusted_devices'::regclass
+
+      AND contype IN ('c', 'p', 'f')
+
+    ORDER BY conname COLLATE "C"
+
+  `);
+
+  const expectedChecks = [
+    "trusted_uid_valid",
+    "trusted_digest_valid",
+    "trusted_expiration_valid",
+    "trusted_revocation_valid"
+  ].sort();
+
+  const actualChecks = constraints.rows
+    .filter(row => row.type === "c")
+    .map(row => row.name)
+    .sort();
+
+  ensure(
+    JSON.stringify(actualChecks) ===
+      JSON.stringify(expectedChecks) &&
+
+    constraints.rows.length === 6 &&
+
+    constraints.rows.every(
+      row => row.validated === true
+    ),
+
+    "TRUSTED_CONSTRAINT_INVENTORY_MISMATCH"
+  );
+
+  pass("PERSISTENT_TRUSTED_CONSTRAINTS");
+
+
+  /* Compare exact copied CHECK definitions */
+
+  if (compareTemporary) {
+    const temporary = await client.query(`
+
+      SELECT
+
+        conname AS name,
+
+        pg_get_constraintdef(oid)
+          AS definition
+
+      FROM pg_catalog.pg_constraint
+
+      WHERE conrelid =
+        'pg_temp.lsp_trusted_rehearsal'::regclass
+
+        AND contype = 'c'
+
+      ORDER BY conname COLLATE "C"
+
+    `);
+
+    const copied = constraints.rows
+      .filter(row => row.type === "c")
+      .map(row => ({
+        name: row.name,
+        definition: row.definition
+      }));
+
+    ensure(
+      JSON.stringify(copied) ===
+        JSON.stringify(temporary.rows),
+
+      "TRUSTED_CONSTRAINT_COPY_MISMATCH"
+    );
+
+    pass("EXACT_TRUSTED_CONSTRAINT_COPY");
+  }
+
+
+  /* ======================================
+     PRIMARY KEY
+  ====================================== */
+
+  const primary = constraints.rows.filter(
+    row => row.type === "p"
+  );
+
+  ensure(
+    primary.length === 1 &&
+    primary[0].definition ===
+      "PRIMARY KEY (uid, token_digest)",
+
+    "TRUSTED_PRIMARY_KEY_MISMATCH"
+  );
+
+  pass("TRUSTED_COMPOSITE_PRIMARY_KEY");
+
+
+  /* ======================================
+     FOREIGN KEY
+  ====================================== */
+
+  const foreign = await client.query(`
+
+    SELECT COUNT(*)::integer AS valid_keys
+
+    FROM pg_catalog.pg_constraint
+
+    WHERE conrelid =
+      'lsp_accounts.trusted_devices'::regclass
+
+      AND confrelid =
+        'lsp_accounts.credentials'::regclass
+
+      AND conname = 'trusted_credentials_fk'
+
+      AND contype = 'f'
+
+      AND convalidated
+
+      AND NOT condeferrable
+
+      AND confdeltype = 'r'
+
+      AND conkey = ARRAY[1]::smallint[]
+
+      AND confkey = ARRAY[1]::smallint[]
+
+  `);
+
+  ensure(
+    foreign.rows[0].valid_keys === 1,
+    "TRUSTED_FOREIGN_KEY_INVALID"
+  );
+
+  pass("TRUSTED_CREDENTIAL_FOREIGN_KEY");
+
+
+  /* ======================================
+     PUBLIC ACCESS RESTRICTION
+  ====================================== */
+
+  const privileges = await client.query(`
+
+    SELECT
+
+      EXISTS (
+
+        SELECT 1
+
+        FROM pg_catalog.pg_class c
+
+        CROSS JOIN LATERAL aclexplode(
+          COALESCE(
+            c.relacl,
+            acldefault('r', c.relowner)
+          )
+        ) acl
+
+        WHERE c.oid =
+          'lsp_accounts.trusted_devices'::regclass
+
+          AND acl.grantee = 0
+
+      ) AS public_table_access,
+
+      EXISTS (
+
+        SELECT 1
+
+        FROM pg_catalog.pg_attribute a
+
+        CROSS JOIN LATERAL
+          aclexplode(a.attacl) acl
+
+        WHERE a.attrelid =
+          'lsp_accounts.trusted_devices'::regclass
+
+          AND a.attnum > 0
+
+          AND NOT a.attisdropped
+
+          AND acl.grantee = 0
+
+      ) AS public_column_access
+
+  `);
+
+  ensure(
+    privileges.rows[0].public_table_access === false &&
+    privileges.rows[0].public_column_access === false,
+
+    "TRUSTED_PUBLIC_ACCESS_DETECTED"
+  );
+
+  pass("TRUSTED_PUBLIC_ACCESS_RESTRICTED");
+}
+
+
+/* ==========================================
+   VERIFY REFERENTIAL INTEGRITY
+========================================== */
+
+async function verifyDeviceCoverage(client) {
+  const result = await client.query(`
+
+    SELECT
+
+      (
+
+        SELECT COUNT(*)::integer
+
+        FROM lsp_accounts.trusted_devices d
+
+        LEFT JOIN lsp_accounts.credentials c
+          ON c.uid = d.uid
+
+        WHERE c.uid IS NULL
+
+      ) AS orphan_tokens,
+
+      (
+
+        SELECT COUNT(*)::integer
+
+        FROM lsp_accounts.trusted_devices d
+
+        JOIN lsp_deletion_stage.tombstones t
+
+          ON t.uid_hash = encode(
+
+            pg_catalog.sha256(
+              convert_to(d.uid, 'UTF8')
+            ),
+
+            'hex'
+
+          )
+
+      ) AS tombstone_conflicts,
+
+      (
+
+        SELECT COUNT(*)::integer
+
+        FROM lsp_accounts.trusted_devices
+
+        WHERE token_digest !~ '^[a-f0-9]{64}$'
+
+      ) AS invalid_digests
+
+  `);
+
+  const row = result.rows[0];
+
+  ensure(
+    row.orphan_tokens === 0,
+    "PERSISTENT_ORPHAN_TRUSTED_DEVICE"
+  );
+
+  pass("PERSISTENT_CREDENTIAL_REFERENCE");
+
+  ensure(
+    row.tombstone_conflicts === 0,
+    "PERSISTENT_TRUSTED_TOMBSTONE_CONFLICT"
+  );
+
+  pass("PERSISTENT_TRUSTED_TOMBSTONE_GUARD");
+
+  ensure(
+    row.invalid_digests === 0,
+    "PERSISTENT_INVALID_TOKEN_DIGEST"
+  );
+
+  pass("PERSISTENT_DIGEST_FORMAT");
+}
+
+
+/* ==========================================
+   FOREIGN KEY NEGATIVE TEST
+========================================== */
+
+async function testDeviceForeignKey(client) {
+  const uid =
+    "LSP_DEVICE_FK_" + crypto.randomUUID();
+
+  const digest = crypto
+    .randomBytes(32)
+    .toString("hex");
+
+  let errorCode = null;
+  let constraintName = null;
+
+  await client.query(
+    "SAVEPOINT trusted_fk_test"
+  );
+
+  try {
+    await client.query(`
+
+      INSERT INTO lsp_accounts.trusted_devices (
+
+        uid,
+        token_digest,
+        expires_at_ms,
+        revoked_at_ms
+
+      )
+
+      VALUES (
+        $1,
+        $2,
+        $3::bigint,
+        NULL
+      )
+
+    `, [
+      uid,
+      digest,
+      String(Date.now() + 60000)
+    ]);
+
+  } catch (error) {
+    errorCode = error.code;
+    constraintName = error.constraint;
+
+  } finally {
+    await client.query(
+      "ROLLBACK TO SAVEPOINT trusted_fk_test"
+    );
+
+    await client.query(
+      "RELEASE SAVEPOINT trusted_fk_test"
+    );
+  }
+
+  ensure(
+    errorCode === "23503" &&
+    constraintName === "trusted_credentials_fk",
+
+    "TRUSTED_FOREIGN_KEY_TEST_FAILED"
+  );
+
+  pass("ORPHAN_TRUSTED_DEVICE_REJECTED");
+}
+
+
+/* ==========================================
+   PERSISTENT TRUSTED DEVICE MIGRATION
+========================================== */
+
+async function runPersistent(mode) {
+  const initialize = mode === "--init";
+
+  verifyManifestV4Support();
+
+  const source = readSource();
+
+  const expected = projectDevices(
+    source.accounts
+  );
+
+  pass("LEGACY_TRUSTED_DEVICE_SOURCE");
+
+  await db.healthCheck();
+
+  const client = await db
+    .getPool()
+    .connect();
+
+  let transaction = false;
+  let commitAttempted = false;
+
+  let imported = 0;
+  let created = false;
+  let sqlTestsPassed = 0;
+
+  try {
+    await client.query(
+
+      "BEGIN ISOLATION LEVEL REPEATABLE READ " +
+
+      (initialize
+        ? "READ WRITE"
+        : "READ ONLY")
+
+    );
+
+    transaction = true;
+
+    await client.query(
+      "SET LOCAL statement_timeout = '30s'"
+    );
+
+    await client.query(
+      "SET LOCAL lock_timeout = '3s'"
+    );
+
+    await client.query(
+      "SET LOCAL TIME ZONE 'UTC'"
+    );
+
+    if (initialize) {
+      await acquireDeviceLocks(client);
+    }
+
+
+    /* ======================================
+       RECONCILE LEGACY AND STAGING
+    ====================================== */
+
+    const staging = await readStaging(client);
+
+    ensure(
+      reconcile(
+        source.accounts,
+        staging
+      ).matched,
+
+      "TRUSTED_SOURCE_STAGING_MISMATCH"
+    );
+
+    pass("LEGACY_STAGING_AUTH_MATCH");
+
+    ensure(
+      reconcile(
+        expected,
+        projectDevices(staging)
+      ).matched,
+
+      "TRUSTED_DIGEST_PROJECTION_MISMATCH"
+    );
+
+    pass("EXACT_DIGEST_PROJECTION");
+
+
+    /* ======================================
+       CHECK EXISTING PERSISTENT TABLE
+    ====================================== */
+
+    const inventory = await client.query(`
+
+      SELECT to_regclass(
+        'lsp_accounts.trusted_devices'
+      ) IS NOT NULL AS exists
+
+    `);
+
+    const exists = inventory.rows[0].exists;
+
+    if (!exists) {
+      ensure(
+        initialize,
+        "PERSISTENT_TRUSTED_TABLE_MISSING"
+      );
+
+      const before = await backup.fingerprint(
+        client,
+        3
+      );
+
+      ensure(
+        before.databaseFingerprint === BASELINE,
+        "PRE_MIGRATION_16_TABLE_BASELINE_MISMATCH"
+      );
+
+      pass("PRE_MIGRATION_16_TABLE_BASELINE");
+
+
+      /* Reuse previously tested temporary table */
+
+      await createTemporaryTable(client);
+
+      const temporaryCount = await insertDevices(
+        client,
+        [...expected.values()]
+      );
+
+      ensure(
+        temporaryCount === expected.size,
+        "TEMP_TRUSTED_IMPORT_COUNT_MISMATCH"
+      );
+
+      const temporary = await readDevices(client);
+
+      ensure(
+        reconcile(
+          expected,
+          temporary
+        ).matched,
+
+        "TEMP_TRUSTED_DATA_MISMATCH"
+      );
+
+      pass("TEMP_TRUSTED_RECONCILIATION");
+
+
+      /* Repeat SQL tests */
+
+      sqlTestsPassed = await testDevices(
+        client,
+        source.accounts
+      );
+
+      ensure(
+        sqlTestsPassed === 12,
+        "TRUSTED_SQL_TEST_COUNT_MISMATCH"
+      );
+
+
+      /* Create persistent table */
+
+      await createPersistentTable(client);
+
+      created = true;
+
+      imported = await importPersistentDevices(
+        client
+      );
+
+      ensure(
+        imported === expected.size,
+        "PERSISTENT_TRUSTED_IMPORT_COUNT_MISMATCH"
+      );
+
+      await verifyDeviceStructure(client, true);
+
+      await testDeviceForeignKey(client);
+
+    } else {
+      pass("EXISTING_PERSISTENT_TRUSTED_TABLE");
+
+      await verifyDeviceStructure(client);
+    }
+
+
+    /* ======================================
+       EXACT PERSISTENT RECONCILIATION
+    ====================================== */
+
+    const actual = await readPersistentDevices(
+      client
+    );
+
+    const comparison = reconcile(
+      expected,
+      actual
+    );
+
+    ensure(
+      comparison.matched,
+      "PERSISTENT_TRUSTED_DATA_MISMATCH"
+    );
+
+    pass("EXACT_PERSISTENT_TRUSTED_MATCH");
+
+    await verifyDeviceCoverage(client);
+
+
+    /* ======================================
+       MANIFEST V4 FINGERPRINT
+    ====================================== */
+
+    const integrity = await backup.fingerprint(
+      client,
+      4
+    );
+
+    ensure(
+      integrity.tables.length === 17,
+      "MANIFEST_V4_TABLE_COUNT_MISMATCH"
+    );
+
+    const previousFingerprint = crypto
+      .createHash("sha256")
+      .update(
+        JSON.stringify(
+          integrity.tables.slice(0, 16)
+        )
+      )
+      .digest("hex");
+
+    ensure(
+      previousFingerprint === BASELINE,
+      "LEGACY_16_TABLE_FINGERPRINT_CHANGED"
+    );
+
+    pass("LEGACY_16_TABLES_PRESERVED");
+
+    const deviceDigest = integrity.tables.find(
+      item => item.name ===
+        "lsp_accounts.trusted_devices"
+    );
+
+    ensure(
+      deviceDigest &&
+      deviceDigest.records === expected.size &&
+      /^[a-f0-9]{64}$/.test(deviceDigest.digest),
+
+      "TRUSTED_DEVICE_DIGEST_INVALID"
+    );
+
+    pass("TRUSTED_DEVICE_TABLE_FINGERPRINT");
+
+    pass("MANIFEST_V4_DATABASE_FINGERPRINT");
+
+
+    /* ======================================
+       EXPIRATION INVENTORY
+    ====================================== */
+
+    const now = Date.now();
+
+    const totals = await client.query(`
+
+      SELECT
+
+        COUNT(*)::integer AS total,
+
+        COUNT(DISTINCT uid)::integer
+          AS token_owners,
+
+        COUNT(*) FILTER (
+
+          WHERE expires_at_ms > $1::bigint
+
+        )::integer AS unexpired,
+
+        COUNT(*) FILTER (
+
+          WHERE expires_at_ms <= $1::bigint
+
+        )::integer AS expired,
+
+        COUNT(*) FILTER (
+
+          WHERE revoked_at_ms IS NOT NULL
+
+        )::integer AS revoked
+
+      FROM lsp_accounts.trusted_devices
+
+    `, [String(now)]);
+
+    const tokenStats = totals.rows[0];
+
+    const expectedUnexpired = [
+      ...expected.values()
+    ].filter(row =>
+      Number(row.expires_at_ms) > now
+    ).length;
+
+    ensure(
+      tokenStats.total === expected.size &&
+      tokenStats.unexpired === expectedUnexpired &&
+      tokenStats.expired ===
+        expected.size - expectedUnexpired &&
+      tokenStats.revoked === 0,
+
+      "PERSISTENT_EXPIRATION_MISMATCH"
+    );
+
+    pass("PERSISTENT_EXPIRATION_RECONCILIATION");
+
+
+    /* ======================================
+       SOURCE STABILITY
+    ====================================== */
+
+    ensure(
+      readSource().digest === source.digest,
+      "TRUSTED_SOURCE_CHANGED_BEFORE_COMMIT"
+    );
+
+    pass("TRUSTED_SOURCE_STABILITY");
+
+
+    /* ======================================
+       COMMIT
+    ====================================== */
+
+    commitAttempted = true;
+
+    await client.query("COMMIT");
+
+    transaction = false;
+
+    pass("TRUSTED_TRANSACTION_COMMITTED");
+
+    const sourceStable =
+      readSource().digest === source.digest;
+
+    const status = sourceStable
+
+      ? "PASS_PERSISTENT_TRUSTED_DEVICES"
+
+      : "SOURCE_CHANGED_REAUDIT_REQUIRED";
+
+    if (!sourceStable) {
+      process.exitCode = 2;
+    }
+
+    console.log(
+      "\n[PERSISTENT TRUSTED DEVICE REPORT]"
+    );
+
+    console.log(JSON.stringify({
+
+      version: VERSION,
+
+      mode,
+
+      repositoryMode: "CANDIDATE_ONLY",
+
+      authoritativeSource: "users.json",
+
+      schema: "lsp_accounts",
+
+      table: "trusted_devices",
+
+      sourceAccounts: source.accounts.size,
+
+      tokenOwners: tokenStats.token_owners,
+
+      legacyTokens: expected.size,
+
+      persistentDigestRecords: actual.size,
+
+      imported,
+
+      persistentTableCreated: created,
+
+      unexpiredTokens: tokenStats.unexpired,
+
+      expiredTokens: tokenStats.expired,
+
+      revokedTokens: tokenStats.revoked,
+
+      comparison,
+
+      sqlTestsPassed,
+
+      exactConstraintCopyVerified: created,
+
+      foreignKeyNegativeTestPassed: created,
+
+      publicAccessRestricted: true,
+
+      orphanTokens: 0,
+
+      tombstoneConflicts: 0,
+
+      trustedDeviceFingerprint:
+        deviceDigest.digest,
+
+      legacy16Fingerprint:
+        previousFingerprint,
+
+      databaseFingerprint:
+        integrity.databaseFingerprint,
+
+      manifestVersion: 4,
+
+      tablesVerified: 17,
+
+      rawTokensCopiedToPersistentTable: false,
+
+      existingTokensOverwritten: false,
+
+      legacyExpirationPreserved: true,
+
+      sourceStable,
+
+      stagingDataModified: false,
+
+      jsonFilesModified: false,
+
+      sessionMigrationPerformed: false,
+
+      runtimeAuthenticationChanged: false,
+
+      offsiteBackupVerified: false,
+
+      restoreVerified: false,
+
+      productionCutoverReady: false,
+
+      productionCutover: false,
+
+      status
+
+    }, null, 2));
+
+  } catch (error) {
+    if (transaction) {
+      try {
+        await client.query("ROLLBACK");
+      } catch {
+        // Connection discarded below.
+      }
+    }
+
+    if (commitAttempted) {
+      console.error(
+        "[TRUSTED DEVICE] COMMIT_ATTEMPTED_REVERIFY_REQUIRED"
+      );
+    }
+
+    throw error;
+
+  } finally {
+    client.release(true);
+  }
+}
+
+
 /* ==========================================
    JAVASCRIPT SELF TEST
 ========================================== */
@@ -1305,17 +2408,27 @@ async function main() {
 
       selfTest();
 
-    } else if (mode === "--rehearse") {
+} else if (mode === "--rehearse") {
 
-      await rehearsal();
+  await rehearsal();
 
-    } else {
+} else if (
 
-      throw new Error(
-        "INVALID_TRUSTED_DEVICE_COMMAND"
-      );
+  mode === "--init" ||
 
-    }
+  mode === "--verify"
+
+) {
+
+  await runPersistent(mode);
+
+} else {
+
+  throw new Error(
+    "INVALID_TRUSTED_DEVICE_COMMAND"
+  );
+
+}
 
   } catch (error) {
 
