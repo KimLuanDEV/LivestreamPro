@@ -646,10 +646,13 @@ function verifyRemoteBackup(
     verified.databaseFingerprint ===
       local.metadata.databaseFingerprint &&
 
-    verified.tablesVerified ===
-      local.metadata.tablesVerified,
+verified.tablesVerified ===
+  local.metadata.tablesVerified &&
 
-    "REMOTE_DATABASE_FINGERPRINT_MISMATCH"
+(verified.manifestVersion ?? 1) ===
+  (local.metadata.manifestVersion ?? 1),
+
+"REMOTE_DATABASE_FINGERPRINT_MISMATCH"
 
   );
 
@@ -670,8 +673,11 @@ function verifyRemoteBackup(
     dumpSha256:
       verified.dumpSha256,
 
-    tablesVerified:
-      verified.tablesVerified
+manifestVersion:
+  verified.manifestVersion ?? 1,
+
+tablesVerified:
+  verified.tablesVerified
 
   };
 
@@ -806,8 +812,11 @@ async function run(mode, filename) {
         databaseFingerprint:
           verification.databaseFingerprint,
 
-        tablesVerified:
-          verification.tablesVerified,
+   manifestVersion:
+  verification.manifestVersion,
+
+tablesVerified:
+  verification.tablesVerified,
 
         lastModified:
           remote.lastModified,

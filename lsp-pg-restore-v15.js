@@ -22,7 +22,7 @@ const {
 
 const backup = require("./lsp-pg-backup");
 
-const VERSION = "V3.0I.3C.1";
+const VERSION = "V3.0I.3C.2";
 
 const R2_PREFIX = "livestreampro/postgresql/";
 
@@ -758,13 +758,25 @@ function verifyProfileArchive(encrypted, key) {
 /* ==========================================
    AUTHENTICATED REMOTE ARCHIVE
 ========================================== */
+/* ==========================================
+   VERSION-AWARE REMOTE RESTORE VERIFICATION
+
+   SUPPORT MANIFEST V1 AND V2
+========================================== */
 
 function verifyRemoteArchive(encrypted, key) {
 
   const metadata = backup.verifyEncrypted(
+
     encrypted,
+
     key
+
   );
+
+
+  const manifestVersion =
+    metadata.manifestVersion ?? 1;
 
 
   ensure(
@@ -772,29 +784,100 @@ function verifyRemoteArchive(encrypted, key) {
     metadata.dumpSha256 ===
       BASELINE.dumpSha256 &&
 
-    metadata.databaseFingerprint ===
-      BASELINE.databaseFingerprint &&
+    (
 
-    metadata.tablesVerified === 14,
+      (
+
+        manifestVersion === 1 &&
+
+        metadata.tablesVerified === 14
+
+      ) ||
+
+      (
+
+        manifestVersion === 2 &&
+
+        metadata.tablesVerified === 15
+
+      )
+
+    ),
 
     "INDEPENDENT_BASELINE_MISMATCH"
 
   );
 
-pass("REMOTE_ARCHIVE_AUTHENTICATION");
-pass("INDEPENDENT_DATABASE_BASELINE");
 
-verifyProfileArchive(
-  encrypted,
-  key
-);
+  /* ======================================
+     LEGACY BASELINE PROTECTION
+  ====================================== */
 
-return metadata;
+  const legacyFingerprint = backup.sha256(
 
+    JSON.stringify(
+
+      metadata.tableDigests.slice(0, 14)
+
+    )
+
+  );
+
+
+  ensure(
+
+    legacyFingerprint ===
+      BASELINE.databaseFingerprint,
+
+    "LEGACY_BASELINE_MISMATCH"
+
+  );
+
+
+  /* ======================================
+     EXTENDED MANIFEST BASELINE
+  ====================================== */
+
+  if (manifestVersion === 2) {
+
+    const expected =
+
+      process.env.LSP_PG_V15_FINGERPRINT ||
+
+      "";
+
+
+    ensure(
+
+      /^[a-f0-9]{64}$/.test(expected) &&
+
+      metadata.databaseFingerprint ===
+        expected,
+
+      "EXTENDED_BASELINE_MISMATCH"
+
+    );
+
+  }
+
+
+  pass("REMOTE_ARCHIVE_AUTHENTICATION");
+
+  pass("INDEPENDENT_DATABASE_BASELINE");
+
+
+  verifyProfileArchive(
+
+    encrypted,
+
+    key
+
+  );
+
+
+  return metadata;
 
 }
-
-
 /* ==========================================
    RESTORE INTO ISOLATED TARGET
 
@@ -1527,8 +1610,15 @@ async function verifyRestored(
 
       /* Recompute all 14 table digests */
 
-      const integrity =
-        await backup.fingerprint(client);
+const integrity =
+
+  await backup.fingerprint(
+
+    client,
+
+    metadata.manifestVersion ?? 1
+
+  );
 
 
       ensure(
@@ -1545,15 +1635,19 @@ async function verifyRestored(
 
       );
 
-      pass("RESTORED_14_TABLE_DIGESTS");
+  pass(
+
+  `RESTORED_${metadata.tablesVerified}_TABLE_DIGESTS`
+
+);
 
 
       ensure(
 
-        integrity.databaseFingerprint ===
-          BASELINE.databaseFingerprint,
+integrity.databaseFingerprint ===
+  metadata.databaseFingerprint,
 
-        "RESTORED_DATABASE_FINGERPRINT_MISMATCH"
+"RESTORED_DATABASE_FINGERPRINT_MISMATCH"
 
       );
 
@@ -1759,11 +1853,16 @@ await client.query("COMMIT");
         databaseFingerprint:
           integrity.databaseFingerprint,
 
-     legacyTablesVerified:
+manifestVersion:
+  metadata.manifestVersion ?? 1,
+
+manifestTablesVerified:
   integrity.tables.length,
 
+legacyTablesVerified: 14,
+
 tablesVerified:
-  integrity.tables.length + 1,
+  profileCoverage.projectTablesVerified,
 
 ...profileCoverage,
 

@@ -21,7 +21,12 @@ const { promisify } = require("node:util");
 const db = require("./lsp-database");
 const execFileAsync = promisify(execFile);
 
-const VERSION = "V3.0H.6B";
+const VERSION = "V3.0I.3C.2";
+
+const LEGACY_VERSION = "V3.0H.6B";
+
+const CURRENT_MANIFEST = 2;
+
 const DATA_DIR = "/opt/render/project/data";
 const BACKUP_DIR = path.join(DATA_DIR, "postgresql-backups");
 
@@ -79,6 +84,134 @@ const TABLES = [
   ["lsp_deletion_stage.tombstones",
     'uid_hash COLLATE "C"']
 ];
+
+
+/* ==========================================
+   VERSIONED BACKUP MANIFEST V3.0I.3C.2
+========================================== */
+
+const TABLES_V2 = [
+
+  ...TABLES,
+
+  ["lsp_accounts.profiles", 'uid COLLATE "C"']
+
+];
+
+
+function manifestTables(version) {
+
+  if (version === 1) return TABLES;
+
+  if (version === 2) return TABLES_V2;
+
+  throw new Error(
+    "UNKNOWN_BACKUP_MANIFEST"
+  );
+
+}
+
+
+function readManifestVersion(metadata) {
+
+  /* Original authenticated H.6B metadata */
+
+  if (
+
+    metadata?.version === LEGACY_VERSION &&
+
+    metadata.manifestVersion === undefined
+
+  ) {
+
+    return 1;
+
+  }
+
+
+  /* Extended 15-table metadata */
+
+  if (
+
+    metadata?.version === VERSION &&
+
+    metadata.manifestVersion === 2
+
+  ) {
+
+    return 2;
+
+  }
+
+  throw new Error(
+    "UNSUPPORTED_BACKUP_VERSION"
+  );
+
+}
+
+
+/* ==========================================
+   PROJECT TABLE INVENTORY GUARD
+========================================== */
+
+async function assertProjectInventory(
+  client,
+  tables
+) {
+
+  const result = await client.query(`
+
+    SELECT
+
+      n.nspname || '.' || c.relname AS name,
+
+      c.relkind AS kind
+
+    FROM pg_catalog.pg_class c
+
+    JOIN pg_catalog.pg_namespace n
+
+      ON n.oid = c.relnamespace
+
+    WHERE left(n.nspname, 4) = 'lsp_'
+
+      AND c.relkind IN ('r', 'p', 'f', 'm')
+
+  `);
+
+
+  const expected = tables
+
+    .map(([name]) => name)
+
+    .sort();
+
+
+  const actual = result.rows
+
+    .map(row => row.name)
+
+    .sort();
+
+
+  ensure(
+
+    result.rows.every(
+      row => row.kind === "r"
+    ) &&
+
+    JSON.stringify(actual) ===
+      JSON.stringify(expected),
+
+    "PROJECT_TABLE_MANIFEST_MISMATCH"
+
+  );
+
+  pass("PROJECT_TABLE_INVENTORY_15");
+
+}
+
+
 
 
 /* ==========================================
@@ -238,10 +371,26 @@ function prepareDirectory(create = false) {
    as pg_dump.
 ========================================== */
 
-async function fingerprint(client) {
+async function fingerprint(
+  client,
+  manifestVersion = 1
+) {
+
+  const required =
+    manifestTables(manifestVersion);
+
+  if (manifestVersion === 2) {
+
+    await assertProjectInventory(
+      client,
+      required
+    );
+
+  }
+
   const tables = [];
 
-  for (const [name, order, binary] of TABLES) {
+  for (const [name, order, binary] of required) {
 
     if (binary) {
       const integrity = await client.query(`
@@ -374,9 +523,12 @@ async function createDump() {
 
     pass("SYNCHRONIZED_SNAPSHOT");
 
-    const integrity = await fingerprint(client);
+    const integrity = await fingerprint(
+  client,
+  CURRENT_MANIFEST
+);
 
-    pass("DATABASE_FINGERPRINT_14_TABLES");
+pass("DATABASE_FINGERPRINT_15_TABLES");
 
     let result;
 
@@ -421,9 +573,10 @@ async function createDump() {
     return {
       dump,
 
-      metadata: {
-        version: VERSION,
-        format: "postgresql-custom",
+   metadata: {
+  version: VERSION,
+  manifestVersion: CURRENT_MANIFEST,
+  format: "postgresql-custom",
         createdAt: new Date().toISOString(),
         postgresVersion: row.server_version,
         databaseBytes: row.database_bytes,
@@ -590,9 +743,15 @@ function decryptBackup(encrypted, key) {
       4 + metaLength
     );
 
-    ensure(
-      metadata.version === VERSION &&
-      metadata.format === "postgresql-custom" &&
+   const manifestVersion =
+  readManifestVersion(metadata);
+
+const required =
+  manifestTables(manifestVersion);
+
+ensure(
+  metadata.format === "postgresql-custom" &&
+
       dump.length <= MAX_DUMP_BYTES &&
       metadata.dumpBytes === dump.length &&
       metadata.dumpSha256 === sha256(dump) &&
@@ -600,24 +759,46 @@ function decryptBackup(encrypted, key) {
       "BACKUP_PAYLOAD_MISMATCH"
     );
 
-    ensure(
-      Array.isArray(metadata.tableDigests) &&
-      metadata.tablesVerified === TABLES.length &&
-      metadata.tableDigests.length === TABLES.length,
-      "BACKUP_TABLE_MANIFEST_INVALID"
-    );
+/* ==========================================
+   VERSION-AWARE METADATA VALIDATION
+========================================== */
 
-    for (let i = 0; i < TABLES.length; i++) {
-      const item = metadata.tableDigests[i];
+ensure(
 
-      ensure(
-        item.name === TABLES[i][0] &&
-        Number.isSafeInteger(item.records) &&
-        item.records >= 0 &&
-        /^[a-f0-9]{64}$/.test(item.digest),
-        "BACKUP_TABLE_DIGEST_INVALID"
-      );
-    }
+  Array.isArray(metadata.tableDigests) &&
+
+  metadata.tablesVerified ===
+    required.length &&
+
+  metadata.tableDigests.length ===
+    required.length,
+
+  "BACKUP_TABLE_MANIFEST_INVALID"
+
+);
+
+
+for (let i = 0; i < required.length; i++) {
+
+  const item = metadata.tableDigests[i];
+
+  ensure(
+
+    item &&
+
+    item.name === required[i][0] &&
+
+    Number.isSafeInteger(item.records) &&
+
+    item.records >= 0 &&
+
+    /^[a-f0-9]{64}$/.test(item.digest),
+
+    "BACKUP_TABLE_DIGEST_INVALID"
+
+  );
+
+}
 
     ensure(
       sha256(
@@ -646,7 +827,114 @@ function decryptBackup(encrypted, key) {
    Generated SQL is discarded.
 ========================================== */
 
-function verifyArchive(dump) {
+
+/* ==========================================
+   VERSIONED ARCHIVE TOC VALIDATION
+========================================== */
+
+function verifyToc(toc, manifestVersion) {
+
+  const expected = manifestTables(
+    manifestVersion
+  )
+
+    .map(([name]) => name)
+
+    .sort();
+
+
+  const definitions = [];
+
+  const data = [];
+
+
+  for (const line of toc.split(/\r?\n/)) {
+
+    const match = line.match(
+
+      /^\s*\d+;\s+\d+\s+\d+\s+TABLE( DATA)?\s+(\S+)\s+(\S+)(?:\s|$)/
+
+    );
+
+
+    if (
+
+      !match ||
+
+      !match[2].startsWith("lsp_")
+
+    ) {
+
+      continue;
+
+    }
+
+
+    const name =
+      `${match[2]}.${match[3]}`;
+
+
+    if (match[1]) {
+
+      data.push(name);
+
+    } else {
+
+      definitions.push(name);
+
+    }
+
+  }
+
+
+  ensure(
+
+    expected.every(name =>
+
+      definitions.includes(name) &&
+
+      data.includes(name)
+
+    ),
+
+    "REQUIRED_TABLE_DATA_MISSING"
+
+  );
+
+
+  /*
+     Manifest V1:
+     Older archives may contain additional
+     tables outside their fingerprint scope.
+
+     Manifest V2:
+     Exact project table inventory required.
+  */
+
+  if (manifestVersion === 2) {
+
+    ensure(
+
+      JSON.stringify(definitions.sort()) ===
+        JSON.stringify(expected) &&
+
+      JSON.stringify(data.sort()) ===
+        JSON.stringify(expected),
+
+      "ARCHIVE_PROJECT_MANIFEST_MISMATCH"
+
+    );
+
+  }
+
+}
+
+
+
+function verifyArchive(
+  dump,
+  manifestVersion
+) {
   const options = {
     input: dump,
     encoding: "utf8",
@@ -696,20 +984,20 @@ function verifyArchive(dump) {
 
   const toc = String(list.stdout || "");
 
-  for (const [name] of TABLES) {
-    const [schema, table] = name.split(".");
+verifyToc(
+  toc,
+  manifestVersion
+);
 
-    const pattern = new RegExp(
-      `\\bTABLE DATA\\s+${schema}\\s+${table}(?:\\s|$)`
-    );
+pass(
 
-    ensure(
-      pattern.test(toc),
-      "REQUIRED_TABLE_DATA_MISSING"
-    );
-  }
+  `PG_RESTORE_TOC_${
+    manifestTables(manifestVersion).length
+  }_TABLES`
 
-  pass("PG_RESTORE_TOC_14_TABLES");
+);
+
+
 }
 
 
@@ -768,7 +1056,15 @@ function verifyEncrypted(encrypted, key) {
     pass("DUMP_SHA256");
     pass("BACKUP_METADATA_FINGERPRINT");
 
-    verifyArchive(restored.dump);
+    verifyArchive(
+
+  restored.dump,
+
+  readManifestVersion(
+    restored.metadata
+  )
+
+);
 
     return restored.metadata;
 
@@ -1028,8 +1324,11 @@ async function main() {
         dumpSha256:
           result.metadata.dumpSha256,
 
-        tablesVerified:
-          result.metadata.tablesVerified,
+        manifestVersion:
+  readManifestVersion(result.metadata),
+
+tablesVerified:
+  result.metadata.tablesVerified,
 
         tableDigests:
           result.metadata.tableDigests,
@@ -1125,7 +1424,9 @@ module.exports = {
 
   decryptBackup,
 
-  fingerprint
+fingerprint,
+
+CURRENT_MANIFEST
 
 };
 

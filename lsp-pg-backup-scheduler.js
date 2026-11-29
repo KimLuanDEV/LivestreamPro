@@ -229,8 +229,44 @@ function loadState() {
         backup.BACKUP_PATTERN.test(filename) &&
         receipt &&
         isHash(receipt.sha256) &&
-        isHash(receipt.databaseFingerprint) &&
-        Number.isFinite(
+isHash(receipt.databaseFingerprint) &&
+
+(
+
+  /* Original receipts without version */
+
+  (
+
+    receipt.manifestVersion === undefined &&
+
+    receipt.tablesVerified === undefined
+
+  ) ||
+
+  /* Legacy manifest */
+
+  (
+
+    receipt.manifestVersion === 1 &&
+
+    receipt.tablesVerified === 14
+
+  ) ||
+
+  /* Extended manifest */
+
+  (
+
+    receipt.manifestVersion === 2 &&
+
+    receipt.tablesVerified === 15
+
+  )
+
+) &&
+
+Number.isFinite(
+
           Date.parse(receipt.verifiedAt)
         ),
 
@@ -666,9 +702,15 @@ async function createLocalBackup(signal) {
       report.filename
     ) &&
 
-    isHash(report.encryptedSha256),
+isHash(report.encryptedSha256) &&
 
-    "LOCAL_BACKUP_REPORT_INVALID"
+isHash(report.databaseFingerprint) &&
+
+report.manifestVersion === 2 &&
+
+report.tablesVerified === 15,
+
+"LOCAL_BACKUP_REPORT_INVALID"
 
   );
 
@@ -731,9 +773,29 @@ async function verifyOffsite(
 
     isHash(report.remoteSha256) &&
 
-    isHash(report.databaseFingerprint),
+isHash(report.databaseFingerprint) &&
 
-    "OFFSITE_REPORT_INVALID"
+(
+
+  (
+
+    report.manifestVersion === 1 &&
+
+    report.tablesVerified === 14
+
+  ) ||
+
+  (
+
+    report.manifestVersion === 2 &&
+
+    report.tablesVerified === 15
+
+  )
+
+),
+
+"OFFSITE_REPORT_INVALID"
 
   );
 
@@ -746,7 +808,13 @@ function recordReceipt(state, report) {
 
   state.receipts[report.filename] = {
 
-    sha256: report.remoteSha256,
+   sha256: report.remoteSha256,
+
+manifestVersion:
+  report.manifestVersion,
+
+tablesVerified:
+  report.tablesVerified,
 
     databaseFingerprint:
       report.databaseFingerprint,
@@ -1385,10 +1453,19 @@ async function runOnce() {
 
         ensure(
 
-          local.encryptedSha256 ===
-            remote.remoteSha256,
+local.encryptedSha256 ===
+  remote.remoteSha256 &&
 
-          "SCHEDULED_BACKUP_HASH_MISMATCH"
+local.databaseFingerprint ===
+  remote.databaseFingerprint &&
+
+local.manifestVersion ===
+  remote.manifestVersion &&
+
+local.tablesVerified ===
+  remote.tablesVerified,
+
+"SCHEDULED_BACKUP_HASH_MISMATCH"
 
         );
 
@@ -1399,9 +1476,15 @@ async function runOnce() {
         pass("SCHEDULED_OFFSITE_BACKUP");
 
 
-        state.lastBackup = {
+state.lastBackup = {
 
-          filename: remote.filename,
+  filename: remote.filename,
+
+  manifestVersion:
+    remote.manifestVersion,
+
+  tablesVerified:
+    remote.tablesVerified,
 
           encryptedBytes:
             remote.encryptedBytes,
@@ -1588,13 +1671,17 @@ function printStatus() {
 
   let health = "HEALTHY";
 
-  if (
+if (
 
-    state.consecutiveFailures > 0 ||
+  state.consecutiveFailures > 0 ||
 
-    pending.length > 0
+  pending.length > 0 ||
 
-  ) {
+  state.lastBackup?.manifestVersion !== 2 ||
+
+  state.lastBackup?.tablesVerified !== 15
+
+) {
 
     health = "DEGRADED";
 
@@ -1653,6 +1740,41 @@ function printStatus() {
 
       pendingBackups: pending.length,
 
+      requiredManifestVersion: 2,
+
+requiredTables: 15,
+
+latestExtendedCoverageVerified:
+
+  state.lastBackup?.manifestVersion === 2 &&
+
+  state.lastBackup?.tablesVerified === 15,
+
+
+legacyOrUnversionedReceipts:
+
+  Object.values(state.receipts)
+
+    .filter(r =>
+
+      r.manifestVersion === undefined ||
+
+      r.manifestVersion === 1
+
+    ).length,
+
+
+extendedReceipts:
+
+  Object.values(state.receipts)
+
+    .filter(r =>
+
+      r.manifestVersion === 2
+
+    ).length,
+
+    
       lastSuccessAgeMinutes:
 
         ageMs === null
