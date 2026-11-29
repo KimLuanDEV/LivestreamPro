@@ -137,7 +137,10 @@ console.error("❌ Save wheel8 user history failed",e)
 
 function getAdminWheel8Data(){
 
-  const users = loadUsers()
+  const users =
+    wheel8Round.bets.length > 0
+      ? loadUsers()
+      : {};
 
   const slotPool = [0,0,0,0,0,0,0,0]
 
@@ -1806,11 +1809,14 @@ setInterval(() => {
 
 
 // ================================
-// 🎡 WHEEL8 AUTO ROUND
+// WHEEL8 AUTO ROUND - V1.4
 // ================================
 setInterval(()=>{
 
-const users = loadUsers()
+const users =
+  wheel8Round.bets.length > 0
+    ? loadUsers()
+    : {};
 
 
 // ==========================================
@@ -1989,9 +1995,15 @@ for (const [uid, totals] of wheel8Totals) {
 cleanWheel8UserHistory(true)
 
 
-// lưu user
-saveUsers(users)
+/* ==========================================
+   SKIP EMPTY DATABASE WRITE V1.4
+========================================== */
 
+if (wheel8Round.bets.length > 0) {
+
+  saveUsers(users);
+
+}
 
 // Thông báo riêng cho từng người chơi có lãi
 for (const item of wheel8NewOffers) {
@@ -2438,7 +2450,10 @@ function getDtpPool(){
 
 function getAdminDtpBetList(){
 
-const users = loadUsers();
+  const users =
+    dtpRound.bets.length > 0
+      ? loadUsers()
+      : {};
 
 const map = {};
 
@@ -2612,7 +2627,10 @@ let dtpRound = {
 
 setInterval(()=>{
 
-  const users = loadUsers();
+ const users =
+  dtpRound.bets.length > 0
+    ? loadUsers()
+    : {};
 
 const winner = dtpRound.secretResult || pickDtpWinner();
 
@@ -2699,9 +2717,19 @@ me.dtpHistory = me.dtpHistory.slice(0,30);
 
   
 
+/* ==========================================
+   DTP DATABASE WRITE OPTIMIZATION V1.4
+========================================== */
+
+if (dtpRound.bets.length > 0) {
+
   saveUsers(users);
 
-  dtpRound.bets.forEach(o=>{
+}
+
+dtpRound.bets.forEach(o=>{
+
+
     emitCoinUpdate(o.uid);
   });
 
@@ -3040,7 +3068,10 @@ startFakeBotFlow();
 
 function emitTimeRacePlayers(){
 
-  const users = loadUsers();
+  const users =
+    timeRaceRound.bets.length > 0
+      ? loadUsers()
+      : {};
 
   const list = timeRaceRound.bets.map(b=>{
     const me = users[b.uid];
@@ -3118,10 +3149,17 @@ if(multiplier >= timeRaceRound.crashPoint){
     timeRaceHistory
   );
 
-  const users = loadUsers();
+/* ==========================================
+   TIME RACE DATABASE OPTIMIZATION V1.4
+========================================== */
 
-  // 🔥 xử lý tất cả người chơi
-  timeRaceRound.bets.forEach(b=>{
+const users =
+  timeRaceRound.bets.length > 0
+    ? loadUsers()
+    : {};
+
+// 🔥 xử lý tất cả người chơi
+timeRaceRound.bets.forEach(b=>{
 
     const me = users[b.uid];
     if(!me?.profile) return;
@@ -3169,7 +3207,11 @@ me.timeRaceHistory =
 
   });
 
+if (timeRaceRound.bets.length > 0) {
+
   saveUsers(users);
+
+}
 
 
 const displayCrash =
@@ -10192,13 +10234,15 @@ function runTransferAutoApproval() {
   }
 }
 
-// Check every 5 seconds.
-// Each request becomes eligible after 60 seconds.
-setInterval(runTransferAutoApproval, 5000);
+/* ==========================================
+   TRANSFER AUTO SCHEDULER V1.4
+   SINGLE BACKGROUND TIMER
+========================================== */
 
-// Recover overdue pending requests after restart.
-setTimeout(runTransferAutoApproval, 5000);
-
+setInterval(
+  runTransferAutoApproval,
+  5000
+).unref();
 
 
 
@@ -27995,6 +28039,15 @@ setInterval(() => {
 console.log(
   "[LSP SOCKET V1.3] ENABLED"
 );
+
+/* ==========================================
+   BACKGROUND TASK OPTIMIZATION V1.4
+========================================== */
+
+console.log(
+  "[LSP BACKGROUND V1.4] OPTIMIZED"
+);
+
 
 
   securityDatabase.start();
