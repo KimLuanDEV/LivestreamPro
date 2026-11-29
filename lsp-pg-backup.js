@@ -1099,4 +1099,43 @@ async function main() {
   }
 }
 
-main();
+/* ==========================================
+   BACKUP ENGINE - SHARED MODULE API
+========================================== */
+
+module.exports = {
+
+  VERSION,
+
+  BACKUP_DIR,
+
+  BACKUP_PATTERN,
+
+  MAX_ENCRYPTED_BYTES,
+
+  getKey,
+
+  sha256,
+
+  prepareDirectory,
+
+  readEncryptedFile,
+
+  verifyEncrypted,
+
+  decryptBackup,
+
+  fingerprint
+
+};
+
+
+/* ==========================================
+   CLI ENTRY POINT
+========================================== */
+
+if (require.main === module) {
+
+  main();
+
+}
