@@ -8,9 +8,32 @@ function getChatKey(a, b) {
 
 
 (() => {
-  const auth = JSON.parse(localStorage.getItem("user_profile") || "{}");
+
+  /* ==========================================
+     GLOBAL CHAT SINGLETON V1.6.1
+  ========================================== */
+
+  if (window.__lspChatGlobalInitialized) {
+    return;
+  }
+
+  let auth;
+
+  try {
+
+    auth = JSON.parse(
+      localStorage.getItem("user_profile") || "{}"
+    );
+
+  } catch {
+
+    return;
+
+  }
+
   if (!auth?.uid) return;
 
+  window.__lspChatGlobalInitialized = true;
 
 
 /* ==========================================
@@ -40,6 +63,18 @@ window.socket = window.socket || io({
 
 const socket = window.socket;
 
+let socketPageLeaving = false;
+
+let socketPausedForPage = false;
+
+let socketRestoreBlocked = false;
+
+
+socket.on("force-logout", () => {
+
+  socketRestoreBlocked = true;
+
+});
 
 
 // Register on every successful connection.
@@ -59,6 +94,13 @@ socket.on("connect", () => {
 
 
 socket.on("disconnect", reason => {
+
+  if (reason === "io server disconnect") {
+
+  socketRestoreBlocked = true;
+
+}
+
 
   if (
     socketPageLeaving ||
@@ -100,37 +142,70 @@ registerVerifiedSocket();
 
 
 
-
 /* ==========================================
-   LIVESTREAM PRO - SAFE SOCKET LIFECYCLE
+   LIVESTREAM PRO
+   SAFE SOCKET LIFECYCLE V1.6.1
 ========================================== */
-
-let socketPageLeaving = false;
 
 function restorePageSocket() {
 
-  if (socketPageLeaving) return;
+  if (
+    socketPageLeaving ||
+    socketRestoreBlocked ||
+    !navigator.onLine
+  ) return;
 
-  if (socket.connected) return;
 
-  // Do not restart an active connection attempt
-  if (socket.active) return;
+  // Không tạo thêm kết nối khi Socket.IO
+  // đang kết nối hoặc tự reconnect.
+
+  if (socket.connected || socket.active) {
+
+    socketPausedForPage = false;
+
+    return;
+
+  }
+
+
+  // Chỉ khôi phục kết nối mà chính trang
+  // đã tạm dừng khi pagehide.
+
+  if (!socketPausedForPage) return;
+
+  socketPausedForPage = false;
 
   socket.connect();
+
 }
 
-// Close the connection before page navigation
+
+/* PAGE EXIT */
+
 window.addEventListener("pagehide", () => {
 
   socketPageLeaving = true;
 
-  if (socket.active || socket.connected) {
+  socketPausedForPage =
+
+    !socketRestoreBlocked &&
+
+    (
+      socket.active ||
+      socket.connected
+    );
+
+  if (socketPausedForPage) {
+
     socket.disconnect();
+
   }
 
 });
 
-// Restore the page from BFCache
+
+/* BFCACHE RECOVERY */
+
 window.addEventListener("pageshow", () => {
 
   socketPageLeaving = false;
@@ -139,16 +214,29 @@ window.addEventListener("pageshow", () => {
 
 });
 
-// Recover when returning to the tab
-document.addEventListener("visibilitychange", () => {
 
-  if (document.visibilityState !== "visible") {
-    return;
+/* RETURN FROM BACKGROUND */
+
+document.addEventListener(
+  "visibilitychange",
+  () => {
+
+    if (!document.hidden) {
+
+      restorePageSocket();
+
+    }
+
   }
+);
 
-  restorePageSocket();
 
-});
+/* NETWORK RESTORED */
+
+window.addEventListener(
+  "online",
+  restorePageSocket
+);
 
 
 
@@ -366,12 +454,6 @@ socket.on("private-message", ({
 });
 
 
-
-})();
-
-
-
-
 // 🔔 SYSTEM NOTIFY (ADMIN / SYSTEM)
 socket.on("system-notify", data => {
   if (!data || !data.type) return;
@@ -388,6 +470,10 @@ socket.on("system-notify", data => {
     showSystemTopup(data);
   }
 });
+
+
+})();
+
 
 
 function showSystemWithdraw(data){
