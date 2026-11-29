@@ -1,0 +1,1102 @@
+/* ==========================================
+   LIVESTREAM PRO DATABASE ENGINE V3.0H.6B
+
+   POSTGRESQL ENCRYPTED BACKUP
+   SYNCHRONIZED DATABASE SNAPSHOT
+   AES-256-GCM
+   SHA-256 FINGERPRINT
+   ARCHIVE VALIDATION
+
+   NO PLAINTEXT BACKUP ON DISK
+========================================== */
+
+"use strict";
+
+const fs = require("node:fs");
+const path = require("node:path");
+const crypto = require("node:crypto");
+const { execFile, spawnSync } = require("node:child_process");
+const { promisify } = require("node:util");
+
+const db = require("./lsp-database");
+const execFileAsync = promisify(execFile);
+
+const VERSION = "V3.0H.6B";
+const DATA_DIR = "/opt/render/project/data";
+const BACKUP_DIR = path.join(DATA_DIR, "postgresql-backups");
+
+const MAX_DUMP_BYTES = 32 * 1024 * 1024;
+const MAX_METADATA_BYTES = 64 * 1024;
+const MAX_ENCRYPTED_BYTES =
+  MAX_DUMP_BYTES + MAX_METADATA_BYTES + 128;
+
+const MAGIC = Buffer.from("LSPPG01\n");
+
+const BACKUP_PATTERN =
+  /^lsp-pg-[0-9TZ-]+-[a-f0-9]{32}\.lspenc$/;
+
+
+/* ==========================================
+   REQUIRED TABLES
+========================================== */
+
+const TABLES = [
+  ["lsp_migration.accounts", 'uid COLLATE "C"'],
+
+  ["lsp_wallet_stage.wallets", 'uid COLLATE "C"'],
+
+  ["lsp_wallet_stage.ledger",
+    'uid COLLATE "C", request_id COLLATE "C"'],
+
+  ["lsp_game_stage.snapshots",
+    'snapshot_id COLLATE "C"'],
+
+  ["lsp_game_stage.files",
+    'snapshot_id COLLATE "C", filename COLLATE "C"',
+    true],
+
+  ["lsp_social_stage.relationships",
+    'uid COLLATE "C"'],
+
+  ["lsp_social_stage.edges",
+    'owner_uid COLLATE "C", kind COLLATE "C", position'],
+
+  ["lsp_social_stage.posts", "position"],
+
+  ["lsp_social_stage.inbox_owners",
+    'uid COLLATE "C"'],
+
+  ["lsp_social_stage.inbox_items",
+    'uid COLLATE "C", position'],
+
+  ["lsp_social_stage.snapshot", "singleton"],
+
+  ["lsp_legacy_stage.files",
+    'filename COLLATE "C"', true],
+
+  ["lsp_legacy_stage.snapshot", "singleton"],
+
+  ["lsp_deletion_stage.tombstones",
+    'uid_hash COLLATE "C"']
+];
+
+
+/* ==========================================
+   HELPERS
+========================================== */
+
+function ensure(condition, code) {
+  if (!condition) {
+    const error = new Error(code);
+    error.code = code;
+    throw error;
+  }
+}
+
+function sha256(value) {
+  return crypto
+    .createHash("sha256")
+    .update(value)
+    .digest("hex");
+}
+
+function pass(name) {
+  console.log("[CHECK]", name, "PASS");
+}
+
+function getKey() {
+  const value = process.env.LSP_PG_BACKUP_KEY || "";
+
+  ensure(
+    /^[a-f0-9]{64}$/i.test(value),
+    "INVALID_BACKUP_KEY"
+  );
+
+  return Buffer.from(value, "hex");
+}
+
+function toolEnvironment() {
+  return {
+    PATH: process.env.PATH || "",
+    LANG: "C",
+    LC_ALL: "C"
+  };
+}
+
+
+/* ==========================================
+   SECURE DATABASE CONNECTION ENVIRONMENT
+
+   Credentials are not passed as CLI arguments.
+========================================== */
+
+function databaseEnvironment() {
+  const url = new URL(
+    process.env.LSP_DATABASE_URL || ""
+  );
+
+  ensure(
+    ["postgres:", "postgresql:"]
+      .includes(url.protocol),
+    "INVALID_DATABASE_PROTOCOL"
+  );
+
+  const host = url.hostname;
+  const database = decodeURIComponent(
+    url.pathname.slice(1)
+  );
+
+  const user = decodeURIComponent(url.username);
+  const password = decodeURIComponent(url.password);
+
+  ensure(
+    host &&
+    /^[a-zA-Z0-9_.-]+$/.test(host) &&
+    /^[a-zA-Z0-9_.-]+$/.test(database) &&
+    user && password &&
+    !user.includes("\0") &&
+    !password.includes("\0"),
+    "INVALID_DATABASE_CONFIG"
+  );
+
+  for (const name of url.searchParams.keys()) {
+    ensure(
+      name === "sslmode",
+      "UNSUPPORTED_DATABASE_URL_OPTION"
+    );
+  }
+
+  const sslmode =
+    url.searchParams.get("sslmode") || "require";
+
+  ensure(
+    ["require", "verify-ca", "verify-full"]
+      .includes(sslmode),
+    "DATABASE_TLS_REQUIRED"
+  );
+
+  return {
+    ...toolEnvironment(),
+
+    PGHOST: host,
+    PGPORT: url.port || "5432",
+    PGDATABASE: database,
+    PGUSER: user,
+    PGPASSWORD: password,
+
+    PGSSLMODE: sslmode,
+    PGCONNECT_TIMEOUT: "5",
+    PGPASSFILE: "/dev/null",
+    PGAPPNAME: "LivestreamPro-EncryptedBackup"
+  };
+}
+
+
+/* ==========================================
+   DIRECTORY PROTECTION
+========================================== */
+
+function syncDirectory(directory) {
+  const fd = fs.openSync(directory, "r");
+
+  try {
+    fs.fsyncSync(fd);
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+
+function prepareDirectory(create = false) {
+  if (create) {
+    try {
+      fs.mkdirSync(BACKUP_DIR, { mode: 0o700 });
+      syncDirectory(DATA_DIR);
+    } catch (error) {
+      if (error.code !== "EEXIST") throw error;
+    }
+  }
+
+  const stat = fs.lstatSync(BACKUP_DIR);
+
+  ensure(
+    stat.isDirectory() &&
+    !stat.isSymbolicLink(),
+    "UNSAFE_BACKUP_DIRECTORY"
+  );
+
+  ensure(
+    (stat.mode & 0o077) === 0,
+    "UNSAFE_BACKUP_PERMISSIONS"
+  );
+}
+
+
+/* ==========================================
+   DATABASE FINGERPRINT
+
+   Use the same transaction snapshot
+   as pg_dump.
+========================================== */
+
+async function fingerprint(client) {
+  const tables = [];
+
+  for (const [name, order, binary] of TABLES) {
+
+    if (binary) {
+      const integrity = await client.query(`
+
+        SELECT COUNT(*)::integer AS errors
+
+        FROM ${name}
+
+        WHERE sha256 IS DISTINCT FROM
+          encode(pg_catalog.sha256(payload), 'hex')
+
+        OR byte_count IS DISTINCT FROM
+          octet_length(payload)
+
+      `);
+
+      ensure(
+        integrity.rows[0].errors === 0,
+        "BINARY_PAYLOAD_INTEGRITY_FAILED"
+      );
+    }
+
+    const projection = binary
+      ? "to_jsonb(t) - 'payload'"
+      : "to_jsonb(t)";
+
+    const result = await client.query(`
+
+      SELECT
+        COUNT(*)::integer AS records,
+
+        encode(
+          pg_catalog.sha256(
+            convert_to(
+              COALESCE(
+                jsonb_agg(
+                  ${projection}
+                  ORDER BY ${order}
+                ),
+                '[]'::jsonb
+              )::text,
+              'UTF8'
+            )
+          ),
+          'hex'
+        ) AS digest
+
+      FROM ${name} t
+
+    `);
+
+    tables.push({
+      name,
+      records: result.rows[0].records,
+      digest: result.rows[0].digest
+    });
+  }
+
+  return {
+    tables,
+    databaseFingerprint:
+      sha256(JSON.stringify(tables))
+  };
+}
+
+
+/* ==========================================
+   CONSISTENT POSTGRESQL DUMP
+========================================== */
+
+async function createDump() {
+  await db.healthCheck();
+
+  const client = await db.getPool().connect();
+
+  let active = false;
+  let broken;
+
+  try {
+    await client.query(
+      "BEGIN ISOLATION LEVEL " +
+      "REPEATABLE READ READ ONLY"
+    );
+
+    active = true;
+
+    await client.query(
+      "SET LOCAL TIME ZONE 'UTC'"
+    );
+
+    await client.query(
+      "SET LOCAL statement_timeout = '30s'"
+    );
+
+    await client.query(
+      "SET LOCAL idle_in_transaction_session_timeout = '150s'"
+    );
+
+    const snapshot = await client.query(`
+
+      SELECT
+        pg_export_snapshot() AS snapshot_id,
+
+        current_setting(
+          'server_version'
+        ) AS server_version,
+
+        current_setting(
+          'server_version_num'
+        )::integer AS server_version_num,
+
+        pg_database_size(
+          current_database()
+        )::text AS database_bytes
+
+    `);
+
+    const row = snapshot.rows[0];
+
+    ensure(
+      Math.floor(row.server_version_num / 10000) === 18,
+      "UNEXPECTED_POSTGRESQL_VERSION"
+    );
+
+    ensure(
+      BigInt(row.database_bytes) <=
+        128n * 1024n * 1024n,
+      "DATABASE_REQUIRES_STREAMING_BACKUP"
+    );
+
+    pass("SYNCHRONIZED_SNAPSHOT");
+
+    const integrity = await fingerprint(client);
+
+    pass("DATABASE_FINGERPRINT_14_TABLES");
+
+    let result;
+
+    try {
+      result = await execFileAsync(
+        "pg_dump",
+        [
+          "--format=custom",
+          "--no-password",
+          "--lock-wait-timeout=5s",
+          `--snapshot=${row.snapshot_id}`
+        ],
+        {
+          encoding: "buffer",
+          maxBuffer: MAX_DUMP_BYTES,
+          timeout: 90000,
+          killSignal: "SIGKILL",
+          windowsHide: true,
+          env: databaseEnvironment()
+        }
+      );
+    } catch {
+      throw new Error("PG_DUMP_FAILED");
+    }
+
+    const dump = result.stdout;
+
+    ensure(
+      Buffer.isBuffer(dump) &&
+      dump.length > 5 &&
+      dump.length <= MAX_DUMP_BYTES &&
+      dump.subarray(0, 5).toString() === "PGDMP",
+      "INVALID_PG_DUMP_ARCHIVE"
+    );
+
+    await client.query("COMMIT");
+    active = false;
+
+    pass("PG_DUMP_CONNECTION");
+    pass("PG_DUMP_CUSTOM_ARCHIVE");
+
+    return {
+      dump,
+
+      metadata: {
+        version: VERSION,
+        format: "postgresql-custom",
+        createdAt: new Date().toISOString(),
+        postgresVersion: row.server_version,
+        databaseBytes: row.database_bytes,
+        dumpBytes: dump.length,
+        dumpSha256: sha256(dump),
+        tablesVerified: integrity.tables.length,
+        tableDigests: integrity.tables,
+        databaseFingerprint:
+          integrity.databaseFingerprint
+      }
+    };
+
+  } catch (error) {
+    if (active) {
+      try {
+        await client.query("ROLLBACK");
+      } catch (rollbackError) {
+        broken = rollbackError;
+      }
+    } else {
+      broken = error;
+    }
+
+    throw error;
+
+  } finally {
+    client.release(broken || undefined);
+  }
+}
+
+
+/* ==========================================
+   AES-256-GCM ENCRYPTION
+
+   FILE FORMAT:
+   MAGIC | IV | TAG | ENCRYPTED PAYLOAD
+
+   ENCRYPTED PAYLOAD:
+   METADATA LENGTH | METADATA | PG_DUMP
+========================================== */
+
+function encryptBackup(dump, metadata, key) {
+  const meta = Buffer.from(
+    JSON.stringify(metadata),
+    "utf8"
+  );
+
+  ensure(
+    meta.length <= MAX_METADATA_BYTES,
+    "METADATA_TOO_LARGE"
+  );
+
+  const length = Buffer.alloc(4);
+  length.writeUInt32BE(meta.length);
+
+  const iv = crypto.randomBytes(12);
+
+  const cipher = crypto.createCipheriv(
+    "aes-256-gcm",
+    key,
+    iv
+  );
+
+  cipher.setAAD(
+    Buffer.concat([MAGIC, iv])
+  );
+
+  const ciphertext = Buffer.concat([
+    cipher.update(length),
+    cipher.update(meta),
+    cipher.update(dump),
+    cipher.final()
+  ]);
+
+  const tag = cipher.getAuthTag();
+
+  return Buffer.concat([
+    MAGIC,
+    iv,
+    tag,
+    ciphertext
+  ]);
+}
+
+
+/* ==========================================
+   AUTHENTICATED DECRYPTION
+========================================== */
+
+function decryptBackup(encrypted, key) {
+  ensure(
+    Buffer.isBuffer(encrypted) &&
+    encrypted.length <= MAX_ENCRYPTED_BYTES &&
+    encrypted.length > MAGIC.length + 32 &&
+    encrypted.subarray(0, MAGIC.length)
+      .equals(MAGIC),
+    "INVALID_BACKUP_FORMAT"
+  );
+
+  const ivOffset = MAGIC.length;
+  const tagOffset = ivOffset + 12;
+  const dataOffset = tagOffset + 16;
+
+  const iv = encrypted.subarray(
+    ivOffset,
+    tagOffset
+  );
+
+  const tag = encrypted.subarray(
+    tagOffset,
+    dataOffset
+  );
+
+  const decipher = crypto.createDecipheriv(
+    "aes-256-gcm",
+    key,
+    iv
+  );
+
+  decipher.setAAD(
+    Buffer.concat([MAGIC, iv])
+  );
+
+  decipher.setAuthTag(tag);
+
+  let plain;
+
+  try {
+    plain = Buffer.concat([
+      decipher.update(
+        encrypted.subarray(dataOffset)
+      ),
+      decipher.final()
+    ]);
+  } catch {
+    throw new Error(
+      "BACKUP_AUTHENTICATION_FAILED"
+    );
+  }
+
+  try {
+    ensure(
+      plain.length > 4,
+      "INVALID_BACKUP_PAYLOAD"
+    );
+
+    const metaLength = plain.readUInt32BE(0);
+
+    ensure(
+      metaLength > 0 &&
+      metaLength <= MAX_METADATA_BYTES &&
+      4 + metaLength < plain.length,
+      "INVALID_BACKUP_METADATA"
+    );
+
+    const metadata = JSON.parse(
+      plain.subarray(
+        4,
+        4 + metaLength
+      ).toString("utf8")
+    );
+
+    const dump = plain.subarray(
+      4 + metaLength
+    );
+
+    ensure(
+      metadata.version === VERSION &&
+      metadata.format === "postgresql-custom" &&
+      dump.length <= MAX_DUMP_BYTES &&
+      metadata.dumpBytes === dump.length &&
+      metadata.dumpSha256 === sha256(dump) &&
+      dump.subarray(0, 5).toString() === "PGDMP",
+      "BACKUP_PAYLOAD_MISMATCH"
+    );
+
+    ensure(
+      Array.isArray(metadata.tableDigests) &&
+      metadata.tablesVerified === TABLES.length &&
+      metadata.tableDigests.length === TABLES.length,
+      "BACKUP_TABLE_MANIFEST_INVALID"
+    );
+
+    for (let i = 0; i < TABLES.length; i++) {
+      const item = metadata.tableDigests[i];
+
+      ensure(
+        item.name === TABLES[i][0] &&
+        Number.isSafeInteger(item.records) &&
+        item.records >= 0 &&
+        /^[a-f0-9]{64}$/.test(item.digest),
+        "BACKUP_TABLE_DIGEST_INVALID"
+      );
+    }
+
+    ensure(
+      sha256(
+        JSON.stringify(metadata.tableDigests)
+      ) === metadata.databaseFingerprint,
+      "BACKUP_FINGERPRINT_MISMATCH"
+    );
+
+    return {
+      metadata,
+      dump,
+      plain
+    };
+
+  } catch (error) {
+    plain.fill(0);
+    throw error;
+  }
+}
+
+
+/* ==========================================
+   PG_RESTORE ARCHIVE VALIDATION
+
+   No database connection.
+   Generated SQL is discarded.
+========================================== */
+
+function verifyArchive(dump) {
+  const options = {
+    input: dump,
+    encoding: "utf8",
+    timeout: 30000,
+    killSignal: "SIGKILL",
+    maxBuffer: 4 * 1024 * 1024,
+    env: toolEnvironment(),
+    windowsHide: true
+  };
+
+  const full = spawnSync(
+    "pg_restore",
+    [
+      "--exit-on-error",
+      "--file=/dev/null"
+    ],
+    options
+  );
+
+  ensure(
+    !full.error &&
+    full.status === 0,
+    "PG_RESTORE_ARCHIVE_READ_FAILED"
+  );
+
+  pass("PG_RESTORE_FULL_ARCHIVE_READ");
+
+  const list = spawnSync(
+    "pg_restore",
+    ["--list"],
+    options
+  );
+
+  /*
+     pg_restore --list may finish before
+     reading all input bytes.
+  */
+
+  ensure(
+    list.status === 0 &&
+    (
+      !list.error ||
+      list.error.code === "EPIPE"
+    ),
+    "PG_RESTORE_TOC_FAILED"
+  );
+
+  const toc = String(list.stdout || "");
+
+  for (const [name] of TABLES) {
+    const [schema, table] = name.split(".");
+
+    const pattern = new RegExp(
+      `\\bTABLE DATA\\s+${schema}\\s+${table}(?:\\s|$)`
+    );
+
+    ensure(
+      pattern.test(toc),
+      "REQUIRED_TABLE_DATA_MISSING"
+    );
+  }
+
+  pass("PG_RESTORE_TOC_14_TABLES");
+}
+
+
+/* ==========================================
+   SAFE FILE READER
+========================================== */
+
+function readEncryptedFile(filename) {
+  const fd = fs.openSync(
+    filename,
+    fs.constants.O_RDONLY |
+    (fs.constants.O_NOFOLLOW || 0)
+  );
+
+  try {
+    const before = fs.fstatSync(fd);
+
+    ensure(
+      before.isFile() &&
+      before.size <= MAX_ENCRYPTED_BYTES &&
+      (before.mode & 0o077) === 0,
+      "INVALID_ENCRYPTED_BACKUP_FILE"
+    );
+
+    const raw = fs.readFileSync(fd);
+    const after = fs.fstatSync(fd);
+
+    ensure(
+      before.size === after.size &&
+      before.mtimeMs === after.mtimeMs &&
+      before.ctimeMs === after.ctimeMs &&
+      raw.length === before.size,
+      "BACKUP_FILE_CHANGED"
+    );
+
+    return raw;
+
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+
+
+/* ==========================================
+   COMPLETE BACKUP VERIFICATION
+========================================== */
+
+function verifyEncrypted(encrypted, key) {
+  const restored = decryptBackup(
+    encrypted,
+    key
+  );
+
+  try {
+    pass("AES_256_GCM_AUTHENTICATION");
+    pass("DUMP_SHA256");
+    pass("BACKUP_METADATA_FINGERPRINT");
+
+    verifyArchive(restored.dump);
+
+    return restored.metadata;
+
+  } finally {
+    restored.plain.fill(0);
+  }
+}
+
+
+/* ==========================================
+   TAMPER PROTECTION TEST
+========================================== */
+
+function testTamperProtection(encrypted, key) {
+  const tampered = Buffer.from(encrypted);
+
+  tampered[tampered.length - 1] ^= 1;
+
+  let rejected = false;
+
+  try {
+    const value = decryptBackup(tampered, key);
+    value.plain.fill(0);
+  } catch (error) {
+    rejected =
+      error.message ===
+      "BACKUP_AUTHENTICATION_FAILED";
+  }
+
+  ensure(
+    rejected,
+    "TAMPER_PROTECTION_FAILED"
+  );
+
+  pass("ENCRYPTED_BACKUP_TAMPER_REJECTION");
+}
+
+
+/* ==========================================
+   DURABLE BACKUP SAVE
+
+   Never overwrite an existing backup.
+========================================== */
+
+function saveBackup(encrypted, key) {
+  prepareDirectory(true);
+
+  const timestamp = new Date()
+    .toISOString()
+    .replace(/[:.]/g, "-");
+
+  const filename =
+    "lsp-pg-" +
+    timestamp +
+    "-" +
+    crypto.randomBytes(16).toString("hex") +
+    ".lspenc";
+
+  ensure(
+    BACKUP_PATTERN.test(filename),
+    "INVALID_GENERATED_BACKUP_NAME"
+  );
+
+  const target = path.join(
+    BACKUP_DIR,
+    filename
+  );
+
+  const temp = target + ".tmp";
+
+  let fd;
+  let createdTemp = false;
+
+  try {
+    fd = fs.openSync(temp, "wx", 0o600);
+    createdTemp = true;
+
+    fs.writeFileSync(fd, encrypted);
+    fs.fsyncSync(fd);
+    fs.closeSync(fd);
+    fd = undefined;
+
+    /* Verify bytes actually written to disk */
+
+    const saved = readEncryptedFile(temp);
+
+    ensure(
+      sha256(saved) === sha256(encrypted),
+      "PERSISTENT_BACKUP_HASH_MISMATCH"
+    );
+
+    const metadata = verifyEncrypted(
+      saved,
+      key
+    );
+
+    pass("PERSISTENT_BACKUP_READBACK");
+
+    /* Hard link fails if target already exists */
+
+    fs.linkSync(temp, target);
+
+    fs.unlinkSync(temp);
+    createdTemp = false;
+
+    syncDirectory(BACKUP_DIR);
+
+    pass("DURABLE_BACKUP_COMMIT");
+
+    return {
+      filename,
+      metadata,
+      encryptedBytes: saved.length,
+      encryptedSha256: sha256(saved)
+    };
+
+  } finally {
+    if (fd !== undefined) {
+      fs.closeSync(fd);
+    }
+
+    if (createdTemp) {
+      try {
+        fs.unlinkSync(temp);
+      } catch (error) {
+        if (error.code !== "ENOENT") {
+          throw error;
+        }
+      }
+    }
+  }
+}
+
+
+/* ==========================================
+   CREATE BACKUP
+========================================== */
+
+async function createBackup(key) {
+  const result = await createDump();
+
+  let encrypted;
+
+  try {
+    encrypted = encryptBackup(
+      result.dump,
+      result.metadata,
+      key
+    );
+  } finally {
+    result.dump.fill(0);
+  }
+
+  pass("AES_256_GCM_ENCRYPTION");
+
+  testTamperProtection(
+    encrypted,
+    key
+  );
+
+  return saveBackup(
+    encrypted,
+    key
+  );
+}
+
+
+/* ==========================================
+   VERIFY EXISTING BACKUP
+========================================== */
+
+function verifyBackup(filename, key) {
+  ensure(
+    typeof filename === "string" &&
+    BACKUP_PATTERN.test(filename),
+    "INVALID_BACKUP_FILENAME"
+  );
+
+  prepareDirectory(false);
+
+  const encrypted = readEncryptedFile(
+    path.join(BACKUP_DIR, filename)
+  );
+
+  const metadata = verifyEncrypted(
+    encrypted,
+    key
+  );
+
+  return {
+    filename,
+    metadata,
+    encryptedBytes: encrypted.length,
+    encryptedSha256: sha256(encrypted)
+  };
+}
+
+
+/* ==========================================
+   MAIN
+========================================== */
+
+async function main() {
+  const mode = process.argv[2];
+
+  console.log(
+    "\n[LSP DATABASE V3.0H.6B] START"
+  );
+
+  console.log("[MODE]", mode);
+
+  let key;
+
+  try {
+    ensure(
+      ["--create", "--verify"].includes(mode),
+      "INVALID_COMMAND"
+    );
+
+    key = getKey();
+
+    pass("BACKUP_KEY_VALIDATION");
+
+    const result =
+      mode === "--create"
+        ? await createBackup(key)
+        : verifyBackup(
+            process.argv[3],
+            key
+          );
+
+    console.log(
+      "\n[POSTGRESQL BACKUP REPORT]"
+    );
+
+    console.log(
+      JSON.stringify({
+        version: VERSION,
+        mode,
+        filename: result.filename,
+
+        postgresVersion:
+          result.metadata.postgresVersion,
+
+        databaseBytes:
+          result.metadata.databaseBytes,
+
+        dumpBytes:
+          result.metadata.dumpBytes,
+
+        encryptedBytes:
+          result.encryptedBytes,
+
+        encryptedSha256:
+          result.encryptedSha256,
+
+        dumpSha256:
+          result.metadata.dumpSha256,
+
+        tablesVerified:
+          result.metadata.tablesVerified,
+
+        tableDigests:
+          result.metadata.tableDigests,
+
+        databaseFingerprint:
+          result.metadata.databaseFingerprint,
+
+        backupCreated:
+          mode === "--create",
+
+        archiveVerified: true,
+        encryptionVerified: true,
+
+        plaintextBackupOnDisk: false,
+        r2UploadVerified: false,
+        restoreVerified: false,
+
+        productionCutover: false,
+
+        status: "PASS_LOCAL_BACKUP"
+
+      }, null, 2)
+    );
+
+    console.log(
+      "[LSP DATABASE V3.0H.6B] ALL CHECKS PASS"
+    );
+
+    console.log(
+      "[LSP DATABASE V3.0H.6B] PRODUCTION DATA NOT MODIFIED"
+    );
+
+  } catch (error) {
+    process.exitCode = 1;
+
+    const code = String(
+      error.code ||
+      error.message ||
+      "BACKUP_ERROR"
+    );
+
+    console.error(
+      "[LSP DATABASE V3.0H.6B] FAILED",
+
+      /^[A-Z0-9_]{1,64}$/.test(code)
+        ? code
+        : "BACKUP_FAILED"
+    );
+
+  } finally {
+    key?.fill(0);
+
+    try {
+      await db.close();
+
+      console.log(
+        "[LSP DATABASE] POOL CLOSED"
+      );
+
+    } catch {
+      process.exitCode = 1;
+
+      console.error(
+        "[DATABASE] POOL_CLOSE_FAILED"
+      );
+    }
+  }
+}
+
+main();
