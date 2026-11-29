@@ -30,10 +30,15 @@ const backup = require("./lsp-pg-backup");
 const MIGRATION_LOCK_ID = 303001;
 const BACKUP_LOCK_ID = 303007;
 
+/* ==========================================
+   BASELINE REVISION
+   AUTH DELTA SYNCHRONIZATION V3.0I.4C.3C
+========================================== */
+
 const BASELINE_15_FINGERPRINT =
-  "7f598d9e47577887ed60fecf361e66573eb015d8f8228115daf14bebe4334c9e";
+  "9d045a80d353d840344ed9ccf015f4af47c9e2305ec2c30dfd4f9a25c3472768";
 
-
+  
 const USERS_FILE =
   "/opt/render/project/data/users.json";
 

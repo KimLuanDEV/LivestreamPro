@@ -32,10 +32,13 @@ const MAX_TOKENS = 10000;
 
 const MAX_SAFE = Number.MAX_SAFE_INTEGER;
 
+/* ==========================================
+   BASELINE REVISION
+   AUTH DELTA SYNCHRONIZATION V3.0I.4C.3C
+========================================== */
+
 const BASELINE =
-  "0646c39662049b9b18c464a8f04939f07d0b6dcdd77cc9edb17fe73d2e34a9b1";
-
-
+  "7dd4ae1dd915da3933c6a82eadf337bed7278c2c5edf2abb23bc5a1418317a10";
 /* ==========================================
    HELPERS
 ========================================== */
