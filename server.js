@@ -5140,27 +5140,110 @@ const lspAdminSessions = new Map();
 const lspAdminAttempts = new Map();
 
 /* ==========================================
-   ADMIN MEMORY CLEANUP V1.0
+   LSP MEMORY CLEANUP V1.1
 ========================================== */
 
-setInterval(() => {
+function lspSweepTransientMemory(now = Date.now()) {
 
-  const now = Date.now();
+  const removed = {
+    adminAttempts: 0,
+    adminSessions: 0,
+    paymentAttempts: 0,
+    transferAttempts: 0
+  };
 
-  for (
-    const [ip, attempt]
-    of lspAdminAttempts
-  ) {
+
+  /* ==========================================
+     ADMIN LOGIN ATTEMPTS
+  ========================================== */
+
+  for (const [ip, attempt] of lspAdminAttempts) {
 
     if (now >= attempt.resetAt) {
 
       lspAdminAttempts.delete(ip);
 
+      removed.adminAttempts++;
+
     }
 
   }
 
-}, 60000).unref();
+
+  /* ==========================================
+     EXPIRED ADMIN SESSIONS
+  ========================================== */
+
+  for (const [key, session] of lspAdminSessions) {
+
+    if (now >= session.expiresAt) {
+
+      lspAdminSessions.delete(key);
+
+      removed.adminSessions++;
+
+    }
+
+  }
+
+
+  /* ==========================================
+     PAYMENT ATTEMPTS
+  ========================================== */
+
+  for (const [uid, attempts] of pgCreateAttempts) {
+
+    const recent = attempts.filter(
+      t => now - t < 60000
+    );
+
+    if (recent.length === 0) {
+
+      pgCreateAttempts.delete(uid);
+
+      removed.paymentAttempts++;
+
+    } else if (
+      recent.length !== attempts.length
+    ) {
+
+      pgCreateAttempts.set(uid, recent);
+
+    }
+
+  }
+
+
+  /* ==========================================
+     TRANSFER SECURITY ATTEMPTS
+  ========================================== */
+
+  for (
+    const [uid, record]
+    of transferSecurityAttempts
+  ) {
+
+    const windowExpired =
+      now - record.startedAt >
+      TRANSFER_SECURITY_LOCK_MS;
+
+    const lockExpired =
+      !record.lockUntil ||
+      record.lockUntil <= now;
+
+    if (windowExpired && lockExpired) {
+
+      transferSecurityAttempts.delete(uid);
+
+      removed.transferAttempts++;
+
+    }
+
+  }
+
+  return removed;
+
+}
 
 
 
@@ -27529,6 +27612,68 @@ server.listen(PORT, () => {
 
 lspPerformance.start(
   () => io.sockets.sockets.size
+);
+
+
+
+/* ==========================================
+   START MEMORY CLEANUP V1.1
+========================================== */
+
+setInterval(() => {
+
+  const removed = lspSweepTransientMemory();
+
+  console.log("[LSP MEMORY V1.1]", JSON.stringify({
+
+    removed,
+
+    maps: {
+
+      adminAttempts:
+        lspAdminAttempts.size,
+
+      adminSessions:
+        lspAdminSessions.size,
+
+      paymentAttempts:
+        pgCreateAttempts.size,
+
+      transferAttempts:
+        transferSecurityAttempts.size,
+
+      activeUsers:
+        activeUsers.size,
+
+      rooms:
+        rooms.size,
+
+      roomReservations:
+        autoRoomReservations.size,
+
+      voiceRooms:
+        sfuVoiceRooms.size,
+
+      pkInviteEntries:
+        pkInvites.size,
+
+      pkMatchEntries:
+        pkMatches.size,
+
+      inboxUsers:
+        userInbox.size,
+
+      pushUsers:
+        pushSubs.size
+
+    }
+
+  }));
+
+}, 60000).unref();
+
+console.log(
+  "[LSP MEMORY V1.1] ENABLED"
 );
 
 
