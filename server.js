@@ -27920,12 +27920,18 @@ async function yt3Api(endpoint, params) {
     );
   }
 
-  return response.json();
+return await response.json();
 
   } finally { lspDeletionAsyncInFlight--; }
 }
 
 async function refreshYoutube3() {
+
+  if (lspLife.state === "draining") {
+  return yt3State;
+}
+
+
   lspDeletionAsyncInFlight++;
   try {
 
@@ -28076,6 +28082,11 @@ let yt2State = {
 };
 
 async function refreshYoutube2() {
+
+  if (lspLife.state === "draining") {
+  return yt2State;
+}
+
   lspDeletionAsyncInFlight++;
   try {
 
@@ -28268,6 +28279,12 @@ let yt1State = {
 };
 
 async function refreshYoutube1() {
+
+  if (lspLife.state === "draining") {
+  return yt1State;
+}
+
+
   lspDeletionAsyncInFlight++;
   try {
 
@@ -29340,22 +29357,30 @@ console.log(
   });
 
 
-  /* ==========================================
-     CRASH & LIFECYCLE MONITOR V1.7
-  ========================================== */
+/* ==========================================
+   CRASH & LIFECYCLE MONITOR V1.7.1
+========================================== */
 
-  setInterval(() => {
+setInterval(() => {
 
-    lspLifeLog("STATUS", {
+  lspLifeLog("STATUS", {
 
-      state:
-        lspLife.state,
+    state:
+      lspLife.state,
 
-      ...lspPendingWork()
+    ...lspPendingWork(),
 
-    });
+    youtubeChecks:
 
-  }, 60000).unref();
+      Number(Boolean(yt1Checking)) +
+
+      Number(Boolean(yt2Checking)) +
+
+      Number(Boolean(yt3Checking))
+
+  });
+
+}, 60000).unref();
 
 });
 
