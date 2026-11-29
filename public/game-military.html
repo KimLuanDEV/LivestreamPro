@@ -4248,6 +4248,71 @@ body.w8-theme-titanium .chip.active::after {
     0 0 20px #d7a663;
 }
 
+
+/* ==========================================
+   FRUIT - INDEPENDENT BET HITBOX
+   BASE SCREEN: 430 x 870
+========================================== */
+
+body.w8-theme-titanium .bet-hitbox .chip {
+    position: absolute;
+
+    width: 70px;
+    height: 74px;
+
+    bottom: 52px;
+
+    cursor: pointer;
+    touch-action: manipulation;
+
+    box-sizing: border-box;
+}
+
+/* BET 10 */
+
+body.w8-theme-titanium .bet-hitbox .c1 {
+    left: 35px;
+}
+
+/* BET 50 */
+
+body.w8-theme-titanium .bet-hitbox .c2 {
+    left: 108px;
+}
+
+/* BET 100 */
+
+body.w8-theme-titanium .bet-hitbox .c3 {
+    left: 180px;
+}
+
+/* BET 1000 */
+
+body.w8-theme-titanium .bet-hitbox .c4 {
+    left: 253px;
+}
+
+/* BET 10000 */
+
+body.w8-theme-titanium .bet-hitbox .c5 {
+    left: 326px;
+}
+
+
+/* ==========================================
+   FRUIT - HITBOX DEBUG MODE
+========================================== */
+
+body.w8-theme-titanium.w8-debug-hitbox
+.bet-hitbox .chip {
+    outline: 2px dashed #00ff00 !important;
+    outline-offset: -2px;
+
+    background: rgba(0, 255, 0, .18);
+}
+
+
+
 /* 8. RESULT FRAME */
 
 body.w8-theme-titanium .result-box {
