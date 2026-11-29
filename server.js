@@ -17561,6 +17561,42 @@ viewers.push({
 
 
 
+/* ==========================================
+   VIEWER LIST OPTIMIZATION V1.3
+========================================== */
+
+function emitFullViewerList(room) {
+
+  const viewers = Array.from(
+    safeMap(room.viewerProfiles).values()
+  ).filter(v => !v.mini);
+
+  const ids = [
+
+    ...new Set(
+
+      viewers
+        .map(v => v.socketId)
+        .filter(id =>
+          typeof id === "string" &&
+          id.length > 0
+        )
+
+    )
+
+  ];
+
+  // Không có người nhận thì không gửi
+  if (ids.length === 0) return;
+
+  io.to(ids).emit("viewer-list", {
+
+    viewers
+
+  });
+
+}
+
 function emitViewerCount(roomId) {
 
   roomId = normRoomId(roomId);
@@ -17891,11 +17927,65 @@ mediaMode: room.mediaMode || "sfu"
 
 
 /* ==========================================
-   LIVESTREAM PRO
-   SMART LOBBY UPDATE V1.2
+   SMART LOBBY SCHEDULER V1.3
 ========================================== */
 
+let lspLobbyRefreshTimer = null;
+
+let lspLobbyRefreshRequests = 0;
+
+let lspLobbyRefreshMerged = 0;
+
+
+function scheduleLobbyUpdate() {
+
+  lspLobbyRefreshRequests++;
+
+  // Đã có lịch cập nhật thì gom chung
+  if (lspLobbyRefreshTimer !== null) {
+
+    lspLobbyRefreshMerged++;
+
+    return;
+
+  }
+
+  lspLobbyRefreshTimer = setTimeout(() => {
+
+    lspLobbyRefreshTimer = null;
+
+    try {
+
+      emitLobbyUpdate();
+
+    } catch (error) {
+
+      console.error(
+        "[LSP LOBBY REFRESH]",
+        error.message
+      );
+
+    }
+
+  }, 100);
+
+  lspLobbyRefreshTimer.unref();
+
+}
+
+
 function emitLobbyUpdate() {
+
+  // Cập nhật ngay được ưu tiên hơn lịch chờ
+  if (lspLobbyRefreshTimer !== null) {
+
+    clearTimeout(lspLobbyRefreshTimer);
+
+    lspLobbyRefreshTimer = null;
+
+    lspLobbyRefreshMerged++;
+
+  }
 
   let db;
 
@@ -20805,15 +20895,9 @@ if (uid && name) {
   }
 
 
-      const list = Array.from(safeMap(room.viewerProfiles).values());
+emitFullViewerList(room);
 
-      for (const v of list) {
-        if (!v.mini) {
-          io.to(v.socketId).emit("viewer-list", {
-            viewers: list.filter(x => !x.mini)
-          });
-        }
-      }
+      
     }
   }
 
@@ -21000,18 +21084,11 @@ const uid = socket.data.authenticated
 
   emitViewerCount(roomId);
 
-  // ✅ CHỈ emit 1 lần cho cả phòng (đỡ spam)
- const list = Array.from(safeMap(room.viewerProfiles).values());
+emitFullViewerList(room);
+
+scheduleLobbyUpdate();
 
 
-for (const v of list) {
-  if (v.mini) continue;   // ⛔ viewer thu nhỏ không nhận
-  io.to(v.socketId).emit("viewer-list", {
-    viewers: list.filter(x => !x.mini)
-  });
-}
-
-  emitLobbyUpdate();
 });
 
 
@@ -22312,18 +22389,9 @@ socket.on("host-stream-ready", (data = {}, ack) => {
 
     emitViewerCount(roomId);
 
-const list = Array.from(safeMap(room.viewerProfiles).values());
+emitFullViewerList(room);
 
-
-for (const v of list) {
-  if (v.mini) continue;   // ⛔ viewer thu nhỏ không nhận
-  io.to(v.socketId).emit("viewer-list", {
-    viewers: list.filter(x => !x.mini)
-  });
-}
-
-
-    emitLobbyUpdate();
+scheduleLobbyUpdate();
    
 
   }
@@ -27697,6 +27765,108 @@ setInterval(
 ).unref();
 
 
+/* ==========================================
+   LIVESTREAM PRO
+   SOCKET TRAFFIC MONITOR V1.3
+========================================== */
+
+function lspSocketTrafficStats() {
+
+  const result = {
+
+    connected: 0,
+
+    websocket: 0,
+
+    polling: 0,
+
+    other: 0,
+
+    notWritable: 0,
+
+    queueKnown: 0,
+
+    queuedPackets: 0,
+
+    maxQueuedPackets: 0,
+
+    congestedSockets: 0
+
+  };
+
+  for (
+    const client
+    of io.sockets.sockets.values()
+  ) {
+
+    if (!client.connected) continue;
+
+    result.connected++;
+
+    const transport =
+      client.conn?.transport;
+
+
+    /* TRANSPORT TYPE */
+
+    if (transport?.name === "websocket") {
+
+      result.websocket++;
+
+    } else if (
+      transport?.name === "polling"
+    ) {
+
+      result.polling++;
+
+    } else {
+
+      result.other++;
+
+    }
+
+
+    /* WRITABLE STATUS */
+
+    if (transport?.writable === false) {
+
+      result.notWritable++;
+
+    }
+
+
+    /* ENGINE.IO WRITE BUFFER */
+
+    const queue =
+      client.conn?.writeBuffer;
+
+    if (!Array.isArray(queue)) continue;
+
+    result.queueKnown++;
+
+    result.queuedPackets += queue.length;
+
+    result.maxQueuedPackets = Math.max(
+
+      result.maxQueuedPackets,
+
+      queue.length
+
+    );
+
+    if (queue.length >= 50) {
+
+      result.congestedSockets++;
+
+    }
+
+  }
+
+  return result;
+
+}
+
+
 const PORT = process.env.PORT || 3000;
 
 server.listen(PORT, () => {
@@ -27783,6 +27953,49 @@ console.log(
 console.log(
   "[LSP DATABASE I/O V1.2] OPTIMIZED"
 );
+
+
+/* ==========================================
+   START SOCKET TRAFFIC MONITOR V1.3
+========================================== */
+
+setInterval(() => {
+
+  const lobby = {
+
+    requests:
+      lspLobbyRefreshRequests,
+
+    merged:
+      lspLobbyRefreshMerged
+
+  };
+
+  lspLobbyRefreshRequests = 0;
+
+  lspLobbyRefreshMerged = 0;
+
+  console.log(
+
+    "[LSP SOCKET V1.3]",
+
+    JSON.stringify({
+
+      ...lspSocketTrafficStats(),
+
+      lobby
+
+    })
+
+  );
+
+}, 60000).unref();
+
+
+console.log(
+  "[LSP SOCKET V1.3] ENABLED"
+);
+
 
   securityDatabase.start();
 
