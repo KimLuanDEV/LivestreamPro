@@ -30,7 +30,7 @@ const TOTAL = Number(
   process.env.TEST_CONNECTIONS || 50
 );
 
-if (![50, 100, 200, 500].includes(TOTAL)) {
+if (![50, 80, 100, 200, 500].includes(TOTAL)) {
 
   throw new Error(
     "Invalid connection count"
@@ -39,6 +39,10 @@ if (![50, 100, 200, 500].includes(TOTAL)) {
 }
 
 const HOLD_MS = 60000;
+
+/* FIREWALL COMPATIBLE CONNECTION RAMP */
+
+const RAMP_DELAY_MS = 6500;
 
 const sockets = new Set();
 
@@ -267,7 +271,7 @@ async function main() {
 
       }
 
-      await sleep(1000);
+      await sleep(RAMP_DELAY_MS);
 
     }
 
