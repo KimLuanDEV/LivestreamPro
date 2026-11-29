@@ -1,4 +1,179 @@
 /* ==========================================
+   LIVESTREAM PRO
+   CRASH PROTECTION ENGINE V1.7
+========================================== */
+
+const fs = require("fs");
+
+const USERS_FILE =
+  "/opt/render/project/data/users.json";
+
+
+const lspLife = {
+
+  state: "starting",
+
+  httpActive: 0
+
+};
+
+
+/* ==========================================
+   SAFE LIFECYCLE LOGGER
+========================================== */
+
+function lspLifeLog(event, detail = {}) {
+
+  try {
+
+    fs.writeSync(
+
+      2,
+
+      "[LSP CRASH V1.7] " +
+
+      JSON.stringify({
+
+        event,
+
+        at: new Date().toISOString(),
+
+        ...detail
+
+      }) + "\n"
+
+    );
+
+  } catch {}
+
+}
+
+
+/* ==========================================
+   FATAL EXCEPTION MONITOR
+========================================== */
+
+process.on(
+  "uncaughtExceptionMonitor",
+  (_error, origin) => {
+
+    lspLifeLog(
+
+      "FATAL_EXCEPTION",
+
+      { origin }
+
+    );
+
+  }
+);
+
+
+/* ==========================================
+   DATABASE STRUCTURE VALIDATION
+========================================== */
+
+function lspAssertUsersObject(db) {
+
+  if (
+
+    !db ||
+
+    typeof db !== "object" ||
+
+    Array.isArray(db)
+
+  ) {
+
+    throw new Error(
+      "INVALID_USERS_DATABASE"
+    );
+
+  }
+
+}
+
+
+/* ==========================================
+   VERIFIED DATABASE READ
+========================================== */
+
+function lspReadUsersFile() {
+
+  const db = JSON.parse(
+
+    fs.readFileSync(
+      USERS_FILE,
+      "utf8"
+    )
+
+  );
+
+  lspAssertUsersObject(db);
+
+  return db;
+
+}
+
+
+/* ==========================================
+   FATAL STORAGE PROTECTION
+========================================== */
+
+function lspFatalStorage(stage, error) {
+
+  lspLifeLog("STORAGE_FATAL", {
+
+    stage,
+
+    code:
+      /^[A-Z0-9_]{1,40}$/.test(
+        error?.code || ""
+      )
+
+        ? error.code
+
+        : "INVALID_OR_UNAVAILABLE"
+
+  });
+
+  process.exit(1);
+
+}
+
+
+/* ==========================================
+   DATABASE STARTUP PREFLIGHT
+========================================== */
+
+try {
+
+  const db = lspReadUsersFile();
+
+  lspLifeLog(
+
+    "DATABASE_PREFLIGHT_OK",
+
+    {
+
+      accounts:
+        Object.keys(db).length
+
+    }
+
+  );
+
+} catch (error) {
+
+  lspFatalStorage(
+    "startup",
+    error
+  );
+
+}
+
+
+/* ==========================================
    ACCOUNT DELETION ENGINE V3.0 - ONLINE
    Single Node.js writer only.
 ========================================== */
@@ -75,7 +250,7 @@ const {
 
 
 
-const fs = require("fs");
+
 
 
 /* ==========================================
@@ -1232,6 +1407,29 @@ console.log("[LSP DOMAIN] Allowed:", [...LSP_ALLOWED_ORIGINS]);
 const app = express();
 const server = http.createServer(app);
 
+
+/* ==========================================
+   RENDER HEALTH CHECK V1.7
+========================================== */
+
+app.get("/healthz", (req, res) => {
+
+  res.set(
+    "Cache-Control",
+    "no-store"
+  );
+
+  const ready =
+    lspLife.state === "ready";
+
+  return res
+
+    .status(ready ? 200 : 503)
+
+    .send(ready ? "OK" : "NOT_READY");
+
+});
+
 /* ==========================================
    HTTP PERFORMANCE MONITOR
 ========================================== */
@@ -1452,6 +1650,73 @@ console.log(
 
 console.log("[FIREWALL] HTTP protection enabled");
 
+
+/* ==========================================
+   HTTP DRAIN PROTECTION V1.7
+========================================== */
+
+app.use((req, res, next) => {
+
+  if (lspLife.state !== "ready") {
+
+    res.set(
+      "Cache-Control",
+      "no-store"
+    );
+
+    res.set(
+      "Retry-After",
+      "10"
+    );
+
+    return res.status(503).json({
+
+      ok: false,
+
+      ready: false,
+
+      maintenance: false,
+
+      error: "SERVER_UNAVAILABLE"
+
+    });
+
+  }
+
+
+  /* TRACK ACTIVE REQUESTS */
+
+  lspLife.httpActive++;
+
+  let released = false;
+
+
+  function release() {
+
+    if (released) return;
+
+    released = true;
+
+    lspLife.httpActive--;
+
+  }
+
+
+  res.once(
+    "finish",
+    release
+  );
+
+  res.once(
+    "close",
+    release
+  );
+
+  next();
+
+});
+
+
 /* ==========================================
    SOCKET.IO - DOMAIN CONFIGURATION
 ========================================== */
@@ -1474,6 +1739,25 @@ const io = new Server(server, {
 pingTimeout: 45000,
 
 allowRequest: (req, callback) => {
+
+  /* LSP CONNECTION ADMISSION V1.7 */
+
+if (
+
+  lspLife.state !== "ready" ||
+
+  LSP_MAINTENANCE
+
+) {
+
+  return callback(
+    "SERVER_UNAVAILABLE",
+    false
+  );
+
+}
+
+
 
   // Cloudflare Edge Authentication
   if (
@@ -1606,6 +1890,51 @@ const lspConnectionCounters = {
 io.on("connection", socket => {
 
   lspConnectionCounters.opened++;
+
+
+  /* ==========================================
+   SOCKET DRAIN PROTECTION V1.7
+========================================== */
+
+socket.use((packet, next) => {
+
+  if (
+
+    lspLife.state === "ready" &&
+
+    !LSP_MAINTENANCE
+
+  ) {
+
+    return next();
+
+  }
+
+
+  const ack =
+    packet[packet.length - 1];
+
+
+  if (typeof ack === "function") {
+
+    ack({
+
+      ok: false,
+
+      error: "SERVER_UNAVAILABLE"
+
+    });
+
+  }
+
+
+  return next(
+
+    new Error("SERVER_UNAVAILABLE")
+
+  );
+
+});
 
   if (socket.data.authenticated === true) {
 
@@ -5074,17 +5403,8 @@ app.get("/api/lsp-status", (req, res) => {
   });
 });
 
-// Render HTTP health check
-// Only reports success when maintenance is disabled
-app.get("/healthz", (req, res) => {
-  res.set("Cache-Control", "no-store");
 
-  if (LSP_MAINTENANCE) {
-    return res.status(503).send("MAINTENANCE");
-  }
 
-  return res.status(200).send("OK");
-});
 
 // Block HTTP requests during manual maintenance
 app.use((req, res, next) => {
@@ -5397,8 +5717,24 @@ function getVerifiedTransferUid(socket) {
 ========================================== */
 
 io.use((socket, next) => {
-  try {
 
+  if (
+
+    lspLife.state !== "ready" ||
+
+    LSP_MAINTENANCE
+
+  ) {
+
+    return next(
+
+      new Error("SERVER_UNAVAILABLE")
+
+    );
+
+  }
+
+  try {
     // Reset identity before authentication
     socket.data.uid = null;
     socket.data.role = "guest";
@@ -12007,12 +12343,6 @@ function pushNotify(uid, payload){
 
 
 
-const USERS_FILE = path.join("/opt/render/project/data", "users.json");
-
-
-
-
-
 /* ==========================================
    LIVESTREAM PRO
    DAILY SOCIAL POST REWARD
@@ -12097,22 +12427,38 @@ function rewardDailySocialPost(user, postId) {
 
 
 
+/* ==========================================
+   PROTECTED DATABASE READ V1.7
+========================================== */
+
 function loadUsers() {
 
-  return lspPerformance.measure(
-    "read",
-    loadUsersRaw
-  );
+  try {
+
+    return lspPerformance.measure(
+
+      "read",
+
+      loadUsersRaw
+
+    );
+
+  } catch (error) {
+
+    lspFatalStorage(
+      "read",
+      error
+    );
+
+  }
 
 }
 
+
 function loadUsersRaw() {
 
-  if (!fs.existsSync(USERS_FILE)) return {};
+  const db = lspReadUsersFile();
 
-  const db = JSON.parse(
-    fs.readFileSync(USERS_FILE, "utf8")
-  );
 
   // Đồng bộ avatar mặc định của tài khoản cũ
   for (const user of Object.values(db)) {
@@ -12139,18 +12485,51 @@ function loadUsersRaw() {
 
 
 
+
+/* ==========================================
+   PROTECTED DATABASE WRITE V1.7
+========================================== */
+
 function saveUsers(db) {
 
-  return lspPerformance.measure(
-    "write",
-    () => saveUsersRaw(db)
-  );
+  lspAssertUsersObject(db);
+
+  // Preserve Account Deletion Protection
+  lspDeletionGuardUserSave(db);
+
+  try {
+
+    return lspPerformance.measure(
+
+      "write",
+
+      () => saveUsersRaw(db)
+
+    );
+
+  } catch (error) {
+
+    lspFatalStorage(
+      "write",
+      error
+    );
+
+  }
 
 }
 
+
 function saveUsersRaw(db) {
-  
-  lspDeletionGuardUserSave(db);
+
+  // Never silently recreate a missing database.
+
+  if (!fs.statSync(USERS_FILE).isFile()) {
+
+    throw new Error(
+      "INVALID_USERS_FILE"
+    );
+
+  }
 
   const tempFile =
     USERS_FILE + "." + crypto.randomUUID() + ".tmp";
@@ -16374,6 +16753,13 @@ function lspDeletionApplyCache(name, value) {
   }
 }
 function lspRunDeletionQueue() {
+  if (lspLife.state === "draining") {
+
+  return;
+
+}
+
+
   if (lspDeletionRunning || lspDeletionAsyncInFlight !== 0 || !lspDeletionQueue.size) return;
   const uid = lspDeletionQueue.values().next().value;
   lspDeletionRunning = true;
@@ -16572,6 +16958,13 @@ function lspR2MediaReferenced(key) {
 ========================================== */
 
 async function lspRunR2Cleanup() {
+
+
+  if (lspLife.state === "draining") {
+
+  return;
+
+}
 
 
   /* PREVENT OVERLAPPING WORKERS */
@@ -28446,9 +28839,246 @@ function lspSocketTrafficStats() {
 }
 
 
+/* ==========================================
+   LIVESTREAM PRO
+   GRACEFUL SHUTDOWN ENGINE V1.7
+========================================== */
+
+function lspPendingWork() {
+
+  return {
+
+    http:
+      lspLife.httpActive,
+
+    asyncJobs:
+      lspDeletionAsyncInFlight,
+
+    uploads:
+      lspUploadJobs.size,
+
+    deletion:
+      lspDeletionRunning,
+
+    r2Cleanup:
+      lspR2CleanupBusy
+
+  };
+
+}
+
+
+/* ==========================================
+   CHECK ACTIVE WORK
+========================================== */
+
+function lspDrainIdle() {
+
+  const work = lspPendingWork();
+
+  return Object.values(work)
+
+    .every(value => !value);
+
+}
+
+
+/* ==========================================
+   CONTROLLED SHUTDOWN
+========================================== */
+
+function lspShutdown(signal) {
+
+  // Prevent duplicate shutdown handlers.
+
+  if (lspLife.state === "draining") {
+
+    return;
+
+  }
+
+
+  lspLife.state = "draining";
+
+
+  lspLifeLog("DRAIN_START", {
+
+    signal,
+
+    ...lspPendingWork()
+
+  });
+
+
+  let closing = false;
+
+  let transportClosed = false;
+
+  let finished = false;
+
+
+  /* MAXIMUM SHUTDOWN DEADLINE */
+
+  const deadline = setTimeout(
+
+    () => finish(
+      1,
+      "DRAIN_TIMEOUT"
+    ),
+
+    25000
+
+  );
+
+
+  /* CHECK ACTIVE REQUESTS */
+
+  const poll = setInterval(
+    check,
+    250
+  );
+
+
+  /* ==========================================
+     FINISH PROCESS
+  ========================================== */
+
+  function finish(code, event) {
+
+    if (finished) return;
+
+    finished = true;
+
+    clearTimeout(deadline);
+
+    clearInterval(poll);
+
+    lspLifeLog(
+
+      event,
+
+      lspPendingWork()
+
+    );
+
+    process.exit(code);
+
+  }
+
+
+  /* ==========================================
+     WAIT FOR ACTIVE TASKS
+  ========================================== */
+
+  function check() {
+
+    if (!lspDrainIdle()) return;
+
+
+    /* CLOSE SOCKET.IO AND HTTP SERVER */
+
+    if (!closing) {
+
+      closing = true;
+
+      try {
+
+        Promise.resolve(
+
+          io.close(error => {
+
+            if (
+
+              error &&
+
+              error.code !==
+                "ERR_SERVER_NOT_RUNNING"
+
+            ) {
+
+              return finish(
+                1,
+                "CLOSE_FAILED"
+              );
+
+            }
+
+            transportClosed = true;
+
+          })
+
+        ).catch(() => {
+
+          finish(
+            1,
+            "CLOSE_FAILED"
+          );
+
+        });
+
+      } catch {
+
+        finish(
+          1,
+          "CLOSE_FAILED"
+        );
+
+      }
+
+      return;
+
+    }
+
+
+    /* VERIFY BEFORE EXIT */
+
+    if (transportClosed) {
+
+      finish(
+        0,
+        "DRAIN_COMPLETE"
+      );
+
+    }
+
+  }
+
+
+  check();
+
+}
+
+
+/* ==========================================
+   RENDER RESTART SIGNALS
+========================================== */
+
+process.on("SIGTERM", () => {
+
+  lspShutdown("SIGTERM");
+
+});
+
+
+process.on("SIGINT", () => {
+
+  lspShutdown("SIGINT");
+
+});
+
+
+
 const PORT = process.env.PORT || 3000;
 
 server.listen(PORT, () => {
+
+  if (lspLife.state === "draining") {
+
+  return;
+
+}
+
+
 
   console.log(
     `Server running on http://localhost:${PORT}`
@@ -28693,6 +29323,39 @@ console.log(
     );
 
   });
+
+
+  /* ==========================================
+     LSP LIFECYCLE READY V1.7
+  ========================================== */
+
+  lspLife.state = "ready";
+
+
+  lspLifeLog("READY", {
+
+    maintenance:
+      LSP_MAINTENANCE
+
+  });
+
+
+  /* ==========================================
+     CRASH & LIFECYCLE MONITOR V1.7
+  ========================================== */
+
+  setInterval(() => {
+
+    lspLifeLog("STATUS", {
+
+      state:
+        lspLife.state,
+
+      ...lspPendingWork()
+
+    });
+
+  }, 60000).unref();
 
 });
 
