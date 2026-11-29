@@ -21,11 +21,13 @@ const { promisify } = require("node:util");
 const db = require("./lsp-database");
 const execFileAsync = promisify(execFile);
 
-const VERSION = "V3.0I.3C.2";
+const VERSION = "V3.0I.4B.2";
 
 const LEGACY_VERSION = "V3.0H.6B";
 
-const CURRENT_MANIFEST = 2;
+const V2_VERSION = "V3.0I.3C.2";
+
+const CURRENT_MANIFEST = 3;
 
 const DATA_DIR = "/opt/render/project/data";
 const BACKUP_DIR = path.join(DATA_DIR, "postgresql-backups");
@@ -99,22 +101,50 @@ const TABLES_V2 = [
 ];
 
 
+/* ==========================================
+   AUTHENTICATION BACKUP MANIFEST V3
+========================================== */
+
+const TABLES_V3 = [
+
+  ...TABLES_V2,
+
+  [
+    "lsp_accounts.credentials",
+    'uid COLLATE "C"'
+  ]
+
+];
+
+
+/* ==========================================
+   VERSIONED MANIFEST REGISTRY
+========================================== */
+
 function manifestTables(version) {
 
-  if (version === 1) return TABLES;
+  switch (version) {
 
-  if (version === 2) return TABLES_V2;
+    case 1:
+      return TABLES;
 
-  throw new Error(
-    "UNKNOWN_BACKUP_MANIFEST"
-  );
+    case 2:
+      return TABLES_V2;
+
+    case 3:
+      return TABLES_V3;
+
+    default:
+      throw new Error(
+        "UNKNOWN_BACKUP_MANIFEST"
+      );
+
+  }
 
 }
 
 
 function readManifestVersion(metadata) {
-
-  /* Original authenticated H.6B metadata */
 
   if (
 
@@ -129,11 +159,9 @@ function readManifestVersion(metadata) {
   }
 
 
-  /* Extended 15-table metadata */
-
   if (
 
-    metadata?.version === VERSION &&
+    metadata?.version === V2_VERSION &&
 
     metadata.manifestVersion === 2
 
@@ -143,9 +171,109 @@ function readManifestVersion(metadata) {
 
   }
 
+
+  if (
+
+    metadata?.version === VERSION &&
+
+    metadata.manifestVersion === 3
+
+  ) {
+
+    return 3;
+
+  }
+
+
   throw new Error(
     "UNSUPPORTED_BACKUP_VERSION"
   );
+
+}
+
+
+/* ==========================================
+   SHARED MANIFEST VALIDATION
+========================================== */
+
+function validManifestPair(version, count) {
+
+  return (
+
+    (version === 1 && count === 14) ||
+
+    (version === 2 && count === 15) ||
+
+    (version === 3 && count === 16)
+
+  );
+
+}
+
+
+function minimumManifest() {
+
+  const value =
+    process.env.LSP_PG_REQUIRED_MANIFEST ?? "2";
+
+  ensure(
+
+    value === "2" ||
+    value === "3",
+
+    "INVALID_REQUIRED_MANIFEST"
+
+  );
+
+  return Number(value);
+
+}
+
+
+/* ==========================================
+   AUTOMATIC MANIFEST SELECTION
+
+   Never create new Manifest V1 backups.
+========================================== */
+
+async function selectBackupManifest(client) {
+
+  const result = await client.query(`
+
+    SELECT
+
+      to_regclass(
+        'lsp_accounts.credentials'
+      ) IS NOT NULL AS credentials_exists
+
+  `);
+
+
+  const exists =
+    result.rows[0]?.credentials_exists;
+
+  ensure(
+
+    typeof exists === "boolean",
+
+    "INVALID_MANIFEST_INVENTORY"
+
+  );
+
+
+  const selected =
+    exists ? 3 : 2;
+
+
+  ensure(
+
+    selected >= minimumManifest(),
+
+    "REQUIRED_BACKUP_MANIFEST_UNAVAILABLE"
+
+  );
+
+  return selected;
 
 }
 
@@ -207,7 +335,9 @@ async function assertProjectInventory(
 
   );
 
-  pass("PROJECT_TABLE_INVENTORY_15");
+pass(
+  `PROJECT_TABLE_INVENTORY_${tables.length}`
+);
 
 }
 
@@ -379,7 +509,7 @@ async function fingerprint(
   const required =
     manifestTables(manifestVersion);
 
-  if (manifestVersion === 2) {
+ if (manifestVersion >= 2) {
 
     await assertProjectInventory(
       client,
@@ -523,12 +653,33 @@ async function createDump() {
 
     pass("SYNCHRONIZED_SNAPSHOT");
 
-    const integrity = await fingerprint(
-  client,
-  CURRENT_MANIFEST
+/* ==========================================
+   AUTOMATIC BACKUP MANIFEST SELECTION
+========================================== */
+
+const manifestVersion =
+  await selectBackupManifest(client);
+
+console.log(
+  "[BACKUP] SELECTED_MANIFEST",
+  manifestVersion
 );
 
-pass("DATABASE_FINGERPRINT_15_TABLES");
+const integrity = await fingerprint(
+
+  client,
+
+  manifestVersion
+
+);
+
+pass(
+
+  `DATABASE_FINGERPRINT_${
+    integrity.tables.length
+  }_TABLES`
+
+);
 
     let result;
 
@@ -573,9 +724,15 @@ pass("DATABASE_FINGERPRINT_15_TABLES");
     return {
       dump,
 
-   metadata: {
-  version: VERSION,
-  manifestVersion: CURRENT_MANIFEST,
+metadata: {
+
+  version:
+    manifestVersion === 2
+      ? V2_VERSION
+      : VERSION,
+
+  manifestVersion,
+
   format: "postgresql-custom",
         createdAt: new Date().toISOString(),
         postgresVersion: row.server_version,
@@ -911,7 +1068,7 @@ function verifyToc(toc, manifestVersion) {
      Exact project table inventory required.
   */
 
-  if (manifestVersion === 2) {
+if (manifestVersion >= 2) {
 
     ensure(
 
@@ -1426,7 +1583,17 @@ module.exports = {
 
 fingerprint,
 
-CURRENT_MANIFEST
+CURRENT_MANIFEST,
+
+manifestTables,
+
+readManifestVersion,
+
+validManifestPair,
+
+minimumManifest,
+
+selectBackupManifest
 
 };
 

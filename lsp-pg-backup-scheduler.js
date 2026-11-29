@@ -231,9 +231,8 @@ function loadState() {
         isHash(receipt.sha256) &&
 isHash(receipt.databaseFingerprint) &&
 
-(
 
-  /* Original receipts without version */
+(
 
   (
 
@@ -243,27 +242,17 @@ isHash(receipt.databaseFingerprint) &&
 
   ) ||
 
-  /* Legacy manifest */
+  backup.validManifestPair(
 
-  (
+    receipt.manifestVersion,
 
-    receipt.manifestVersion === 1 &&
-
-    receipt.tablesVerified === 14
-
-  ) ||
-
-  /* Extended manifest */
-
-  (
-
-    receipt.manifestVersion === 2 &&
-
-    receipt.tablesVerified === 15
+    receipt.tablesVerified
 
   )
 
 ) &&
+
+
 
 Number.isFinite(
 
@@ -706,9 +695,16 @@ isHash(report.encryptedSha256) &&
 
 isHash(report.databaseFingerprint) &&
 
-report.manifestVersion === 2 &&
+backup.validManifestPair(
 
-report.tablesVerified === 15,
+  report.manifestVersion,
+
+  report.tablesVerified
+
+) &&
+
+report.manifestVersion >=
+  backup.minimumManifest(),
 
 "LOCAL_BACKUP_REPORT_INVALID"
 
@@ -775,23 +771,11 @@ async function verifyOffsite(
 
 isHash(report.databaseFingerprint) &&
 
-(
+backup.validManifestPair(
 
-  (
+  report.manifestVersion,
 
-    report.manifestVersion === 1 &&
-
-    report.tablesVerified === 14
-
-  ) ||
-
-  (
-
-    report.manifestVersion === 2 &&
-
-    report.tablesVerified === 15
-
-  )
+  report.tablesVerified
 
 ),
 
@@ -1669,7 +1653,28 @@ function printStatus() {
 
     : null;
 
-  let health = "HEALTHY";
+const requiredManifestVersion =
+  backup.minimumManifest();
+
+const requiredTables =
+  backup.manifestTables(
+    requiredManifestVersion
+  ).length;
+
+const latestRequiredCoverageVerified =
+
+  backup.validManifestPair(
+
+    state.lastBackup?.manifestVersion,
+
+    state.lastBackup?.tablesVerified
+
+  ) &&
+
+  state.lastBackup.manifestVersion >=
+    requiredManifestVersion;
+
+let health = "HEALTHY";
 
 if (
 
@@ -1677,9 +1682,7 @@ if (
 
   pending.length > 0 ||
 
-  state.lastBackup?.manifestVersion !== 2 ||
-
-  state.lastBackup?.tablesVerified !== 15
+!latestRequiredCoverageVerified
 
 ) {
 
@@ -1740,15 +1743,29 @@ if (
 
       pendingBackups: pending.length,
 
-      requiredManifestVersion: 2,
+requiredManifestVersion,
 
-requiredTables: 15,
+requiredTables,
+
+latestRequiredCoverageVerified,
 
 latestExtendedCoverageVerified:
 
-  state.lastBackup?.manifestVersion === 2 &&
+  backup.validManifestPair(
 
-  state.lastBackup?.tablesVerified === 15,
+    state.lastBackup?.manifestVersion,
+
+    state.lastBackup?.tablesVerified
+
+  ) &&
+
+  state.lastBackup.manifestVersion >= 2,
+
+latestManifestVersion:
+  state.lastBackup?.manifestVersion ?? null,
+
+latestTablesVerified:
+  state.lastBackup?.tablesVerified ?? null,
 
 
 legacyOrUnversionedReceipts:
@@ -1770,11 +1787,34 @@ extendedReceipts:
 
     .filter(r =>
 
+      r.manifestVersion === 2 ||
+      r.manifestVersion === 3
+
+    ).length,
+
+
+manifestV2Receipts:
+
+  Object.values(state.receipts)
+
+    .filter(r =>
+
       r.manifestVersion === 2
 
     ).length,
 
-    
+
+manifestV3Receipts:
+
+  Object.values(state.receipts)
+
+    .filter(r =>
+
+      r.manifestVersion === 3
+
+    ).length,
+
+
       lastSuccessAgeMinutes:
 
         ageMs === null
