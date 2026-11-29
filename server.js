@@ -78,7 +78,12 @@ const {
 const fs = require("fs");
 
 
+/* ==========================================
+   LIVESTREAM PRO PERFORMANCE ENGINE V1.0
+========================================== */
 
+const lspPerformance =
+  require("./lsp-performance");
 
 
 
@@ -874,6 +879,16 @@ console.log("[LSP DOMAIN] Allowed:", [...LSP_ALLOWED_ORIGINS]);
 
 const app = express();
 const server = http.createServer(app);
+
+/* ==========================================
+   HTTP PERFORMANCE MONITOR
+========================================== */
+
+app.use(
+  "/api",
+  lspPerformance.http
+);
+
 
 /* ==========================================
    LIVESTREAM PRO - SECURITY FIREWALL
@@ -5120,8 +5135,32 @@ io.on("connection", socket => {
 
 const LSP_ADMIN_COOKIE = "lsp_admin_sid";
 const LSP_ADMIN_TTL = 8 * 60 * 60 * 1000;
+
 const lspAdminSessions = new Map();
 const lspAdminAttempts = new Map();
+
+/* ==========================================
+   ADMIN MEMORY CLEANUP V1.0
+========================================== */
+
+setInterval(() => {
+
+  const now = Date.now();
+
+  for (
+    const [ip, attempt]
+    of lspAdminAttempts
+  ) {
+
+    if (now >= attempt.resetAt) {
+
+      lspAdminAttempts.delete(ip);
+
+    }
+
+  }
+
+}, 60000).unref();
 
 
 
@@ -5332,8 +5371,11 @@ app.post("/api/admin/auth/login", (req, res) => {
 app.get("/api/admin/auth/status", (req, res) => {
   res.set("Cache-Control", "no-store");
 
-  const auth = getLspAdminSession(req);
-  const actorUid = getLspAdminActorUid();
+const auth = getLspAdminSession(req);
+
+const actorUid = auth
+  ? getLspAdminActorUid()
+  : null;
 
   const authenticated = Boolean(
     auth &&
@@ -5378,8 +5420,11 @@ app.use("/api/admin", (req, res, next) => {
     });
   }
 
-  const auth = getLspAdminSession(req);
-  const actorUid = getLspAdminActorUid();
+const auth = getLspAdminSession(req);
+
+const actorUid = auth
+  ? getLspAdminActorUid()
+  : null;
 
   if (
     !auth ||
@@ -5764,6 +5809,48 @@ app.get(
       });
 
     }
+
+  }
+
+);
+
+
+
+/* ==========================================
+   ADMIN - PERFORMANCE MONITORING V1.0
+========================================== */
+
+app.get(
+
+  "/api/admin/performance/stats",
+
+  (req, res) => {
+
+    res.set(
+      "Cache-Control",
+      "no-store"
+    );
+
+    if (!req.lspAdminActorUid) {
+
+      return res.status(403).json({
+        ok: false
+      });
+
+    }
+
+    const performance =
+      lspPerformance.getStats();
+
+    return res.json({
+
+      ok: true,
+
+      ready: performance !== null,
+
+      performance
+
+    });
 
   }
 
@@ -11325,6 +11412,15 @@ function rewardDailySocialPost(user, postId) {
 
 function loadUsers() {
 
+  return lspPerformance.measure(
+    "read",
+    loadUsersRaw
+  );
+
+}
+
+function loadUsersRaw() {
+
   if (!fs.existsSync(USERS_FILE)) return {};
 
   const db = JSON.parse(
@@ -11357,6 +11453,16 @@ function loadUsers() {
 
 
 function saveUsers(db) {
+
+  return lspPerformance.measure(
+    "write",
+    () => saveUsersRaw(db)
+  );
+
+}
+
+function saveUsersRaw(db) {
+  
   lspDeletionGuardUserSave(db);
 
   const tempFile =
@@ -27416,6 +27522,15 @@ server.listen(PORT, () => {
   /* ========================================
      DATABASE BACKUP SERVICE
   ======================================== */
+
+  /* ==========================================
+   START PERFORMANCE ENGINE V1.0
+========================================== */
+
+lspPerformance.start(
+  () => io.sockets.sockets.size
+);
+
 
   securityDatabase.start();
 
