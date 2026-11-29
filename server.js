@@ -501,6 +501,355 @@ function lspImageFilter(req, file, cb) {
 
 }
 
+
+/* ==========================================
+   LIVESTREAM PRO
+   MEDIA UPLOAD MEMORY GUARD V1.5
+========================================== */
+
+const LSP_UPLOAD_MAX_ACTIVE = 4;
+
+const LSP_UPLOAD_MAX_PER_UID = 2;
+
+const lspUploadJobs = new Map();
+
+const lspUploadCounters = {
+
+  accepted: 0,
+
+  rejectedBusy: 0,
+
+  rejectedMemory: 0,
+
+  succeeded: 0,
+
+  failed: 0,
+
+  aborted: 0,
+
+  peakActive: 0
+
+};
+
+
+/* ==========================================
+   DETECT SERVER RAM LIMIT
+========================================== */
+
+function lspUploadRamLimit() {
+
+  const configured =
+    Number(process.env.LSP_RAM_LIMIT_MB) *
+    1024 * 1024;
+
+  const constrained =
+    process.constrainedMemory?.();
+
+  const limits = [
+
+    configured,
+
+    constrained
+
+  ].filter(
+
+    n => Number.isFinite(n) && n > 0
+
+  );
+
+  return limits.length
+
+    ? Math.min(...limits)
+
+    : 0;
+
+}
+
+
+/* ==========================================
+   GUARDED UPLOAD PIPELINE
+========================================== */
+
+function lspGuardedUpload(parser, handler) {
+
+  return async (req, res, next) => {
+
+    const uid = String(
+
+      req.auth?.uid ||
+
+      req.spiritUid ||
+
+      ""
+
+    );
+
+    if (!uid) {
+
+      return res.status(401).json({
+
+        ok: false,
+
+        error: "NOT_LOGIN"
+
+      });
+
+    }
+
+    if (req.aborted || res.destroyed) return;
+
+
+    /* ==========================================
+       COUNT ACTIVE USER UPLOADS
+    ========================================== */
+
+    let perUid = 0;
+
+    for (const job of lspUploadJobs.values()) {
+
+      if (job.uid === uid) perUid++;
+
+    }
+
+
+    /* ==========================================
+       RAM PRESSURE PROTECTION
+    ========================================== */
+
+    const limit = lspUploadRamLimit();
+
+    const highMemory =
+
+      limit > 0 &&
+
+      process.memoryUsage.rss() >=
+        limit * 0.75;
+
+    if (highMemory) {
+
+      lspUploadCounters.rejectedMemory++;
+
+      res.set("Retry-After", "10");
+
+      return res.status(503).json({
+
+        ok: false,
+
+        error: "UPLOAD_MEMORY_PRESSURE",
+
+        message:
+          "Server busy. Please try again later."
+
+      });
+
+    }
+
+
+    /* ==========================================
+       CONCURRENT UPLOAD PROTECTION
+    ========================================== */
+
+    if (
+
+      lspUploadJobs.size >=
+        LSP_UPLOAD_MAX_ACTIVE ||
+
+      perUid >= LSP_UPLOAD_MAX_PER_UID
+
+    ) {
+
+      lspUploadCounters.rejectedBusy++;
+
+      res.set("Retry-After", "5");
+
+      return res.status(429).json({
+
+        ok: false,
+
+        error: "UPLOAD_BUSY",
+
+        message:
+          "Too many uploads. Please try again later."
+
+      });
+
+    }
+
+
+    /* ==========================================
+       RESERVE UPLOAD SLOT
+    ========================================== */
+
+    const token = Symbol();
+
+    lspUploadJobs.set(token, {
+
+      uid,
+
+      startedAt: Date.now()
+
+    });
+
+    lspUploadCounters.accepted++;
+
+    lspUploadCounters.peakActive = Math.max(
+
+      lspUploadCounters.peakActive,
+
+      lspUploadJobs.size
+
+    );
+
+    // Bảo vệ Account Deletion Engine
+    lspDeletionAsyncInFlight++;
+
+    let outcome = "failed";
+
+
+    try {
+
+      /* RECEIVE FILE */
+
+      await new Promise((resolve, reject) => {
+
+        parser(req, res, err =>
+
+          err ? reject(err) : resolve()
+
+        );
+
+      });
+
+
+      /* CLIENT DISCONNECTED */
+
+      if (req.aborted || res.destroyed) {
+
+        outcome = "aborted";
+
+        return;
+
+      }
+
+
+      /* WAIT FOR R2 UPLOAD */
+
+      await handler(req, res);
+
+
+      outcome =
+
+        req.aborted ||
+
+        (
+          res.destroyed &&
+          !res.writableFinished
+        )
+
+          ? "aborted"
+
+          : res.statusCode >= 200 &&
+            res.statusCode < 300
+
+            ? "succeeded"
+
+            : "failed";
+
+
+    } catch (err) {
+
+      if (
+
+        req.aborted ||
+
+        (
+          res.destroyed &&
+          !res.writableFinished
+        )
+
+      ) {
+
+        outcome = "aborted";
+
+      } else {
+
+        next(err);
+
+      }
+
+
+    } finally {
+
+      /* ==========================================
+         RELEASE UPLOAD RESOURCES
+      ========================================== */
+
+      delete req.file;
+
+      lspUploadJobs.delete(token);
+
+      lspDeletionAsyncInFlight--;
+
+      lspUploadCounters[outcome]++;
+
+    }
+
+  };
+
+}
+
+
+/* ==========================================
+   MEDIA UPLOAD STATISTICS V1.5
+========================================== */
+
+function lspUploadStats() {
+
+  let oldestMs = 0;
+
+  const now = Date.now();
+
+  for (const job of lspUploadJobs.values()) {
+
+    oldestMs = Math.max(
+
+      oldestMs,
+
+      now - job.startedAt
+
+    );
+
+  }
+
+  return {
+
+    ...lspUploadCounters,
+
+    active:
+      lspUploadJobs.size,
+
+    maxActive:
+      LSP_UPLOAD_MAX_ACTIVE,
+
+    maxPerUid:
+      LSP_UPLOAD_MAX_PER_UID,
+
+    oldestMs,
+
+    rssMB:
+
+      Math.round(
+
+        process.memoryUsage.rss() /
+        1048576 * 10
+
+      ) / 10
+
+  };
+
+}
+
+
 const chatUpload = multer({
 
   storage: multer.memoryStorage(),
@@ -7208,44 +7557,83 @@ if (!["done", "cancelled", "refunded"].includes(order.status)) {
 });
 
 
-// 📎 UPLOAD BẰNG CHỨNG KHIẾU NẠI (ảnh / video)
-app.post("/api/upload-dispute-media",
+/* ==========================================
+   DISPUTE MEDIA UPLOAD V1.5
+========================================== */
+
+app.post(
+
+  "/api/upload-dispute-media",
+
   spiritAuth,
-  postMediaUpload.single("file"),
-  async (req, res) => {
-  lspDeletionAsyncInFlight++;
-  try {
 
+  lspGuardedUpload(
 
-    if (!req.file)
-      return res.status(400).json({ error: "NO_FILE" });
+    postMediaUpload.single("file"),
 
-    const safeName = req.file.originalname
-      .normalize("NFD")
-      .replace(/[\u0300-\u036f]/g, "")
-      .replace(/[^a-zA-Z0-9._-]/g, "_");
+    async (req, res) => {
 
-    const key = `disputes/${Date.now()}_${safeName}`;
+      lspDeletionAsyncInFlight++;
 
-    const url = await uploadToR2(
-      req.file.buffer,
-      key,
-      req.file.mimetype
-    );
+      try {
 
-    res.json({
-      ok: true,
-      url,
-      type: req.file.mimetype.startsWith("video")
-        ? "video"
-        : "image"
-    });
-  
-  } finally { lspDeletionAsyncInFlight--; }
-}
+        if (!req.file) {
+
+          return res.status(400).json({
+
+            error: "NO_FILE"
+
+          });
+
+        }
+
+        const safeName = req.file.originalname
+
+          .normalize("NFD")
+
+          .replace(/[\u0300-\u036f]/g, "")
+
+          .replace(/[^a-zA-Z0-9._-]/g, "_");
+
+        const key =
+          `disputes/${Date.now()}_${safeName}`;
+
+        const url = await uploadToR2(
+
+          req.file.buffer,
+
+          key,
+
+          req.file.mimetype
+
+        );
+
+        return res.json({
+
+          ok: true,
+
+          url,
+
+          type:
+            req.file.mimetype.startsWith("video")
+
+              ? "video"
+
+              : "image"
+
+        });
+
+      } finally {
+
+        lspDeletionAsyncInFlight--;
+
+      }
+
+    }
+
+  )
+
 );
-
-
 
 
 
@@ -7542,37 +7930,70 @@ io.emit("order-updated", {
 
 
 
+/* ==========================================
+   PRODUCT IMAGE UPLOAD V1.5
+========================================== */
 
-app.post("/api/upload-product-image",
+app.post(
+
+  "/api/upload-product-image",
+
   spiritAuth,
-  postMediaUpload.single("image"),
-  async (req, res) => {
-  lspDeletionAsyncInFlight++;
-  try {
 
+  lspGuardedUpload(
 
-  if (!req.file)
-    return res.status(400).json({ error: "No file" });
+    postMediaUpload.single("image"),
 
-  const safeName = req.file.originalname
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .replace(/[^a-zA-Z0-9._-]/g, "_");
+    async (req, res) => {
 
-  const key = `products/${Date.now()}_${safeName}`;
+      lspDeletionAsyncInFlight++;
 
-  const url = await uploadToR2(
-    req.file.buffer,
-    key,
-    req.file.mimetype
-  );
+      try {
 
-  res.json({ url });
+        if (!req.file) {
 
-  } finally { lspDeletionAsyncInFlight--; }
-});
+          return res.status(400).json({
 
+            error: "No file"
 
+          });
+
+        }
+
+        const safeName = req.file.originalname
+
+          .normalize("NFD")
+
+          .replace(/[\u0300-\u036f]/g, "")
+
+          .replace(/[^a-zA-Z0-9._-]/g, "_");
+
+        const key =
+          `products/${Date.now()}_${safeName}`;
+
+        const url = await uploadToR2(
+
+          req.file.buffer,
+
+          key,
+
+          req.file.mimetype
+
+        );
+
+        return res.json({ url });
+
+      } finally {
+
+        lspDeletionAsyncInFlight--;
+
+      }
+
+    }
+
+  )
+
+);
 
 
 
@@ -8748,9 +9169,13 @@ app.post(
 
   spiritAuth,
 
+lspGuardedUpload(
+
   chatUpload.single("image"),
 
   lspOwnedMediaHandler("chat-image")
+
+)
 
 );
 
@@ -8765,9 +9190,13 @@ app.post(
 
   spiritAuth,
 
+lspGuardedUpload(
+
   chatUpload.single("video"),
 
   lspOwnedMediaHandler("chat-video")
+
+)
 
 );
 
@@ -8793,9 +9222,13 @@ app.post(
 
   spiritAuth,
 
+lspGuardedUpload(
+
   avatarCoverUpload.single("avatar"),
 
   lspOwnedMediaHandler("avatar")
+
+)
 
 );
 
@@ -8810,9 +9243,13 @@ app.post(
 
   spiritAuth,
 
+lspGuardedUpload(
+
   avatarCoverUpload.single("cover"),
 
   lspOwnedMediaHandler("cover")
+
+)
 
 );
 
@@ -8827,9 +9264,13 @@ app.post(
 
   spiritAuth,
 
+lspGuardedUpload(
+
   postMediaUpload.single("image"),
 
   lspOwnedMediaHandler("post-image")
+
+)
 
 );
 
@@ -8844,9 +9285,13 @@ app.post(
 
   spiritAuth,
 
+lspGuardedUpload(
+
   postMediaUpload.single("video"),
 
   lspOwnedMediaHandler("post-video")
+
+)
 
 );
 
@@ -28047,6 +28492,35 @@ console.log(
 console.log(
   "[LSP BACKGROUND V1.4] OPTIMIZED"
 );
+
+
+/* ==========================================
+   START MEDIA UPLOAD MONITOR V1.5
+========================================== */
+
+setInterval(() => {
+
+  console.log(
+
+    "[LSP UPLOAD V1.5]",
+
+    JSON.stringify(
+
+      lspUploadStats()
+
+    )
+
+  );
+
+}, 60000).unref();
+
+
+console.log(
+
+  "[LSP UPLOAD V1.5] ENABLED"
+
+);
+
 
 
 
