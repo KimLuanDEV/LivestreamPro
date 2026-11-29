@@ -523,9 +523,53 @@ async function runEngine(
 
     );
 
-    throw new Error(
-      "BACKUP_CHILD_FAILED"
-    );
+/* ==========================================
+   CHILD ERROR PROPAGATION V3.0H.7A
+========================================== */
+
+const childCode =
+  match?.[1] || errorCode(error);
+
+if (childCode === "R2_OBJECT_MISSING") {
+
+  const missing = new Error(
+    "R2_OBJECT_MISSING"
+  );
+
+  missing.code =
+    "R2_OBJECT_MISSING";
+
+  throw missing;
+
+}
+
+const diagnosticLine = output
+
+  .split(/\r?\n/)
+
+  .find(line =>
+
+    line.startsWith(
+      "[OFFSITE ERROR DETAILS]"
+    )
+
+  );
+
+if (diagnosticLine) {
+
+  console.error(
+    diagnosticLine.slice(0, 500)
+  );
+
+}
+
+const failure = new Error(
+  "BACKUP_CHILD_FAILED"
+);
+
+failure.code = "BACKUP_CHILD_FAILED";
+
+throw failure;
 
   }
 
@@ -723,6 +767,14 @@ function recordReceipt(state, report) {
    PENDING BACKUP RECOVERY
 ========================================== */
 
+/* ==========================================
+   SMART PENDING BACKUP RECOVERY V3.0H.7A
+
+   VERIFY FIRST
+   UPLOAD ONLY IF OBJECT IS MISSING
+   NEVER OVERWRITE EXISTING BACKUP
+========================================== */
+
 async function recoverPending(
   state,
   signal,
@@ -743,6 +795,7 @@ async function recoverPending(
 
   );
 
+
   console.log(
 
     "[RECOVERY] PENDING_BACKUPS",
@@ -751,7 +804,13 @@ async function recoverPending(
 
   );
 
+
   let recovered = 0;
+
+  let verifiedExisting = 0;
+
+  let uploadedMissing = 0;
+
 
   for (const file of pending.slice(
 
@@ -763,15 +822,114 @@ async function recoverPending(
 
     await assertLock();
 
-    const report = await verifyOffsite(
+    let report;
 
-      file.filename,
 
-      "--upload",
+    /* ======================================
+       STEP 1 - VERIFY EXISTING R2 OBJECT
+    ====================================== */
 
-      signal
+    console.log(
+
+      "[RECOVERY] VERIFY_FIRST",
+
+      file.filename
 
     );
+
+
+    try {
+
+      report = await verifyOffsite(
+
+        file.filename,
+
+        "--verify",
+
+        signal
+
+      );
+
+      verifiedExisting++;
+
+      console.log(
+
+        "[RECOVERY] EXISTING_REMOTE_VERIFIED",
+
+        file.filename
+
+      );
+
+
+    } catch (error) {
+
+
+      /* ====================================
+         STEP 2 - CONFIRMED MISSING OBJECT
+      ==================================== */
+
+      if (
+
+        errorCode(error) !==
+          "R2_OBJECT_MISSING"
+
+      ) {
+
+        console.error(
+
+          "[RECOVERY] VERIFICATION_FAILED",
+
+          errorCode(error)
+
+        );
+
+        throw error;
+
+      }
+
+
+      console.log(
+
+        "[RECOVERY] REMOTE_OBJECT_MISSING",
+
+        file.filename
+
+      );
+
+
+      await assertLock();
+
+
+      /* ====================================
+         STEP 3 - CONDITIONAL UPLOAD
+      ==================================== */
+
+      report = await verifyOffsite(
+
+        file.filename,
+
+        "--upload",
+
+        signal
+
+      );
+
+      uploadedMissing++;
+
+      console.log(
+
+        "[RECOVERY] MISSING_REMOTE_RECOVERED",
+
+        file.filename
+
+      );
+
+    }
+
+
+    /* ======================================
+       STEP 4 - SAVE VERIFIED RECEIPT
+    ====================================== */
 
     await assertLock();
 
@@ -789,6 +947,30 @@ async function recoverPending(
 
   }
 
+
+  console.log(
+
+    "[RECOVERY] SUMMARY",
+
+    JSON.stringify({
+
+      pending: pending.length,
+
+      recovered,
+
+      verifiedExisting,
+
+      uploadedMissing,
+
+      remaining:
+
+        pending.length - recovered
+
+    })
+
+  );
+
+
   ensure(
 
     pending.length <=
@@ -798,10 +980,10 @@ async function recoverPending(
 
   );
 
+
   return recovered;
 
 }
-
 
 /* ==========================================
    SAFE LOCAL RETENTION

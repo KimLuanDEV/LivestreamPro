@@ -368,7 +368,15 @@ async function downloadBackup(
     60000
   );
 
-  const result = await client.send(
+/* ==========================================
+   R2 OBJECT LOOKUP V3.0H.7A
+========================================== */
+
+let result;
+
+try {
+
+  result = await client.send(
 
     new GetObjectCommand({
 
@@ -385,6 +393,53 @@ async function downloadBackup(
     }
 
   );
+
+} catch (error) {
+
+  const status =
+    error?.$metadata?.httpStatusCode;
+
+  const name = String(
+    error?.name || ""
+  );
+
+  const code = String(
+    error?.Code || error?.code || ""
+  );
+
+  /*
+     Only treat a confirmed missing object
+     as permission to attempt an upload.
+
+     Never treat AccessDenied, timeout or
+     missing bucket as a missing object.
+  */
+
+  if (
+
+    status === 404 &&
+
+    (
+      name === "NoSuchKey" ||
+      code === "NoSuchKey"
+    )
+
+  ) {
+
+    const missing = new Error(
+      "R2_OBJECT_MISSING"
+    );
+
+    missing.code =
+      "R2_OBJECT_MISSING";
+
+    throw missing;
+
+  }
+
+  throw error;
+
+}
 
   const body = result.Body;
 
@@ -858,31 +913,76 @@ async function main() {
 }
 
 
+/* ==========================================
+   SAFE ERROR DIAGNOSTICS V3.0H.7A
+========================================== */
+
 main().catch(error => {
 
   process.exitCode = 1;
 
-  const code = String(
+  function safeCode(value) {
 
-    error?.code ||
+    const text = String(value || "");
 
-    error?.message ||
+    return /^[a-zA-Z0-9_]{1,80}$/
+      .test(text)
 
-    "OFFSITE_BACKUP_FAILED"
+      ? text
 
-  );
+      : null;
+
+  }
+
+  const status =
+    error?.$metadata?.httpStatusCode;
+
+  const code =
+
+    safeCode(error?.code) ||
+
+    safeCode(error?.Code) ||
+
+    safeCode(error?.message) ||
+
+    safeCode(error?.name) ||
+
+    "OFFSITE_BACKUP_FAILED";
+
 
   console.error(
 
     "[LSP DATABASE V3.0H.6C] FAILED",
 
-    /^[A-Z0-9_]{1,64}$/.test(code)
+    code
 
-      ? code
+  );
 
-      : "OFFSITE_BACKUP_FAILED",
 
-    error?.$metadata?.httpStatusCode || ""
+  console.error(
+
+    "[OFFSITE ERROR DETAILS]",
+
+    JSON.stringify({
+
+      code,
+
+      name: safeCode(error?.name),
+
+      httpStatusCode:
+
+        Number.isInteger(status)
+
+          ? status
+
+          : null,
+
+      attempts:
+
+        error?.$metadata?.attempts ??
+          null
+
+    })
 
   );
 

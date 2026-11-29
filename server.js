@@ -29398,3 +29398,16 @@ setInterval(()=>{
 
 
 
+/* ==========================================
+   POSTGRESQL AUTOMATIC BACKUP V3.0H.7
+========================================== */
+
+if (
+  process.env.LSP_PG_BACKUP_ENABLED === "true"
+) {
+
+  require(
+    "./lsp-pg-backup-scheduler"
+  ).start();
+
+}
