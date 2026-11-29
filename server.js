@@ -13900,6 +13900,57 @@ app.post("/api/check-trusted", (req,res)=>{
 
 
 
+
+/* ==========================================
+   RUNTIME SHADOW READ V3.0I.2B
+
+   Feature flag protected.
+   PostgreSQL never controls responses.
+========================================== */
+
+const lspRuntimeShadow = (() => {
+
+  if (
+    process.env.LSP_RUNTIME_SHADOW_ENABLED
+      !== "true"
+  ) {
+    console.log(
+      "[LSP RUNTIME SHADOW] DISABLED"
+    );
+
+    return null;
+  }
+
+  try {
+
+    const engine = require(
+      "./lsp-runtime-shadow"
+    ).createShadow();
+
+    console.log(
+      "[LSP RUNTIME SHADOW] ENABLED",
+      {
+        sampleRate: 0.10,
+        maxConcurrent: 1,
+        mode: "STAGING_READ_ONLY"
+      }
+    );
+
+    return engine;
+
+  } catch {
+
+    console.error(
+      "[LSP RUNTIME SHADOW] INIT_FAILED"
+    );
+
+    return null;
+
+  }
+
+})();
+
+
 /* ==========================================
    SECURE PUBLIC / PRIVATE PROFILE
 ========================================== */
@@ -13970,16 +14021,35 @@ app.get("/api/me/:uid", (req, res) => {
 
     }
 
-    /* ======================================
-       OWN PROFILE
-    ====================================== */
 
-    if (
-      identity &&
-      identity.uid === targetUid
-    ) {
+/* ======================================
+   OWN PROFILE
+====================================== */
 
-      return res.json({
+if (
+  identity &&
+  identity.uid === targetUid
+) {
+
+  /* ======================================
+     RUNTIME SHADOW READ V3.0I.2B
+  ====================================== */
+
+  try {
+
+    lspRuntimeShadow?.observe(
+      targetUid,
+      profile
+    );
+
+  } catch {
+
+    // Shadow failure must never
+    // interrupt production responses.
+
+  }
+
+  return res.json({
 
         profile: {
 
