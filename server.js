@@ -11263,29 +11263,84 @@ function getVisibleSocialPosts(uid, db = loadUsers()) {
     .slice(0, 50);
 }
 
-function emitSocialPostToAllowedUsers(event, post, payload) {
-  const db = loadUsers();
 
-  for (const client of io.sockets.sockets.values()) {
+
+/* ==========================================
+   SOCIAL REALTIME ENGINE V1.2
+   LAZY DATABASE LOADING
+========================================== */
+
+function emitSocialPostToAllowedUsers(
+  event,
+  post,
+  payload
+) {
+
+  let db;
+
+  for (
+    const client
+    of io.sockets.sockets.values()
+  ) {
+
     if (!client.data.uid) continue;
 
-    if (canViewSocialPost(client.data.uid, post, db)) {
+    // Chỉ đọc khi có người nhận
+    db ??= loadUsers();
+
+    if (
+      canViewSocialPost(
+        client.data.uid,
+        post,
+        db
+      )
+    ) {
+
       client.emit(event, payload);
+
     }
+
   }
+
 }
+
+
+/* ==========================================
+   SOCIAL FEED OPTIMIZATION V1.2
+========================================== */
 
 function refreshSocialFeedForUser(uid) {
-  const db = loadUsers();
 
-  for (const client of io.sockets.sockets.values()) {
-    if (String(client.data.uid || "") === String(uid)) {
-      client.emit("lp-init", getVisibleSocialPosts(uid, db));
+  let posts;
+
+  for (
+    const client
+    of io.sockets.sockets.values()
+  ) {
+
+    if (
+      String(client.data.uid || "") !==
+      String(uid)
+    ) {
+
+      continue;
+
     }
+
+    // Chỉ tải và lọc bài đăng một lần
+    posts ??= getVisibleSocialPosts(
+      uid,
+      loadUsers()
+    );
+
+    client.emit(
+      "lp-init",
+      posts
+    );
+
   }
+
 }
-
-
 
 /* ==========================================
    SOCIAL - CHECK INTERACTION PERMISSION
@@ -11998,16 +12053,27 @@ function emitMarketUpdate(action, boothId){
 
 
 
+/* ==========================================
+   REALTIME COIN SYNC V1.2
+   DATABASE I/O OPTIMIZATION
+========================================== */
 
-// 🔥 REALTIME COIN SYNC (ANTI FLOAT SAFE)
 function emitCoinUpdate(uid) {
+
   if (!uid) return;
 
+  // Kiểm tra online trước khi đọc database
+  const sockets = activeUsers.get(uid);
+
+  if (!sockets?.size) return;
+
   const db = loadUsers();
+
   const user = db[uid];
+
   if (!user || !user.profile) return;
 
-  // 🔒 ÉP SỐ NGUYÊN & CHỐNG NaN
+  // Giữ nguyên cơ chế chuẩn hóa số dư
   user.profile.coins = Math.floor(
     Number(user.profile.coins || 0)
   );
@@ -12028,28 +12094,38 @@ function emitCoinUpdate(uid) {
     Number(user.profile.exp || 0)
   );
 
-  // 🔒 Không cho coin âm
   if (user.profile.coins < 0) {
+
     user.profile.coins = 0;
+
   }
 
-const payload = {
-  coins: user.profile.coins,
-  coinSent: user.profile.coinSent,
-  coinReceived: user.profile.coinReceived,
-  coinDeposit: user.profile.coinDeposit || 0,
-  level: user.profile.level,
-  exp: user.profile.exp
-};
+  const payload = {
 
-  const sockets = activeUsers.get(uid);
-  if (!sockets) return;
+    coins: user.profile.coins,
+
+    coinSent: user.profile.coinSent,
+
+    coinReceived: user.profile.coinReceived,
+
+    coinDeposit: user.profile.coinDeposit || 0,
+
+    level: user.profile.level,
+
+    exp: user.profile.exp
+
+  };
 
   for (const sid of sockets) {
-    io.to(sid).emit("coin-update", payload);
-  }
-}
 
+    io.to(sid).emit(
+      "coin-update",
+      payload
+    );
+
+  }
+
+}
 
 
 
@@ -17815,43 +17891,71 @@ mediaMode: room.mediaMode || "sfu"
 
 
 /* ==========================================
-   FRIENDS ONLY - PERSONALIZED LOBBY UPDATE
+   LIVESTREAM PRO
+   SMART LOBBY UPDATE V1.2
 ========================================== */
 
 function emitLobbyUpdate() {
 
-  const db = loadUsers();
+  let db;
 
-  const list = getLobbyList();
+  let list;
 
-  const ts = Date.now();
+  let ts;
 
-  for (const client of io.sockets.sockets.values()) {
+  for (
+    const client
+    of io.sockets.sockets.values()
+  ) {
 
+    // Bỏ qua kết nối không hoạt động
     if (!client.connected) continue;
 
-    if (!client.data.liveLobbySubscribed) continue;
+    // Chỉ xử lý người đang sử dụng Lobby
+    if (!client.data.liveLobbySubscribed) {
 
+      continue;
 
-    
-client.emit("lobby-update", {
+    }
 
-  query: client.data.liveLobbyQuery || "",
+    // Chỉ tạo danh sách phòng một lần
+    if (!list) {
 
-  rooms: getFriendLobbyList(
-    client,
-    list,
-    db
-  ),
+      list = getLobbyList();
 
-  ts
+      ts = Date.now();
 
-});
+    }
+
+    // Chỉ đọc database khi có phòng live
+    if (list.length > 0) {
+
+      db ??= loadUsers();
+
+    }
+
+    client.emit("lobby-update", {
+
+      query:
+        client.data.liveLobbyQuery || "",
+
+      rooms: list.length
+
+        ? getFriendLobbyList(
+            client,
+            list,
+            db
+          )
+
+        : [],
+
+      ts
+
+    });
 
   }
 
 }
-
 
 
 /* ==========================================
@@ -27676,6 +27780,9 @@ console.log(
   "[LSP MEMORY V1.1] ENABLED"
 );
 
+console.log(
+  "[LSP DATABASE I/O V1.2] OPTIMIZED"
+);
 
   securityDatabase.start();
 
