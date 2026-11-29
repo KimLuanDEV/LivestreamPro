@@ -38,7 +38,13 @@ if (![50, 80, 100, 200, 500].includes(TOTAL)) {
 
 }
 
-const HOLD_MS = 60000;
+/* ==========================================
+   LONG-RUNNING SOAK TEST V1.8.4
+========================================== */
+
+const HOLD_MS = process.argv.includes("--soak")
+  ? 30 * 60 * 1000
+  : 60000;
 
 /* FIREWALL COMPATIBLE CONNECTION RAMP */
 
@@ -229,13 +235,19 @@ process.once("SIGTERM", () => {
 
 async function main() {
 
-  console.log("[LSP SOCKET LOAD V1.8.2] START", {
+console.log("[LSP SOCKET LOAD] START", {
 
-    target: TARGET,
+  target: TARGET,
 
-    connections: TOTAL
+  connections: TOTAL,
 
-  });
+  holdMinutes: HOLD_MS / 60000,
+
+  mode: process.argv.includes("--soak")
+    ? "LONG_RUNNING_SOAK"
+    : "STANDARD"
+
+});
 
   try {
 
