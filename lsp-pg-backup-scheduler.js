@@ -1788,7 +1788,8 @@ extendedReceipts:
     .filter(r =>
 
       r.manifestVersion === 2 ||
-      r.manifestVersion === 3
+      r.manifestVersion === 3 ||
+      r.manifestVersion === 4
 
     ).length,
 
@@ -1804,13 +1805,13 @@ manifestV2Receipts:
     ).length,
 
 
-manifestV3Receipts:
+manifestV4Receipts:
 
   Object.values(state.receipts)
 
     .filter(r =>
 
-      r.manifestVersion === 3
+      r.manifestVersion === 4
 
     ).length,
 

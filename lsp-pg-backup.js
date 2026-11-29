@@ -21,13 +21,15 @@ const { promisify } = require("node:util");
 const db = require("./lsp-database");
 const execFileAsync = promisify(execFile);
 
-const VERSION = "V3.0I.4B.2";
+const VERSION = "V3.0I.4C.2";
 
 const LEGACY_VERSION = "V3.0H.6B";
 
 const V2_VERSION = "V3.0I.3C.2";
 
-const CURRENT_MANIFEST = 3;
+const V3_VERSION = "V3.0I.4B.2";
+
+const CURRENT_MANIFEST = 4;
 
 const DATA_DIR = "/opt/render/project/data";
 const BACKUP_DIR = path.join(DATA_DIR, "postgresql-backups");
@@ -118,7 +120,25 @@ const TABLES_V3 = [
 
 
 /* ==========================================
-   VERSIONED MANIFEST REGISTRY
+   TRUSTED DEVICE BACKUP MANIFEST V4
+========================================== */
+
+const TABLES_V4 = [
+
+  ...TABLES_V3,
+
+  [
+    "lsp_accounts.trusted_devices",
+    'uid COLLATE "C", token_digest COLLATE "C"'
+  ]
+
+];
+
+
+
+/* ==========================================
+   VERSIONED BACKUP MANIFEST REGISTRY
+   V3.0I.4C.2
 ========================================== */
 
 function manifestTables(version) {
@@ -133,6 +153,9 @@ function manifestTables(version) {
 
     case 3:
       return TABLES_V3;
+
+    case 4:
+      return TABLES_V4;
 
     default:
       throw new Error(
@@ -153,11 +176,8 @@ function readManifestVersion(metadata) {
     metadata.manifestVersion === undefined
 
   ) {
-
     return 1;
-
   }
-
 
   if (
 
@@ -166,24 +186,28 @@ function readManifestVersion(metadata) {
     metadata.manifestVersion === 2
 
   ) {
-
     return 2;
-
   }
 
+  if (
+
+    metadata?.version === V3_VERSION &&
+
+    metadata.manifestVersion === 3
+
+  ) {
+    return 3;
+  }
 
   if (
 
     metadata?.version === VERSION &&
 
-    metadata.manifestVersion === 3
+    metadata.manifestVersion === 4
 
   ) {
-
-    return 3;
-
+    return 4;
   }
-
 
   throw new Error(
     "UNSUPPORTED_BACKUP_VERSION"
@@ -193,7 +217,7 @@ function readManifestVersion(metadata) {
 
 
 /* ==========================================
-   SHARED MANIFEST VALIDATION
+   MANIFEST PAIR VALIDATION
 ========================================== */
 
 function validManifestPair(version, count) {
@@ -204,7 +228,9 @@ function validManifestPair(version, count) {
 
     (version === 2 && count === 15) ||
 
-    (version === 3 && count === 16)
+    (version === 3 && count === 16) ||
+
+    (version === 4 && count === 17)
 
   );
 
@@ -218,8 +244,7 @@ function minimumManifest() {
 
   ensure(
 
-    value === "2" ||
-    value === "3",
+    ["2", "3", "4"].includes(value),
 
     "INVALID_REQUIRED_MANIFEST"
 
@@ -232,8 +257,6 @@ function minimumManifest() {
 
 /* ==========================================
    AUTOMATIC MANIFEST SELECTION
-
-   Never create new Manifest V1 backups.
 ========================================== */
 
 async function selectBackupManifest(client) {
@@ -244,25 +267,53 @@ async function selectBackupManifest(client) {
 
       to_regclass(
         'lsp_accounts.credentials'
-      ) IS NOT NULL AS credentials_exists
+      ) IS NOT NULL AS credentials_exists,
+
+      to_regclass(
+        'lsp_accounts.trusted_devices'
+      ) IS NOT NULL AS trusted_devices_exists
 
   `);
 
-
-  const exists =
-    result.rows[0]?.credentials_exists;
+  const row = result.rows[0];
 
   ensure(
 
-    typeof exists === "boolean",
+    typeof row?.credentials_exists ===
+      "boolean" &&
+
+    typeof row?.trusted_devices_exists ===
+      "boolean",
 
     "INVALID_MANIFEST_INVENTORY"
 
   );
 
 
+  /* Trusted devices require credentials */
+
+  ensure(
+
+    !row.trusted_devices_exists ||
+
+    row.credentials_exists,
+
+    "TRUSTED_SCHEMA_DEPENDENCY_MISSING"
+
+  );
+
+
   const selected =
-    exists ? 3 : 2;
+
+    row.trusted_devices_exists
+
+      ? 4
+
+      : row.credentials_exists
+
+        ? 3
+
+        : 2;
 
 
   ensure(
@@ -587,6 +638,104 @@ async function fingerprint(
 }
 
 
+
+/* ==========================================
+   SCOPED FINGERPRINT VERIFICATION
+
+   Validate complete inventory first.
+   Preserve previous manifest fingerprints.
+========================================== */
+
+async function fingerprintPrefix(
+  client,
+  requestedVersion
+) {
+
+  const requested =
+    manifestTables(requestedVersion);
+
+  const currentVersion =
+    await selectBackupManifest(client);
+
+  ensure(
+
+    requestedVersion <= currentVersion,
+
+    "FINGERPRINT_SCOPE_UNAVAILABLE"
+
+  );
+
+
+  /* Strict verification of current inventory */
+
+  const complete = await fingerprint(
+
+    client,
+
+    currentVersion
+
+  );
+
+
+  const tables = complete.tables.slice(
+
+    0,
+
+    requested.length
+
+  );
+
+
+  ensure(
+
+    tables.length === requested.length &&
+
+    tables.every(
+
+      (item, index) =>
+
+        item.name === requested[index][0]
+
+    ),
+
+    "FINGERPRINT_SCOPE_MISMATCH"
+
+  );
+
+
+  pass(
+
+    `SCOPED_FINGERPRINT_${
+      requested.length
+    }_TABLES`
+
+  );
+
+
+  return {
+
+    tables,
+
+    databaseFingerprint:
+
+      sha256(JSON.stringify(tables)),
+
+    requestedManifestVersion:
+      requestedVersion,
+
+    inventoryManifestVersion:
+      currentVersion,
+
+    inventoryTablesVerified:
+      complete.tables.length,
+
+    fullDatabaseFingerprint:
+      complete.databaseFingerprint
+
+  };
+
+}
+
 /* ==========================================
    CONSISTENT POSTGRESQL DUMP
 ========================================== */
@@ -727,9 +876,16 @@ pass(
 metadata: {
 
   version:
+
     manifestVersion === 2
+
       ? V2_VERSION
-      : VERSION,
+
+      : manifestVersion === 3
+
+        ? V3_VERSION
+
+        : VERSION,
 
   manifestVersion,
 
@@ -1593,7 +1749,9 @@ validManifestPair,
 
 minimumManifest,
 
-selectBackupManifest
+selectBackupManifest,
+
+fingerprintPrefix
 
 };
 

@@ -2552,14 +2552,13 @@ async function runPersistent(mode) {
     /* ======================================
        VERIFY ALL 16 TABLES BEFORE COMMIT
     ====================================== */
+const integrity = await backup.fingerprintPrefix(
 
-    const integrity = await backup.fingerprint(
+  client,
 
-      client,
+  3
 
-      3
-
-    );
+);
 
     ensure(
 
@@ -2722,9 +2721,18 @@ async function runPersistent(mode) {
       databaseFingerprint:
         integrity.databaseFingerprint,
 
-      manifestVersion: 3,
+    manifestVersion: 3,
 
-      tablesVerified: 16,
+tablesVerified: 16,
+
+inventoryManifestVersion:
+  integrity.inventoryManifestVersion,
+
+inventoryTablesVerified:
+  integrity.inventoryTablesVerified,
+
+fullDatabaseFingerprint:
+  integrity.fullDatabaseFingerprint,
 
       exactConstraintCopyVerified:
         created,
