@@ -1577,7 +1577,91 @@ io.engine.on("connection_error", err => {
 
 const activeUsers = new Map();
 
+/* ==========================================
+   LIVESTREAM PRO
+   CONNECTION MONITOR V1.6
+========================================== */
 
+const lspConnectionCounters = {
+
+  opened: 0,
+
+  authenticated: 0,
+
+  pingTimeout: 0,
+
+  transportClose: 0,
+
+  transportError: 0,
+
+  serverDisconnect: 0,
+
+  clientDisconnect: 0,
+
+  other: 0
+
+};
+
+
+io.on("connection", socket => {
+
+  lspConnectionCounters.opened++;
+
+  if (socket.data.authenticated === true) {
+
+    lspConnectionCounters.authenticated++;
+
+  }
+
+
+  socket.once("disconnect", reason => {
+
+    switch (reason) {
+
+      case "ping timeout":
+
+        lspConnectionCounters.pingTimeout++;
+
+        break;
+
+
+      case "transport close":
+
+        lspConnectionCounters.transportClose++;
+
+        break;
+
+
+      case "transport error":
+
+        lspConnectionCounters.transportError++;
+
+        break;
+
+
+      case "server namespace disconnect":
+
+        lspConnectionCounters.serverDisconnect++;
+
+        break;
+
+
+      case "client namespace disconnect":
+
+        lspConnectionCounters.clientDisconnect++;
+
+        break;
+
+
+      default:
+
+        lspConnectionCounters.other++;
+
+    }
+
+  });
+
+});
 
 
 /* =========================================
@@ -4806,31 +4890,7 @@ socket.emit("time-race-my-history",
 });
 
 
-  
 
-
-
-
-
-
-
-
-
-
-
-
-  socket.on("disconnect", () => {
-    const uid = socket.data.uid;
-    if (!uid) return;
-
-    const set = activeUsers.get(uid);
-    if (set) {
-      set.delete(socket.id);
-      if (set.size === 0) {
-        activeUsers.delete(uid);
-      }
-    }
-  });
 });
 
 
@@ -21092,8 +21152,36 @@ socket.on("auth-login", () => {
     };
   }
 
-    // 🔥 GẮN ROLE CHUẨN VÀO SOCKET (FIX ADMIN CHAT)
-  socket.data.role = db[uid]?.role || "user";
+/* ==========================================
+   CONNECTION ROLE PROTECTION V1.6
+========================================== */
+
+const liveRoom =
+  rooms.get(socket.data.roomId);
+
+
+const isCurrentHost =
+
+  socket.data.role === "broadcaster" &&
+
+  liveRoom?.broadcasterId === socket.id;
+
+
+const isCurrentViewer =
+
+  socket.data.role === "viewer" &&
+
+  liveRoom?.viewers.has(socket.id);
+
+
+// Không ghi đè vai trò khi đang ở phòng live
+
+if (!isCurrentHost && !isCurrentViewer) {
+
+  socket.data.role =
+    db[uid]?.role || "user";
+
+}
 
 
   // ✅ KHÔNG ĐÁ – CHỈ GHI ĐÈ SOCKET MỚI
@@ -22853,17 +22941,22 @@ socket.on("host-stream-ready", (data = {}, ack) => {
 
 
 
-  socket.on("disconnect", () => {
+socket.on("disconnect", () => {
 
   const roomId = socket.data.roomId;
-  const role = socket.data.role;
+
   if (!roomId) return;
 
   const room = rooms.get(roomId);
+
   if (!room) return;
 
-  /* ========= VIEWER ========= */
-  if (role === "viewer") {
+
+  /* ==========================================
+     VERIFIED VIEWER CLEANUP V1.6
+  ========================================== */
+
+  if (room.viewers.has(socket.id)) {
     // xoá khỏi viewers set
     room.viewers.delete(socket.id);
 
@@ -22888,14 +22981,11 @@ scheduleLobbyUpdate();
 
 
 
+/* ==========================================
+   VERIFIED HOST CLEANUP V1.6
+========================================== */
 
-/* ========= HOST ========= */
-if (role === "broadcaster") {
-
-  // Ignore disconnects from outdated host sockets.
-  if (room.broadcasterId !== socket.id) {
-    return;
-  }
+if (room.broadcasterId === socket.id) {
 
   // Mark the host as offline immediately.
   room.broadcasterId = null;
@@ -28521,7 +28611,35 @@ console.log(
 
 );
 
+/* ==========================================
+   START CONNECTION MONITOR V1.6
+========================================== */
 
+setInterval(() => {
+
+  console.log(
+
+    "[LSP CONNECTION V1.6]",
+
+    JSON.stringify({
+
+      ...lspConnectionCounters,
+
+      connected:
+        io.sockets.sockets.size
+
+    })
+
+  );
+
+}, 60000).unref();
+
+
+console.log(
+
+  "[LSP CONNECTION V1.6] ENABLED"
+
+);
 
 
   securityDatabase.start();

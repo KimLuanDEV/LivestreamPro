@@ -140,20 +140,28 @@ function ownerHash(uid) {
 
 
 /* ==========================================
-   03. SECURE R2 REQUEST
+   SECURE R2 REQUEST V1.5.1
 ========================================== */
 
-async function send(command) {
+async function send(
+  command,
+  timeoutMs = 15000
+) {
 
   return getConfig().client.send(
+
     command,
+
     {
-      abortSignal: AbortSignal.timeout(15000)
+
+      abortSignal:
+        AbortSignal.timeout(timeoutMs)
+
     }
+
   );
 
 }
-
 
 /* ==========================================
    04. UPLOAD OWNED MEDIA
@@ -219,7 +227,9 @@ async function upload(uid, kind, file) {
 
       }
 
-    })
+    }),
+
+    60000
 
   );
 
@@ -227,6 +237,8 @@ async function upload(uid, kind, file) {
   return `${publicUrl}/${key}`;
 
 }
+
+
 
 
 /* ==========================================
