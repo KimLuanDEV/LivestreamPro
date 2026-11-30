@@ -30,7 +30,11 @@ const {
   sha256
 } = require("./lsp-wallet-drift-audit");
 
-const VERSION = "V3.0I.4C.3G.2";
+const VERSION = "V3.0I.4C.3G.3A";
+
+const counterAudit = require(
+  "./lsp-wallet-counter-audit"
+);
 
 const SOURCE_HASH =
   "c5507eccd20533f24720b6b517d1c579b25f7cddfb2e8db2d21fdf39f25258b4";
@@ -114,6 +118,36 @@ function serialize(value) {
       typeof item === "bigint"
         ? item.toString()
         : item
+  );
+}
+
+
+function fingerprintPlan(plan) {
+
+  return sha256(
+
+    serialize(
+
+      plan.map(item => ({
+
+        accountRef: item.accountRef,
+
+        before: item.before,
+
+        after: item.after,
+
+        delta: item.delta
+
+      })).sort((a, b) =>
+
+        a.accountRef.localeCompare(
+          b.accountRef
+        )
+
+      )
+
+    )
+
   );
 }
 
@@ -1266,6 +1300,56 @@ async function main() {
     verifyOtherTables(before, after);
 
 
+    /* ==========================================
+   PERSISTENT COUNTER STORAGE REHEARSAL
+========================================== */
+
+const planHash = fingerprintPlan(
+  approved.plan
+);
+
+const persistentCounterAudit =
+
+  await counterAudit.rehearse(
+
+    client,
+
+    {
+
+      mode: "REHEARSAL_ONLY",
+
+      sourceHash: source.digest,
+
+      planHash,
+
+      baseline: BASELINE
+
+    }
+
+  );
+
+
+/*
+ * Counter table must be absent again before
+ * checking the existing Manifest V4 inventory.
+ */
+
+const afterCounterRehearsal =
+
+  await backup.fingerprint(client, 4);
+
+ensure(
+
+  afterCounterRehearsal.databaseFingerprint ===
+
+    after.databaseFingerprint,
+
+  "COUNTER_REHEARSAL_ALTERED_WALLET_STATE"
+
+);
+
+pass("COUNTER_REHEARSAL_STATE_PRESERVED");
+
     ensure(
       readSource().digest === source.digest,
 
@@ -1336,6 +1420,14 @@ async function main() {
 
     pass("TEMPORARY_COUNTER_AUDIT_REMOVED");
 
+
+    await counterAudit.assertTableAbsent(
+  client
+);
+
+pass("PERSISTENT_COUNTER_TABLE_ABSENT");
+
+
     ensure(
       readSource().digest === source.digest,
 
@@ -1383,18 +1475,17 @@ async function main() {
 
       counterDelta: counters,
 
-      adjustmentPlanSha256: sha256(
-        serialize(
-          approved.plan.map(item => ({
-            accountRef: item.accountRef,
-            before: item.before,
-            after: item.after,
-            delta: item.delta
-          })).sort((a, b) =>
-            a.accountRef.localeCompare(b.accountRef)
-          )
-        )
-      ),
+adjustmentPlanSha256: planHash,
+
+persistentCounterAudit,
+
+persistentCounterStorageVerified: true,
+
+financialApprovalGranted: false,
+
+financialCommitAllowed: false,
+
+requiredNextBackupManifest: 5,
 
       openingLedgerPreserved: true,
 
@@ -1428,7 +1519,7 @@ async function main() {
 
       productionCutover: false,
 
-      status: "PASS_WALLET_DELTA_REHEARSAL"
+     status: "PASS_WALLET_COUNTER_STORAGE_REHEARSAL"
 
     }, (_, value) =>
 
