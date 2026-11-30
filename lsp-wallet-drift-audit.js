@@ -1372,6 +1372,20 @@ async function main() {
 }
 
 
+module.exports = Object.freeze({
+  readSource,
+  readDatabase,
+  verifyOpeningLedger,
+  verifyTombstones,
+  analyzeWalletDrift,
+  arrayDelta,
+  amount,
+  accountRef,
+  sameStat,
+  sha256
+});
+
+
 if (require.main === module) {
 
   main().catch(() => {
