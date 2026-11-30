@@ -3,6 +3,16 @@
    CRASH PROTECTION ENGINE V1.7
 ========================================== */
 
+/* ==========================================
+   WALLET AUTHORITY STARTUP GUARD V1.0
+========================================== */
+
+const lspWalletAuthority =
+  require("./lsp-wallet-authority");
+
+lspWalletAuthority.assertStartup();
+
+
 const fs = require("fs");
 
 const USERS_FILE =
@@ -12492,11 +12502,16 @@ function loadUsersRaw() {
 
 function saveUsers(db) {
 
+  /* ======================================
+     WALLET AUTHORITY PROTECTION
+  ====================================== */
+
+  lspWalletAuthority.assertLegacyWriteAllowed();
+
   lspAssertUsersObject(db);
 
   // Preserve Account Deletion Protection
   lspDeletionGuardUserSave(db);
-
   try {
 
     return lspPerformance.measure(
