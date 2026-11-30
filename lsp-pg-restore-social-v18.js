@@ -2131,7 +2131,7 @@ manifestVersion: 5,
 
       productionCutover: false,
 
-      status: "	PASS_ISOLATED_SOCIAL_RESTORE_18"
+      status: "PASS_ISOLATED_SOCIAL_RESTORE_18"
 
     }, null, 2));
 

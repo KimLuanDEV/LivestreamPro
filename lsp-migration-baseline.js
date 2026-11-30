@@ -7,7 +7,7 @@
    CENTRALIZED BASELINE REGISTRY V2.0
 ========================================== */
 
-const VERSION = "V3.0I.4C.3G.4D.8F";
+const VERSION = "V3.0I.4C.3G.4D.8H";
 
 /*
  * WALLET_RECONCILIATION is registered.
@@ -15,7 +15,7 @@ const VERSION = "V3.0I.4C.3G.4D.8F";
  * and repository compatibility review.
  */
 
-const ACTIVE_REVISION = "WALLET_RECONCILIATION";
+const ACTIVE_REVISION = "SOCIAL_RECONCILIATION";
 
 /* ==========================================
    VERIFIED BASELINE HISTORY
@@ -418,7 +418,7 @@ socialRevisionActivated:
 socialApproval:
   SOCIAL_APPROVAL,
 
-  
+
     databaseVerified: false,
 
     productionCutover: false

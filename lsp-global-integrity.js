@@ -30,7 +30,7 @@ const {
   isDeepStrictEqual: equal
 } = require("node:util");
 
-const VERSION = "V3.0I.4C.3G.4D.7";
+const VERSION = "V3.0I.4C.3G.4D.8H";
 
 const APPROVAL = registry.WALLET_APPROVAL;
 
@@ -1439,6 +1439,10 @@ async function verifyGameSnapshots(client) {
    Never print actual account data.
 ========================================== */
 
+
+
+
+
 /* ==========================================
    ACTIVE DATABASE BASELINE VERIFICATION
 
@@ -1447,16 +1451,248 @@ async function verifyGameSnapshots(client) {
    5 SCOPED BASELINES
 ========================================== */
 
-async function fingerprint(client) {
+
+/* ==========================================
+   GLOBAL SOCIAL RECONCILIATION INTEGRITY
+
+   V3.0I.4C.3G.4D.8H
+========================================== */
+
+async function verifyCommittedSocial(client) {
+
+  const approval =
+    registry.SOCIAL_APPROVAL;
+
+  const result = await client.query(`
+
+    SELECT
+
+      (
+        SELECT COUNT(*)::integer
+        FROM lsp_migration.accounts
+      ) AS accounts,
+
+      (
+        SELECT COUNT(*)::integer
+        FROM lsp_social_stage.relationships
+      ) AS relationships,
+
+      (
+        SELECT COUNT(*)::integer
+        FROM lsp_social_stage.edges
+      ) AS edges,
+
+      (
+        SELECT COUNT(*)::integer
+        FROM lsp_social_stage.posts
+      ) AS posts,
+
+      (
+        SELECT COUNT(*)::integer
+        FROM lsp_social_stage.inbox_owners
+      ) AS inbox_owners,
+
+      (
+        SELECT COUNT(*)::integer
+        FROM lsp_social_stage.inbox_items
+      ) AS inbox_items
+
+  `);
 
   ensure(
 
-    registry.ACTIVE_REVISION ===
-      "WALLET_RECONCILIATION",
+    equal(result.rows[0], approval.records),
 
-    "ACTIVE_WALLET_REVISION_REQUIRED"
+    "GLOBAL_SOCIAL_INVENTORY_MISMATCH"
 
   );
+
+  pass("COMMITTED_SOCIAL_RECORD_INVENTORY");
+
+
+  /* Verify approved Social Manifest */
+
+  const snapshot = await client.query(`
+
+    SELECT manifest_hash
+
+    FROM lsp_social_stage.snapshot
+
+    WHERE singleton = TRUE
+
+  `);
+
+  ensure(
+
+    snapshot.rowCount === 1 &&
+
+    snapshot.rows[0].manifest_hash ===
+      approval.afterSocialManifest,
+
+    "GLOBAL_APPROVED_SOCIAL_MANIFEST_MISMATCH"
+
+  );
+
+  pass("APPROVED_SOCIAL_MANIFEST");
+
+
+  /* Verify friendship inventory */
+
+  const edges = await client.query(`
+
+    SELECT
+
+      COUNT(*) FILTER (
+        WHERE kind = 'friends'
+      )::integer AS friends,
+
+      COUNT(*) FILTER (
+        WHERE kind = 'friendRequests'
+      )::integer AS requests,
+
+      COUNT(*) FILTER (
+        WHERE kind = 'blockedUsers'
+      )::integer AS blocked
+
+    FROM lsp_social_stage.edges
+
+  `);
+
+  ensure(
+
+    equal(edges.rows[0], {
+
+      friends: 44,
+
+      requests: 1,
+
+      blocked: 0
+
+    }),
+
+    "GLOBAL_SOCIAL_EDGE_INVENTORY_MISMATCH"
+
+  );
+
+  pass("COMMITTED_SOCIAL_EDGE_INVENTORY");
+
+
+  /* Protect every account field except friends */
+
+  const protectedAccounts =
+    await client.query(`
+
+      SELECT encode(
+
+        pg_catalog.sha256(
+
+          convert_to(
+
+            COALESCE(
+
+              jsonb_agg(
+
+                to_jsonb(a) ||
+
+                jsonb_build_object(
+
+                  'profile_data',
+
+                  a.profile_data - 'friends'
+
+                )
+
+                ORDER BY a.uid COLLATE "C"
+
+              ),
+
+              '[]'::jsonb
+
+            )::text,
+
+            'UTF8'
+
+          )
+
+        ),
+
+        'hex'
+
+      ) AS digest
+
+      FROM lsp_migration.accounts a
+
+    `);
+
+  ensure(
+
+    protectedAccounts.rows[0].digest ===
+
+      approval.protectedAccountFingerprint,
+
+    "GLOBAL_PROTECTED_ACCOUNT_DATA_CHANGED"
+
+  );
+
+  pass("SOCIAL_PROTECTED_ACCOUNT_DATA");
+
+
+  return {
+
+    ...result.rows[0],
+
+    friendLinks: 44,
+
+    mutualFriendPairs: 22,
+
+    incomingRequests: 1,
+
+    blockedLinks: 0,
+
+    manifestHash:
+      snapshot.rows[0].manifest_hash,
+
+    protectedAccountDataVerified: true,
+
+    inboxStableIdentityVerified: false
+
+  };
+
+}
+
+
+async function fingerprint(client) {
+
+ensure(
+
+  registry.ACTIVE_REVISION ===
+    "SOCIAL_RECONCILIATION",
+
+  "ACTIVE_SOCIAL_REVISION_REQUIRED"
+
+);
+
+ensure(
+
+  registry.SOCIAL_APPROVAL
+    .synchronizationCommitted === true &&
+
+  registry.SOCIAL_APPROVAL.after ===
+    registry.getBaseline(18) &&
+
+  registry.SOCIAL_APPROVAL.before ===
+    registry.getBaseline(
+      18,
+      "WALLET_RECONCILIATION"
+    ),
+
+  "SOCIAL_APPROVAL_REGISTRY_MISMATCH"
+
+);
+
+pass("ACTIVE_SOCIAL_REVISION");
+
+pass("HISTORICAL_WALLET_BASELINE_PRESERVED");
 
   ensure(
 
@@ -1890,6 +2126,9 @@ const counterAudit =
 const repositories =
   await verifyRepositories(client);
 
+const social =
+  await verifyCommittedSocial(client);
+
 
     ensure(
 
@@ -2026,6 +2265,8 @@ counterAudit,
 
 repositories,
 
+social,
+
 games,
 
 manifestVersion:
@@ -2068,6 +2309,13 @@ repositoryCoverageVerified: true,
 
 activeBaselineVerified: true,
 
+socialReconciliationVerified: true,
+
+socialManifestVerified: true,
+
+inboxStableIdentityVerified: false,
+
+
 historicalEvidenceStatus: "INCOMPLETE",
 
 financialCauseVerified: false,
@@ -2090,7 +2338,7 @@ productionIntegrationVerified: false,
 
         productionCutover: false,
 
-       status: "PASS_GLOBAL_FINANCIAL_INTEGRITY_V2"
+      status: "PASS_GLOBAL_FINANCIAL_SOCIAL_INTEGRITY_V2"
 
       }, null, 2)
 
