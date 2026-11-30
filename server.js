@@ -10779,8 +10779,149 @@ app.post("/api/admin/transfer-auto", (req, res) => {
 
 
 
+/* ==========================================
+   SQL DIAMOND TRANSFER INTEGRATION V1.0
+========================================== */
+
+function lspSqlTransferEnabled() {
+  return (
+    lspWalletAuthority.status()
+      .sqlAuthoritative === true
+  );
+}
+
+
+/* Track asynchronous transaction work */
+
+async function lspRunSqlTransfer(work) {
+
+  if (
+    lspLife.state !== "ready" ||
+    lspDeletionRunning
+  ) {
+    throw Object.assign(
+      new Error("SERVER_UNAVAILABLE"),
+      { code: "SERVER_UNAVAILABLE" }
+    );
+  }
+
+  lspDeletionAsyncInFlight++;
+
+  try {
+
+    return await work(
+      getRuntimeTransferService()
+    );
+
+  } finally {
+
+    lspDeletionAsyncInFlight--;
+
+  }
+
+}
+
+
+/* Restore names for frontend compatibility */
+
+function lspTransferDisplayRow(row, users) {
+
+  return {
+    ...row,
+
+    fromName:
+      users[row.fromUid]?.profile?.name ||
+      row.fromUid,
+
+    toName:
+      users[row.toUid]?.profile?.name ||
+      row.toUid
+  };
+
+}
+
+
+/* Existing legacy requests must not be
+   settled again after SQL cutover. */
+
+function lspAssertNoLegacyPendingTransfers(users) {
+
+  for (const user of Object.values(users)) {
+
+    const requests = user?.transferRequests;
+
+    if (!Array.isArray(requests)) continue;
+
+    if (
+      requests.some(item =>
+        !["approved", "rejected"]
+          .includes(item?.status)
+      )
+    ) {
+
+      throw Object.assign(
+        new Error("LEGACY_PENDING_TRANSFER"),
+        { code: "LEGACY_PENDING_TRANSFER" }
+      );
+
+    }
+
+  }
+
+}
+
+
+/* Safe public error mapping */
+
+function lspTransferHttpError(res, error) {
+
+  const code = error?.code;
+
+  const errors = {
+
+    INVALID_TRANSFER_ID: 400,
+
+    INVALID_TRANSFER_ACTION: 400,
+
+    TRANSFER_HOLD_NOT_FOUND: 404,
+
+    HOLD_ALREADY_TERMINAL: 409,
+
+    REQUEST_PAYLOAD_CONFLICT: 409,
+
+    RECIPIENT_UNAVAILABLE: 409,
+
+    LEGACY_PENDING_TRANSFER: 503,
+
+    COMMIT_OUTCOME_UNKNOWN: 503,
+
+    TRANSFER_STATE_UNAVAILABLE: 503,
+
+    SERVER_UNAVAILABLE: 503
+
+  };
+
+  const known = Object.hasOwn(
+    errors,
+    code
+  );
+
+  return res.status(
+    known ? errors[code] : 503
+  ).json({
+
+    ok: false,
+
+    error: known
+      ? code
+      : "TRANSFER_UNAVAILABLE"
+
+  });
+
+}
+
 // Lấy danh sách yêu cầu chuyển
-app.get("/api/admin/transfer-requests", (req, res) => {
+app.get("/api/admin/transfer-requests", async (req, res) => {
 
   if (!req.lspAdminActorUid) {
     return res.status(403).json({
@@ -10803,19 +10944,76 @@ app.get("/api/admin/transfer-requests", (req, res) => {
     }
   }
 
+  /* ======================================
+     SQL + HISTORICAL TRANSFER REQUESTS
+  ====================================== */
+
+  let hasMore = false;
+
+  if (lspSqlTransferEnabled()) {
+
+    try {
+
+      const result = await lspRunSqlTransfer(
+        service => service.adapter.listAdmin(500)
+      );
+
+      hasMore = result.hasMore;
+
+      const sqlIds = new Set(
+        result.items.map(item => item.id)
+      );
+
+      // SQL records take precedence.
+      // Keep historical JSON records visible.
+
+      const historical = list.filter(
+        item => !sqlIds.has(item.id)
+      );
+
+      list.length = 0;
+
+      for (const item of historical) {
+        list.push(item);
+      }
+
+      for (const item of result.items) {
+
+        list.push(
+          lspTransferDisplayRow(item, users)
+        );
+
+      }
+
+    } catch (error) {
+
+      return lspTransferHttpError(res, error);
+
+    }
+
+  }
+
   list.sort(
-    (a, b) => Number(b.createdAt) - Number(a.createdAt)
+    (a, b) =>
+      Number(b.createdAt) - Number(a.createdAt)
   );
 
-  res.json({
+  res.setHeader("Cache-Control", "no-store");
+
+  return res.json({
+
     ok: true,
-    list
+
+    list,
+
+    hasMore
+
   });
 });
 
 
 // Shared handler: manual approval and automatic approval
-function handleDiamondTransferAction(req, res) {
+async function handleDiamondTransferAction(req, res) {
 
   const adminUid = req.lspAdminActorUid;
 
@@ -10837,6 +11035,140 @@ function handleDiamondTransferAction(req, res) {
       error: "INVALID_REQUEST"
     });
   }
+
+  /* ==========================================
+   POSTGRESQL TRANSFER DECISION
+========================================== */
+
+if (lspSqlTransferEnabled()) {
+
+  try {
+
+    const result = await lspRunSqlTransfer(
+      async service => {
+
+        const current =
+          await service.repository.findTransfer(id);
+
+        if (!current) {
+
+          throw Object.assign(
+            new Error("TRANSFER_HOLD_NOT_FOUND"),
+            { code: "TRANSFER_HOLD_NOT_FOUND" }
+          );
+
+        }
+
+        const accounts = loadUsers();
+
+        lspAssertNoLegacyPendingTransfers(accounts);
+
+        if (action === "approve") {
+
+          const recipient =
+            accounts[current.toUid];
+
+          if (
+            !recipient?.profile ||
+            recipient.profile.accountBlocked
+          ) {
+
+            throw Object.assign(
+              new Error("RECIPIENT_UNAVAILABLE"),
+              { code: "RECIPIENT_UNAVAILABLE" }
+            );
+
+          }
+
+        }
+
+        return service.adapter.decide({
+
+          actorUid: adminUid,
+
+          id,
+
+          action
+
+        });
+
+      }
+    );
+
+
+    /* Transaction has already committed */
+
+    const transfer = result.request;
+
+    emitCoinUpdate(transfer.fromUid);
+
+    if (action === "approve") {
+      emitCoinUpdate(transfer.toUid);
+    }
+
+    io.emit("diamond-transfer-update", {
+      ts: Date.now()
+    });
+
+
+    /* Avoid duplicate user notifications
+       when an operation is replayed. */
+
+    if (!result.reused) {
+
+      emitToUser(
+        transfer.fromUid,
+        "notify",
+        {
+          type:
+            action === "approve"
+              ? "good"
+              : "bad",
+
+          message:
+            action === "approve"
+              ? "Your diamond transfer has been approved."
+              : "Transfer rejected. Your diamonds have been refunded."
+        }
+      );
+
+      if (action === "approve") {
+
+        emitToUser(
+          transfer.toUid,
+          "notify",
+          {
+            type: "good",
+
+            message:
+              `You received ${transfer.amount} diamonds.`
+          }
+        );
+
+      }
+
+    }
+
+    return res.json({
+
+      ok: true,
+
+      id: result.id,
+
+      status: result.status,
+
+      reused: result.reused
+
+    });
+
+  } catch (error) {
+
+    return lspTransferHttpError(res, error);
+
+  }
+
+}
+
 
   const users = loadUsers();
 
@@ -11043,14 +11375,115 @@ app.post(
 
 let transferAutoProcessing = false;
 
-function runTransferAutoApproval() {
+async function runTransferAutoApproval() {
   if (!transferAutoSettings.enabled) return;
   if (transferAutoProcessing) return;
 
-  transferAutoProcessing = true;
+transferAutoProcessing = true;
 
-  try {
-    const users = loadUsers();
+try {
+
+  /* ======================================
+     SQL AUTO APPROVAL ENGINE
+  ====================================== */
+
+  if (lspSqlTransferEnabled()) {
+
+    if (lspLife.state !== "ready") return;
+
+    await lspRunSqlTransfer(async service => {
+
+      const users = loadUsers();
+
+      lspAssertNoLegacyPendingTransfers(users);
+
+      const cutoff =
+        Date.now() - TRANSFER_AUTO_DELAY;
+
+      const result =
+        await service.adapter.listPending(
+          cutoff,
+          50
+        );
+
+      for (const item of result.items) {
+
+        if (
+          !transferAutoSettings.enabled ||
+          lspLife.state !== "ready"
+        ) {
+          break;
+        }
+
+        let response = null;
+        let statusCode = 200;
+
+        const internalResponse = {
+
+          status(code) {
+            statusCode = code;
+            return this;
+          },
+
+          json(data) {
+            response = data;
+            return this;
+          }
+
+        };
+
+        try {
+
+          await handleDiamondTransferAction(
+            {
+              lspAdminActorUid: "SYSTEM_AUTO",
+
+              body: {
+                id: item.id,
+                action: "approve"
+              }
+            },
+
+            internalResponse
+          );
+
+          if (response?.ok) {
+
+            console.log(
+              "[SQL TRANSFER AUTO APPROVED]",
+              item.id
+            );
+
+          } else if (
+            statusCode !== 409 &&
+            statusCode !== 404
+          ) {
+
+            console.warn(
+              "[SQL TRANSFER AUTO FAILED]",
+              response?.error || statusCode
+            );
+
+          }
+
+        } catch (error) {
+
+          console.error(
+            "[SQL AUTO APPROVAL]",
+            error.code || error.name
+          );
+
+        }
+
+      }
+
+    });
+
+    return;
+
+  }
+
+  const users = loadUsers();
     const now = Date.now();
     const expired = [];
 
@@ -11109,9 +11542,9 @@ function runTransferAutoApproval() {
       };
 
       try {
-        handleDiamondTransferAction(
-          {
-            lspAdminActorUid: "SYSTEM_AUTO",
+await handleDiamondTransferAction(
+  {
+    lspAdminActorUid: "SYSTEM_AUTO",
             body: {
               id: item.id,
               action: "approve"
@@ -13066,9 +13499,176 @@ function emitMarketUpdate(action, boothId){
    DATABASE I/O OPTIMIZATION
 ========================================== */
 
+/* ==========================================
+   POSTGRESQL REALTIME WALLET SYNC
+========================================== */
+
+const lspSqlCoinUpdateJobs = new Map();
+
+function lspEmitSqlCoinUpdate(uid) {
+
+  if (
+    !uid ||
+    !activeUsers.get(uid)?.size ||
+    lspLife.state !== "ready"
+  ) {
+    return;
+  }
+
+  const existing =
+    lspSqlCoinUpdateJobs.get(uid);
+
+  if (existing) {
+
+    // Coalesce overlapping wallet refreshes.
+
+    existing.dirty = true;
+
+    return;
+
+  }
+
+  const job = {
+    dirty: true
+  };
+
+  lspSqlCoinUpdateJobs.set(uid, job);
+
+  void (async () => {
+
+    try {
+
+      while (
+        job.dirty &&
+        activeUsers.get(uid)?.size &&
+        lspLife.state === "ready"
+      ) {
+
+        job.dirty = false;
+
+        const wallet = await lspRunSqlTransfer(
+          service =>
+            service.repository.getWallet(uid)
+        );
+
+        if (!wallet) {
+          throw new Error("WALLET_NOT_FOUND");
+        }
+
+        const users = loadUsers();
+
+        const profile = users[uid]?.profile;
+
+        if (!profile) return;
+
+        // A newer refresh was requested.
+        // Do not publish the older snapshot.
+
+        if (job.dirty) continue;
+
+        const payload = {
+
+          coins: Number(wallet.coins),
+
+          coinSent: Number(wallet.coin_sent),
+
+          coinReceived:
+            Number(wallet.coin_received),
+
+          coinDeposit:
+            Number(wallet.coin_deposit),
+
+          revision:
+            Number(wallet.revision),
+
+          level:
+            Math.floor(Number(profile.level || 1)),
+
+          exp:
+            Math.floor(Number(profile.exp || 0))
+
+        };
+
+        for (const key of [
+
+          "coins",
+          "coinSent",
+          "coinReceived",
+          "coinDeposit",
+          "revision"
+
+        ]) {
+
+          if (
+            !Number.isSafeInteger(payload[key]) ||
+            payload[key] < 0
+          ) {
+
+            throw new Error(
+              "INVALID_SQL_WALLET_BALANCE"
+            );
+
+          }
+
+        }
+
+        if (lspLife.state !== "ready") return;
+
+        const sockets = activeUsers.get(uid);
+
+        if (!sockets) return;
+
+        for (const sid of sockets) {
+
+          const socket =
+            io.sockets.sockets.get(sid);
+
+          if (
+            !socket ||
+            securityAuth.getSocketIdentity(socket)
+              ?.uid !== uid
+          ) {
+            continue;
+          }
+
+          socket.emit("coin-update", payload);
+
+        }
+
+      }
+
+    } catch (error) {
+
+      console.error(
+        "[SQL COIN UPDATE]",
+        error.code || error.name
+      );
+
+      // Never fallback to the old JSON balance.
+
+    } finally {
+
+      lspSqlCoinUpdateJobs.delete(uid);
+
+    }
+
+  })();
+
+}
+
+
+
 function emitCoinUpdate(uid) {
 
   if (!uid) return;
+
+  if (lspSqlTransferEnabled()) {
+
+    lspEmitSqlCoinUpdate(uid);
+
+    return;
+
+  }
 
   // Kiểm tra online trước khi đọc database
   const sockets = activeUsers.get(uid);
@@ -15978,6 +16578,20 @@ function deletionBlockers(
   market,
   payments
 ) {
+
+  /* ======================================
+   BLOCK DELETION UNTIL SQL ACCOUNT
+   DELETION ENGINE IS READY
+====================================== */
+
+if (lspSqlTransferEnabled()) {
+
+  return [
+    "SQL account deletion requires migration."
+  ];
+
+}
+
 
   const account = users[uid];
 
@@ -20009,6 +20623,27 @@ if (
 
     });
 
+    /* ======================================
+   POST-COMMIT REALTIME REFRESH
+====================================== */
+
+emitCoinUpdate(fromUid);
+
+io.emit("diamond-transfer-update", {
+  ts: Date.now()
+});
+
+if (!result.reused) {
+
+  securityTransaction.record(
+    "successfulTransactions",
+    fromUid
+  );
+
+}
+
+
+
     return respond({
 
       ok: true,
@@ -20202,7 +20837,7 @@ socket.on("transfer-preview", ({target}) => {
    DIAMOND HISTORY WITH APPROVAL STATUS
 ========================================== */
 
-socket.on("coin-transfer-history", () => {
+socket.on("coin-transfer-history", async () => {
 
   // Sử dụng hàm xác thực phiên server
   // đã bổ sung cho hệ thống chuyển kim cương
@@ -20303,12 +20938,101 @@ const requests = Array.isArray(me.transferRequests)
     ...requestHistory.filter(t => !ids.has(t.id))
   ];
 
-  merged.sort((a, b) => b.time - a.time);
+/* ==========================================
+   SQL TRANSFER HISTORY
+   PRESERVE LEGACY TRANSACTIONS
+========================================== */
 
-  socket.emit("coin-transfer-history-result", {
-    ok: true,
-    history: merged
-  });
+let hasMore = false;
+
+if (lspSqlTransferEnabled()) {
+
+  try {
+
+    const result = await lspRunSqlTransfer(
+      service =>
+        service.adapter.listHistory(uid, 500)
+    );
+
+    // Verify the session again after await.
+
+    if (
+      !socket.connected ||
+      getVerifiedTransferUid(socket) !== uid
+    ) {
+      return;
+    }
+
+    hasMore = result.hasMore;
+
+    const sqlHistory = result.history
+
+      .filter(item =>
+
+        item.status === "pending" ||
+
+        (
+          item.time >= todayStart &&
+          item.time < todayEnd
+        )
+
+      )
+
+      .map(item => ({
+
+        ...item,
+
+        name:
+          users[item.uid]?.profile?.name ||
+          item.uid,
+
+        avatar:
+          users[item.uid]?.profile?.avatar ||
+          ""
+
+      }));
+
+    const sqlIds = new Set(
+      sqlHistory.map(item => item.id)
+    );
+
+    const historical = merged.filter(
+      item => !sqlIds.has(item.id)
+    );
+
+    merged.length = 0;
+
+    merged.push(
+      ...historical,
+      ...sqlHistory
+    );
+
+  } catch (error) {
+
+    return socket.emit(
+      "coin-transfer-history-result",
+      {
+        ok: false,
+        history: [],
+        error: "TRANSFER_HISTORY_UNAVAILABLE"
+      }
+    );
+
+  }
+
+}
+
+merged.sort((a, b) => b.time - a.time);
+
+socket.emit("coin-transfer-history-result", {
+
+  ok: true,
+
+  history: merged,
+
+  hasMore
+
+});
 });
 
 
@@ -29254,18 +29978,8 @@ void lspRuntimeWalletShadow?.close()
 
   let finished = false;
 
-  /* ==========================================
-   CLOSE RUNTIME TRANSACTION POOL
-========================================== */
-
-if (lspRuntimeTransferService) {
-
-  void lspRuntimeTransferService
-    .repository
-    .close()
-    .catch(() => {});
-
-}
+let writerPoolClosing = false;
+let writerPoolClosed = false;
 
 
   /* MAXIMUM SHUTDOWN DEADLINE */
@@ -29321,9 +30035,50 @@ if (lspRuntimeTransferService) {
      WAIT FOR ACTIVE TASKS
   ========================================== */
 
-  function check() {
+function check() {
 
-    if (!lspDrainIdle()) return;
+  if (!lspDrainIdle()) return;
+
+  /* ======================================
+     WAIT FOR SQL TRANSACTIONS
+     BEFORE CLOSING WRITER POOL
+  ====================================== */
+
+  if (
+    lspRuntimeTransferService &&
+    !writerPoolClosed
+  ) {
+
+    if (!writerPoolClosing) {
+
+      writerPoolClosing = true;
+
+      void lspRuntimeTransferService
+
+        .repository
+
+        .close()
+
+        .then(() => {
+
+          writerPoolClosed = true;
+
+        })
+
+        .catch(() => {
+
+          finish(
+            1,
+            "WRITER_POOL_CLOSE_FAILED"
+          );
+
+        });
+
+    }
+
+    return;
+
+  }
 
 
     /* CLOSE SOCKET.IO AND HTTP SERVER */
