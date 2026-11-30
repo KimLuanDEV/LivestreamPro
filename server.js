@@ -13951,6 +13951,56 @@ const lspRuntimeShadow = (() => {
 })();
 
 
+
+/* ==========================================
+   RUNTIME WALLET SHADOW READ V1.0
+========================================== */
+
+const lspRuntimeWalletShadow = (() => {
+
+  if (
+    process.env.LSP_RUNTIME_WALLET_SHADOW_ENABLED
+      !== "true"
+  ) {
+
+    console.log(
+      "[LSP WALLET SHADOW] DISABLED"
+    );
+
+    return null;
+
+  }
+
+  try {
+
+    const engine = require(
+      "./lsp-runtime-wallet-reader"
+    ).createShadow();
+
+    console.log(
+      "[LSP WALLET SHADOW] ENABLED",
+      {
+        sampleRate: 0.10,
+        maxConcurrent: 1,
+        mode: "RUNTIME_READ_ONLY"
+      }
+    );
+
+    return engine;
+
+  } catch {
+
+    console.error(
+      "[LSP WALLET SHADOW] INIT_FAILED"
+    );
+
+    return null;
+
+  }
+
+})();
+
+
 /* ==========================================
    SECURE PUBLIC / PRIVATE PROFILE
 ========================================== */
@@ -14035,19 +14085,32 @@ if (
      RUNTIME SHADOW READ V3.0I.2B
   ====================================== */
 
-  try {
+/* ==========================================
+   MIGRATION SHADOW READ
+========================================== */
 
-    lspRuntimeShadow?.observe(
-      targetUid,
-      profile
-    );
+try {
 
-  } catch {
+  lspRuntimeShadow?.observe(
+    targetUid,
+    profile
+  );
 
-    // Shadow failure must never
-    // interrupt production responses.
+} catch {}
 
-  }
+
+/* ==========================================
+   RUNTIME WALLET SHADOW READ
+========================================== */
+
+try {
+
+  lspRuntimeWalletShadow?.observe(
+    targetUid,
+    profile
+  );
+
+} catch {}
 
   return res.json({
 
@@ -28987,6 +29050,10 @@ function lspShutdown(signal) {
 
   lspLife.state = "draining";
 
+/* Stop accepting new wallet shadow reads */
+
+void lspRuntimeWalletShadow?.close()
+  .catch(() => {});
 
   lspLifeLog("DRAIN_START", {
 
