@@ -985,17 +985,19 @@ pass("MANIFEST_V4_RESTORED_AFTER_ROLLBACK");
   };
 }
 
-
 module.exports = Object.freeze({
 
   VERSION,
 
   rehearse,
 
-  assertTableAbsent
+  assertTableAbsent,
+
+  createTable,
+
+  verifyStructure
 
 });
-
 
 if (require.main === module) {
 
