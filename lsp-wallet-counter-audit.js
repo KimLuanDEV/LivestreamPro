@@ -66,7 +66,10 @@ async function assertTableAbsent(client) {
    Not financial commit authorization.
 ========================================== */
 
-function validatePlan(context) {
+function validatePlan(
+  context,
+  expectedMode = "REHEARSAL_ONLY"
+) {
 
   ensure(
     context.sourceHash === APPROVED_SOURCE,
@@ -83,10 +86,18 @@ function validatePlan(context) {
     "COUNTER_BASELINE_MISMATCH"
   );
 
-  ensure(
-    context.mode === "REHEARSAL_ONLY",
-    "COUNTER_REHEARSAL_ONLY"
-  );
+ ensure(
+
+  [
+    "REHEARSAL_ONLY",
+    "APPROVED_SNAPSHOT_COMMIT"
+  ].includes(expectedMode) &&
+
+  context.mode === expectedMode,
+
+  "COUNTER_TRANSACTION_MODE_INVALID"
+
+);
 
   pass("COUNTER_APPROVED_PLAN_IDENTITY");
 }
@@ -880,6 +891,77 @@ async function rehearse(client, context) {
 
 }
 
+
+/* ==========================================
+   APPROVED PERSISTENT COUNTER IMPORT
+
+   NO INDEPENDENT COMMIT
+========================================== */
+
+async function applyApprovedCounters(
+  client,
+  context
+) {
+
+  ensure(
+
+    context.approval ===
+      "APPROVE_AUTHORITATIVE_SNAPSHOT",
+
+    "FINANCIAL_APPROVAL_REQUIRED"
+
+  );
+
+  validatePlan(
+    context,
+    "APPROVED_SNAPSHOT_COMMIT"
+  );
+
+  ensure(
+
+    backup.CURRENT_MANIFEST === 5 &&
+
+    backup.minimumManifest() === 5,
+
+    "MANIFEST_V5_REQUIRED"
+
+  );
+
+  await assertTableEmpty(client);
+
+  await verifyStructure(client);
+
+  await importCounters(
+    client,
+    context
+  );
+
+  const totals = await verifyRecords(
+    client,
+    context
+  );
+
+  pass("APPROVED_COUNTER_RECORDS_IMPORTED");
+
+  return {
+
+    records: 4,
+
+    totals,
+
+    classification:
+      "legacy_snapshot_reconciliation",
+
+    evidenceStatus: "incomplete",
+
+    financialCauseVerified: false
+
+  };
+
+}
+
+
+
 module.exports = Object.freeze({
 
   VERSION,
@@ -894,7 +976,9 @@ module.exports = Object.freeze({
 
   createTable,
 
-  verifyStructure
+  verifyStructure,
+
+  applyApprovedCounters
 
 });
 

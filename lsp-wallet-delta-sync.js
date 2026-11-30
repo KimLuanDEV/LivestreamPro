@@ -1831,6 +1831,43 @@ async function main() {
 }
 
 
+/* ==========================================
+   SHARED WALLET TRANSACTION FUNCTIONS
+========================================== */
+
+module.exports = Object.freeze({
+
+  VERSION,
+
+  buildPlan,
+
+  fingerprintPlan,
+
+  protectedFingerprint,
+
+  createCounterAudit,
+
+  updateWallets,
+
+  verifyWallets,
+
+  verifyLedger,
+
+  verifyCounters,
+
+  verifyOtherTables,
+
+  configureTransaction,
+
+  verifyCounterSchema,
+
+  verifyWriteGuards,
+
+  acquireLocks
+
+});
+
+
 if (require.main === module) {
 
   main().catch(() => {
