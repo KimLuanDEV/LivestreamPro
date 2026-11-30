@@ -2033,10 +2033,30 @@ async function runPersistent(mode) {
        MANIFEST V4 FINGERPRINT
     ====================================== */
 
-    const integrity = await backup.fingerprint(
-      client,
-      4
-    );
+ const integrity =
+  await backup.fingerprintPrefix(client, 4);
+
+
+  ensure(
+
+  integrity.tables.length === 17 &&
+
+  backup.validManifestPair(
+
+    integrity.inventoryManifestVersion,
+
+    integrity.inventoryTablesVerified
+
+  ) &&
+
+  integrity.inventoryManifestVersion >= 4,
+
+  "TRUSTED_SCOPED_MANIFEST_INVALID"
+
+);
+
+pass("TRUSTED_SCOPED_FINGERPRINT_17_TABLES");
+
 
     ensure(
       integrity.tables.length === 17,
@@ -2233,6 +2253,15 @@ async function runPersistent(mode) {
 
       manifestVersion: 4,
 
+      inventoryManifestVersion:
+  integrity.inventoryManifestVersion,
+
+inventoryTablesVerified:
+  integrity.inventoryTablesVerified,
+
+fullDatabaseFingerprint:
+  integrity.fullDatabaseFingerprint,
+  
       tablesVerified: 17,
 
       rawTokensCopiedToPersistentTable: false,
