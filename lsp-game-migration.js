@@ -1696,8 +1696,1382 @@ async function runGameDeltaAudit() {
 }
 
 
+/* ==========================================
+   GAME IMMUTABLE SNAPSHOT REHEARSAL
+
+   V3.0I.4C.3G.4D.9B
+
+   APPEND ONLY
+   REHEARSAL ONLY
+   ALWAYS ROLLBACK
+========================================== */
+
+const GAME_REHEARSAL_VERSION =
+  "V3.0I.4C.3G.4D.9B";
+
+const GAME_REHEARSAL_PIN = Object.freeze({
+
+  databaseFingerprint:
+    "fb7788620b428b1b2450d6ff7023a1a8c665b8a10e427279c5d4228bc252e576",
+
+  archivedSnapshotId:
+    "62ab5ecec01a65437fbba7987a160786ad3435c8835afb3c2b94e63df64130c0",
+
+  sourceSnapshotId:
+    "1738135b5f8346ccc8606a3dd1b6bf5383a91288d49329c82a6a37eba121a942",
+
+  comparisonDigest:
+    "b3f5548b92ec606d7c79f0414559eb02b5a931d8225ea43f291c87515295cc4e",
+
+  archivedFiles: 17,
+
+  sourceFiles: 17,
+
+  archivedBytes: 10000379,
+
+  sourceBytes: 10286403,
+
+  combinedBytes: 20286782,
+
+  changedFiles: Object.freeze([
+
+    "dtp_history.json",
+
+    "dtp_round_count.json",
+
+    "time_race_history.json",
+
+    "time_race_round_count.json",
+
+    "wheel8_history.json",
+
+    "wheel8_round_count.json",
+
+    "wheel8_user_history.json"
+
+  ])
+
+});
+
+
+const GAME_CHANGE_SCOPE = Object.freeze([
+
+  "lsp_game_stage.snapshots",
+
+  "lsp_game_stage.files"
+
+]);
+
+
+function pinnedGameSource() {
+
+  const source = captureSource();
+
+  ensure(
+
+    source.snapshotId ===
+      GAME_REHEARSAL_PIN.sourceSnapshotId &&
+
+    source.files.length === 17 &&
+
+    source.totalBytes ===
+      GAME_REHEARSAL_PIN.sourceBytes &&
+
+    source.missingOptional.length === 0,
+
+    "PINNED_GAME_SOURCE_MISMATCH"
+
+  );
+
+  gamePass("PINNED_GAME_SOURCE");
+
+  return source;
+
+}
+
+/* ==========================================
+   GAME MAINTENANCE GUARD
+========================================== */
+
+async function verifyGameMaintenance() {
+
+  ensure(
+
+    process.env.LSP_WALLET_WRITERS_STOPPED ===
+      "ALL_OTHER_WRITERS_STOPPED",
+
+    "GAME_WRITER_CONFIRMATION_REQUIRED"
+
+  );
+
+  const port = Number(
+    process.env.PORT || 10000
+  );
+
+  const response = await fetch(
+
+    `http://127.0.0.1:${port}/__lsp_wallet_migration_guard`,
+
+    {
+      signal: AbortSignal.timeout(3000)
+    }
+
+  );
+
+  ensure(
+    response.ok,
+    "GAME_MAINTENANCE_UNAVAILABLE"
+  );
+
+  const guard = await response.json();
+
+  ensure(
+
+    guard.mode ===
+      "WALLET_MIGRATION_EXCLUSIVE" &&
+
+    Number.isSafeInteger(guard.pid) &&
+
+    guard.pid > 0,
+
+    "GAME_EXCLUSIVE_MAINTENANCE_REQUIRED"
+
+  );
+
+  gamePass("GAME_MAINTENANCE_GUARD");
+
+  return guard.pid;
+
+}
+
+
+/* ==========================================
+   DATABASE TARGET VERIFICATION
+========================================== */
+
+async function verifyGameDatabase(client) {
+
+  const url = new URL(
+    process.env.LSP_DATABASE_URL
+  );
+
+  const expectedHost =
+    process.env.LSP_WALLET_EXPECTED_DB_HOST;
+
+  const expectedName =
+    process.env.LSP_WALLET_EXPECTED_DB_NAME;
+
+  ensure(
+
+    expectedHost &&
+
+    expectedName &&
+
+    url.hostname === expectedHost &&
+
+    decodeURIComponent(
+      url.pathname.slice(1)
+    ) === expectedName &&
+
+    !/^lsp_restore/i.test(expectedName),
+
+    "GAME_DATABASE_TARGET_MISMATCH"
+
+  );
+
+  const result = await client.query(`
+
+    SELECT
+
+      current_database() AS database,
+
+      current_setting(
+        'server_version_num'
+      )::integer AS version,
+
+      COALESCE(
+
+        (
+
+          SELECT ssl
+
+          FROM pg_stat_ssl
+
+          WHERE pid = pg_backend_pid()
+
+        ),
+
+        false
+
+      ) AS tls
+
+  `);
+
+  const row = result.rows[0];
+
+  ensure(
+
+    row.database === expectedName &&
+
+    Math.floor(row.version / 10000) === 18 &&
+
+    row.tls === true,
+
+    "GAME_DATABASE_IDENTITY_MISMATCH"
+
+  );
+
+  gamePass("GAME_DATABASE_IDENTITY");
+
+}
+
+
+/* ==========================================
+   GLOBAL MIGRATION LOCKS
+========================================== */
+
+async function acquireGameRehearsalLocks(
+  client,
+  backup
+) {
+
+  for (const id of [
+    303001,
+    303005,
+    303006,
+    303007
+  ]) {
+
+    const result = await client.query(`
+
+      SELECT pg_try_advisory_xact_lock(
+        $1::bigint
+      ) AS locked
+
+    `, [id]);
+
+    ensure(
+
+      result.rows[0].locked === true,
+
+      "GAME_MIGRATION_LOCK_BUSY"
+
+    );
+
+  }
+
+  const tables = backup
+
+    .manifestTables(5)
+
+    .map(([name]) => name);
+
+  ensure(
+
+    tables.length === 18,
+
+    "GAME_TABLE_INVENTORY_MISMATCH"
+
+  );
+
+  await client.query(
+
+    "LOCK TABLE " +
+
+      tables.join(", ") +
+
+      " IN SHARE ROW EXCLUSIVE MODE"
+
+  );
+
+  gamePass("GAME_MIGRATION_LOCKS");
+
+  gamePass("GAME_BACKUP_COORDINATION");
+
+  gamePass("GLOBAL_18_TABLE_WRITE_LOCKS");
+
+}
+
+
+/* ==========================================
+   UNEXPECTED WRITE SIDE EFFECT GUARD
+========================================== */
+
+async function verifyGameWriteGuards(client) {
+
+  const result = await client.query(`
+
+    SELECT
+
+      (
+
+        SELECT COUNT(*)::integer
+
+        FROM pg_trigger
+
+        WHERE tgrelid = ANY($1::regclass[])
+
+          AND NOT tgisinternal
+
+      ) AS triggers,
+
+      (
+
+        SELECT COUNT(*)::integer
+
+        FROM pg_rewrite
+
+        WHERE ev_class = ANY($1::regclass[])
+
+      ) AS rules
+
+  `, [GAME_CHANGE_SCOPE]);
+
+  ensure(
+
+    result.rows[0].triggers === 0 &&
+
+    result.rows[0].rules === 0,
+
+    "GAME_UNEXPECTED_TRIGGER_OR_RULE"
+
+  );
+
+  gamePass("GAME_WRITE_GUARDS");
+
+}
+
+
+/* ==========================================
+   DATABASE STORAGE CAPACITY CHECK
+========================================== */
+
+async function checkGameStorage(client) {
+
+  const result = await client.query(`
+
+    SELECT
+
+      pg_database_size(
+        current_database()
+      )::text AS database_bytes,
+
+      pg_total_relation_size(
+        'lsp_game_stage.snapshots'::regclass
+      )::text AS snapshot_table_bytes,
+
+      pg_total_relation_size(
+        'lsp_game_stage.files'::regclass
+      )::text AS file_table_bytes
+
+  `);
+
+  const row = result.rows[0];
+
+  const databaseBytes =
+    BigInt(row.database_bytes);
+
+  const databaseLimit =
+    128n * 1024n * 1024n;
+
+  /*
+   * Conservative rehearsal capacity estimate.
+   * Not an exact pg_dump size prediction.
+   */
+
+  const additionalReserve =
+
+    BigInt(GAME_REHEARSAL_PIN.sourceBytes) * 2n +
+
+    16n * 1024n * 1024n;
+
+  ensure(
+
+    databaseBytes + additionalReserve <=
+      databaseLimit,
+
+    "GAME_DATABASE_CAPACITY_REVIEW_REQUIRED"
+
+  );
+
+  gamePass("GAME_STORAGE_CAPACITY_ESTIMATE");
+
+  return {
+
+    databaseBytes:
+      databaseBytes.toString(),
+
+    snapshotTableBytes:
+      row.snapshot_table_bytes,
+
+    fileTableBytes:
+      row.file_table_bytes,
+
+    additionalReserveBytes:
+      additionalReserve.toString(),
+
+    configuredDatabaseLimitBytes:
+      databaseLimit.toString(),
+
+    combinedRawSnapshotBytes:
+      GAME_REHEARSAL_PIN.combinedBytes,
+
+    backupDumpSizeVerified: false
+
+  };
+
+}
+
+/* ==========================================
+   VERIFY EXACT DEEP AUDIT PLAN
+========================================== */
+
+async function verifyGameAuditPlan(
+  client,
+  source,
+  before
+) {
+
+  const pin = GAME_REHEARSAL_PIN;
+
+  const result = await client.query(`
+
+    SELECT
+
+      filename,
+
+      sha256,
+
+      byte_count,
+
+      payload,
+
+      json_kind
+
+    FROM lsp_game_stage.files
+
+    WHERE snapshot_id = $1
+
+    ORDER BY filename COLLATE "C"
+
+  `, [pin.archivedSnapshotId]);
+
+  ensure(
+
+    result.rowCount === 17,
+
+    "GAME_ARCHIVED_FILE_COUNT_MISMATCH"
+
+  );
+
+  const oldFiles = new Map();
+
+  for (const row of result.rows) {
+
+    ensure(
+
+      Buffer.isBuffer(row.payload) &&
+
+      row.payload.length === row.byte_count &&
+
+      row.payload.length <= MAX_FILE_BYTES &&
+
+      sha256(row.payload) === row.sha256,
+
+      "GAME_ARCHIVED_PAYLOAD_MISMATCH"
+
+    );
+
+    oldFiles.set(row.filename, row);
+
+  }
+
+  const sourceFiles = new Map(
+
+    source.files.map(file => [
+      file.filename,
+      file
+    ])
+
+  );
+
+  const filenames = [
+
+    ...new Set([
+
+      ...oldFiles.keys(),
+
+      ...sourceFiles.keys()
+
+    ])
+
+  ].sort();
+
+  const comparisons = filenames.map(
+
+    filename => compareGameFile(
+
+      filename,
+
+      oldFiles.get(filename),
+
+      sourceFiles.get(filename)
+
+    )
+
+  );
+
+  const changed = comparisons
+
+    .filter(row => row.status !== "UNCHANGED")
+
+    .map(row => row.filename);
+
+  ensure(
+
+    comparisons.length === 17 &&
+
+    JSON.stringify(changed) ===
+
+      JSON.stringify(pin.changedFiles),
+
+    "GAME_APPROVED_CHANGE_SCOPE_MISMATCH"
+
+  );
+
+  ensure(
+
+    comparisons.every(row =>
+
+      ["UNCHANGED", "CONTENT_CHANGED"]
+        .includes(row.status) &&
+
+      row.structureChanged === false
+
+    ),
+
+    "GAME_UNEXPECTED_STRUCTURE_CHANGE"
+
+  );
+
+  const comparisonDigest = sha256(
+
+    JSON.stringify({
+
+      databaseFingerprint:
+        before.databaseFingerprint,
+
+      archivedSnapshotId:
+        pin.archivedSnapshotId,
+
+      sourceSnapshotId:
+        source.snapshotId,
+
+      sourceManifest:
+        source.manifest,
+
+      comparisons
+
+    })
+
+  );
+
+  ensure(
+
+    comparisonDigest ===
+      pin.comparisonDigest,
+
+    "GAME_AUDIT_DIGEST_MISMATCH"
+
+  );
+
+  gamePass("EXACT_7_FILE_CHANGE_SCOPE");
+
+  gamePass("EXACT_GAME_DEEP_AUDIT_PLAN");
+
+  return comparisonDigest;
+
+}
+
+
+/* ==========================================
+   VERIFY ORIGINAL SNAPSHOT METADATA
+========================================== */
+
+async function readOriginalGameMetadata(client) {
+
+  const result = await client.query(`
+
+    SELECT
+
+      snapshot_id,
+
+      manifest,
+
+      file_count,
+
+      total_bytes::text,
+
+      created_at::text
+
+    FROM lsp_game_stage.snapshots
+
+    WHERE snapshot_id = $1
+
+  `, [GAME_REHEARSAL_PIN.archivedSnapshotId]);
+
+  ensure(
+
+    result.rowCount === 1,
+
+    "ORIGINAL_GAME_SNAPSHOT_NOT_FOUND"
+
+  );
+
+  return result.rows[0];
+
+}
+
+
+/* ==========================================
+   EXACT TWO-TABLE CHANGE VERIFICATION
+========================================== */
+
+function verifyGameChangeScope(before, after) {
+
+  ensure(
+
+    before.tables.length === 18 &&
+
+    after.tables.length === 18,
+
+    "GAME_TABLE_INVENTORY_CHANGED"
+
+  );
+
+  const changed = [];
+
+  const preserved = [];
+
+  for (let i = 0; i < 18; i++) {
+
+    const old = before.tables[i];
+
+    const current = after.tables[i];
+
+    ensure(
+
+      old.name === current.name,
+
+      "GAME_TABLE_ORDER_CHANGED"
+
+    );
+
+    if (GAME_CHANGE_SCOPE.includes(old.name)) {
+
+      const expectedIncrease =
+
+        old.name === "lsp_game_stage.snapshots"
+
+          ? 1
+
+          : 17;
+
+      ensure(
+
+        current.records ===
+          old.records + expectedIncrease &&
+
+        current.digest !== old.digest,
+
+        "GAME_APPEND_SCOPE_MISMATCH"
+
+      );
+
+      changed.push(old.name);
+
+    } else {
+
+      ensure(
+
+        old.records === current.records &&
+
+        old.digest === current.digest,
+
+        "GAME_PROTECTED_TABLE_CHANGED"
+
+      );
+
+      preserved.push(old.name);
+
+    }
+
+  }
+
+  ensure(
+
+    changed.length === 2 &&
+
+    preserved.length === 16,
+
+    "GAME_GLOBAL_CHANGE_SCOPE_MISMATCH"
+
+  );
+
+  gamePass("EXACT_2_GAME_TABLE_CHANGES");
+
+  gamePass("OTHER_16_TABLES_UNCHANGED");
+
+  gamePass("WALLET_LEDGER_COUNTER_PRESERVED");
+
+  gamePass("AUTH_AND_SOCIAL_DATA_PRESERVED");
+
+  return {
+
+    changed,
+
+    preserved
+
+  };
+
+}
+
+
+/* ==========================================
+   INDEPENDENT POST-ROLLBACK VERIFICATION
+========================================== */
+
+async function verifyGameRollback(
+  backup,
+  before
+) {
+
+  const client = await db.getPool().connect();
+
+  try {
+
+    await client.query(
+
+      "BEGIN ISOLATION LEVEL " +
+      "REPEATABLE READ READ ONLY"
+
+    );
+
+    await client.query(
+      "SET LOCAL TIME ZONE 'UTC'"
+    );
+
+    await client.query(
+      "SET LOCAL statement_timeout = '30s'"
+    );
+
+    await verifyGameDatabase(client);
+
+    const actual = await backup.fingerprint(
+      client,
+      5
+    );
+
+    ensure(
+
+      actual.databaseFingerprint ===
+        GAME_REHEARSAL_PIN.databaseFingerprint &&
+
+      JSON.stringify(actual.tables) ===
+        JSON.stringify(before.tables),
+
+      "GAME_ROLLBACK_FINGERPRINT_MISMATCH"
+
+    );
+
+    const old = await verifySnapshot(
+
+      client,
+
+      GAME_REHEARSAL_PIN.archivedSnapshotId
+
+    );
+
+    ensure(
+
+      old.files === 17 &&
+
+      old.totalBytes ===
+        String(GAME_REHEARSAL_PIN.archivedBytes),
+
+      "GAME_ROLLBACK_ARCHIVE_MISMATCH"
+
+    );
+
+    const inventory = await client.query(`
+
+      SELECT
+
+        (
+
+          SELECT COUNT(*)::integer
+
+          FROM lsp_game_stage.snapshots
+
+        ) AS snapshots,
+
+        (
+
+          SELECT COUNT(*)::integer
+
+          FROM lsp_game_stage.files
+
+        ) AS files
+
+    `);
+
+    ensure(
+
+      inventory.rows[0].snapshots === 1 &&
+
+      inventory.rows[0].files === 17,
+
+      "GAME_ROLLBACK_INVENTORY_MISMATCH"
+
+    );
+
+    await client.query("ROLLBACK");
+
+    gamePass("INDEPENDENT_GAME_ROLLBACK_VERIFIED");
+
+    return actual.databaseFingerprint;
+
+  } finally {
+
+    try {
+
+      await client.query("ROLLBACK");
+
+    } catch {}
+
+    client.release(true);
+
+  }
+
+}
+
+
+/* ==========================================
+   MAIN GAME ATOMIC REHEARSAL
+========================================== */
+
+async function runGameRehearsal() {
+
+  const backup = require("./lsp-pg-backup");
+
+  const registry = require(
+    "./lsp-migration-baseline"
+  );
+
+  const pin = GAME_REHEARSAL_PIN;
+
+  console.log(
+
+    "[GAME ATOMIC REHEARSAL " +
+
+      GAME_REHEARSAL_VERSION +
+
+      "] START"
+
+  );
+
+  ensure(
+
+    registry.ACTIVE_REVISION ===
+      "SOCIAL_RECONCILIATION" &&
+
+    registry.getBaseline(18) ===
+      pin.databaseFingerprint &&
+
+    backup.minimumManifest() === 5,
+
+    "GAME_REHEARSAL_BASELINE_REQUIRED"
+
+  );
+
+  const maintenancePid =
+    await verifyGameMaintenance();
+
+  const source = pinnedGameSource();
+
+  const client = await db.getPool().connect();
+
+  let active = false;
+
+  let before;
+
+  let report;
+
+  try {
+
+    await client.query(
+
+      "BEGIN ISOLATION LEVEL " +
+      "READ COMMITTED READ WRITE"
+
+    );
+
+    active = true;
+
+    await client.query(
+      "SET LOCAL TIME ZONE 'UTC'"
+    );
+
+    await client.query(
+      "SET LOCAL statement_timeout = '30s'"
+    );
+
+    await client.query(
+      "SET LOCAL lock_timeout = '3s'"
+    );
+
+    await client.query(
+
+      "SET LOCAL " +
+      "idle_in_transaction_session_timeout = '60s'"
+
+    );
+
+    await verifyGameDatabase(client);
+
+    await acquireGameRehearsalLocks(
+      client,
+      backup
+    );
+
+    before = await backup.fingerprint(
+      client,
+      5
+    );
+
+    ensure(
+
+      before.databaseFingerprint ===
+        pin.databaseFingerprint &&
+
+      before.tables.length === 18,
+
+      "GAME_PRE_REHEARSAL_BASELINE_MISMATCH"
+
+    );
+
+    gamePass("PINNED_GAME_18_TABLE_BASELINE");
+
+    await verifyGameWriteGuards(client);
+
+    const storageBefore =
+      await checkGameStorage(client);
+
+
+    /* Verify original immutable snapshot */
+
+    const original = await verifySnapshot(
+
+      client,
+
+      pin.archivedSnapshotId
+
+    );
+
+    ensure(
+
+      original.files === 17 &&
+
+      original.totalBytes ===
+        String(pin.archivedBytes),
+
+      "ORIGINAL_GAME_ARCHIVE_MISMATCH"
+
+    );
+
+    const originalMetadata =
+      await readOriginalGameMetadata(client);
+
+    const comparisonDigest =
+      await verifyGameAuditPlan(
+        client,
+        source,
+        before
+      );
+
+
+    /* Confirm new snapshot does not exist */
+
+    const existing = await client.query(`
+
+      SELECT COUNT(*)::integer AS records
+
+      FROM lsp_game_stage.snapshots
+
+      WHERE snapshot_id = $1
+
+    `, [pin.sourceSnapshotId]);
+
+    ensure(
+
+      existing.rows[0].records === 0,
+
+      "NEW_GAME_SNAPSHOT_ALREADY_EXISTS"
+
+    );
+
+
+    /* ======================================
+       TEMPORARY APPEND — NEVER COMMIT
+    ====================================== */
+
+    const imported = await importSnapshot(
+
+      client,
+
+      source
+
+    );
+
+    ensure(
+
+      imported === 17,
+
+      "GAME_TRIAL_IMPORT_COUNT_MISMATCH"
+
+    );
+
+    gamePass("TRIAL_GAME_SNAPSHOT_APPENDED");
+
+
+    /* Verify both snapshots independently */
+
+    const oldVerified = await verifySnapshot(
+
+      client,
+
+      pin.archivedSnapshotId
+
+    );
+
+    const newVerified = await verifySnapshot(
+
+      client,
+
+      pin.sourceSnapshotId
+
+    );
+
+    ensure(
+
+      oldVerified.files === 17 &&
+
+      oldVerified.totalBytes ===
+        String(pin.archivedBytes) &&
+
+      newVerified.files === 17 &&
+
+      newVerified.totalBytes ===
+        String(pin.sourceBytes),
+
+      "GAME_TRIAL_SNAPSHOT_MISMATCH"
+
+    );
+
+    const metadataAfter =
+      await readOriginalGameMetadata(client);
+
+    ensure(
+
+      JSON.stringify(metadataAfter) ===
+        JSON.stringify(originalMetadata),
+
+      "ORIGINAL_GAME_METADATA_CHANGED"
+
+    );
+
+    /*
+     * Reverify archive payloads and original
+     * comparison digest after insertion.
+     */
+
+    await verifyGameAuditPlan(
+      client,
+      source,
+      before
+    );
+
+    gamePass("ORIGINAL_GAME_SNAPSHOT_PRESERVED");
+
+    gamePass("NEW_GAME_SNAPSHOT_VERIFIED");
+
+
+    /* Verify combined inventory */
+
+    const inventory = await client.query(`
+
+      SELECT
+
+        (
+
+          SELECT COUNT(*)::integer
+
+          FROM lsp_game_stage.snapshots
+
+        ) AS snapshots,
+
+        (
+
+          SELECT COUNT(*)::integer
+
+          FROM lsp_game_stage.files
+
+        ) AS files,
+
+        (
+
+          SELECT COALESCE(
+            SUM(byte_count), 0
+          )::text
+
+          FROM lsp_game_stage.files
+
+        ) AS bytes
+
+    `);
+
+    ensure(
+
+      inventory.rows[0].snapshots === 2 &&
+
+      inventory.rows[0].files === 34 &&
+
+      inventory.rows[0].bytes ===
+        String(pin.combinedBytes),
+
+      "GAME_COMBINED_INVENTORY_MISMATCH"
+
+    );
+
+    gamePass("TRIAL_2_SNAPSHOTS_34_FILES");
+
+
+    /* Verify financial and global integrity */
+
+    const trial = await backup.fingerprint(
+      client,
+      5
+    );
+
+    const scope = verifyGameChangeScope(
+      before,
+      trial
+    );
+
+    const trialBaselines = {};
+
+    for (const count of [14, 15, 16, 17, 18]) {
+
+      trialBaselines["tables" + count] = sha256(
+
+        JSON.stringify(
+
+          trial.tables.slice(0, count)
+
+        )
+
+      );
+
+    }
+
+    const storageTrial =
+      await checkGameStorage(client);
+
+    pinnedGameSource();
+
+    ensure(
+
+      await verifyGameMaintenance() ===
+        maintenancePid,
+
+      "GAME_MAINTENANCE_PROCESS_CHANGED"
+
+    );
+
+    report = {
+
+      version: GAME_REHEARSAL_VERSION,
+
+      mode: "REHEARSAL_ONLY",
+
+      activeRevision:
+        registry.ACTIVE_REVISION,
+
+      manifestVersion: 5,
+
+      tablesVerified: 18,
+
+      comparisonDigest,
+
+      archivedSnapshotId:
+        pin.archivedSnapshotId,
+
+      sourceSnapshotId:
+        pin.sourceSnapshotId,
+
+      beforeDatabaseFingerprint:
+        before.databaseFingerprint,
+
+      trialDatabaseFingerprint:
+        trial.databaseFingerprint,
+
+      trialBaselines,
+
+      trialTableDigests:
+        trial.tables,
+
+      originalSnapshot:
+        oldVerified,
+
+      appendedSnapshot:
+        newVerified,
+
+      combinedInventory:
+        inventory.rows[0],
+
+      storageBefore,
+
+      storageTrial,
+
+      changedTables:
+        scope.changed,
+
+      protectedTables:
+        scope.preserved,
+
+      originalSnapshotPreserved: true,
+
+      financialDataPreserved: true,
+
+      sourceManifest:
+        source.manifest
+
+    };
+
+
+    /* ======================================
+       ALWAYS ROLLBACK
+    ====================================== */
+
+    await client.query("ROLLBACK");
+
+    active = false;
+
+    gamePass("GAME_ATOMIC_REHEARSAL_ROLLED_BACK");
+
+  } finally {
+
+    if (active) {
+
+      try {
+
+        await client.query("ROLLBACK");
+
+      } catch {}
+
+    }
+
+    client.release(true);
+
+  }
+
+
+  /* Independent verification after rollback */
+
+  const persistedFingerprint =
+    await verifyGameRollback(
+      backup,
+      before
+    );
+
+  pinnedGameSource();
+
+  ensure(
+
+    await verifyGameMaintenance() ===
+      maintenancePid,
+
+    "GAME_MAINTENANCE_PROCESS_CHANGED"
+
+  );
+
+  console.log(
+    "\n[GAME ATOMIC REHEARSAL REPORT]"
+  );
+
+  console.log(JSON.stringify({
+
+    ...report,
+
+    persistedDatabaseFingerprint:
+      persistedFingerprint,
+
+    independentRollbackVerified: true,
+
+    transactionRolledBack: true,
+
+    persistentDatabaseRowsModified: false,
+
+    jsonFilesModified: false,
+
+    sourceStable: true,
+
+    maintenanceEndpointVerified: true,
+
+    completeProcessVerification: false,
+
+    activeRoundStateVerified: false,
+
+    settlementIntegrityVerified: false,
+
+    settlementReplayed: false,
+
+    walletModified: false,
+
+    historicalFinancialEvidenceStatus:
+      "INCOMPLETE",
+
+    migrationPlanApproved: false,
+
+    synchronizationCommitted: false,
+
+    commitAllowed: false,
+
+    productionCutover: false,
+
+    status: "PASS_GAME_ATOMIC_DELTA_REHEARSAL"
+
+  }, null, 2));
+
+}
+
+
 
 async function run(mode, requestedId) {
+
+  if (mode === "--delta-rehearse") {
+
+    ensure(
+
+      !requestedId,
+
+      "UNEXPECTED_GAME_REHEARSAL_ARGUMENT"
+
+    );
+
+    return runGameRehearsal();
+
+  }
 
   if (mode === "--delta-audit") {
 
@@ -2080,12 +3454,18 @@ if (![
 
   "--compare",
 
-  "--delta-audit"
+  "--delta-audit",
+
+  "--delta-rehearse"
 
 ].includes(mode)) {
 
   console.log(
   "Usage: node lsp-game-migration.js --delta-audit"
+);
+
+console.log(
+  "Usage: node lsp-game-migration.js --delta-rehearse"
 );
 
 
