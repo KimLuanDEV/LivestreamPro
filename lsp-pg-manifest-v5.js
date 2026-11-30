@@ -894,30 +894,61 @@ module.exports = Object.freeze({
 });
 
 
+/* ==========================================
+   SAFE CLI INITIALIZATION
+
+   Prevent circular require during module
+   initialization.
+
+   Keep frozen exports protected.
+========================================== */
+
 if (require.main === module) {
 
-  try {
+  setImmediate(() => {
 
-    ensure(
+    try {
 
-      process.argv[2] === "--test",
+      ensure(
 
-      "INVALID_MANIFEST_POLICY_COMMAND"
+        process.argv[2] === "--test",
 
-    );
+        "INVALID_MANIFEST_POLICY_COMMAND"
 
-    selfTest();
+      );
 
-  } catch (error) {
+      selfTest();
 
-    process.exitCode = 1;
+    } catch (error) {
 
-    console.error(
+      process.exitCode = 1;
 
-      "[MANIFEST V5] FAILED",
+      console.error(
 
-      error.code || "MANIFEST_POLICY_TEST_FAILED"
+        "[MANIFEST V5] FAILED",
 
-    );
-  }
+        error.code ||
+          "MANIFEST_POLICY_TEST_FAILED"
+
+      );
+
+      console.error(
+        "[ERROR NAME]",
+        error.name
+      );
+
+      console.error(
+        "[ERROR MESSAGE]",
+        error.message
+      );
+
+      console.error(
+        "[ERROR STACK]",
+        error.stack
+      );
+
+    }
+
+  });
+
 }
