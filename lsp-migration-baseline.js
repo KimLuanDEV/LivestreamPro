@@ -2,16 +2,17 @@
 
 /* ==========================================
    LIVESTREAM PRO DATABASE ENGINE
-   V3.0I.4C.3F
+   V3.0I.4C.3G.4D.5
 
-   CENTRALIZED BASELINE REGISTRY
+   CENTRALIZED BASELINE REGISTRY V2.0
 ========================================== */
 
-const VERSION = "V3.0I.4C.3F";
+const VERSION = "V3.0I.4C.3G.4D.5";
 
 /*
- * Chỉ thay đổi ACTIVE_REVISION sau khi
- * migration đã COMMIT và được xác minh.
+ * WALLET_RECONCILIATION is registered.
+ * Activate only after isolated restore PASS
+ * and repository compatibility review.
  */
 
 const ACTIVE_REVISION = "PROFILE_DELTA";
@@ -48,7 +49,29 @@ const REVISIONS = Object.freeze({
       "aac97d37e5c16c0405018d8c7bc22911b58690776e50bd7ff7f6d58ac6bfaca2",
 
     tables17:
-      "1760a60483dcf8875453acc6ab629b61c7b6b8daf89b2e1ffa72e400968b2221"
+      "1760a60483dcf8875453acc6ab629b61c7b6b8daf89b2e1ffa72e400968b2221",
+
+    tables18:
+      "29c3f08c34c1be248a5ef985abd67e8d647e7b80314223aea9886c9583f04101"
+
+  }),
+
+  WALLET_RECONCILIATION: Object.freeze({
+
+    tables14:
+      "8f21e3f58f0741b548e4dadd0fbaf41934d5ce7d409696003f46de2ed8551453",
+
+    tables15:
+      "c6dfab3c5fcff4e5cd3715f087d40f581278c85189ec1f794b407cbc7ca8dbce",
+
+    tables16:
+      "d8d65ee3b00d4a7bdc45109efe859bc6b52a98f31f0c0b963c623ba137ec71ff",
+
+    tables17:
+      "7b0c158f522728ed3233af9989f9877506c519b9e9cd9962a81eecc8bb8a2ee6",
+
+    tables18:
+      "529c02d0a7235c1c5f23ac3178759f1d2bc365e02df54aa3ff79f497f8eed7f9"
 
   })
 
@@ -78,40 +101,120 @@ const PROFILE_APPROVAL = Object.freeze({
 
 
 /* ==========================================
-   VALIDATION
+   APPROVED WALLET RECONCILIATION
+========================================== */
+
+const WALLET_APPROVAL = Object.freeze({
+
+  requestId:
+    "migration-reconcile-v3-profile-delta",
+
+  classification:
+    "legacy_snapshot_reconciliation",
+
+  sourceSnapshotSha256:
+    "c5507eccd20533f24720b6b517d1c579b25f7cddfb2e8db2d21fdf39f25258b4",
+
+  adjustmentPlanSha256:
+    "52beac6141444fcb26b0fd426b31065eda6bf436d3487e629e5f37ed42136e3f",
+
+  commitJournalSha256:
+    "fb5b89a065cc29ca45323136e6d71fa72aefa4da6c5e08b35cf4e5daffd5ab56",
+
+  beforeRevision: "PROFILE_DELTA",
+
+  afterRevision: "WALLET_RECONCILIATION",
+
+  before:
+    REVISIONS.PROFILE_DELTA.tables18,
+
+  after:
+    REVISIONS.WALLET_RECONCILIATION.tables18,
+
+  wallets: 47,
+
+  affectedWallets: 4,
+
+  openingLedgerRecords: 47,
+
+  adjustmentLedgerRecords: 3,
+
+  counterAuditRecords: 4,
+
+  financialTotals: Object.freeze({
+
+    coins: "20640301",
+
+    coinDeposit: "19681289",
+
+    coinSent: "184940929",
+
+    coinReceived: "38648282"
+
+  }),
+
+  evidenceStatus: "incomplete",
+
+  financialCauseVerified: false,
+
+  transactionCoverageComplete: false,
+
+  synchronizationCommitted: true
+
+});
+
+
+/* ==========================================
+   BASELINE VALIDATION
 ========================================== */
 
 function getBaseline(
+
   tableCount,
+
   revision = ACTIVE_REVISION
+
 ) {
 
   if (!Object.hasOwn(REVISIONS, revision)) {
+
     throw new Error(
       "UNKNOWN_BASELINE_REVISION"
     );
+
   }
 
   if (
+
     !Number.isInteger(tableCount) ||
+
     tableCount < 14 ||
-    tableCount > 17
+
+    tableCount > 18
+
   ) {
+
     throw new Error(
       "INVALID_BASELINE_TABLE_COUNT"
     );
+
   }
 
   const value =
     REVISIONS[revision]["tables" + tableCount];
 
   if (
+
     typeof value !== "string" ||
+
     !/^[a-f0-9]{64}$/.test(value)
+
   ) {
+
     throw new Error(
       "BASELINE_NOT_AVAILABLE"
     );
+
   }
 
   return value;
@@ -132,6 +235,8 @@ module.exports = Object.freeze({
   REVISIONS,
 
   PROFILE_APPROVAL,
+
+  WALLET_APPROVAL,
 
   getBaseline
 
@@ -155,6 +260,16 @@ if (require.main === module) {
 
     registeredRevisions:
       Object.keys(REVISIONS),
+
+    committedWalletRevision:
+      "WALLET_RECONCILIATION",
+
+    walletRevisionActivated:
+      ACTIVE_REVISION ===
+        "WALLET_RECONCILIATION",
+
+    walletApproval:
+      WALLET_APPROVAL,
 
     databaseVerified: false,
 
