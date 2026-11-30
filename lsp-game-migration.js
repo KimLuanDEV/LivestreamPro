@@ -2560,7 +2560,1376 @@ async function verifyGameRollback(
    MAIN GAME ATOMIC REHEARSAL
 ========================================== */
 
-async function runGameRehearsal() {
+
+/* ==========================================
+   CONTROLLED GAME PERSISTENT COMMIT
+
+   V3.0I.4C.3G.4D.9D
+========================================== */
+
+const GAME_COMMIT_VERSION =
+  "V3.0I.4C.3G.4D.9D";
+
+const GAME_COMMIT_APPROVAL =
+  "APPROVE_IMMUTABLE_GAME_SNAPSHOT";
+
+const GAME_COMMIT_JOURNAL = path.join(
+
+  DATA_DIR,
+
+  "game-migration-v3-commit-journal.json"
+
+);
+
+const GAME_COMMIT_PIN = Object.freeze({
+
+  requestId:
+    "migration-game-reconcile-v3",
+
+  combinedFileDigest:
+    "ecddfa640f7f1c5f31cffac19070865b8cafe6bce1a2eef54342b25524886a0a",
+
+  pgBackup: Object.freeze({
+
+    filename:
+      "lsp-pg-2026-11-30T14-50-10-304Z-de6866c1e75c34ab01a31fd3e46de37d.lspenc",
+
+    sha256:
+      "aba7d13b655397425f58d6ce1499a3704456b9b0a1e69f9e5c21387688c8b455",
+
+    bytes: 2608869
+
+  }),
+
+  jsonBackup: Object.freeze({
+
+    filename:
+      "hourly-2026-11-30T15-54-18-525Z.lspbak",
+
+    sha256:
+      "a557d3c447e86d55d0bc67eb2fcd7771792a8243ed3549b59bc17251dfb3754f",
+
+    bytes: 157975
+
+  }),
+
+  capacityTest: Object.freeze({
+
+    targetDatabase:
+      "lsp_restore_game_trial_v18",
+
+    databaseFingerprint:
+      "9308b81db18a58b67dd6980a995f5745da5b64eb55e670c2fb92a73dfed5da8a",
+
+    dumpSha256:
+      "9c5ef8bde6110003520e19253de003a0ed32547b07c6e388f6bc8153e1e7c77a",
+
+    dumpBytes: 5082120,
+
+    maxDumpBytes: 33554432,
+
+    tablesVerified: 18
+
+  })
+
+});
+
+
+function assertNoGameCommitJournal() {
+
+  try {
+
+    fs.lstatSync(GAME_COMMIT_JOURNAL);
+
+  } catch (error) {
+
+    if (error.code === "ENOENT") {
+
+      return;
+
+    }
+
+    throw error;
+
+  }
+
+  ensure(
+
+    false,
+
+    "GAME_COMMIT_JOURNAL_ALREADY_EXISTS"
+
+  );
+
+}
+
+
+/* ==========================================
+   VERIFY EXACT COMBINED FILE DIGEST
+========================================== */
+
+function verifyGameCombinedDigest(snapshot) {
+
+  const table = snapshot.tables.find(
+
+    item =>
+
+      item.name === "lsp_game_stage.files"
+
+  );
+
+  ensure(
+
+    table &&
+
+    table.records === 34 &&
+
+    table.digest ===
+
+      GAME_COMMIT_PIN.combinedFileDigest,
+
+    "GAME_COMBINED_FILE_DIGEST_MISMATCH"
+
+  );
+
+  gamePass("EXACT_COMBINED_GAME_FILE_DIGEST");
+
+}
+
+/* ==========================================
+   VERIFY PINNED POSTGRESQL R2 BACKUP
+========================================== */
+
+function verifyGamePgBackup() {
+
+  const { execFileSync } =
+    require("node:child_process");
+
+  const pin = GAME_COMMIT_PIN.pgBackup;
+
+  const output = execFileSync(
+
+    process.execPath,
+
+    [
+
+      path.join(
+        __dirname,
+        "lsp-pg-offsite-backup.js"
+      ),
+
+      "--verify",
+
+      pin.filename
+
+    ],
+
+    {
+
+      encoding: "utf8",
+
+      timeout: 180000,
+
+      maxBuffer: 2 * 1024 * 1024,
+
+      stdio: ["ignore", "pipe", "pipe"]
+
+    }
+
+  );
+
+  const match = output.match(
+
+    /\[POSTGRESQL OFFSITE BACKUP REPORT\]\s*(\{[\s\S]*?\})\s*\[LSP DATABASE/
+
+  );
+
+  ensure(
+
+    !!match,
+
+    "GAME_PG_BACKUP_REPORT_MISSING"
+
+  );
+
+  const report = JSON.parse(match[1]);
+
+  ensure(
+
+    report.status === "PASS_OFFSITE_BACKUP" &&
+
+    report.filename === pin.filename &&
+
+    report.localSha256 === pin.sha256 &&
+
+    report.remoteSha256 === pin.sha256 &&
+
+    report.encryptedBytes === pin.bytes &&
+
+    report.remoteBytes === pin.bytes &&
+
+    report.databaseFingerprint ===
+
+      GAME_REHEARSAL_PIN.databaseFingerprint &&
+
+    report.manifestVersion === 5 &&
+
+    report.tablesVerified === 18 &&
+
+    report.endToEndIntegrity === true &&
+
+    report.remoteDownloadVerified === true,
+
+    "GAME_PG_BACKUP_VERIFICATION_FAILED"
+
+  );
+
+  gamePass("PINNED_GAME_PG_OFFSITE_BACKUP");
+
+}
+
+
+/* ==========================================
+   FRESH JSON BACKUP — DIRECT R2 READBACK
+========================================== */
+
+async function verifyGameJsonRemoteBackup() {
+
+  const {
+
+    S3Client,
+
+    GetObjectCommand
+
+  } = require("@aws-sdk/client-s3");
+
+  const pin = GAME_COMMIT_PIN.jsonBackup;
+
+  const accountId =
+    process.env.LSP_R2_BACKUP_ACCOUNT_ID;
+
+  const bucket =
+    process.env.LSP_R2_BACKUP_BUCKET;
+
+  const accessKeyId =
+    process.env.LSP_R2_BACKUP_ACCESS_KEY_ID;
+
+  const secretAccessKey =
+    process.env.LSP_R2_BACKUP_SECRET_ACCESS_KEY;
+
+  ensure(
+
+    process.env.LSP_R2_BACKUP_ENABLED === "true" &&
+
+    /^[a-f0-9]{32}$/i.test(accountId || "") &&
+
+    bucket &&
+
+    accessKeyId &&
+
+    secretAccessKey,
+
+    "GAME_R2_BACKUP_CONFIGURATION_REQUIRED"
+
+  );
+
+  const s3 = new S3Client({
+
+    region: "auto",
+
+    endpoint:
+
+      "https://" +
+
+      accountId +
+
+      ".r2.cloudflarestorage.com",
+
+    forcePathStyle: true,
+
+    maxAttempts: 2,
+
+    requestChecksumCalculation:
+      "WHEN_REQUIRED",
+
+    responseChecksumValidation:
+      "WHEN_REQUIRED",
+
+    credentials: {
+
+      accessKeyId,
+
+      secretAccessKey
+
+    }
+
+  });
+
+  const signal = AbortSignal.timeout(60000);
+
+  let body;
+
+  const abortBody = () =>
+
+    body?.destroy?.();
+
+  try {
+
+    const result = await s3.send(
+
+      new GetObjectCommand({
+
+        Bucket: bucket,
+
+        Key:
+
+          "livestreampro/database/" +
+
+          pin.filename
+
+      }),
+
+      { abortSignal: signal }
+
+    );
+
+    body = result.Body;
+
+    signal.addEventListener(
+
+      "abort",
+
+      abortBody,
+
+      { once: true }
+
+    );
+
+    signal.throwIfAborted();
+
+    ensure(
+
+      !!body &&
+
+      result.ContentLength === pin.bytes &&
+
+      result.Metadata?.sha256 === pin.sha256,
+
+      "GAME_JSON_R2_METADATA_MISMATCH"
+
+    );
+
+    const digest =
+      crypto.createHash("sha256");
+
+    let bytes = 0;
+
+    for await (const chunk of body) {
+
+      signal.throwIfAborted();
+
+      bytes += chunk.length;
+
+      ensure(
+
+        bytes <= pin.bytes,
+
+        "GAME_JSON_R2_SIZE_LIMIT"
+
+      );
+
+      digest.update(chunk);
+
+    }
+
+    ensure(
+
+      !signal.aborted &&
+
+      bytes === pin.bytes &&
+
+      digest.digest("hex") === pin.sha256,
+
+      "GAME_JSON_R2_HASH_MISMATCH"
+
+    );
+
+    gamePass("PINNED_FRESH_GAME_JSON_R2_BACKUP");
+
+  } finally {
+
+    signal.removeEventListener(
+
+      "abort",
+
+      abortBody
+
+    );
+
+    body?.destroy?.();
+
+    s3.destroy();
+
+  }
+
+}
+
+
+/* ==========================================
+   VERIFY RECOVERY OF ALL 7 CHANGED FILES
+========================================== */
+
+function verifyGameJsonRecovery(source) {
+
+  const { execFileSync } =
+    require("node:child_process");
+
+  const pin = GAME_COMMIT_PIN.jsonBackup;
+
+  const archive = path.join(
+
+    DATA_DIR,
+
+    "security-backups",
+
+    pin.filename
+
+  );
+
+  const fd = fs.openSync(
+
+    archive,
+
+    fs.constants.O_RDONLY |
+
+    fs.constants.O_NOFOLLOW
+
+  );
+
+  let encrypted;
+
+  try {
+
+    const stat = fs.fstatSync(fd);
+
+    ensure(
+
+      stat.isFile() &&
+
+      stat.size === pin.bytes &&
+
+      (stat.mode & 0o077) === 0,
+
+      "GAME_JSON_BACKUP_FILE_INVALID"
+
+    );
+
+    encrypted = fs.readFileSync(fd);
+
+  } finally {
+
+    fs.closeSync(fd);
+
+  }
+
+  let work;
+
+  try {
+
+    ensure(
+
+      encrypted.length === pin.bytes &&
+
+      sha256(encrypted) === pin.sha256,
+
+      "GAME_JSON_BACKUP_HASH_MISMATCH"
+
+    );
+
+    work = fs.mkdtempSync(
+
+      "/dev/shm/lsp-game-commit-"
+
+    );
+
+    fs.chmodSync(work, 0o700);
+
+    const privateArchive = path.join(
+
+      work,
+
+      "verified.lspbak"
+
+    );
+
+    fs.writeFileSync(
+
+      privateArchive,
+
+      encrypted,
+
+      {
+
+        flag: "wx",
+
+        mode: 0o600
+
+      }
+
+    );
+
+    const restored = path.join(
+
+      work,
+
+      "restored"
+
+    );
+
+    execFileSync(
+
+      process.execPath,
+
+      [
+
+        path.join(
+
+          __dirname,
+
+          "security-database.js"
+
+        ),
+
+        "extract",
+
+        privateArchive,
+
+        restored
+
+      ],
+
+      {
+
+        timeout: 120000,
+
+        maxBuffer: 1024 * 1024,
+
+        stdio: ["ignore", "pipe", "pipe"]
+
+      }
+
+    );
+
+    for (const filename of
+
+      GAME_REHEARSAL_PIN.changedFiles
+
+    ) {
+
+      const expected = source.files.find(
+
+        item => item.filename === filename
+
+      );
+
+      ensure(
+
+        !!expected,
+
+        "GAME_RECOVERY_MANIFEST_ENTRY_MISSING"
+
+      );
+
+      const recovered = path.join(
+
+        restored,
+
+        filename
+
+      );
+
+      const stat = fs.lstatSync(recovered);
+
+      ensure(
+
+        stat.isFile() &&
+
+        !stat.isSymbolicLink() &&
+
+        stat.size === expected.bytes,
+
+        "GAME_RECOVERED_FILE_INVALID"
+
+      );
+
+      const raw = fs.readFileSync(recovered);
+
+      try {
+
+        ensure(
+
+          sha256(raw) === expected.hash &&
+
+          raw.equals(expected.raw),
+
+          "GAME_RECOVERED_FILE_MISMATCH"
+
+        );
+
+      } finally {
+
+        raw.fill(0);
+
+      }
+
+      gamePass(
+
+        "RECOVERED_GAME_" + filename
+
+      );
+
+    }
+
+    gamePass("ALL_7_CHANGED_GAME_FILES_RECOVERED");
+
+  } finally {
+
+    encrypted?.fill(0);
+
+    if (work) {
+
+      fs.rmSync(work, {
+
+        recursive: true,
+
+        force: true
+
+      });
+
+    }
+
+  }
+
+}
+
+
+/* ==========================================
+   COMPLETE GAME BACKUP GUARD
+========================================== */
+
+async function verifyGameCommitBackups(source) {
+
+  assertNoGameCommitJournal();
+
+  verifyGamePgBackup();
+
+  await verifyGameJsonRemoteBackup();
+
+  verifyGameJsonRecovery(source);
+
+  pinnedGameSource();
+
+  gamePass("ALL_GAME_PRECOMMIT_BACKUPS_VERIFIED");
+
+}
+
+
+/* ==========================================
+   DURABLE GAME COMMIT JOURNAL
+========================================== */
+
+function writeGameCommitJournal(
+
+  before,
+
+  trial,
+
+  report
+
+) {
+
+  assertNoGameCommitJournal();
+
+  verifyGameChangeScope(before, trial);
+
+  verifyGameCombinedDigest(trial);
+
+  const journal = {
+
+    version: GAME_COMMIT_VERSION,
+
+    requestId: GAME_COMMIT_PIN.requestId,
+
+    approval: GAME_COMMIT_APPROVAL,
+
+    createdAt: new Date().toISOString(),
+
+    classification:
+
+      "append_only_immutable_game_snapshot",
+
+    archivedSnapshotId:
+
+      GAME_REHEARSAL_PIN.archivedSnapshotId,
+
+    appendedSnapshotId:
+
+      GAME_REHEARSAL_PIN.sourceSnapshotId,
+
+    comparisonDigest:
+
+      GAME_REHEARSAL_PIN.comparisonDigest,
+
+    sourceManifest:
+
+      report.sourceManifest,
+
+    before: {
+
+      databaseFingerprint:
+
+        before.databaseFingerprint,
+
+      tables: before.tables
+
+    },
+
+    after: {
+
+      databaseFingerprint:
+
+        trial.databaseFingerprint,
+
+      tables: trial.tables
+
+    },
+
+    combinedInventory:
+
+      report.combinedInventory,
+
+    changedTables:
+
+      report.changedTables,
+
+    protectedTables:
+
+      report.protectedTables,
+
+    pgBackup:
+
+      GAME_COMMIT_PIN.pgBackup,
+
+    jsonBackup:
+
+      GAME_COMMIT_PIN.jsonBackup,
+
+    capacityTest:
+
+      GAME_COMMIT_PIN.capacityTest,
+
+    originalSnapshotPreserved: true,
+
+    financialDataPreserved: true,
+
+    settlementReplayed: false,
+
+    historicalFinancialEvidenceStatus:
+
+      "INCOMPLETE"
+
+  };
+
+  const raw = Buffer.from(
+
+    JSON.stringify(journal, null, 2),
+
+    "utf8"
+
+  );
+
+  const fd = fs.openSync(
+
+    GAME_COMMIT_JOURNAL,
+
+    "wx",
+
+    0o600
+
+  );
+
+  try {
+
+    fs.writeFileSync(fd, raw);
+
+    fs.fsyncSync(fd);
+
+  } finally {
+
+    fs.closeSync(fd);
+
+  }
+
+  const directory = fs.openSync(
+
+    DATA_DIR,
+
+    "r"
+
+  );
+
+  try {
+
+    fs.fsyncSync(directory);
+
+  } finally {
+
+    fs.closeSync(directory);
+
+  }
+
+  const digest = sha256(raw);
+
+  ensure(
+
+    sha256(
+
+      fs.readFileSync(GAME_COMMIT_JOURNAL)
+
+    ) === digest,
+
+    "GAME_JOURNAL_READBACK_FAILED"
+
+  );
+
+  gamePass("DURABLE_GAME_PRECOMMIT_JOURNAL");
+
+  console.log(
+
+    "[GAME JOURNAL SHA256]",
+
+    digest
+
+  );
+
+  console.log(
+
+    "[GAME EXPECTED COMMIT FINGERPRINT]",
+
+    trial.databaseFingerprint
+
+  );
+
+}
+
+
+/* ==========================================
+   READ EXISTING GAME JOURNAL
+========================================== */
+
+function readGameCommitJournal() {
+
+  const fd = fs.openSync(
+
+    GAME_COMMIT_JOURNAL,
+
+    fs.constants.O_RDONLY |
+
+    fs.constants.O_NOFOLLOW
+
+  );
+
+  try {
+
+    const stat = fs.fstatSync(fd);
+
+    ensure(
+
+      stat.isFile() &&
+
+      stat.size > 0 &&
+
+      stat.size <= 256 * 1024 &&
+
+      (stat.mode & 0o777) === 0o600 &&
+
+      stat.uid === process.getuid(),
+
+      "INVALID_GAME_COMMIT_JOURNAL"
+
+    );
+
+    const raw = fs.readFileSync(fd);
+
+    return {
+
+      data: JSON.parse(raw.toString("utf8")),
+
+      sha256: sha256(raw)
+
+    };
+
+  } finally {
+
+    fs.closeSync(fd);
+
+  }
+
+}
+
+
+
+/* ==========================================
+   INDEPENDENT GAME COMMIT VERIFICATION
+========================================== */
+
+async function verifyGameCommitted() {
+
+  const backup = require("./lsp-pg-backup");
+
+  const { isDeepStrictEqual: equal } =
+
+    require("node:util");
+
+  const pin = GAME_REHEARSAL_PIN;
+
+  const maintenancePid =
+
+    await verifyGameMaintenance();
+
+  const source = pinnedGameSource();
+
+  const journal = readGameCommitJournal();
+
+  const j = journal.data;
+
+  ensure(
+
+    j.version === GAME_COMMIT_VERSION &&
+
+    j.requestId === GAME_COMMIT_PIN.requestId &&
+
+    j.approval === GAME_COMMIT_APPROVAL &&
+
+    j.archivedSnapshotId ===
+
+      pin.archivedSnapshotId &&
+
+    j.appendedSnapshotId ===
+
+      pin.sourceSnapshotId &&
+
+    j.comparisonDigest ===
+
+      pin.comparisonDigest &&
+
+    j.before.databaseFingerprint ===
+
+      pin.databaseFingerprint &&
+
+    equal(j.sourceManifest, source.manifest) &&
+
+    equal(j.pgBackup, GAME_COMMIT_PIN.pgBackup) &&
+
+    equal(j.jsonBackup, GAME_COMMIT_PIN.jsonBackup) &&
+
+    equal(j.capacityTest, GAME_COMMIT_PIN.capacityTest),
+
+    "GAME_COMMIT_JOURNAL_PLAN_MISMATCH"
+
+  );
+
+  for (const snapshot of [j.before, j.after]) {
+
+    ensure(
+
+      Array.isArray(snapshot.tables) &&
+
+      snapshot.tables.length === 18 &&
+
+      sha256(
+
+        JSON.stringify(snapshot.tables)
+
+      ) === snapshot.databaseFingerprint,
+
+      "GAME_JOURNAL_FINGERPRINT_INVALID"
+
+    );
+
+  }
+
+  verifyGameChangeScope(j.before, j.after);
+
+  verifyGameCombinedDigest(j.after);
+
+  gamePass("GAME_COMMIT_JOURNAL_INTEGRITY");
+
+
+  const client = await db.getPool().connect();
+
+  try {
+
+    await client.query(
+
+      "BEGIN ISOLATION LEVEL " +
+
+      "REPEATABLE READ READ ONLY"
+
+    );
+
+    await client.query(
+
+      "SET LOCAL TIME ZONE 'UTC'"
+
+    );
+
+    await client.query(
+
+      "SET LOCAL statement_timeout = '30s'"
+
+    );
+
+    await verifyGameDatabase(client);
+
+    const actual = await backup.fingerprint(
+
+      client,
+
+      5
+
+    );
+
+
+    /* Determine actual transaction outcome */
+
+    if (
+
+      actual.databaseFingerprint ===
+
+        j.before.databaseFingerprint &&
+
+      equal(actual.tables, j.before.tables)
+
+    ) {
+
+      console.error(
+
+        "[GAME COMMIT] DATABASE STILL AT PRECOMMIT BASELINE"
+
+      );
+
+      console.error(
+
+        "[GAME COMMIT] KEEP JOURNAL — DO NOT RETRY AUTOMATICALLY"
+
+      );
+
+      process.exitCode = 2;
+
+      return;
+
+    }
+
+    ensure(
+
+      actual.databaseFingerprint ===
+
+        j.after.databaseFingerprint &&
+
+      equal(actual.tables, j.after.tables),
+
+      "GAME_COMMIT_STATE_UNRECOGNIZED"
+
+    );
+
+    gamePass("COMMITTED_GAME_18_TABLE_FINGERPRINT");
+
+    const scope = verifyGameChangeScope(
+
+      j.before,
+
+      actual
+
+    );
+
+    verifyGameCombinedDigest(actual);
+
+
+    /* Verify original and appended snapshots */
+
+    const original = await verifySnapshot(
+
+      client,
+
+      pin.archivedSnapshotId
+
+    );
+
+    const appended = await verifySnapshot(
+
+      client,
+
+      pin.sourceSnapshotId
+
+    );
+
+    ensure(
+
+      original.files === 17 &&
+
+      original.totalBytes ===
+
+        String(pin.archivedBytes) &&
+
+      appended.files === 17 &&
+
+      appended.totalBytes ===
+
+        String(pin.sourceBytes),
+
+      "GAME_COMMITTED_SNAPSHOT_MISMATCH"
+
+    );
+
+    await verifyGameAuditPlan(
+
+      client,
+
+      source,
+
+      j.before
+
+    );
+
+    gamePass("COMMITTED_ORIGINAL_SNAPSHOT_PRESERVED");
+
+    gamePass("COMMITTED_NEW_SNAPSHOT_VERIFIED");
+
+
+    /* Verify complete archive inventory */
+
+    const inventory = await client.query(`
+
+      SELECT
+
+        (
+
+          SELECT COUNT(*)::integer
+
+          FROM lsp_game_stage.snapshots
+
+        ) AS snapshots,
+
+        (
+
+          SELECT COUNT(*)::integer
+
+          FROM lsp_game_stage.files
+
+        ) AS files,
+
+        (
+
+          SELECT COALESCE(
+
+            SUM(byte_count), 0
+
+          )::text
+
+          FROM lsp_game_stage.files
+
+        ) AS bytes
+
+    `);
+
+    ensure(
+
+      inventory.rows[0].snapshots === 2 &&
+
+      inventory.rows[0].files === 34 &&
+
+      inventory.rows[0].bytes ===
+
+        String(pin.combinedBytes),
+
+      "GAME_COMMITTED_INVENTORY_MISMATCH"
+
+    );
+
+    gamePass("COMMITTED_2_SNAPSHOTS_34_FILES");
+
+
+    /* Prepare actual baseline candidates */
+
+    const baselines = {};
+
+    for (const count of [14, 15, 16, 17, 18]) {
+
+      baselines["tables" + count] = sha256(
+
+        JSON.stringify(
+
+          actual.tables.slice(0, count)
+
+        )
+
+      );
+
+    }
+
+    pinnedGameSource();
+
+    ensure(
+
+      await verifyGameMaintenance() ===
+
+        maintenancePid,
+
+      "GAME_MAINTENANCE_PROCESS_CHANGED"
+
+    );
+
+    await client.query("ROLLBACK");
+
+
+    console.log(
+
+      "\n[GAME PERSISTENT COMMIT REPORT]"
+
+    );
+
+    console.log(JSON.stringify({
+
+      version: GAME_COMMIT_VERSION,
+
+      requestId: GAME_COMMIT_PIN.requestId,
+
+      manifestVersion: 5,
+
+      tablesVerified: 18,
+
+      journalSha256: journal.sha256,
+
+      beforeDatabaseFingerprint:
+
+        j.before.databaseFingerprint,
+
+      databaseFingerprint:
+
+        actual.databaseFingerprint,
+
+      candidateRevision:
+
+        "GAME_RECONCILIATION",
+
+      baselines,
+
+      tableDigests:
+
+        actual.tables,
+
+      originalSnapshot:
+
+        original,
+
+      appendedSnapshot:
+
+        appended,
+
+      combinedInventory:
+
+        inventory.rows[0],
+
+      changedTables:
+
+        scope.changed,
+
+      protectedTables:
+
+        scope.preserved,
+
+      originalSnapshotPreserved: true,
+
+      financialDataPreserved: true,
+
+      independentCommitVerified: true,
+
+      synchronizationCommitted: true,
+
+      jsonFilesModified: false,
+
+      sourceStable: true,
+
+      completeProcessVerification: false,
+
+      activeRoundStateVerified: false,
+
+      settlementIntegrityVerified: false,
+
+      settlementReplayed: false,
+
+      walletModified: false,
+
+      historicalFinancialEvidenceStatus:
+
+        "INCOMPLETE",
+
+      baselineActivated: false,
+
+      postCommitBackupVerified: false,
+
+      postCommitRestoreVerified: false,
+
+      productionCutover: false,
+
+      status:
+
+        "PASS_GAME_PERSISTENT_COMMIT"
+
+    }, null, 2));
+
+  } finally {
+
+    try {
+
+      await client.query("ROLLBACK");
+
+    } catch {}
+
+    client.release(true);
+
+  }
+
+}
+
+
+
+async function runGameRehearsal(
+  persistentCommit = false
+) {
+
+  if (persistentCommit) {
+
+    ensure(
+
+      process.argv[2] === "--delta-commit" &&
+
+      process.argv[3] === GAME_COMMIT_APPROVAL &&
+
+      process.argv.length === 4,
+
+      "EXPLICIT_GAME_COMMIT_APPROVAL_REQUIRED"
+
+    );
+
+    console.log(
+
+      "[GAME MODE] APPROVED_PERSISTENT_COMMIT"
+
+    );
+
+  }
 
   const backup = require("./lsp-pg-backup");
 
@@ -2597,9 +3966,24 @@ async function runGameRehearsal() {
   const maintenancePid =
     await verifyGameMaintenance();
 
-  const source = pinnedGameSource();
+const source = pinnedGameSource();
 
-  const client = await db.getPool().connect();
+if (persistentCommit) {
+
+  await verifyGameCommitBackups(source);
+
+  ensure(
+
+    await verifyGameMaintenance() ===
+      maintenancePid,
+
+    "GAME_MAINTENANCE_PROCESS_CHANGED"
+
+  );
+
+}
+
+const client = await db.getPool().connect();
 
   let active = false;
 
@@ -2643,6 +4027,14 @@ async function runGameRehearsal() {
       client,
       backup
     );
+
+
+    if (persistentCommit) {
+
+  assertNoGameCommitJournal();
+
+}
+
 
     before = await backup.fingerprint(
       client,
@@ -2868,6 +4260,8 @@ async function runGameRehearsal() {
       trial
     );
 
+    verifyGameCombinedDigest(trial);
+
     const trialBaselines = {};
 
     for (const count of [14, 15, 16, 17, 18]) {
@@ -2900,9 +4294,17 @@ async function runGameRehearsal() {
 
     report = {
 
-      version: GAME_REHEARSAL_VERSION,
+  version: persistentCommit
 
-      mode: "REHEARSAL_ONLY",
+  ? GAME_COMMIT_VERSION
+
+  : GAME_REHEARSAL_VERSION,
+
+mode: persistentCommit
+
+  ? "APPROVED_PERSISTENT_COMMIT"
+
+  : "REHEARSAL_ONLY",
 
       activeRevision:
         registry.ACTIVE_REVISION,
@@ -2963,11 +4365,78 @@ async function runGameRehearsal() {
        ALWAYS ROLLBACK
     ====================================== */
 
-    await client.query("ROLLBACK");
+if (persistentCommit) {
 
-    active = false;
+  /* Verify final source and maintenance */
 
-    gamePass("GAME_ATOMIC_REHEARSAL_ROLLED_BACK");
+  pinnedGameSource();
+
+  ensure(
+
+    await verifyGameMaintenance() ===
+
+      maintenancePid,
+
+    "GAME_MAINTENANCE_PROCESS_CHANGED"
+
+  );
+
+  verifyGameCombinedDigest(trial);
+
+  /*
+   * Write and fsync journal BEFORE
+   * sending PostgreSQL COMMIT.
+   */
+
+  writeGameCommitJournal(
+
+    before,
+
+    trial,
+
+    report
+
+  );
+
+
+  /* Final safety check */
+
+  pinnedGameSource();
+
+  ensure(
+
+    await verifyGameMaintenance() ===
+
+      maintenancePid,
+
+    "GAME_MAINTENANCE_PROCESS_CHANGED"
+
+  );
+
+
+  /* Actual persistent transaction */
+
+  await client.query("COMMIT");
+
+  active = false;
+
+  gamePass("GAME_PERSISTENT_COMMIT_ACK");
+
+} else {
+
+  /* Normal rehearsal always rolls back */
+
+  await client.query("ROLLBACK");
+
+  active = false;
+
+  gamePass(
+
+    "GAME_ATOMIC_REHEARSAL_ROLLED_BACK"
+
+  );
+
+}
 
   } finally {
 
@@ -2984,6 +4453,15 @@ async function runGameRehearsal() {
     client.release(true);
 
   }
+
+
+  if (persistentCommit) {
+
+  await verifyGameCommitted();
+
+  return;
+
+}
 
 
   /* Independent verification after rollback */
@@ -3058,6 +4536,28 @@ async function runGameRehearsal() {
 
 
 async function run(mode, requestedId) {
+
+  if (mode === "--delta-commit") {
+
+    return runGameRehearsal(true);
+
+  }
+
+  if (mode === "--delta-verify") {
+
+    ensure(
+
+      !requestedId &&
+
+      process.argv.length === 3,
+
+      "UNEXPECTED_GAME_VERIFY_ARGUMENT"
+
+    );
+
+    return verifyGameCommitted();
+
+  }
 
   if (mode === "--delta-rehearse") {
 
@@ -3456,7 +4956,11 @@ if (![
 
   "--delta-audit",
 
-  "--delta-rehearse"
+  "--delta-rehearse",
+
+  "--delta-commit",
+
+  "--delta-verify"
 
 ].includes(mode)) {
 
