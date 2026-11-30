@@ -14,7 +14,7 @@ const VERSION = "V3.0I.4C.3F";
  * migration đã COMMIT và được xác minh.
  */
 
-const ACTIVE_REVISION = "AUTH_RECOVERY";
+const ACTIVE_REVISION = "PROFILE_DELTA";
 
 
 /* ==========================================
