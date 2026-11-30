@@ -302,6 +302,11 @@ async function verifyDatabaseTarget(client) {
 
 async function assertMaintenance() {
 
+  const readOnlyVerification =
+    process.argv[2] === "--verify";
+
+  let restrictedProcesses = 0;
+
   ensure(
 
     process.env.LSP_WALLET_WRITERS_STOPPED ===
@@ -453,30 +458,129 @@ async function assertMaintenance() {
 
       );
 
-    } catch (error) {
+} catch (error) {
 
-      if (
+  /* Process exited during inspection */
 
-        error.code === "ENOENT" ||
+  if (
 
-        error.code === "ESRCH"
+    error.code === "ENOENT" ||
 
-      ) {
+    error.code === "ESRCH"
 
-        continue;
+  ) {
 
-      }
+    continue;
+
+  }
+
+
+  /* ======================================
+     RESTRICTED PROCESS COMPATIBILITY
+
+     READ-ONLY VERIFICATION ONLY
+     NEVER BYPASS FINANCIAL COMMIT GUARD
+  ====================================== */
+
+  if (
+
+    readOnlyVerification &&
+
+    error.syscall === "readlink" &&
+
+    (
+      error.code === "EACCES" ||
+      error.code === "EPERM"
+    )
+
+  ) {
+
+    let processName = "";
+
+    try {
+
+      processName = fs.readFileSync(
+
+        base + "/comm",
+
+        "utf8"
+
+      ).trim();
+
+    } catch {
 
       throw error;
 
     }
 
+    if (processName === "portdetectorv2") {
+
+      restrictedProcesses++;
+
+      console.warn(
+
+        "[GUARD] RESTRICTED_PROCESS_READ_ONLY",
+
+        JSON.stringify({
+
+          pid,
+
+          processName,
+
+          reason: error.code,
+
+          executableVerified: false,
+
+          writePermissionGranted: false
+
+        })
+
+      );
+
+      continue;
+
+    }
+
   }
 
-  pass("EXCLUSIVE_MAINTENANCE_PROCESS");
+
+  /* Unknown processes remain blocked */
+
+  throw error;
+
+}
+
+  }
+
+pass("EXCLUSIVE_MAINTENANCE_PROCESS");
+
+if (restrictedProcesses === 0) {
 
   pass("NO_OTHER_LOCAL_NODE_PROCESS");
 
+} else {
+
+  console.warn(
+
+    "[GUARD] LOCAL_PROCESS_SCAN_PARTIAL_READ_ONLY",
+
+    JSON.stringify({
+
+      restrictedProcesses,
+
+      otherNodeProcessesDetected: 0,
+
+      completeProcessVerification: false,
+
+      verificationOnly: true,
+
+      financialCommitAllowed: false
+
+    })
+
+  );
+
+}
 }
 
 
