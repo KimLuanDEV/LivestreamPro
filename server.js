@@ -7259,116 +7259,308 @@ async function lspHandleSqlAdminTopup(
 }
 
 
+/* ==========================================
+   ADMIN TOPUP AUTHORITY CONTROLLER V1.0
+========================================== */
 
-app.post("/api/admin/deposit", async (req,res)=>{
-
-
-const { username, amount } = req.body;
-
-const uid = String(username || "").trim();
-const add = Number(amount);
-
-if (
-  !uid ||
-  !Number.isSafeInteger(add) ||
-  add <= 0
+async function lspAdminTopupRequest(
+  req,
+  res,
+  targetUid,
+  rawAmount,
+  note = ""
 ) {
-  return res.status(400).json({
-    success: false,
-    message: "Invalid member UID or deposit amount."
-  });
-}
+  const actorUid = req.lspAdminActorUid;
 
+  const requestId = req.body?.requestId;
 
-/* PostgreSQL authority path */
+  const fail = (status, error) =>
+    res.status(status).json({
+      ok: false,
+      success: false,
+      error,
+      message: error
+    });
 
-if (lspSqlTransferEnabled()) {
+  if (
+    !actorUid ||
+    req.body?.expectedAdminUid !== actorUid
+  ) {
+    return fail(403, "ADMIN_IDENTITY_CHANGED");
+  }
 
-  return lspHandleSqlAdminTopup(
+  if (
+    typeof requestId !== "string" ||
+    !/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i
+      .test(requestId)
+  ) {
+    return fail(400, "INVALID_TOPUP_REQUEST_ID");
+  }
 
-    req,
+  if (
+    typeof targetUid !== "string" ||
+    !targetUid.trim() ||
+    typeof note !== "string" ||
+    note.length > 1000
+  ) {
+    return fail(400, "INVALID_TOPUP_DATA");
+  }
 
-    res,
+  targetUid = targetUid.trim();
 
-    uid,
-
-    add,
-
-    req.body?.note ?? ""
-
+  const amount = securityTransaction.parseAmount(
+    rawAmount,
+    targetUid
   );
 
+  if (
+    !Number.isSafeInteger(amount) ||
+    amount <= 0
+  ) {
+    return fail(400, "INVALID_AMOUNT");
+  }
+
+  const db = loadUsers();
+
+  const actor = db[actorUid];
+
+  if (
+    actor?.role !== "admin" ||
+    actor?.profile?.accountBlocked
+  ) {
+    return fail(403, "NOT_ADMIN");
+  }
+
+  const id = requestId.toLowerCase();
+
+  const payloadHash = crypto
+    .createHash("sha256")
+    .update(JSON.stringify([
+      "topup.admin",
+      actorUid,
+      targetUid,
+      id,
+      String(amount),
+      note
+    ]))
+    .digest("hex");
+
+  /* ======================================
+     LEGACY RECEIPT REPLAY PROTECTION
+
+     Also checked before SQL cutover path.
+  ====================================== */
+
+  const receipts =
+    actor.lspAdminTopupReceipts || {};
+
+  if (
+    typeof receipts !== "object" ||
+    Array.isArray(receipts)
+  ) {
+    return fail(503, "INVALID_TOPUP_RECEIPTS");
+  }
+
+  const previous = receipts[id];
+
+  if (previous) {
+
+    if (previous.payloadHash !== payloadHash) {
+      return fail(409, "REQUEST_PAYLOAD_CONFLICT");
+    }
+
+    return res.json({
+      ok: true,
+      success: true,
+      requestId: id,
+      uid: previous.targetUid,
+      reused: true,
+      message: "Top-up already recorded."
+    });
+
+  }
+
+  /* PostgreSQL authority */
+
+  if (lspSqlTransferEnabled()) {
+
+    return lspHandleSqlAdminTopup(
+      req,
+      res,
+      targetUid,
+      amount,
+      note
+    );
+
+  }
+
+  /* ======================================
+     LEGACY JSON AUTHORITY
+  ====================================== */
+
+  const user = Object.hasOwn(db, targetUid)
+    ? db[targetUid]
+    : null;
+
+  if (
+    !user?.profile ||
+    user.profile.accountBlocked
+  ) {
+    return fail(404, "RECIPIENT_UNAVAILABLE");
+  }
+
+  const current = securityTransaction.parseBalance(
+    user.profile.coins,
+    targetUid
+  );
+
+  const deposited = securityTransaction.parseBalance(
+    user.profile.coinDeposit,
+    targetUid
+  );
+
+  if (
+    current === null ||
+    deposited === null ||
+    !securityTransaction.canCredit(
+      current, amount, targetUid
+    ) ||
+    !securityTransaction.canCredit(
+      deposited, amount, targetUid
+    )
+  ) {
+    return fail(409, "INVALID_BALANCE");
+  }
+
+  const now = Date.now();
+
+  user.profile.coins = current + amount;
+
+  user.profile.coinDeposit =
+    deposited + amount;
+
+  const start = getTodayStartTsVN();
+
+  user.profile.depositLogs = (
+    Array.isArray(user.profile.depositLogs)
+      ? user.profile.depositLogs
+      : []
+  ).filter(item =>
+    Number(item?.time) >= start &&
+    Number(item?.time) < start + 86400000
+  );
+
+  user.profile.depositLogs.unshift({
+    requestId: id,
+    amount,
+    time: now,
+    by: actorUid,
+    type: "deposit",
+    note
+  });
+
+  user.profile.adminLogs ||= [];
+
+  user.profile.adminLogs.unshift({
+    requestId: id,
+    type: "topup",
+    by: actorUid,
+    amount,
+    note,
+    ts: now
+  });
+
+  /* Balance + receipt in the same write */
+
+  actor.lspAdminTopupReceipts = receipts;
+
+  receipts[id] = {
+    requestId: id,
+    targetUid,
+    amount,
+    payloadHash,
+    coinsAfter: user.profile.coins,
+    createdAt: now
+  };
+
+  saveUsers(db);
+
+  /* Post-commit notifications */
+
+  try {
+
+    securityTransaction.record(
+      "successfulTransactions",
+      targetUid
+    );
+
+    emitCoinUpdate(targetUid);
+
+    const text =
+      `You have received ${amount.toLocaleString()} coins` +
+      (note ? `\nNote: ${note}` : "");
+
+    if (!userInbox.has(targetUid)) {
+      userInbox.set(targetUid, []);
+    }
+
+    userInbox.get(targetUid).unshift({
+      type: "topup",
+      from: actorUid,
+      text,
+      amount,
+      time: now,
+      read: false
+    });
+
+    saveInbox(Object.fromEntries(userInbox));
+
+    emitToUser(targetUid, "system-notify", {
+      type: "topup",
+      text,
+      amount
+    });
+
+    Promise.resolve(
+      sendPushToUser(targetUid, {
+        title: "Coins added successfully",
+        body:
+          `You have received ${amount.toLocaleString()} coins`,
+        tag: "admin-topup"
+      })
+    ).catch(() => {});
+
+  } catch {
+
+    console.warn(
+      "[ADMIN TOPUP] Notification failed"
+    );
+
+  }
+
+  return res.json({
+    ok: true,
+    success: true,
+    uid: targetUid,
+    requestId: id,
+    coins: user.profile.coins,
+    reused: false,
+    message: "Top-up recorded successfully."
+  });
+
 }
 
+app.post("/api/admin/deposit", async (req, res) => {
 
+  return lspAdminTopupRequest(
+    req,
+    res,
+    req.body?.username,
+    req.body?.amount,
+    req.body?.note ?? ""
+  );
 
-const users = loadUsers()
-
-const user = users[username]
-
-if(!user || !user.profile){
-return res.json({
-success:false,
-message:"User not found"
-})
-}
-
-
-
-if(add <= 0){
-return res.json({
-success:false,
-message:"Amount invalid"
-})
-}
-
-// 💎 cộng coin
-user.profile.coins =
-(user.profile.coins || 0) + add
-
-// 💳 cộng tổng đã nạp
-user.profile.coinDeposit =
-(user.profile.coinDeposit || 0) + add
-
-
-
-const depositTodayStart = getTodayStartTsVN();
-const depositTodayEnd = depositTodayStart + 86400000;
-
-user.profile.depositLogs = (
-  Array.isArray(user.profile.depositLogs)
-    ? user.profile.depositLogs
-    : []
-).filter(item => {
-  const ts = Number(item?.time);
-
-  return Number.isFinite(ts) &&
-    ts >= depositTodayStart &&
-    ts < depositTodayEnd;
 });
-
-user.profile.depositLogs.unshift({
-  amount: add,
-  time: Date.now(),
-  type: "deposit"
-});
-
-
-
-saveUsers(users)
-
-// 🔄 realtime update client
-emitCoinUpdate(user.profile.uid)
-
-res.json({
-success:true,
-message:"Successfully added " + add + " diamonds"
-})
-
-})
-
-
-
 
 app.post("/api/admin/time-race/override", (req, res) => {
 
@@ -10462,6 +10654,17 @@ if (
 ========================================== */
 
 app.post("/api/withdraw-request", async (req, res) => {
+
+  if (lspSqlTransferEnabled()) {
+
+  return res.status(503).json({
+    ok: false,
+    error: "SQL_WITHDRAWAL_INTEGRATION_REQUIRED"
+  });
+
+}
+
+
   lspDeletionAsyncInFlight++;
   try {
 
@@ -11887,6 +12090,17 @@ app.get("/api/admin/withdraw-requests", (req, res) => {
 ========================================== */
 
 app.post("/api/admin/withdraw-action", (req, res) => {
+
+  if (lspSqlTransferEnabled()) {
+
+  return res.status(503).json({
+    ok: false,
+    error: "SQL_WITHDRAWAL_INTEGRATION_REQUIRED"
+  });
+
+}
+
+
   const adminUid = req.lspAdminActorUid;
 
   const { withdrawId, id, action, note } = req.body || {};
@@ -14032,204 +14246,21 @@ webpush.setVapidDetails(
 const pushSubs = new Map();
 
 
-
-// ===== ADMIN TOPUP COIN =====
-app.post("/api/admin/topup", async (req, res) => {
-  const adminUid = req.lspAdminActorUid;
-
-const {
-  targetUid,
-  amount,
-  note
-} = req.body || {};
-
-  if (!adminUid || !targetUid || !amount) {
-    return res.status(400).json({ error: "missing" });
-  }
-
-
-  /* ==========================================
-   SQL TOPUP AUTHORITY PATH
+/* ==========================================
+   ADMIN TOPUP - SHARED TRANSACTION PATH
 ========================================== */
 
-if (lspSqlTransferEnabled()) {
+app.post("/api/admin/topup", async (req, res) => {
 
-  return lspHandleSqlAdminTopup(
-
+  return lspAdminTopupRequest(
     req,
-
     res,
-
-    targetUid,
-
-    amount,
-
-    note ?? ""
-
+    req.body?.targetUid,
+    req.body?.amount,
+    req.body?.note ?? ""
   );
 
-}
-
-
-  const db = loadUsers();
-  const admin = db[adminUid];
-  const user  = db[targetUid];
-
-  // 🔐 check admin
-  if (!admin || admin.role !== "admin") {
-    return res.status(403).json({ error: "not_admin" });
-  }
-
-  if (!user || !user.profile) {
-    return res.status(404).json({ error: "user_not_found" });
-  }
-
-const add =
-  securityTransaction.parseAmount(
-    amount,
-    targetUid
-  );
-
-const current =
-  securityTransaction.parseBalance(
-    user.profile.coins,
-    targetUid
-  );
-
-const deposited =
-  securityTransaction.parseBalance(
-    user.profile.coinDeposit,
-    targetUid
-  );
-
-if (add === null) {
-
-  return res.status(400).json({
-    ok: false,
-    error: "INVALID_AMOUNT"
-  });
-
-}
-
-if (
-  current === null ||
-  deposited === null ||
-  !securityTransaction.canCredit(
-    current,
-    add,
-    targetUid
-  ) ||
-  !securityTransaction.canCredit(
-    deposited,
-    add,
-    targetUid
-  )
-) {
-
-  return res.status(409).json({
-    ok: false,
-    error: "INVALID_BALANCE"
-  });
-
-}
-
-user.profile.coins = current + add;
-
-user.profile.coinDeposit =
-  deposited + add;
-  
-
-const depositTodayStart = getTodayStartTsVN();
-const depositTodayEnd = depositTodayStart + 86400000;
-
-user.profile.depositLogs = (
-  Array.isArray(user.profile.depositLogs)
-    ? user.profile.depositLogs
-    : []
-).filter(item => {
-  const ts = Number(item?.time);
-
-  return Number.isFinite(ts) &&
-    ts >= depositTodayStart &&
-    ts < depositTodayEnd;
 });
-
-user.profile.depositLogs.unshift({
-  amount: add,
-  time: Date.now(),
-  by: adminUid,
-  note: note || ""
-});
-
-
-
-
-  // 🧾 log (optional nhưng nên có)
-  user.profile.adminLogs ||= [];
-  user.profile.adminLogs.unshift({
-    type: "topup",
-    by: adminUid,
-    amount: add,
-    note: note || "",
-    ts: Date.now()
-  });
-
-  saveUsers(db);
-
-securityTransaction.record(
-  "successfulTransactions",
-  targetUid
-);
-
-  // 🔁 realtime sync
-  emitCoinUpdate(targetUid);
-
-
-// 🔔 THÔNG BÁO USER KHI ĐƯỢC NẠP COIN
-const notifyText =
-  `You have received ${add.toLocaleString()} coins` +
-  (note ? `\nNote: ${note}` : "");
-
-// 1️⃣ LƯU INBOX (xem lại được)
-if (!userInbox.has(targetUid)) userInbox.set(targetUid, []);
-userInbox.get(targetUid).unshift({
-  type: "topup",
-  from: adminUid,
-  text: notifyText,
-  amount: add,
-  time: Date.now(),
-  read: false
-});
-saveInbox(Object.fromEntries(userInbox));
-
-// 2️⃣ REALTIME NẾU USER ĐANG ONLINE
-const sockets = activeUsers.get(targetUid);
-if (sockets) {
-  for (const sid of sockets) {
-    io.to(sid).emit("system-notify", {
-      type: "topup",
-      text: notifyText,
-      amount: add
-    });
-  }
-}
-
-// 3️⃣ PUSH NOTIFICATION (KHI OFFLINE)
-sendPushToUser(targetUid, {
-  title: "Coins added successfully",
-  body: `You have received ${add.toLocaleString()} coins`,
-  tag: "admin-topup"
-});
-
-
-
-  res.json({
-    ok: true,
-    uid: targetUid,
-    coins: user.profile.coins
-  });
-});
-
 // ===== ADMIN WITHDRAW COIN =====
 app.post("/api/admin/withdraw", (req, res) => {
   const adminUid = req.lspAdminActorUid;
@@ -15351,20 +15382,75 @@ if (
           .toString("hex")
           .toUpperCase();
 
-      const orders = pgLoadOrders();
+ /* ==========================================
+   PAYMENT ORDER AUTHORITY
+========================================== */
 
-      orders[invoice] = {
-        uid,
-        packageId: pkg.id,
-        amountVnd: pkg.amountVnd,
-        diamonds: pkg.diamonds,
-        method,
-        status: "pending",
-        createdAt: now
-      };
+if (lspSqlTransferEnabled()) {
 
-      pgAtomicSave(PG_ORDERS_FILE, orders);
+  if (PG_MODE !== "production") {
 
+    return res.status(503).json({
+      ok: false,
+      message: "SQL sandbox checkout unavailable."
+    });
+
+  }
+
+  if (Object.hasOwn(pgLoadOrders(), invoice)) {
+
+    throw new Error(
+      "LEGACY_PAYMENT_INVOICE_COLLISION"
+    );
+
+  }
+
+  await lspRunSqlTransfer(service =>
+
+    service.repository.createPaymentOrder({
+
+      invoice,
+
+      uid,
+
+      packageId: String(pkg.id),
+
+      amountVnd: pkg.amountVnd,
+
+      diamonds: pkg.diamonds,
+
+      method,
+
+      mode: PG_MODE
+
+    })
+
+  );
+
+} else {
+
+  const orders = pgLoadOrders();
+
+  if (Object.hasOwn(orders, invoice)) {
+
+    throw new Error("PAYMENT_INVOICE_COLLISION");
+
+  }
+
+  orders[invoice] = {
+    uid,
+    packageId: pkg.id,
+    amountVnd: pkg.amountVnd,
+    diamonds: pkg.diamonds,
+    method,
+    mode: PG_MODE,
+    status: "pending",
+    createdAt: now
+  };
+
+  pgAtomicSave(PG_ORDERS_FILE, orders);
+
+}
       const returnUrl =
         PG_PUBLIC_URL + "/api/card-topup/return";
 
@@ -15412,7 +15498,7 @@ if (
    PAYMENT IPN - SEPAY
 ========================================== */
 
-app.post("/api/card-topup/ipn", (req, res) => {
+app.post("/api/card-topup/ipn", async (req, res) => {
 
   res.set("Cache-Control", "no-store");
 
@@ -15452,9 +15538,32 @@ app.post("/api/card-topup/ipn", (req, res) => {
 
   try {
 
-    const orders = pgLoadOrders();
-    const order = orders[invoice];
+const orders = pgLoadOrders();
 
+let order = orders[invoice];
+
+let sqlOrder = false;
+
+if (lspSqlTransferEnabled()) {
+
+  const storedOrder = await lspRunSqlTransfer(
+    service =>
+      service.repository.getPaymentOrder(invoice)
+  );
+
+  if (storedOrder) {
+
+    if (order) {
+      throw new Error("PAYMENT_AUTHORITY_CONFLICT");
+    }
+
+    order = storedOrder;
+
+    sqlOrder = true;
+
+  }
+
+}
     if (!order) {
       return res.status(404).json({
         success: false,
@@ -15490,6 +15599,47 @@ app.post("/api/card-topup/ipn", (req, res) => {
       });
     }
 
+
+/* ==========================================
+   PAYMENT ENVIRONMENT CONSISTENCY
+========================================== */
+
+if (
+  order.mode &&
+  order.mode !== PG_MODE
+) {
+
+  return res.status(409).json({
+    success: false,
+    error: "PAYMENT_ENVIRONMENT_MISMATCH"
+  });
+
+}
+
+if (
+  PG_MODE === "production" &&
+  order.status === "sandbox_confirmed"
+) {
+
+  return res.status(409).json({
+    success: false,
+    error: "SANDBOX_PAYMENT_CREDIT_DENIED"
+  });
+
+}
+
+if (
+  PG_MODE !== "production" &&
+  lspSqlTransferEnabled()
+) {
+
+  return res.status(503).json({
+    success: false,
+    error: "SQL_SANDBOX_PAYMENT_UNAVAILABLE"
+  });
+
+}
+
     // Sandbox must never credit real wallets.
     if (PG_MODE !== "production") {
 
@@ -15505,21 +15655,80 @@ app.post("/api/card-topup/ipn", (req, res) => {
     }
 
 
-    /* ==========================================
-   PAYMENT AUTHORITY SAFETY GUARD
-
-   Payment order migration must be completed
-   before PostgreSQL wallet activation.
+/* ==========================================
+   SQL PAYMENT SETTLEMENT
 ========================================== */
 
 if (lspSqlTransferEnabled()) {
 
-  return res.status(503).json({
+  if (!sqlOrder) {
 
-    success: false,
+    /* Historical JSON invoices must never
+       be credited again into SQL. */
 
-    error: "PAYMENT_SQL_MIGRATION_REQUIRED"
+    const users = loadUsers();
 
+    const marker = users[order.uid]
+      ?.profile
+      ?.creditedPaymentInvoices
+      ?.[invoice];
+
+    if (
+      order.status === "paid" &&
+      Number(marker?.diamonds) === order.diamonds
+    ) {
+
+      return res.json({
+        success: true
+      });
+
+    }
+
+    return res.status(503).json({
+      success: false,
+      error: "LEGACY_PAYMENT_RECONCILIATION_REQUIRED"
+    });
+
+  }
+
+  const providerTransactionId = String(
+    txn.transaction_id ||
+    txn.id ||
+    ""
+  );
+
+  const result = await lspRunSqlTransfer(
+    service =>
+      service.repository.creditPaymentOrder({
+        invoice,
+        paidAmountVnd: paidAmount,
+        providerTransactionId
+      })
+  );
+
+  try {
+
+    emitCoinUpdate(result.receipt.uid);
+
+    if (!result.reused) {
+
+      securityTransaction.record(
+        "successfulTransactions",
+        result.receipt.uid
+      );
+
+    }
+
+  } catch {
+
+    console.warn(
+      "[SQL PAYMENT] Postcommit refresh failed"
+    );
+
+  }
+
+  return res.json({
+    success: true
   });
 
 }
@@ -15536,6 +15745,38 @@ if (lspSqlTransferEnabled()) {
 
     // A persistent marker prevents ordinary replay.
     user.profile.creditedPaymentInvoices ||= {};
+
+    const existingCredit =
+  user.profile.creditedPaymentInvoices[invoice];
+
+if (
+  existingCredit &&
+  Number(existingCredit.diamonds) !==
+    order.diamonds
+) {
+
+  return res.status(409).json({
+    success: false,
+    error: "PAYMENT_RECEIPT_MISMATCH"
+  });
+
+}
+
+if (
+  !existingCredit &&
+  (
+    order.status === "paid" ||
+    order.mode !== "production"
+  )
+) {
+
+  return res.status(409).json({
+    success: false,
+    error: "PAYMENT_RECONCILIATION_REQUIRED"
+  });
+
+}
+
 
     if (!user.profile.creditedPaymentInvoices[invoice]) {
 
@@ -15635,13 +15876,57 @@ app.get("/api/card-topup/return", (req, res) => {
 app.get(
   "/api/card-topup/status/:id",
   spiritAuth,
-  (req, res) => {
+  async (req, res) => {
 
     res.set("Cache-Control", "no-store");
 
     try {
 
       const invoice = String(req.params.id);
+
+/* ==========================================
+   SQL PAYMENT STATUS
+========================================== */
+
+if (!/^LSP[A-F0-9]{20}$/.test(invoice)) {
+
+  return res.status(400).json({
+    ok: false,
+    message: "Invalid payment invoice."
+  });
+
+}
+
+if (lspSqlTransferEnabled()) {
+
+  const sqlOrder = await lspRunSqlTransfer(
+    service =>
+      service.repository.getPaymentOrder(invoice)
+  );
+
+  if (sqlOrder) {
+
+    if (sqlOrder.uid !== String(req.spiritUid)) {
+
+      return res.status(404).json({
+        ok: false,
+        message: "Payment order not found."
+      });
+
+    }
+
+    return res.json({
+      ok: true,
+      invoice,
+      status: sqlOrder.status,
+      diamonds: sqlOrder.diamonds,
+      amountVnd: sqlOrder.amountVnd
+    });
+
+  }
+
+}
+
       const order = pgLoadOrders()[invoice];
 
       if (

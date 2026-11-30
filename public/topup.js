@@ -1031,6 +1031,23 @@ const allowed = [
       throw new Error("Invalid payment destination.");
     }
 
+
+    if (
+  !/^LSP[A-F0-9]{20}$/.test(data.invoice || "")
+) {
+  throw new Error("Invalid payment invoice.");
+}
+
+localStorage.setItem(
+
+  "lsp-pending-invoice:" +
+    encodeURIComponent(auth.uid),
+
+  data.invoice
+
+);
+
+
     // Submit the signed payment form to SePay.
     const form = document.createElement("form");
 
@@ -1074,73 +1091,178 @@ const allowed = [
 /* ==========================================
    CHECK PAYMENT RETURN
 ========================================== */
+/* ==========================================
+   PAYMENT STATUS CONFIRMATION V2.0
+========================================== */
+
+let paymentStatusBusy = false;
 
 async function checkPaymentReturn() {
 
-  const params = new URLSearchParams(location.search);
+  if (paymentStatusBusy || !auth.uid) return;
 
-  const invoice = params.get("invoice");
-  const result = params.get("payment");
+  const key =
+    "lsp-pending-invoice:" +
+    encodeURIComponent(auth.uid);
 
-  if (!/^LSP[A-F0-9]{20}$/.test(invoice || "")) {
+  const params = new URLSearchParams(
+    location.search
+  );
+
+  const returnedInvoice = params.get("invoice");
+
+  const returnedResult = params.get("payment");
+
+  let invoice =
+    returnedInvoice ||
+    localStorage.getItem(key);
+
+  if (
+    !/^LSP[A-F0-9]{20}$/.test(invoice || "")
+  ) {
     return;
   }
 
-  history.replaceState(null, "", location.pathname);
+  localStorage.setItem(key, invoice);
 
-  if (result !== "success") {
+  if (returnedInvoice) {
 
-    showToast(
-      result === "cancel"
-        ? "Payment cancelled."
-        : "Payment was not completed.",
-      "error"
+    history.replaceState(
+      null,
+      "",
+      location.pathname
     );
 
-    return;
   }
+
+  paymentStatusBusy = true;
 
   try {
 
-    const response = await fetch(
-      "/api/card-topup/status/" + invoice,
-      {
-        credentials: "same-origin",
-        cache: "no-store"
+    if (
+      returnedResult === "cancel" ||
+      returnedResult === "error"
+    ) {
+
+      showToast(
+        "Checking final payment status...",
+        "info"
+      );
+
+    }
+
+    const deadline = Date.now() + 60000;
+
+    let consecutiveErrors = 0;
+
+    while (
+      Date.now() < deadline &&
+      !document.hidden
+    ) {
+
+      try {
+
+        const response = await fetch(
+          "/api/card-topup/status/" + invoice,
+          {
+            credentials: "same-origin",
+            cache: "no-store",
+            signal: AbortSignal.timeout(5000)
+          }
+        );
+
+        const data = await response.json();
+
+        if (!response.ok || !data.ok) {
+
+          throw new Error(
+            "Payment verification unavailable."
+          );
+
+        }
+
+        consecutiveErrors = 0;
+
+        if (data.status === "paid") {
+
+          if (
+            localStorage.getItem(key) === invoice
+          ) {
+            localStorage.removeItem(key);
+          }
+
+          showToast(
+            "Payment confirmed! " +
+            formatCardNumber(data.diamonds) +
+            " diamonds added.",
+            "success",
+            6000
+          );
+
+          try {
+
+            const profileResponse = await fetch(
+              "/api/me/" +
+                encodeURIComponent(auth.uid),
+              {
+                credentials: "same-origin",
+                cache: "no-store"
+              }
+            );
+
+            const profile =
+              await profileResponse.json();
+
+            if (
+              profileResponse.ok &&
+              profile.profile &&
+              profile.profile.coins !== undefined
+            ) {
+
+              updateCoinBalance(
+                profile.profile.coins
+              );
+
+            }
+
+          } catch {}
+
+          return;
+
+        }
+
+      } catch {
+
+        consecutiveErrors++;
+
+        if (consecutiveErrors >= 3) break;
+
       }
+
+      await new Promise(resolve =>
+        setTimeout(resolve, 3000)
+      );
+
+    }
+
+    showToast(
+      "Payment confirmation pending. " +
+      "Please do not pay again until verified.",
+      "info",
+      6000
     );
 
-    const data = await response.json();
+  } finally {
 
-    if (!response.ok || !data.ok) {
-      throw new Error("Unable to verify payment.");
-    }
+    paymentStatusBusy = false;
 
-    if (data.status === "paid") {
-
-      showToast(
-        "Payment confirmed! " +
-        formatCardNumber(data.diamonds) +
-        " diamonds added.",
-        "success",
-        6000
-      );
-
-    } else {
-
-      showToast(
-        "Payment verification is pending.",
-        "info",
-        6000
-      );
-
-    }
-
-  } catch (error) {
-    showToast(error.message, "error");
   }
+
 }
 
+window.addEventListener("pageshow", () => {
+  void checkPaymentReturn().catch(() => {});
+});
 /* ==========================================
    INITIALIZATION
 ========================================== */

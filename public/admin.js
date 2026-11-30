@@ -212,36 +212,196 @@ if (adminUidLabel) {
 }
 
 
-async function topup(){
-  const uid = document.getElementById("uid").value.trim();
-  const amount = Number(document.getElementById("amount").value);
-  const note = document.getElementById("note").value;
+/* ==========================================
+   ADMIN TOPUP - PERSISTENT REQUEST ID V1.0
+========================================== */
 
-  const res = await fetch("/api/admin/topup", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      adminUid: admin.uid,
-      targetUid: uid,
-      amount,
-      note
-    })
-  });
+let adminTopupBusy = false;
 
-  const data = await res.json();
+async function submitAdminTopup(
+  targetUid,
+  amount,
+  note = ""
+) {
+  if (adminTopupBusy) return null;
 
-if (data.ok) {
-  document.getElementById("log").textContent =
-    `Đã nạp ${amount.toLocaleString()} coin cho ${uid}`;
-  loadUsers(); // refresh bảng
-} else {
-  document.getElementById("log").textContent =
-    "Nạp coin thất bại";
+  const actorUid = String(admin.uid || "");
+
+  targetUid = String(targetUid || "").trim();
+  amount = Number(amount);
+  note = String(note || "");
+
+  if (
+    !actorUid ||
+    !targetUid ||
+    !Number.isSafeInteger(amount) ||
+    amount <= 0 ||
+    note.length > 1000
+  ) {
+    alert("Thông tin nạp kim cương không hợp lệ.");
+    return null;
+  }
+
+  adminTopupBusy = true;
+
+  const key =
+    "lsp-admin-topup-pending-v1:" +
+    encodeURIComponent(actorUid);
+
+  try {
+
+    let pending = JSON.parse(
+      localStorage.getItem(key) || "null"
+    );
+
+    if (pending) {
+
+      if (
+        pending.targetUid !== targetUid ||
+        pending.amount !== amount ||
+        pending.note !== note
+      ) {
+
+        throw new Error(
+          "Còn giao dịch chưa xác nhận.\n" +
+          "UID: " + pending.targetUid + "\n" +
+          "Số lượng: " + pending.amount + "\n" +
+          "Ghi chú: " + pending.note + "\n" +
+          "Hãy xác minh lại giao dịch này trước."
+        );
+
+      }
+
+      if (!confirm(
+        "Giao dịch trước chưa được xác nhận.\n" +
+        "Kiểm tra lại bằng cùng Request ID?"
+      )) {
+        return null;
+      }
+
+    } else {
+
+      if (!confirm(
+        "Xác nhận nạp " +
+        amount.toLocaleString("vi-VN") +
+        " kim cương cho " + targetUid + "?"
+      )) {
+        return null;
+      }
+
+      pending = {
+        targetUid,
+        amount,
+        note,
+        requestId: crypto.randomUUID()
+      };
+
+      localStorage.setItem(
+        key,
+        JSON.stringify(pending)
+      );
+
+    }
+
+    const response = await fetch(
+      "/api/admin/topup",
+      {
+        method: "POST",
+        credentials: "same-origin",
+        cache: "no-store",
+
+        headers: {
+          "Content-Type": "application/json"
+        },
+
+        body: JSON.stringify({
+          ...pending,
+          expectedAdminUid: actorUid
+        }),
+
+        signal: AbortSignal.timeout(15000)
+      }
+    );
+
+    const data = await response.json();
+
+    if (!response.ok || !data.ok) {
+
+      throw new Error(
+        data.error ||
+        data.message ||
+        "Chưa xác nhận được giao dịch."
+      );
+
+    }
+
+    if (data.requestId !== pending.requestId) {
+      throw new Error("Biên nhận không khớp.");
+    }
+
+    /* Only clear a confirmed request */
+
+    const saved = JSON.parse(
+      localStorage.getItem(key) || "null"
+    );
+
+    if (
+      saved?.requestId === pending.requestId
+    ) {
+      localStorage.removeItem(key);
+    }
+
+    return data;
+
+  } catch (error) {
+
+    alert(
+      error.message +
+      "\nKhông tạo giao dịch mới khi chưa xác minh."
+    );
+
+    return null;
+
+  } finally {
+
+    adminTopupBusy = false;
+
+  }
+
 }
 
+async function topup() {
+
+  const uid =
+    document.getElementById("uid")
+      .value.trim();
+
+  const amount = Number(
+    document.getElementById("amount").value
+  );
+
+  const note =
+    document.getElementById("note").value;
+
+  const result = await submitAdminTopup(
+    uid,
+    amount,
+    note
+  );
+
+  if (!result) return;
+
+  document.getElementById("log").textContent =
+
+    result.reused
+
+      ? "Giao dịch đã được ghi nhận trước đó."
+
+      : `Đã nạp ${amount.toLocaleString()} coin cho ${uid}`;
+
+  loadUsers();
 
 }
-
 
 let USERS = [];
 
@@ -340,30 +500,30 @@ function renderUsers(list){
 
 
 
+async function quickTopup(uid) {
 
-async function quickTopup(uid){
+  if (adminTopupBusy) return;
+
   const amount = await showModal({
     title: "Cộng Coin",
     body: "Nhập số coin:",
     input: true,
     confirm: true
   });
+
   if (!amount) return;
 
-  await fetch("/api/admin/topup", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      adminUid: admin.uid,
-      targetUid: uid,
-      amount: Number(amount)
-    })
-  });
+  const result = await submitAdminTopup(
+    uid,
+    Number(amount),
+    ""
+  );
+
+  if (!result) return;
 
   loadUsers();
+
 }
-
-
 
 
 

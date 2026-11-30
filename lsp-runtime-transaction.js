@@ -1240,6 +1240,754 @@ const hold = await readHold(
 
   }
 
+
+  /* ==========================================
+   SEPAY PAYMENT ORDER ENGINE V1.0
+========================================== */
+
+function validateInvoice(invoice) {
+
+  ensure(
+    typeof invoice === "string" &&
+    /^LSP[A-F0-9]{20}$/.test(invoice),
+    "INVALID_PAYMENT_INVOICE"
+  );
+
+}
+
+
+/* ==========================================
+   CREATE IMMUTABLE PAYMENT ORDER
+========================================== */
+
+async function createPaymentOrder(input) {
+
+  const {
+    invoice,
+    uid,
+    packageId,
+    amountVnd,
+    diamonds,
+    method,
+    mode
+  } = input;
+
+  validateInvoice(invoice);
+  validateUid(uid);
+
+  ensure(
+    typeof packageId === "string" &&
+    packageId.length > 0 &&
+    packageId.length <= 128,
+    "INVALID_PAYMENT_PACKAGE"
+  );
+
+  ensure(
+    Number.isSafeInteger(amountVnd) &&
+    amountVnd > 0,
+    "INVALID_PAYMENT_AMOUNT"
+  );
+
+  ensure(
+    Number.isSafeInteger(diamonds) &&
+    diamonds > 0,
+    "INVALID_PAYMENT_DIAMONDS"
+  );
+
+  ensure(
+    method === "CARD" &&
+    mode === "production",
+    "INVALID_PAYMENT_MODE"
+  );
+
+  const scope = "payment:sepay:order";
+
+  const type = "payment.order.create";
+
+  const order = {
+    invoice,
+    uid,
+    packageId,
+    amountVnd,
+    diamonds,
+    method,
+    mode
+  };
+
+  const payloadHash = sha(
+    JSON.stringify([type, order])
+  );
+
+  return transaction(pool, async client => {
+
+    const previous = await lockRequest(
+      client,
+      scope,
+      invoice,
+      payloadHash
+    );
+
+    if (previous) return previous;
+
+    await lockWallets(
+      client,
+      [uid],
+      validateUid
+    );
+
+    const operationId = crypto.randomUUID();
+
+    const receipt = {
+      operationId,
+      ...order,
+      status: "pending",
+      createdAt: Date.now(),
+      entries: []
+    };
+
+    await insertOperation(
+      client,
+      operationId,
+      scope,
+      invoice,
+      type,
+      payloadHash,
+      receipt
+    );
+
+    return {
+      reused: false,
+      receipt
+    };
+
+  });
+
+}
+
+
+/* ==========================================
+   READ PAYMENT ORDER AND SETTLEMENT
+========================================== */
+
+async function getPaymentOrder(invoice) {
+
+  validateInvoice(invoice);
+
+  return transaction(pool, async client => {
+
+    const result = await client.query(`
+
+      SELECT actor_scope, receipt
+
+      FROM lsp_runtime.operations
+
+      WHERE request_id = $1
+
+      AND actor_scope IN (
+        'payment:sepay:order',
+        'payment:sepay:credit'
+      )
+
+    `, [invoice]);
+
+    const order = result.rows.find(row =>
+      row.actor_scope === "payment:sepay:order"
+    )?.receipt;
+
+    const credit = result.rows.find(row =>
+      row.actor_scope === "payment:sepay:credit"
+    )?.receipt;
+
+    if (!order) {
+
+      ensure(
+        !credit,
+        "PAYMENT_ORDER_INTEGRITY_ERROR"
+      );
+
+      return null;
+
+    }
+
+    return {
+      ...order,
+      status: credit ? "paid" : "pending",
+      creditOperationId:
+        credit?.operationId || null
+    };
+
+  });
+
+}
+
+
+/* ==========================================
+   CREDIT VERIFIED PAYMENT
+
+   Called only after trusted IPN validation.
+========================================== */
+
+async function creditPaymentOrder(input) {
+
+  const {
+    invoice,
+    paidAmountVnd,
+    providerTransactionId
+  } = input;
+
+  validateInvoice(invoice);
+
+  ensure(
+    Number.isSafeInteger(paidAmountVnd) &&
+    paidAmountVnd > 0,
+    "INVALID_PAYMENT_AMOUNT"
+  );
+
+  ensure(
+    typeof providerTransactionId === "string" &&
+    providerTransactionId.length > 0 &&
+    providerTransactionId.length <= 128 &&
+    providerTransactionId.trim() ===
+      providerTransactionId,
+    "INVALID_PROVIDER_TRANSACTION_ID"
+  );
+
+  const scope = "payment:sepay:credit";
+
+  const type = "payment.sepay.credit";
+
+  const payloadHash = sha(JSON.stringify([
+    type,
+    invoice,
+    paidAmountVnd,
+    providerTransactionId
+  ]));
+
+  return transaction(pool, async client => {
+
+    const previous = await lockRequest(
+      client,
+      scope,
+      invoice,
+      payloadHash
+    );
+
+    if (previous) return previous;
+
+    /* Read the trusted stored order */
+
+    const orderResult = await client.query(`
+
+      SELECT receipt
+
+      FROM lsp_runtime.operations
+
+      WHERE actor_scope = 'payment:sepay:order'
+
+      AND request_id = $1
+
+      AND operation_type = 'payment.order.create'
+
+    `, [invoice]);
+
+    ensure(
+      orderResult.rowCount === 1,
+      "PAYMENT_ORDER_NOT_FOUND"
+    );
+
+    const order = orderResult.rows[0].receipt;
+
+    ensure(
+      order.invoice === invoice &&
+      order.mode === "production" &&
+      order.method === "CARD" &&
+      order.amountVnd === paidAmountVnd,
+      "PAYMENT_ORDER_MISMATCH"
+    );
+
+    validateUid(order.uid);
+
+    const value = parseAmount(
+      String(order.diamonds)
+    );
+
+    /* One provider transaction cannot
+       credit two different invoices */
+
+    await client.query(`
+
+      SELECT pg_advisory_xact_lock(
+        hashtextextended($1, 0)
+      )
+
+    `, [
+      JSON.stringify([
+        "sepay-provider-transaction",
+        providerTransactionId
+      ])
+    ]);
+
+    const duplicateProvider =
+      await client.query(`
+
+        SELECT request_id
+
+        FROM lsp_runtime.operations
+
+        WHERE actor_scope =
+          'payment:sepay:credit'
+
+        AND receipt->>'providerTransactionId'
+          = $1
+
+        LIMIT 1
+
+      `, [providerTransactionId]);
+
+    ensure(
+      duplicateProvider.rowCount === 0,
+      "PROVIDER_TRANSACTION_ALREADY_USED"
+    );
+
+    const wallets = await lockWallets(
+      client,
+      [order.uid],
+      validateUid
+    );
+
+    const wallet = wallets.get(order.uid);
+
+    const operationId = crypto.randomUUID();
+
+    const entries = [
+
+      planMutation(
+        wallet,
+        "coins",
+        value
+      ),
+
+      planMutation(
+        wallet,
+        "coin_deposit",
+        value
+      )
+
+    ];
+
+    const receipt = {
+      operationId,
+      invoice,
+      uid: order.uid,
+      amountVnd: paidAmountVnd,
+      diamonds: order.diamonds,
+      providerTransactionId,
+      status: "paid",
+      paidAt: Date.now(),
+      entries
+    };
+
+    await insertOperation(
+      client,
+      operationId,
+      scope,
+      invoice,
+      type,
+      payloadHash,
+      receipt
+    );
+
+    for (const entry of entries) {
+
+      await applyMutation(
+        client,
+        operationId,
+        entry
+      );
+
+    }
+
+    return {
+      reused: false,
+      receipt
+    };
+
+  });
+
+}
+
+
+/* ==========================================
+   WITHDRAWAL TRANSACTION ENGINE V1.0
+========================================== */
+
+async function requestWithdrawal(input) {
+
+  const {
+    uid,
+    requestId,
+    amount,
+    bank
+  } = input;
+
+  validateUid(uid);
+  validateRequestId(requestId);
+
+  const value = parseAmount(amount);
+
+  ensure(
+    value >= 5000n,
+    "WITHDRAWAL_MINIMUM_5000"
+  );
+
+  ensure(
+    typeof bank === "string" &&
+    bank.trim().length > 0 &&
+    Buffer.byteLength(bank, "utf8") <= 512 &&
+    !/[\x00-\x1f\x7f]/.test(bank),
+    "INVALID_WITHDRAWAL_BANK"
+  );
+
+  const holdId = "withdraw-" + sha(
+    JSON.stringify([uid, requestId])
+  );
+
+  const scope = "withdraw:user:" + uid;
+
+  const type = "withdraw.request";
+
+  const payloadHash = sha(JSON.stringify([
+    type,
+    uid,
+    requestId,
+    amount,
+    bank
+  ]));
+
+  return transaction(pool, async client => {
+
+    const previous = await lockRequest(
+      client,
+      scope,
+      requestId,
+      payloadHash
+    );
+
+    if (previous) return previous;
+
+    const wallets = await lockWallets(
+      client,
+      [uid],
+      validateUid
+    );
+
+    /* One active withdrawal per account */
+
+    const pending = await client.query(`
+
+      SELECT h.hold_id
+
+      FROM lsp_runtime.holds h
+
+      JOIN lsp_runtime.operations o
+
+        ON o.operation_id =
+          h.created_operation_id
+
+      WHERE h.uid = $1
+
+      AND h.status = 'reserved'
+
+      AND h.asset = 'coin_received'
+
+      AND o.operation_type = 'withdraw.request'
+
+      LIMIT 1
+
+    `, [uid]);
+
+    ensure(
+      pending.rowCount === 0,
+      "WITHDRAWAL_ALREADY_PENDING"
+    );
+
+    const wallet = wallets.get(uid);
+
+    const operationId = crypto.randomUUID();
+
+    const entry = planMutation(
+      wallet,
+      "coin_received",
+      -value
+    );
+
+    const receipt = {
+      operationId,
+      requestId,
+      holdId,
+      uid,
+      amount,
+      bank,
+      status: "pending",
+      createdAt: Date.now(),
+      entries: [entry]
+    };
+
+    await insertOperation(
+      client,
+      operationId,
+      scope,
+      requestId,
+      type,
+      payloadHash,
+      receipt
+    );
+
+    await client.query(`
+
+      INSERT INTO lsp_runtime.holds (
+
+        uid,
+        hold_id,
+        asset,
+        amount,
+        status,
+        created_operation_id
+
+      )
+
+      VALUES (
+        $1,$2,'coin_received',
+        $3,'reserved',$4
+      )
+
+    `, [
+      uid,
+      holdId,
+      amount,
+      operationId
+    ]);
+
+    await applyMutation(
+      client,
+      operationId,
+      entry
+    );
+
+    return {
+      reused: false,
+      receipt
+    };
+
+  });
+
+}
+
+
+/* ==========================================
+   WITHDRAWAL TERMINAL DECISION
+========================================== */
+
+async function decideWithdrawal(input) {
+
+  const {
+    actorUid,
+    uid,
+    holdId,
+    action,
+    note = ""
+  } = input;
+
+  policy.validateActor(actorUid);
+
+  validateUid(uid);
+
+  ensure(
+    typeof holdId === "string" &&
+    /^withdraw-[a-f0-9]{64}$/.test(holdId),
+    "INVALID_WITHDRAWAL_ID"
+  );
+
+  ensure(
+    ["approve", "reject"].includes(action),
+    "INVALID_WITHDRAWAL_ACTION"
+  );
+
+  ensure(
+    typeof note === "string" &&
+    note.length <= 1000,
+    "INVALID_WITHDRAWAL_NOTE"
+  );
+
+  const scope = "withdraw:decision";
+
+  const requestId = "decision-" + holdId;
+
+  const type = "withdraw." + action;
+
+  const payloadHash = sha(JSON.stringify([
+    type,
+    actorUid,
+    uid,
+    holdId,
+    note
+  ]));
+
+  return transaction(pool, async client => {
+
+    const previous = await lockRequest(
+      client,
+      scope,
+      requestId,
+      payloadHash
+    );
+
+    if (previous) return previous;
+
+    const wallets = await lockWallets(
+      client,
+      [uid],
+      validateUid
+    );
+
+    const result = await client.query(`
+
+      SELECT
+
+        h.*,
+
+        o.operation_type,
+
+        o.receipt
+
+      FROM lsp_runtime.holds h
+
+      JOIN lsp_runtime.operations o
+
+        ON o.operation_id =
+          h.created_operation_id
+
+      WHERE h.uid = $1
+
+      AND h.hold_id = $2
+
+      FOR UPDATE OF h
+
+    `, [uid, holdId]);
+
+    ensure(
+      result.rowCount === 1,
+      "WITHDRAWAL_NOT_FOUND"
+    );
+
+    const hold = result.rows[0];
+
+    ensure(
+      hold.asset === "coin_received" &&
+      hold.operation_type === "withdraw.request" &&
+      hold.receipt.uid === uid &&
+      hold.receipt.holdId === holdId &&
+      hold.receipt.amount === String(hold.amount),
+      "WITHDRAWAL_INTEGRITY_ERROR"
+    );
+
+    ensure(
+      hold.status === "reserved",
+      "HOLD_ALREADY_TERMINAL"
+    );
+
+    const operationId = crypto.randomUUID();
+
+    const entries = [];
+
+    if (action === "reject") {
+
+      entries.push(
+        planMutation(
+          wallets.get(uid),
+          "coin_received",
+          parseAmount(String(hold.amount))
+        )
+      );
+
+    }
+
+    const receipt = {
+      operationId,
+      actorUid,
+      uid,
+      holdId,
+      amount: String(hold.amount),
+      status:
+        action === "approve"
+          ? "approved"
+          : "rejected",
+      note,
+      handledAt: Date.now(),
+      entries
+    };
+
+    await insertOperation(
+      client,
+      operationId,
+      scope,
+      requestId,
+      type,
+      payloadHash,
+      receipt
+    );
+
+    for (const entry of entries) {
+
+      await applyMutation(
+        client,
+        operationId,
+        entry
+      );
+
+    }
+
+    const update = await client.query(`
+
+      UPDATE lsp_runtime.holds
+
+      SET
+
+        status = $3,
+
+        terminal_operation_id = $4,
+
+        updated_at = clock_timestamp()
+
+      WHERE uid = $1
+
+      AND hold_id = $2
+
+      AND status = 'reserved'
+
+    `, [
+      uid,
+      holdId,
+      action === "approve"
+        ? "finalized"
+        : "released",
+      operationId
+    ]);
+
+    ensure(
+      update.rowCount === 1,
+      "WITHDRAWAL_TRANSITION_FAILED"
+    );
+
+    return {
+      reused: false,
+      receipt
+    };
+
+  });
+
+}
+
   /* ==========================================
    ATOMIC ADMIN TOP-UP TRANSACTION V1.0
 ========================================== */
@@ -1693,6 +2441,16 @@ return Object.freeze({
   decideTransfer,
 
   creditAdminTopup,
+
+  createPaymentOrder,
+
+  getPaymentOrder,
+
+  creditPaymentOrder,
+
+  requestWithdrawal,
+
+  decideWithdrawal,
 
   listTransfers,
 
