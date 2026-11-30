@@ -18,7 +18,26 @@ const crypto = require("node:crypto");
 
 const db = require("./lsp-database");
 
-const VERSION = "V3.0H.1";
+const backup = require("./lsp-pg-backup");
+
+const registry = require("./lsp-migration-baseline");
+
+const {
+  verifySchema
+} = require("./lsp-wallet-counter-repository");
+
+const {
+  isDeepStrictEqual: equal
+} = require("node:util");
+
+const VERSION = "V3.0I.4C.3G.4D.7";
+
+const APPROVAL = registry.WALLET_APPROVAL;
+
+const MANIFEST_VERSION = 5;
+
+const COUNTER_SCHEMA_HASH =
+  "e2ca15f7bd2e3ab30a35529f230941563c25dca77fc9d7e42de900afea1e140d";
 
 const DATA_DIR = "/opt/render/project/data";
 
@@ -63,75 +82,27 @@ function pass(name) {
    DATABASE TABLE INVENTORY
 ========================================== */
 
-const TABLES = [
+/* ==========================================
+   CENTRALIZED MANIFEST V5 INVENTORY
+========================================== */
 
-  {
-    name: "lsp_migration.accounts",
-    order: 'uid COLLATE "C"'
-  },
+const TABLES = Object.freeze(
 
-  {
-    name: "lsp_wallet_stage.wallets",
-    order: 'uid COLLATE "C"'
-  },
+  backup.manifestTables(MANIFEST_VERSION)
 
-  {
-    name: "lsp_wallet_stage.ledger",
-    order:
-      'uid COLLATE "C", ' +
-      'request_id COLLATE "C"'
-  },
+    .map(([name, order]) =>
 
-  {
-    name: "lsp_game_stage.snapshots",
-    order: 'snapshot_id COLLATE "C"'
-  },
+      Object.freeze({
 
-  {
-    name: "lsp_game_stage.files",
-    order:
-      'snapshot_id COLLATE "C", ' +
-      'filename COLLATE "C"',
+        name,
 
-    projection:
-      "to_jsonb(t) - 'payload'"
-  },
+        order
 
-  {
-    name: "lsp_social_stage.relationships",
-    order: 'uid COLLATE "C"'
-  },
+      })
 
-  {
-    name: "lsp_social_stage.edges",
-    order:
-      'owner_uid COLLATE "C", ' +
-      'kind COLLATE "C", position'
-  },
+    )
 
-  {
-    name: "lsp_social_stage.posts",
-    order: "position"
-  },
-
-  {
-    name: "lsp_social_stage.inbox_owners",
-    order: 'uid COLLATE "C"'
-  },
-
-  {
-    name: "lsp_social_stage.inbox_items",
-    order: 'uid COLLATE "C", position'
-  },
-
-  {
-    name: "lsp_social_stage.snapshot",
-    order: "singleton"
-  }
-
-];
-
-
+);
 /* ==========================================
    VERIFY TABLE EXISTS
 ========================================== */
@@ -290,42 +261,150 @@ async function verifyWallets(client) {
    OPENING LEDGER VERIFICATION
 ========================================== */
 
+/* ==========================================
+   FINANCIAL LEDGER INTEGRITY V2.0
+
+   OPENING + APPROVED ADJUSTMENT
+   EXACT WALLET CHAIN VERIFICATION
+========================================== */
+
 async function verifyLedger(client) {
 
-  const result = await client.query(`
+  const chains = await client.query(`
+
+    WITH ledger_chains AS (
+
+      SELECT
+
+        uid,
+
+        COUNT(*) FILTER (
+          WHERE kind = 'opening'
+        ) AS opening_count,
+
+        COUNT(*) FILTER (
+          WHERE kind = 'adjustment'
+        ) AS adjustment_count,
+
+        MAX(balance_after) FILTER (
+          WHERE kind = 'opening'
+        ) AS opening_balance,
+
+        MAX(balance_before) FILTER (
+          WHERE kind = 'adjustment'
+        ) AS adjustment_before,
+
+        MAX(balance_after) FILTER (
+          WHERE kind = 'adjustment'
+        ) AS adjustment_after,
+
+        COALESCE(
+
+          SUM(delta) FILTER (
+            WHERE kind = 'adjustment'
+          ),
+
+          0
+
+        ) AS adjustment_delta,
+
+        BOOL_AND(
+
+          balance_after - balance_before = delta
+
+          AND balance_before >= 0
+
+          AND balance_after >= 0
+
+          AND (
+
+            (
+              kind = 'opening'
+
+              AND request_id = 'opening-v3'
+
+              AND balance_before = 0
+
+              AND delta >= 0
+            )
+
+            OR
+
+            (
+              kind = 'adjustment'
+
+              AND request_id = $1
+
+              AND delta <> 0
+            )
+
+          )
+
+        ) AS valid_records
+
+      FROM lsp_wallet_stage.ledger
+
+      GROUP BY uid
+
+    )
 
     SELECT COUNT(*)::integer AS errors
 
     FROM lsp_wallet_stage.wallets w
 
-    LEFT JOIN lsp_wallet_stage.ledger l
-
+    FULL JOIN ledger_chains l
       ON l.uid = w.uid
-
-      AND l.request_id = 'opening-v3'
 
     WHERE
 
-      l.uid IS NULL
+      w.uid IS NULL
 
-      OR l.kind IS DISTINCT FROM 'opening'
+      OR l.uid IS NULL
 
-      OR l.balance_before IS DISTINCT FROM 0
+      OR l.opening_count <> 1
 
-      OR l.balance_after IS DISTINCT FROM w.coins
+      OR l.adjustment_count NOT IN (0, 1)
 
-      OR l.delta IS DISTINCT FROM w.coins
+      OR l.valid_records IS DISTINCT FROM TRUE
 
-  `);
+      OR (
+
+        l.adjustment_count = 1
+
+        AND (
+
+          l.adjustment_before
+            IS DISTINCT FROM l.opening_balance
+
+          OR l.adjustment_after
+            IS DISTINCT FROM w.coins
+
+        )
+
+      )
+
+      OR (
+
+        l.opening_balance + l.adjustment_delta
+
+      ) IS DISTINCT FROM w.coins
+
+  `, [APPROVAL.requestId]);
 
   ensure(
 
-    result.rows[0].errors === 0,
+    chains.rows[0].errors === 0,
 
-    "OPENING_LEDGER_MISMATCH"
+    "WALLET_LEDGER_CHAIN_MISMATCH"
 
   );
 
+  pass("ALL_WALLET_LEDGER_CHAINS");
+
+
+  /* ======================================
+     VERIFY WALLET TOTALS
+  ====================================== */
 
   const totals = await client.query(`
 
@@ -343,23 +422,7 @@ async function verifyLedger(client) {
         AS "coinSent",
 
       COALESCE(SUM(coin_received), 0)::text
-        AS "coinReceived",
-
-      (
-
-        SELECT COUNT(*)::integer
-
-        FROM lsp_wallet_stage.ledger
-
-      ) AS ledger_entries,
-
-      (
-
-        SELECT COALESCE(SUM(delta), 0)::text
-
-        FROM lsp_wallet_stage.ledger
-
-      ) AS ledger_total
+        AS "coinReceived"
 
     FROM lsp_wallet_stage.wallets
 
@@ -369,9 +432,92 @@ async function verifyLedger(client) {
 
   ensure(
 
-    row.wallets === row.ledger_entries &&
+    row.wallets === APPROVAL.wallets &&
 
-    row.coins === row.ledger_total,
+    equal({
+
+      coins: row.coins,
+
+      coinDeposit: row.coinDeposit,
+
+      coinSent: row.coinSent,
+
+      coinReceived: row.coinReceived
+
+    }, APPROVAL.financialTotals),
+
+    "GLOBAL_WALLET_TOTAL_MISMATCH"
+
+  );
+
+  pass("GLOBAL_WALLET_TOTALS");
+
+
+  /* ======================================
+     VERIFY OPENING AND ADJUSTMENT LEDGER
+  ====================================== */
+
+  const ledger = await client.query(`
+
+    SELECT
+
+      COUNT(*)::integer AS ledger_entries,
+
+      COUNT(*) FILTER (
+        WHERE kind = 'opening'
+      )::integer AS opening_records,
+
+      COUNT(*) FILTER (
+        WHERE kind = 'adjustment'
+      )::integer AS adjustment_records,
+
+      COALESCE(
+
+        SUM(delta) FILTER (
+          WHERE kind = 'opening'
+        ),
+
+        0
+
+      )::text AS opening_total,
+
+      COALESCE(
+
+        SUM(delta) FILTER (
+          WHERE kind = 'adjustment'
+        ),
+
+        0
+
+      )::text AS adjustment_total,
+
+      COALESCE(SUM(delta), 0)::text
+        AS ledger_total
+
+    FROM lsp_wallet_stage.ledger
+
+  `);
+
+  const ledgerRow = ledger.rows[0];
+
+  ensure(
+
+    ledgerRow.opening_records ===
+      APPROVAL.openingLedgerRecords &&
+
+    ledgerRow.adjustment_records ===
+      APPROVAL.adjustmentLedgerRecords &&
+
+    ledgerRow.ledger_entries ===
+
+      APPROVAL.openingLedgerRecords +
+      APPROVAL.adjustmentLedgerRecords &&
+
+    ledgerRow.opening_total === "20769501" &&
+
+    ledgerRow.adjustment_total === "-129200" &&
+
+    ledgerRow.ledger_total === row.coins,
 
     "GLOBAL_LEDGER_TOTAL_MISMATCH"
 
@@ -379,11 +525,514 @@ async function verifyLedger(client) {
 
   pass("OPENING_LEDGER_INTEGRITY");
 
-  pass("GLOBAL_WALLET_TOTALS");
+  pass("ADJUSTMENT_LEDGER_INTEGRITY");
 
-  return row;
+  pass("GLOBAL_LEDGER_TOTALS");
+
+  return {
+
+    ...row,
+
+    ...ledgerRow,
+
+    ledgerMismatches: 0
+
+  };
 
 }
+
+/* ==========================================
+   PERSISTENT COUNTER AUDIT INTEGRITY
+========================================== */
+
+async function verifyCounterAudit(client) {
+
+  const schemaFingerprint =
+    await verifySchema(client);
+
+  ensure(
+
+    schemaFingerprint === COUNTER_SCHEMA_HASH,
+
+    "GLOBAL_COUNTER_SCHEMA_MISMATCH"
+
+  );
+
+  pass("COUNTER_SCHEMA_FINGERPRINT");
+
+
+  const result = await client.query(`
+
+    SELECT
+
+      COUNT(*)::integer AS records,
+
+      COUNT(*) FILTER (
+
+        WHERE
+
+          w.uid IS NULL
+
+          OR c.request_id <> $1
+
+          OR c.source_sha256 <> $2
+
+          OR c.plan_sha256 <> $3
+
+          OR c.baseline_sha256 <> $4
+
+          OR c.classification <>
+            'legacy_snapshot_reconciliation'
+
+          OR c.evidence_status <> 'incomplete'
+
+          OR c.delta = 0
+
+          OR c.before_value < 0
+
+          OR c.after_value < 0
+
+          OR c.after_value - c.before_value
+            <> c.delta
+
+          OR c.field NOT IN (
+
+            'coinDeposit',
+
+            'coinSent',
+
+            'coinReceived'
+
+          )
+
+          OR c.after_value IS DISTINCT FROM (
+
+            CASE c.field
+
+              WHEN 'coinDeposit'
+                THEN w.coin_deposit
+
+              WHEN 'coinSent'
+                THEN w.coin_sent
+
+              WHEN 'coinReceived'
+                THEN w.coin_received
+
+            END
+
+          )
+
+      )::integer AS errors,
+
+      COALESCE(
+
+        SUM(c.delta) FILTER (
+          WHERE c.field = 'coinDeposit'
+        ),
+
+        0
+
+      )::text AS deposit_delta,
+
+      COALESCE(
+
+        SUM(c.delta) FILTER (
+          WHERE c.field = 'coinSent'
+        ),
+
+        0
+
+      )::text AS sent_delta,
+
+      COALESCE(
+
+        SUM(c.delta) FILTER (
+          WHERE c.field = 'coinReceived'
+        ),
+
+        0
+
+      )::text AS received_delta
+
+    FROM lsp_wallet_stage.counter_audit c
+
+    LEFT JOIN lsp_wallet_stage.wallets w
+      ON w.uid = c.uid
+
+  `, [
+
+    APPROVAL.requestId,
+
+    APPROVAL.sourceSnapshotSha256,
+
+    APPROVAL.adjustmentPlanSha256,
+
+    APPROVAL.before
+
+  ]);
+
+  const row = result.rows[0];
+
+  ensure(
+
+    equal(row, {
+
+      records: 4,
+
+      errors: 0,
+
+      deposit_delta: "0",
+
+      sent_delta: "108300",
+
+      received_delta: "200"
+
+    }),
+
+    "GLOBAL_COUNTER_AUDIT_MISMATCH"
+
+  );
+
+  pass("PERSISTENT_COUNTER_AUDIT_INTEGRITY");
+
+  pass("COUNTER_APPROVAL_METADATA");
+
+  pass("COUNTER_FINANCIAL_TOTALS");
+
+  pass("INCOMPLETE_EVIDENCE_STATUS_PRESERVED");
+
+  return {
+
+    ...row,
+
+    schemaFingerprint,
+
+    evidenceStatus: "INCOMPLETE",
+
+    financialCauseVerified: false,
+
+    transactionCoverageComplete: false
+
+  };
+
+}
+
+
+/* ==========================================
+   ACCOUNT REPOSITORY COVERAGE
+
+   PROFILE
+   CREDENTIAL
+   TRUSTED DEVICE
+   TOMBSTONE
+========================================== */
+
+async function verifyRepositories(client) {
+
+  const inventory = await client.query(`
+
+    SELECT
+
+      (
+        SELECT COUNT(*)::integer
+        FROM lsp_accounts.profiles
+      ) AS profiles,
+
+      (
+        SELECT COUNT(*)::integer
+        FROM lsp_accounts.credentials
+      ) AS credentials,
+
+      (
+        SELECT COUNT(*)::integer
+        FROM lsp_accounts.trusted_devices
+      ) AS trusted_devices,
+
+      (
+        SELECT COUNT(*)::integer
+        FROM lsp_deletion_stage.tombstones
+      ) AS tombstones
+
+  `);
+
+  const counts = inventory.rows[0];
+
+  ensure(
+
+    equal(counts, {
+
+      profiles: 47,
+
+      credentials: 47,
+
+      trusted_devices: 461,
+
+      tombstones: 1
+
+    }),
+
+    "REPOSITORY_INVENTORY_MISMATCH"
+
+  );
+
+  pass("ACCOUNT_REPOSITORY_INVENTORY");
+
+
+  /* ======================================
+     PROFILE COVERAGE
+  ====================================== */
+
+  const profiles = await client.query(`
+
+    SELECT COUNT(*)::integer AS errors
+
+    FROM lsp_migration.accounts a
+
+    FULL JOIN lsp_accounts.profiles p
+      ON p.uid = a.uid
+
+    WHERE
+
+      a.uid IS NULL
+
+      OR p.uid IS NULL
+
+      OR p.profile_data IS DISTINCT FROM (
+
+        SELECT COALESCE(
+
+          jsonb_object_agg(j.key, j.value),
+
+          '{}'::jsonb
+
+        )
+
+        FROM jsonb_each(a.profile_data) j
+
+        WHERE j.key IN (
+
+          'uid',
+
+          'name',
+
+          'avatar',
+
+          'cover',
+
+          'bio',
+
+          'level',
+
+          'exp',
+
+          'verified',
+
+          'showTopName'
+
+        )
+
+      )
+
+  `);
+
+  ensure(
+
+    profiles.rows[0].errors === 0,
+
+    "GLOBAL_PROFILE_REPOSITORY_MISMATCH"
+
+  );
+
+  pass("EXACT_PROFILE_REPOSITORY_MATCH");
+
+
+  /* ======================================
+     CREDENTIAL COVERAGE
+  ====================================== */
+
+  const credentials = await client.query(`
+
+    SELECT COUNT(*)::integer AS errors
+
+    FROM lsp_migration.accounts a
+
+    FULL JOIN lsp_accounts.credentials c
+      ON c.uid = a.uid
+
+    WHERE
+
+      a.uid IS NULL
+
+      OR c.uid IS NULL
+
+      OR c.credential_data IS DISTINCT FROM (
+
+        SELECT COALESCE(
+
+          jsonb_object_agg(j.key, j.value),
+
+          '{}'::jsonb
+
+        )
+
+        FROM jsonb_each(a.auth_data) j
+
+        WHERE j.key IN (
+
+          'password',
+
+          'securityCode',
+
+          'authVersion',
+
+          'securityCodeChangedAt'
+
+        )
+
+      )
+
+      OR c.credential_data ? 'trusted'
+
+  `);
+
+  ensure(
+
+    credentials.rows[0].errors === 0,
+
+    "GLOBAL_CREDENTIAL_REPOSITORY_MISMATCH"
+
+  );
+
+  pass("EXACT_CREDENTIAL_DATA_MATCH");
+
+  pass("RAW_TOKEN_EXCLUSION");
+
+
+  /* ======================================
+     TRUSTED DEVICE COVERAGE
+  ====================================== */
+
+  const trusted = await client.query(`
+
+    SELECT COUNT(*)::integer AS errors
+
+    FROM lsp_accounts.trusted_devices d
+
+    LEFT JOIN lsp_accounts.credentials c
+      ON c.uid = d.uid
+
+    WHERE
+
+      c.uid IS NULL
+
+      OR d.token_digest !~ '^[a-f0-9]{64}$'
+
+      OR d.expires_at_ms <= 0
+
+      OR d.revoked_at_ms IS NOT NULL
+
+  `);
+
+  ensure(
+
+    trusted.rows[0].errors === 0,
+
+    "GLOBAL_TRUSTED_DEVICE_MISMATCH"
+
+  );
+
+  pass("TRUSTED_DEVICE_REFERENCE_INTEGRITY");
+
+  pass("TRUSTED_DEVICE_DIGEST_FORMAT");
+
+
+  /* ======================================
+     TOMBSTONE RESURRECTION PROTECTION
+  ====================================== */
+
+  const tombstones = await client.query(`
+
+    WITH account_uids AS (
+
+      SELECT uid FROM lsp_migration.accounts
+
+      UNION
+
+      SELECT uid FROM lsp_wallet_stage.wallets
+
+      UNION
+
+      SELECT uid FROM lsp_accounts.profiles
+
+      UNION
+
+      SELECT uid FROM lsp_accounts.credentials
+
+      UNION
+
+      SELECT uid FROM lsp_accounts.trusted_devices
+
+      UNION
+
+      SELECT uid FROM lsp_social_stage.relationships
+
+      UNION
+
+      SELECT target_uid FROM lsp_social_stage.edges
+
+      UNION
+
+      SELECT uid FROM lsp_social_stage.inbox_owners
+
+    )
+
+    SELECT COUNT(*)::integer AS errors
+
+    FROM account_uids a
+
+    JOIN lsp_deletion_stage.tombstones t
+
+      ON t.uid_hash = encode(
+
+        pg_catalog.sha256(
+
+          convert_to(a.uid, 'UTF8')
+
+        ),
+
+        'hex'
+
+      )
+
+  `);
+
+  ensure(
+
+    tombstones.rows[0].errors === 0,
+
+    "GLOBAL_TOMBSTONE_CONFLICT"
+
+  );
+
+  pass("GLOBAL_TOMBSTONE_GUARD");
+
+  return {
+
+    ...counts,
+
+    profileMismatches: 0,
+
+    credentialDataMismatches: 0,
+
+    invalidTrustedDeviceRecords: 0,
+
+    tombstoneConflicts: 0
+
+  };
+
+}
+
+
 
 
 /* ==========================================
@@ -790,87 +1439,120 @@ async function verifyGameSnapshots(client) {
    Never print actual account data.
 ========================================== */
 
+/* ==========================================
+   ACTIVE DATABASE BASELINE VERIFICATION
+
+   MANIFEST V5
+   18 TABLES
+   5 SCOPED BASELINES
+========================================== */
+
 async function fingerprint(client) {
 
-  const tables = [];
+  ensure(
+
+    registry.ACTIVE_REVISION ===
+      "WALLET_RECONCILIATION",
+
+    "ACTIVE_WALLET_REVISION_REQUIRED"
+
+  );
+
+  ensure(
+
+    backup.CURRENT_MANIFEST === 5 &&
+
+    backup.minimumManifest() === 5,
+
+    "MANIFEST_V5_REQUIRED"
+
+  );
+
+  const result = await backup.fingerprint(
+
+    client,
+
+    MANIFEST_VERSION
+
+  );
+
+  ensure(
+
+    result.tables.length === 18,
+
+    "GLOBAL_TABLE_INVENTORY_MISMATCH"
+
+  );
+
+  pass("MANIFEST_V5_INVENTORY");
 
 
-  for (const table of TABLES) {
+  const expected = registry.getBaseline(18);
 
-    const projection =
+  ensure(
 
-      table.projection || "to_jsonb(t)";
+    result.databaseFingerprint === expected,
 
+    "ACTIVE_DATABASE_FINGERPRINT_MISMATCH"
 
-    const result = await client.query(`
+  );
 
-      SELECT
-
-        COUNT(*)::integer AS records,
-
-        encode(
-
-          pg_catalog.sha256(
-
-            convert_to(
-
-              COALESCE(
-
-                jsonb_agg(
-
-                  ${projection}
-
-                  ORDER BY ${table.order}
-
-                ),
-
-                '[]'::jsonb
-
-              )::text,
-
-              'UTF8'
-
-            )
-
-          ),
-
-          'hex'
-
-        ) AS digest
-
-      FROM ${table.name} t
-
-    `);
+  pass("ACTIVE_DATABASE_FINGERPRINT");
 
 
-    tables.push({
+  const baselines = {};
 
-      name: table.name,
+  for (const count of [14, 15, 16, 17, 18]) {
 
-      records: result.rows[0].records,
+    const actual = hash(
 
-      digest: result.rows[0].digest
+      JSON.stringify(
 
-    });
+        result.tables.slice(0, count)
+
+      )
+
+    );
+
+    ensure(
+
+      actual === registry.getBaseline(count),
+
+      "ACTIVE_BASELINE_" + count + "_MISMATCH"
+
+    );
+
+    baselines["tables" + count] = actual;
+
+    pass(
+
+      "ACTIVE_BASELINE_" +
+
+      count +
+
+      "_TABLES"
+
+    );
 
   }
 
-
-  pass("DATABASE_FINGERPRINT");
-
+  pass("ALL_5_SCOPED_BASELINES");
 
   return {
 
-    tables,
+    ...result,
 
-    databaseFingerprint:
+    baselines,
 
-      hash(JSON.stringify(tables))
+    manifestVersion: MANIFEST_VERSION,
+
+    activeRevision: registry.ACTIVE_REVISION,
+
+    baselinesVerified: 5
 
   };
 
 }
-
 
 /* ==========================================
    VERIFY SOCIAL ARCHIVE MANIFEST
@@ -1197,6 +1879,18 @@ async function run(mode) {
       await verifyLedger(client);
 
 
+      /* Persistent financial counter verification */
+
+const counterAudit =
+  await verifyCounterAudit(client);
+
+
+/* Account repository verification */
+
+const repositories =
+  await verifyRepositories(client);
+
+
     ensure(
 
       wallet.wallets === accounts,
@@ -1324,13 +2018,29 @@ async function run(mode) {
 
         mode,
 
-        accounts,
+accounts,
 
-        wallet,
+wallet,
 
-        games,
+counterAudit,
 
-        tablesVerified:
+repositories,
+
+games,
+
+manifestVersion:
+  integrity.manifestVersion,
+
+activeRevision:
+  integrity.activeRevision,
+
+baselinesVerified:
+  integrity.baselinesVerified,
+
+baselines:
+  integrity.baselines,
+
+tablesVerified:
 
           integrity.tables.length,
 
@@ -1346,9 +2056,33 @@ async function run(mode) {
 
         storage,
 
-        databaseIntegrity: true,
+databaseIntegrity: true,
 
-        productionIntegrationVerified: false,
+financialIntegrity: true,
+
+ledgerChainIntegrity: true,
+
+counterAuditIntegrity: true,
+
+repositoryCoverageVerified: true,
+
+activeBaselineVerified: true,
+
+historicalEvidenceStatus: "INCOMPLETE",
+
+financialCauseVerified: false,
+
+transactionCoverageComplete: false,
+
+sourceComparisonPerformed: false,
+
+databaseRowsModified: false,
+
+jsonFilesModified: false,
+
+automaticRepair: false,
+
+productionIntegrationVerified: false,
 
         restoreVerified: false,
 
@@ -1356,7 +2090,7 @@ async function run(mode) {
 
         productionCutover: false,
 
-        status: "PASS_STAGING_ONLY"
+       status: "PASS_GLOBAL_FINANCIAL_INTEGRITY_V2"
 
       }, null, 2)
 
