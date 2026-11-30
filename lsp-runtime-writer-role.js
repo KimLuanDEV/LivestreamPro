@@ -398,7 +398,9 @@ async function verifyTablePermissions(client) {
 
     AND c.relkind IN ('r','p','f','m')
 
-    ORDER BY name COLLATE "C"
+    ORDER BY
+  n.nspname COLLATE "C",
+  c.relname COLLATE "C"
 
   `, [ROLE]);
 
@@ -883,14 +885,14 @@ if (require.main === module) {
 
     process.exitCode = 1;
 
-    console.error(
-
-      "[RUNTIME WRITER ROLE] FAILED",
-
-      error.code || error.name || "UNKNOWN"
-
-    );
-
+console.error(
+  "[RUNTIME WRITER ROLE] FAILED",
+  JSON.stringify({
+    code: error.code || error.name || "UNKNOWN",
+    message: error.message,
+    position: error.position || null
+  })
+);
   });
 
 }
