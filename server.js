@@ -13,6 +13,71 @@ const lspWalletAuthority =
 lspWalletAuthority.assertStartup();
 
 
+/* ==========================================
+   PRODUCTION DIAMOND TRANSFER PROVIDER
+   LAZY INITIALIZATION
+========================================== */
+
+let lspRuntimeTransferService = null;
+
+function getRuntimeTransferService() {
+
+  const status = lspWalletAuthority.status();
+
+  if (
+
+    status.authority !== "POSTGRESQL" ||
+
+    status.sqlAuthoritative !== true ||
+
+    status.runtimeWriterEnabled !== true ||
+
+    status.cutoverReady !== true
+
+  ) {
+
+    const error = new Error(
+
+      "SQL_TRANSFER_AUTHORITY_NOT_READY"
+
+    );
+
+    error.code =
+
+      "SQL_TRANSFER_AUTHORITY_NOT_READY";
+
+    throw error;
+
+  }
+
+  if (!lspRuntimeTransferService) {
+
+    const repository = require(
+
+      "./lsp-runtime-transaction"
+
+    ).createProductionRepository();
+
+    const adapter = require(
+
+      "./lsp-diamond-transfer-adapter"
+
+    ).createAdapter(repository);
+
+    lspRuntimeTransferService = Object.freeze({
+
+      repository,
+
+      adapter
+
+    });
+
+  }
+
+  return lspRuntimeTransferService;
+
+}
+
 const fs = require("fs");
 
 const USERS_FILE =
@@ -19911,6 +19976,110 @@ if (
     });
   }
 
+  /* ==========================================
+   POSTGRESQL TRANSFER REQUEST PATH
+
+   DISABLED UNTIL FULL WALLET CUTOVER
+========================================== */
+
+if (
+
+  lspWalletAuthority.status()
+    .sqlAuthoritative === true
+
+) {
+
+  try {
+
+    const service =
+
+      getRuntimeTransferService();
+
+    const result = await service.adapter.submit({
+
+      fromUid,
+
+      toUid,
+
+      amount,
+
+      clientRequestId:
+
+        payload.requestId
+
+    });
+
+    return respond({
+
+      ok: true,
+
+      id: result.id,
+
+      status: result.status,
+
+      reused: result.reused,
+
+      message: "Transfer request recorded."
+
+    });
+
+  } catch (error) {
+
+    const code = String(
+
+      error.code || "TRANSFER_FAILED"
+
+    );
+
+    const publicErrors = [
+
+      "INVALID_TRANSFER_REQUEST_ID",
+
+      "REQUEST_PAYLOAD_CONFLICT",
+
+      "INSUFFICIENT_BALANCE",
+
+      "WALLET_OVERFLOW",
+
+      "WALLET_NOT_FOUND",
+
+      "COMMIT_OUTCOME_UNKNOWN",
+
+      "TRANSFER_STATE_UNAVAILABLE"
+
+    ];
+
+    return respond({
+
+      ok: false,
+
+      error: publicErrors.includes(code)
+
+        ? code
+
+        : "TRANSFER_UNAVAILABLE",
+
+      retryWithSameRequestId:
+
+        code === "COMMIT_OUTCOME_UNKNOWN" ||
+
+        code === "TRANSFER_STATE_UNAVAILABLE" ||
+
+        !publicErrors.includes(code),
+
+      message:
+
+        "Unable to confirm transfer. " +
+
+        "Check status before retrying."
+
+    });
+
+  }
+
+}
+
+
   const balance = Number(from.profile.coins || 0);
 
   if (
@@ -29084,6 +29253,19 @@ void lspRuntimeWalletShadow?.close()
   let transportClosed = false;
 
   let finished = false;
+
+  /* ==========================================
+   CLOSE RUNTIME TRANSACTION POOL
+========================================== */
+
+if (lspRuntimeTransferService) {
+
+  void lspRuntimeTransferService
+    .repository
+    .close()
+    .catch(() => {});
+
+}
 
 
   /* MAXIMUM SHUTDOWN DEADLINE */

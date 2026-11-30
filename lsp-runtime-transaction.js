@@ -186,7 +186,7 @@ function createLabPool() {
    ATOMIC TRANSACTION WRAPPER
 ========================================== */
 
-async function transaction(pool, work) {
+async function runTransaction(pool, work, target) {
 
   const client = await pool.connect();
 
@@ -227,9 +227,9 @@ async function transaction(pool, work) {
 
     ensure(
 
-      row.db === LAB &&
+    row.db === target.database &&
 
-      row.username === "lsp_restore_user" &&
+row.username === target.username &&
 
       row.fsync === "on" &&
 
@@ -283,6 +283,22 @@ async function transaction(pool, work) {
 
 }
 
+
+/* ==========================================
+   ORIGINAL LAB TRANSACTION WRAPPER
+========================================== */
+
+function transaction(pool, work) {
+
+  return runTransaction(pool, work, {
+
+    database: LAB,
+
+    username: "lsp_restore_user"
+
+  });
+
+}
 
 /* ==========================================
    REQUEST IDEMPOTENCY GUARD
@@ -353,11 +369,15 @@ async function lockRequest(
    DETERMINISTIC WALLET LOCK ORDER
 ========================================== */
 
-async function lockWallets(client, uids) {
+async function lockWallets(
+  client,
+  uids,
+  checkUid = validateUid
+) {
 
   const unique = [...new Set(uids)];
 
-  unique.forEach(validateUid);
+  unique.forEach(checkUid);
 
   const result = await client.query(`
 
@@ -605,7 +625,8 @@ async function readHold(
   client,
   uid,
   holdId,
-  lock = false
+  lock = false,
+  checkUid = validateUid
 ) {
 
   const result = await client.query(`
@@ -671,7 +692,7 @@ async function readHold(
 
   );
 
-  validateUid(hold.receipt.toUid);
+  checkUid(hold.receipt.toUid);
 
   ensure(
 
@@ -689,8 +710,16 @@ async function readHold(
 /* ==========================================
    TRANSACTION REPOSITORY
 ========================================== */
+/* ==========================================
+   SHARED TRANSACTION REPOSITORY
+========================================== */
 
-function createRepository(pool) {
+function createRepositoryCore(pool, policy) {
+
+  const validateUid = policy.validateUid;
+
+  const transaction = (_pool, work) =>
+    policy.run(work);
 
   /* ======================================
      READ CURRENT WALLET
@@ -798,14 +827,15 @@ function createRepository(pool) {
 
       if (existing) return existing;
 
-      const wallets = await lockWallets(
+const wallets = await lockWallets(
 
-        client,
+  client,
 
-        [fromUid, toUid]
+  [fromUid, toUid],
 
-      );
+  validateUid
 
+);
       const sender = wallets.get(fromUid);
 
       const operationId = crypto.randomUUID();
@@ -932,14 +962,7 @@ function createRepository(pool) {
      * is accepted by this version.
      */
 
-    ensure(
-
-      actorUid === "runtime-lab-admin",
-
-      "LAB_ADMIN_REQUIRED"
-
-    );
-
+policy.validateActor(actorUid);
     validateUid(fromUid);
     validateRequestId(holdId);
     validateRequestId(requestId);
@@ -986,37 +1009,45 @@ function createRepository(pool) {
 
       if (existing) return existing;
 
-      const initial = await readHold(
+const initial = await readHold(
 
-        client,
+  client,
 
-        fromUid,
+  fromUid,
 
-        holdId
+  holdId,
 
-      );
+  false,
+
+  validateUid
+
+);
 
       const toUid = initial.receipt.toUid;
 
-      const wallets = await lockWallets(
+const wallets = await lockWallets(
 
-        client,
+  client,
 
-        [fromUid, toUid]
+  [fromUid, toUid],
 
-      );
+  validateUid
 
-      const hold = await readHold(
+);
 
-        client,
+const hold = await readHold(
 
-        fromUid,
+  client,
 
-        holdId,
+  fromUid,
 
-        true
+  holdId,
 
-      );
+  true,
+
+  validateUid
+
+);
 
       ensure(
 
@@ -1209,18 +1240,508 @@ function createRepository(pool) {
 
   }
 
-  return Object.freeze({
+/* ==========================================
+   READ PERSISTENT TRANSFER REQUESTS
+========================================== */
 
-    getWallet,
+async function listTransfers(options = {}) {
 
-    requestTransfer,
+  const {
+    uid = null,
+    holdId = null,
+    pendingOnly = false,
+    beforeMs = null,
+    limit = 100
+  } = options;
 
-    decideTransfer
+  if (uid !== null) {
+    validateUid(uid);
+  }
+
+  if (holdId !== null) {
+    validateRequestId(holdId);
+  }
+
+  ensure(
+    typeof pendingOnly === "boolean",
+    "INVALID_PENDING_FILTER"
+  );
+
+  ensure(
+    beforeMs === null ||
+    (
+      Number.isSafeInteger(beforeMs) &&
+      beforeMs > 0
+    ),
+    "INVALID_TIME_FILTER"
+  );
+
+  ensure(
+    Number.isSafeInteger(limit) &&
+    limit >= 1 &&
+    limit <= 500,
+    "INVALID_TRANSFER_LIMIT"
+  );
+
+  return transaction(pool, async client => {
+
+    const result = await client.query(`
+
+      SELECT
+
+        h.hold_id AS id,
+
+        h.uid AS "fromUid",
+
+        o.receipt->>'toUid' AS "toUid",
+
+        h.amount::text,
+
+        CASE h.status
+
+          WHEN 'reserved' THEN 'pending'
+
+          WHEN 'finalized' THEN 'approved'
+
+          WHEN 'released' THEN 'rejected'
+
+        END AS status,
+
+        FLOOR(
+          EXTRACT(EPOCH FROM h.created_at) * 1000
+        )::bigint::text AS "createdAt",
+
+        CASE
+
+          WHEN h.status = 'reserved'
+            THEN NULL
+
+          ELSE FLOOR(
+            EXTRACT(EPOCH FROM h.updated_at) * 1000
+          )::bigint::text
+
+        END AS "processedAt",
+
+        t.actor_scope AS "processedScope"
+
+      FROM lsp_runtime.holds h
+
+      JOIN lsp_runtime.operations o
+
+        ON o.operation_id =
+          h.created_operation_id
+
+      LEFT JOIN lsp_runtime.operations t
+
+        ON t.operation_id =
+          h.terminal_operation_id
+
+      WHERE
+
+        o.operation_type = 'transfer.request'
+
+        AND h.asset = 'coins'
+
+        AND (
+
+          $1::text IS NULL
+
+          OR h.uid = $1
+
+          OR (
+
+            o.receipt->>'toUid' = $1
+
+            AND h.status = 'finalized'
+
+          )
+
+        )
+
+        AND (
+
+          $2::text IS NULL
+
+          OR h.hold_id = $2
+
+        )
+
+        AND (
+
+          NOT $3::boolean
+
+          OR h.status = 'reserved'
+
+        )
+
+        AND (
+
+          $4::bigint IS NULL
+
+          OR h.created_at <= to_timestamp(
+            $4::double precision / 1000.0
+          )
+
+        )
+
+      ORDER BY
+
+        CASE WHEN $3::boolean
+          THEN h.created_at
+        END ASC,
+
+        h.updated_at DESC,
+
+        h.uid COLLATE "C",
+
+        h.hold_id COLLATE "C"
+
+      LIMIT $5
+
+    `, [
+
+      uid,
+
+      holdId,
+
+      pendingOnly,
+
+      beforeMs,
+
+      limit + 1
+
+    ]);
+
+    const items = result.rows
+      .slice(0, limit)
+      .map(row => {
+
+        return {
+
+          id: row.id,
+
+          fromUid: row.fromUid,
+
+          toUid: row.toUid,
+
+          amount: Number(row.amount),
+
+          status: row.status,
+
+          createdAt: Number(row.createdAt),
+
+          processedAt:
+            row.processedAt === null
+              ? null
+              : Number(row.processedAt),
+
+          processedBy:
+            row.processedScope?.startsWith("admin:")
+              ? row.processedScope.slice(6)
+              : null,
+
+          note: ""
+
+        };
+
+      });
+
+    return {
+
+      items,
+
+      hasMore: result.rowCount > limit
+
+    };
 
   });
 
 }
 
+
+/* ==========================================
+   FIND EXACT TRANSFER ID
+========================================== */
+
+async function findTransfer(holdId) {
+
+  validateRequestId(holdId);
+
+  const result = await listTransfers({
+
+    holdId,
+
+    limit: 2
+
+  });
+
+  ensure(
+
+    result.items.length <= 1 &&
+    result.hasMore === false,
+
+    "AMBIGUOUS_TRANSFER_ID"
+
+  );
+
+  return result.items[0] || null;
+
+}
+
+
+return Object.freeze({
+
+  getWallet,
+
+  requestTransfer,
+
+  decideTransfer,
+
+  listTransfers,
+
+  findTransfer
+
+});
+
+}
+
+
+/* ==========================================
+   ORIGINAL LAB REPOSITORY
+========================================== */
+
+function createRepository(pool) {
+
+  return createRepositoryCore(pool, {
+
+    validateUid,
+
+    validateActor(actorUid) {
+
+      ensure(
+
+        actorUid === "runtime-lab-admin",
+
+        "LAB_ADMIN_REQUIRED"
+
+      );
+
+    },
+
+    run(work) {
+
+      return transaction(pool, work);
+
+    }
+
+  });
+
+}
+
+
+/* ==========================================
+   PRODUCTION TRANSACTION CONFIGURATION
+========================================== */
+
+const PRODUCTION_HOST =
+  "dpg-dc60omt6e07s73cdusbg-a";
+
+const PRODUCTION_DATABASE =
+  "livestreampro";
+
+const PRODUCTION_WRITER =
+  "lsp_runtime_writer_v1";
+
+
+/* ==========================================
+   PRODUCTION WALLET AUTHORITY GUARD
+========================================== */
+
+function assertProductionAuthority() {
+
+  const authority = require(
+    "./lsp-wallet-authority"
+  ).status();
+
+  ensure(
+
+    authority.authority === "POSTGRESQL" &&
+
+    authority.sqlAuthoritative === true &&
+
+    authority.runtimeWriterEnabled === true &&
+
+    authority.cutoverReady === true,
+
+    "PRODUCTION_WALLET_AUTHORITY_NOT_READY"
+
+  );
+
+}
+
+
+/* ==========================================
+   REAL ACCOUNT UID VALIDATION
+========================================== */
+
+function validateProductionUid(uid) {
+
+  ensure(
+
+    typeof uid === "string" &&
+
+    uid.length >= 1 &&
+
+    uid.length <= 128 &&
+
+    uid.trim() === uid &&
+
+    !/[\u0000-\u001f\u007f]/.test(uid),
+
+    "INVALID_PRODUCTION_UID"
+
+  );
+
+}
+
+
+/* ==========================================
+   DEDICATED PRODUCTION WRITER POOL
+========================================== */
+
+function createProductionRepository() {
+
+  assertProductionAuthority();
+
+  const url = new URL(
+    process.env.LSP_DATABASE_URL
+  );
+
+  ensure(
+
+    url.hostname === PRODUCTION_HOST &&
+
+    decodeURIComponent(url.pathname.slice(1))
+      === PRODUCTION_DATABASE &&
+
+    (!url.port || url.port === "5432"),
+
+    "UNSAFE_PRODUCTION_TARGET"
+
+  );
+
+  const password =
+    process.env.LSP_RUNTIME_WRITER_PASSWORD;
+
+  ensure(
+
+    typeof password === "string" &&
+
+    /^[\x21-\x7e]{32,128}$/.test(password),
+
+    "INVALID_WRITER_PASSWORD"
+
+  );
+
+  const pool = new Pool({
+
+    host: PRODUCTION_HOST,
+
+    port: 5432,
+
+    database: PRODUCTION_DATABASE,
+
+    user: PRODUCTION_WRITER,
+
+    password,
+
+    ssl: {
+      rejectUnauthorized: false
+    },
+
+    max: 2,
+
+    connectionTimeoutMillis: 3000,
+
+    idleTimeoutMillis: 10000,
+
+    statement_timeout: 5000,
+
+    lock_timeout: 3000,
+
+    idle_in_transaction_session_timeout: 10000,
+
+    application_name:
+      "LSP-Production-Transaction-Writer"
+
+  });
+
+  pool.on("error", () => {
+
+    console.error(
+      "[RUNTIME WRITER] IDLE_CONNECTION_ERROR"
+    );
+
+  });
+
+  const repo = createRepositoryCore(pool, {
+
+    validateUid: validateProductionUid,
+
+    validateActor(actorUid) {
+
+      /*
+       * Format validation only.
+       * Actual administrator authorization
+       * must be enforced by the server.
+       */
+
+      validateProductionUid(actorUid);
+
+    },
+
+    run(work) {
+
+      assertProductionAuthority();
+
+      return runTransaction(
+
+        pool,
+
+        work,
+
+        {
+
+          database: PRODUCTION_DATABASE,
+
+          username: PRODUCTION_WRITER
+
+        }
+
+      );
+
+    }
+
+  });
+
+  return Object.freeze({
+
+    ...repo,
+
+    close() {
+
+      return pool.end();
+
+    }
+
+  });
+
+}
+
+
+/* ==========================================
+   MODULE EXPORTS
+========================================== */
 
 module.exports = Object.freeze({
 
@@ -1230,6 +1751,8 @@ module.exports = Object.freeze({
 
   transaction,
 
-  createRepository
+  createRepository,
+
+  createProductionRepository
 
 });
