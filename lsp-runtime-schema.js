@@ -1215,10 +1215,19 @@ module.exports = Object.freeze({
 
   verifyRuntimeStructure,
 
-  verifyOpening
+  verifyOpening,
+
+  maintenanceGuard,
+
+  sourceFingerprint,
+
+  verifyIdentity,
+
+  lockMigration,
+
+  verifyHistorical
 
 });
-
 
 async function main() {
 
