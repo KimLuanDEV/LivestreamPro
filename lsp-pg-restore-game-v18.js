@@ -38,6 +38,8 @@ const registry = require("./lsp-migration-baseline");
 
 const APPROVAL = registry.WALLET_APPROVAL;
 
+const SOCIAL_APPROVAL = registry.SOCIAL_APPROVAL;
+
 const GAME_APPROVAL = registry.GAME_APPROVAL;
 
 const TARGET_USER = "lsp_restore_user";
