@@ -143,155 +143,171 @@ function sameStat(a, b) {
 
 
 /* ==========================================
-   SAFE FILE SNAPSHOT
+   SAFE GAME SNAPSHOT READER V2.0
 ========================================== */
 
 function readFileSnapshot(filename) {
 
   ensure(
-
     ALL_FILES.includes(filename),
-
     "INVALID_SOURCE_FILENAME"
-
   );
 
-  const file = path.join(
-    DATA_DIR,
-    filename
-  );
+  const file = path.join(DATA_DIR, filename);
 
+  function sameFile(a, b) {
 
-  for (let attempt = 0; attempt < 3; attempt++) {
-
-    const before = fs.lstatSync(file);
-
-    ensure(
-
-      before.isFile() &&
-
-      !before.isSymbolicLink(),
-
-      "INVALID_SOURCE_FILE"
-
+    return (
+      a.dev === b.dev &&
+      a.ino === b.ino &&
+      a.size === b.size &&
+      a.mtimeNs === b.mtimeNs &&
+      a.ctimeNs === b.ctimeNs
     );
-
-    ensure(
-
-      before.size <= MAX_FILE_BYTES,
-
-      "SOURCE_FILE_TOO_LARGE"
-
-    );
-
-
-    const raw = fs.readFileSync(file);
-
-
-    const after = fs.lstatSync(file);
-
-
-    if (
-
-      !sameStat(before, after) ||
-
-      raw.length !== before.size
-
-    ) {
-
-      continue;
-
-    }
-
-
-    /* Validate UTF-8 and JSON */
-
-    const decoded = new TextDecoder(
-
-      "utf-8",
-
-      { fatal: true }
-
-    ).decode(raw);
-
-
-    const data = JSON.parse(decoded);
-
-
-    ensure(
-
-      Array.isArray(data) ||
-
-      isObject(data),
-
-      "INVALID_GAME_JSON_STRUCTURE"
-
-    );
-
-
-    /* Validate known round counter format */
-
-    if (filename.endsWith("_round_count.json")) {
-
-      ensure(
-
-        isObject(data) &&
-
-        Number.isSafeInteger(data.count) &&
-
-        data.count >= 0 &&
-
-        Number.isSafeInteger(data.dayTs) &&
-
-        data.dayTs >= 0,
-
-        "INVALID_ROUND_COUNTER"
-
-      );
-
-    }
-
-
-    const kind = Array.isArray(data)
-
-      ? "array"
-
-      : "object";
-
-
-    return {
-
-      filename,
-
-      raw,
-
-      bytes: raw.length,
-
-      hash: sha256(raw),
-
-      kind,
-
-      records: Array.isArray(data)
-
-        ? data.length
-
-        : Object.keys(data).length
-
-    };
 
   }
 
+  for (let attempt = 0; attempt < 3; attempt++) {
+
+    const fd = fs.openSync(
+
+      file,
+
+      fs.constants.O_RDONLY |
+      (fs.constants.O_NOFOLLOW || 0)
+
+    );
+
+    try {
+
+      const before = fs.fstatSync(
+        fd,
+        { bigint: true }
+      );
+
+      ensure(
+        before.isFile() &&
+        before.size > 0n &&
+        before.size <= BigInt(MAX_FILE_BYTES),
+        "INVALID_GAME_SOURCE_FILE"
+      );
+
+      const raw = Buffer.alloc(
+        Number(before.size)
+      );
+
+      let offset = 0;
+
+      while (offset < raw.length) {
+
+        const count = fs.readSync(
+          fd,
+          raw,
+          offset,
+          raw.length - offset,
+          offset
+        );
+
+        if (count === 0) break;
+
+        offset += count;
+
+      }
+
+      const after = fs.fstatSync(
+        fd,
+        { bigint: true }
+      );
+
+      const current = fs.lstatSync(
+        file,
+        { bigint: true }
+      );
+
+      if (
+        offset !== raw.length ||
+        !sameFile(before, after) ||
+        !sameFile(after, current)
+      ) {
+
+        continue;
+
+      }
+
+      const data = JSON.parse(
+
+        new TextDecoder(
+          "utf-8",
+          { fatal: true }
+        ).decode(raw)
+
+      );
+
+      ensure(
+
+        Array.isArray(data) ||
+        isObject(data),
+
+        "INVALID_GAME_JSON_STRUCTURE"
+
+      );
+
+      if (
+        filename.endsWith("_round_count.json")
+      ) {
+
+        ensure(
+
+          isObject(data) &&
+
+          Number.isSafeInteger(data.count) &&
+
+          data.count >= 0 &&
+
+          Number.isSafeInteger(data.dayTs) &&
+
+          data.dayTs >= 0,
+
+          "INVALID_ROUND_COUNTER"
+
+        );
+
+      }
+
+      return {
+
+        filename,
+
+        raw,
+
+        bytes: raw.length,
+
+        hash: sha256(raw),
+
+        kind: Array.isArray(data)
+          ? "array"
+          : "object",
+
+        records: Array.isArray(data)
+          ? data.length
+          : Object.keys(data).length
+
+      };
+
+    } finally {
+
+      fs.closeSync(fd);
+
+    }
+
+  }
 
   ensure(
-
     false,
-
     "SOURCE_FILE_CHANGED_DURING_READ"
-
   );
 
 }
-
 
 /* ==========================================
    BUILD SNAPSHOT MANIFEST
@@ -974,7 +990,725 @@ function compareCurrent(sourceManifest) {
    MIGRATION COMMANDS
 ========================================== */
 
+
+
+/* ==========================================
+   GAME HISTORY & STATE DELTA AUDIT
+
+   V3.0I.4C.3G.4D.9A
+
+   READ ONLY
+   NO SETTLEMENT REPLAY
+   NO WALLET MODIFICATION
+========================================== */
+
+const GAME_DELTA_VERSION =
+  "V3.0I.4C.3G.4D.9A";
+
+
+function gamePass(name) {
+
+  console.log("[CHECK]", name, "PASS");
+
+}
+
+
+/* ==========================================
+   GAME FILE CLASSIFICATION
+========================================== */
+
+function classifyGameFile(filename) {
+
+  if (filename === "wheel8_user_history.json") {
+
+    return "PLAYER_FINANCIAL_HISTORY";
+
+  }
+
+  if (filename.endsWith("_round_count.json")) {
+
+    return "ROUND_COUNTER";
+
+  }
+
+  if (filename.endsWith("_history.json")) {
+
+    return "GAME_HISTORY";
+
+  }
+
+  return "PERSISTENT_GAME_STATE";
+
+}
+
+
+/* ==========================================
+   SAFE GAME STRUCTURE SUMMARY
+========================================== */
+
+function summarizeGamePayload(filename, raw) {
+
+  const data = JSON.parse(
+
+    new TextDecoder(
+      "utf-8",
+      { fatal: true }
+    ).decode(raw)
+
+  );
+
+  ensure(
+
+    Array.isArray(data) ||
+    isObject(data),
+
+    "INVALID_ARCHIVED_GAME_STRUCTURE"
+
+  );
+
+  const summary = {
+
+    kind: Array.isArray(data)
+      ? "array"
+      : "object",
+
+    records: Array.isArray(data)
+      ? data.length
+      : Object.keys(data).length
+
+  };
+
+  if (
+    filename.endsWith("_round_count.json")
+  ) {
+
+    ensure(
+
+      isObject(data) &&
+
+      Number.isSafeInteger(data.count) &&
+
+      data.count >= 0 &&
+
+      Number.isSafeInteger(data.dayTs) &&
+
+      data.dayTs >= 0,
+
+      "INVALID_ARCHIVED_ROUND_COUNTER"
+
+    );
+
+    summary.roundCounter = {
+
+      count: data.count,
+
+      dayTs: data.dayTs
+
+    };
+
+  }
+
+  return summary;
+
+}
+
+
+/* ==========================================
+   COMPARE ONE GAME FILE
+========================================== */
+
+function compareGameFile(filename, old, current) {
+
+  const classification =
+    classifyGameFile(filename);
+
+  if (!old || !current) {
+
+    return {
+
+      filename,
+
+      classification,
+
+      status: current
+        ? "SOURCE_ONLY"
+        : "ARCHIVE_ONLY",
+
+      archivedSha256:
+        old?.sha256 ?? null,
+
+      sourceSha256:
+        current?.hash ?? null,
+
+      reviewRequired: true
+
+    };
+
+  }
+
+  const archived = summarizeGamePayload(
+
+    filename,
+    old.payload
+
+  );
+
+  const source = summarizeGamePayload(
+
+    filename,
+    current.raw
+
+  );
+
+  ensure(
+
+    archived.kind === old.json_kind &&
+
+    source.kind === current.kind,
+
+    "GAME_JSON_KIND_MISMATCH"
+
+  );
+
+  const identical =
+
+    old.sha256 === current.hash &&
+
+    old.byte_count === current.bytes &&
+
+    old.payload.equals(current.raw);
+
+  const report = {
+
+    filename,
+
+    classification,
+
+    status: identical
+      ? "UNCHANGED"
+      : "CONTENT_CHANGED",
+
+    archivedSha256:
+      old.sha256,
+
+    sourceSha256:
+      current.hash,
+
+    archivedBytes:
+      old.byte_count,
+
+    sourceBytes:
+      current.bytes,
+
+    byteDifference:
+
+      current.bytes -
+      old.byte_count,
+
+    archivedKind:
+      archived.kind,
+
+    sourceKind:
+      source.kind,
+
+    structureChanged:
+
+      archived.kind !== source.kind,
+
+    archivedTopLevelRecords:
+      archived.records,
+
+    sourceTopLevelRecords:
+      source.records,
+
+    topLevelRecordDifference:
+
+      source.records -
+      archived.records,
+
+    exactByteMatch: identical,
+
+    reviewRequired: !identical
+
+  };
+
+
+  /* Round counter metadata only */
+
+  if (
+    archived.roundCounter &&
+    source.roundCounter
+  ) {
+
+    const a = archived.roundCounter;
+
+    const b = source.roundCounter;
+
+    report.roundCounter = {
+
+      archivedCount: a.count,
+
+      sourceCount: b.count,
+
+      archivedDayTs: a.dayTs,
+
+      sourceDayTs: b.dayTs,
+
+      dayChanged:
+        a.dayTs !== b.dayTs,
+
+      countDifference:
+        b.count - a.count,
+
+      sameDayCounterDecreased:
+
+        a.dayTs === b.dayTs &&
+        b.count < a.count,
+
+      dayTimestampRegressed:
+        b.dayTs < a.dayTs
+
+    };
+
+  }
+
+  return report;
+
+}
+
+
+/* ==========================================
+   READ-ONLY GAME DELTA AUDIT
+========================================== */
+
+async function runGameDeltaAudit() {
+
+  const backup = require("./lsp-pg-backup");
+
+  const registry = require(
+    "./lsp-migration-baseline"
+  );
+
+  console.log(
+
+    "[GAME DELTA " +
+    GAME_DELTA_VERSION +
+    "] START"
+
+  );
+
+  ensure(
+
+    registry.ACTIVE_REVISION ===
+      "SOCIAL_RECONCILIATION" &&
+
+    backup.minimumManifest() === 5,
+
+    "SOCIAL_BASELINE_REQUIRED"
+
+  );
+
+  const source = captureSource();
+
+  gamePass("GAME_SOURCE_CAPTURED");
+
+  const client = await db.getPool().connect();
+
+  try {
+
+    await client.query(
+
+      "BEGIN ISOLATION LEVEL " +
+      "REPEATABLE READ READ ONLY"
+
+    );
+
+    await client.query(
+      "SET LOCAL TIME ZONE 'UTC'"
+    );
+
+    await client.query(
+      "SET LOCAL statement_timeout = '30s'"
+    );
+
+    const guard = await client.query(`
+
+      SELECT
+
+        current_setting(
+          'transaction_read_only'
+        ) AS read_only,
+
+        current_setting(
+          'transaction_isolation'
+        ) AS isolation
+
+    `);
+
+    ensure(
+
+      guard.rows[0].read_only === "on" &&
+
+      guard.rows[0].isolation ===
+        "repeatable read",
+
+      "UNSAFE_GAME_AUDIT_TRANSACTION"
+
+    );
+
+    gamePass("READ_ONLY_GAME_TRANSACTION");
+
+
+    /* Verify current approved database */
+
+    const baseline = await backup.fingerprint(
+
+      client,
+
+      5
+
+    );
+
+    ensure(
+
+      baseline.tables.length === 18 &&
+
+      baseline.databaseFingerprint ===
+
+        registry.getBaseline(18),
+
+      "GAME_PRE_DELTA_BASELINE_MISMATCH"
+
+    );
+
+    gamePass("APPROVED_SOCIAL_BASELINE");
+
+
+    /* Existing archive inventory */
+
+    const snapshots = await client.query(`
+
+      SELECT
+
+        snapshot_id,
+
+        file_count,
+
+        total_bytes::text
+
+      FROM lsp_game_stage.snapshots
+
+      ORDER BY snapshot_id COLLATE "C"
+
+    `);
+
+    ensure(
+
+      snapshots.rowCount === 1 &&
+
+      snapshots.rows[0].file_count === 17 &&
+
+      snapshots.rows[0].total_bytes ===
+        "10000379",
+
+      "GAME_ARCHIVE_INVENTORY_MISMATCH"
+
+    );
+
+    const archivedId =
+      snapshots.rows[0].snapshot_id;
+
+    const archived = await verifySnapshot(
+
+      client,
+
+      archivedId
+
+    );
+
+    gamePass("ORIGINAL_GAME_ARCHIVE_INTEGRITY");
+
+
+    /* Retrieve authenticated archive payloads */
+
+    const result = await client.query(`
+
+      SELECT
+
+        filename,
+
+        sha256,
+
+        byte_count,
+
+        payload,
+
+        json_kind
+
+      FROM lsp_game_stage.files
+
+      WHERE snapshot_id = $1
+
+      ORDER BY filename COLLATE "C"
+
+    `, [archivedId]);
+
+    ensure(
+
+      result.rowCount === archived.files,
+
+      "GAME_ARCHIVE_PAYLOAD_COUNT_MISMATCH"
+
+    );
+
+    const oldFiles = new Map();
+
+    for (const row of result.rows) {
+
+      ensure(
+
+        Buffer.isBuffer(row.payload) &&
+
+        row.payload.length === row.byte_count &&
+
+        row.payload.length <= MAX_FILE_BYTES &&
+
+        sha256(row.payload) === row.sha256,
+
+        "GAME_ARCHIVE_PAYLOAD_MISMATCH"
+
+      );
+
+      oldFiles.set(row.filename, row);
+
+    }
+
+    const sourceFiles = new Map(
+
+      source.files.map(file => [
+
+        file.filename,
+
+        file
+
+      ])
+
+    );
+
+    const filenames = [
+
+      ...new Set([
+
+        ...oldFiles.keys(),
+
+        ...sourceFiles.keys()
+
+      ])
+
+    ].sort();
+
+    const comparisons = filenames.map(
+
+      filename => compareGameFile(
+
+        filename,
+
+        oldFiles.get(filename),
+
+        sourceFiles.get(filename)
+
+      )
+
+    );
+
+    gamePass("EXACT_GAME_PAYLOAD_COMPARISON");
+
+
+    /* Recheck complete source manifest */
+
+    const finalSource = captureSource();
+
+    ensure(
+
+      finalSource.snapshotId ===
+        source.snapshotId &&
+
+      JSON.stringify(finalSource.manifest) ===
+
+        JSON.stringify(source.manifest),
+
+      "GAME_SOURCE_CHANGED_DURING_AUDIT"
+
+    );
+
+    gamePass("GAME_SOURCE_STABILITY");
+
+
+    const changed = comparisons.filter(
+
+      item => item.status !== "UNCHANGED"
+
+    );
+
+    const roundCounterReview = comparisons
+
+      .filter(item => item.roundCounter)
+
+      .map(item => ({
+
+        filename: item.filename,
+
+        ...item.roundCounter
+
+      }));
+
+    const comparisonDigest = sha256(
+
+      JSON.stringify({
+
+        databaseFingerprint:
+          baseline.databaseFingerprint,
+
+        archivedSnapshotId:
+          archivedId,
+
+        sourceSnapshotId:
+          source.snapshotId,
+
+        sourceManifest:
+          source.manifest,
+
+        comparisons
+
+      })
+
+    );
+
+    await client.query("ROLLBACK");
+
+    gamePass("READ_ONLY_TRANSACTION_CLOSED");
+
+    console.log("\n[GAME DELTA DEEP AUDIT REPORT]");
+
+    console.log(JSON.stringify({
+
+      version: GAME_DELTA_VERSION,
+
+      activeRevision:
+        registry.ACTIVE_REVISION,
+
+      manifestVersion: 5,
+
+      tablesVerified: 18,
+
+      databaseFingerprint:
+        baseline.databaseFingerprint,
+
+      archivedSnapshotId:
+        archivedId,
+
+      sourceSnapshotId:
+        source.snapshotId,
+
+      archivedFiles:
+        archived.files,
+
+      sourceFiles:
+        source.files.length,
+
+      archivedBytes:
+        archived.totalBytes,
+
+      sourceBytes:
+        source.totalBytes,
+
+      missingOptional:
+        source.missingOptional,
+
+      unchangedFiles:
+
+        comparisons.filter(
+
+          row => row.status === "UNCHANGED"
+
+        ).length,
+
+      changedFiles:
+
+        changed.map(row => row.filename),
+
+      changedFileCount:
+        changed.length,
+
+      comparisons,
+
+      roundCounterReview,
+
+      sourceManifest:
+        source.manifest,
+
+      comparisonDigest,
+
+      archiveIntegrity: true,
+
+      sourceStable: true,
+
+      sourceStillMatchesArchive:
+        changed.length === 0,
+
+      activeRoundStateVerified: false,
+
+      settlementIntegrityVerified: false,
+
+      historicalFinancialEvidenceStatus:
+        "INCOMPLETE",
+
+      databaseRowsModified: false,
+
+      jsonFilesModified: false,
+
+      settlementReplayed: false,
+
+      walletModified: false,
+
+      migrationPlanApproved: false,
+
+      commitAllowed: false,
+
+      productionCutover: false,
+
+      status: "PASS_GAME_DELTA_DEEP_AUDIT"
+
+    }, null, 2));
+
+  } finally {
+
+    try {
+
+      await client.query("ROLLBACK");
+
+    } catch {}
+
+    client.release(true);
+
+  }
+
+}
+
+
+
 async function run(mode, requestedId) {
+
+  if (mode === "--delta-audit") {
+
+    ensure(
+      !requestedId,
+      "UNEXPECTED_GAME_AUDIT_ARGUMENT"
+    );
+
+    return runGameDeltaAudit();
+
+  }
 
   console.log(
 
@@ -1336,17 +2070,24 @@ async function main() {
   const snapshotId = process.argv[3];
 
 
-  if (![
+if (![
 
-    "--audit",
+  "--audit",
 
-    "--import",
+  "--import",
 
-    "--verify",
+  "--verify",
 
-    "--compare"
+  "--compare",
 
-  ].includes(mode)) {
+  "--delta-audit"
+
+].includes(mode)) {
+
+  console.log(
+  "Usage: node lsp-game-migration.js --delta-audit"
+);
+
 
     console.log(
 
