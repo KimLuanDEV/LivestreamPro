@@ -888,7 +888,25 @@ async function main() {
     );
 
     const integrity =
-      await backup.fingerprint(client, 4);
+      await backup.fingerprintPrefix(client, 4)
+
+
+ensure(
+  backup.minimumManifest() === 5 &&
+
+  integrity.tables.length === 17 &&
+
+  integrity.inventoryManifestVersion === 5 &&
+
+  integrity.inventoryTablesVerified === 18 &&
+
+  integrity.fullDatabaseFingerprint ===
+    "29c3f08c34c1be248a5ef985abd67e8d647e7b80314223aea9886c9583f04101",
+
+  "FINANCIAL_EVIDENCE_V18_BASELINE_MISMATCH"
+);
+
+pass("FINANCIAL_EVIDENCE_V18_BASELINE");
 
     ensure(
       integrity.tables.length === 17 &&
