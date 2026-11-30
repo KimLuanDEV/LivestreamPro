@@ -30,11 +30,13 @@ const {
   isDeepStrictEqual: equal
 } = require("node:util");
 
-const VERSION = "V3.0I.4C.3G.4D.9G";
+const VERSION = "V3.0I.4C.3G.4D.10B.7";
+
+const runtimeSchema = require("./lsp-runtime-schema");
 
 const APPROVAL = registry.WALLET_APPROVAL;
 
-const MANIFEST_VERSION = 5;
+const MANIFEST_VERSION = 6;
 
 const COUNTER_SCHEMA_HASH =
   "e2ca15f7bd2e3ab30a35529f230941563c25dca77fc9d7e42de900afea1e140d";
@@ -2307,32 +2309,55 @@ async function fingerprint(client) {
   pass("HISTORICAL_SOCIAL_APPROVAL_PRESERVED");
 
 
-  /* VERIFY MANIFEST V5 */
+/* ==========================================
+   MANIFEST V6 - RUNTIME OPENING INTEGRITY
+========================================== */
 
-  ensure(
+ensure(
 
-    pgBackup.minimumManifest() === 5 &&
+  pgBackup.minimumManifest() === 6 &&
 
-    pgBackup.manifestTables(5).length === 18,
+  pgBackup.manifestTables(6).length === 22,
 
-    "MANIFEST_V5_REQUIRED"
+  "MANIFEST_V6_REQUIRED"
 
-  );
+);
 
-  const integrity = await pgBackup.fingerprint(
-    client,
-    5
-  );
 
-  ensure(
+/* Verify all 22 production tables */
 
-    integrity.tables.length === 18,
+const full = await runtimeSchema.verifyOpening(
+  client
+);
 
-    "MANIFEST_V5_INVENTORY_MISMATCH"
+ensure(
 
-  );
+  full.tables.length === 22,
 
-  pass("MANIFEST_V5_INVENTORY");
+  "MANIFEST_V6_INVENTORY_MISMATCH"
+
+);
+
+
+/* Preserve historical fingerprint scope */
+
+const historicalTables = full.tables.slice(0, 18);
+
+const integrity = {
+
+  tables: historicalTables,
+
+  databaseFingerprint: pgBackup.sha256(
+
+    JSON.stringify(historicalTables)
+
+  )
+
+};
+
+pass("MANIFEST_V6_INVENTORY");
+
+pass("RUNTIME_OPENING_ONLY_VERIFIED");
 
 
   /* VERIFY EXACT ACTIVE BASELINE */
@@ -2391,20 +2416,22 @@ async function fingerprint(client) {
   pass("ALL_5_SCOPED_BASELINES");
 
 
-  return {
+return {
 
-    ...integrity,
+  ...full,
 
-    manifestVersion: 5,
+  historical: integrity,
 
-    activeRevision:
-      registry.ACTIVE_REVISION,
+  manifestVersion: 6,
 
-    baselinesVerified: 5,
+  activeRevision:
+    registry.ACTIVE_REVISION,
 
-    baselines
+  baselinesVerified: 5,
 
-  };
+  baselines
+
+};
 
 }
 /* ==========================================
@@ -2770,11 +2797,10 @@ const gameArchive =
 
       await fingerprint(client);
 
-
-      const games =
+const games =
   await verifyCommittedGames(
     client,
-    integrity
+    integrity.historical
   );
 
 ensure(
@@ -2929,9 +2955,32 @@ tablesVerified:
 
           integrity.databaseFingerprint,
 
-        additionalTables,
+/* ==========================================
+   RUNTIME MANIFEST V6 REPORT
+========================================== */
 
-        storage,
+historicalTablesVerified: 18,
+
+historicalFingerprint:
+  integrity.historical.databaseFingerprint,
+
+runtimeTablesVerified: 4,
+
+runtimeOpeningVerified: true,
+
+runtimeOpeningOnly: true,
+
+runtimeTableDigests:
+  integrity.tables.slice(18),
+
+runtimeWalletAuthorityActivated: false,
+
+runtimeLedgerChainVerified: false,
+
+
+additionalTables,
+
+storage,
 
 databaseIntegrity: true,
 
@@ -2980,7 +3029,7 @@ gameArchiveIntegrityVerified: true,
 
 originalGameSnapshotPreserved: true,
 
-status: "PASS_GLOBAL_FINANCIAL_SOCIAL_GAME_INTEGRITY_V3"
+status: "PASS_GLOBAL_INTEGRITY_V4_RUNTIME_OPENING"
 
       }, null, 2)
 
