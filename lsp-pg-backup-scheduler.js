@@ -1834,6 +1834,8 @@ manifestV3Receipts:
     ).length,
 
 
+
+
       manifestV5Receipts:
 
   Object.values(state.receipts)
@@ -1854,7 +1856,30 @@ r.manifestVersion === 5
 
 
 
-      lastSuccessAgeMinutes:
+    /* ==========================================
+   MANIFEST V6 COVERAGE
+========================================== */
+
+manifestV6Receipts:
+
+  Object.values(state.receipts)
+
+    .filter(r =>
+
+      r.manifestVersion === 6 &&
+
+      backup.validManifestPair(
+
+        r.manifestVersion,
+
+        r.tablesVerified
+
+      )
+
+    ).length,
+
+
+lastSuccessAgeMinutes:
 
         ageMs === null
 

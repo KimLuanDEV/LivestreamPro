@@ -21,7 +21,11 @@ const { promisify } = require("node:util");
 const db = require("./lsp-database");
 const execFileAsync = promisify(execFile);
 
-const VERSION = "V3.0I.4C.3G.3B.2";
+const VERSION = "V3.0I.4C.3G.4D.10B.4B";
+
+const V5_VERSION = "V3.0I.4C.3G.3B.2";
+
+const manifestV6 = require("./lsp-pg-manifest-v6");
 
 const V4_VERSION = "V3.0I.4C.2";
 
@@ -36,7 +40,7 @@ const V2_VERSION = "V3.0I.3C.2";
 const V3_VERSION = "V3.0I.4B.2";
 
 const CURRENT_MANIFEST =
-  manifestPolicy.CURRENT_MANIFEST;
+  manifestV6.MANIFEST_VERSION;
 
 const DATA_DIR = "/opt/render/project/data";
 const BACKUP_DIR = path.join(DATA_DIR, "postgresql-backups");
@@ -156,6 +160,19 @@ const TABLES_V5 =
    V3.0I.4C.2
 ========================================== */
 
+/* ==========================================
+   BACKUP MANIFEST V6
+   18 HISTORICAL + 4 RUNTIME TABLES
+========================================== */
+
+const TABLES_V6 = Object.freeze(
+
+  manifestV6.extendV5Tables(TABLES_V5)
+
+    .map(row => Object.freeze([...row]))
+
+);
+
 function manifestTables(version) {
 
   switch (version) {
@@ -174,6 +191,9 @@ function manifestTables(version) {
 
 case 5:
   return TABLES_V5;
+
+case 6:
+  return TABLES_V6;
 
     default:
       throw new Error(
@@ -237,15 +257,34 @@ function readManifestVersion(metadata) {
   }
 
 
-  if (
+/* MANIFEST V5 — HISTORICAL FORMAT */
 
-    metadata?.version === VERSION &&
+if (
 
-    metadata.manifestVersion === 5
+  metadata?.version === V5_VERSION &&
 
-  ) {
-    return 5;
-  }
+  metadata.manifestVersion === 5
+
+) {
+
+  return 5;
+
+}
+
+
+/* MANIFEST V6 — RUNTIME FORMAT */
+
+if (
+
+  metadata?.version === VERSION &&
+
+  metadata.manifestVersion === 6
+
+) {
+
+  return 6;
+
+}
 
 
   ensure(
@@ -262,9 +301,13 @@ function readManifestVersion(metadata) {
    MANIFEST PAIR VALIDATION
 ========================================== */
 
+/* ==========================================
+   MANIFEST V1 - V6 VALIDATION
+========================================== */
+
 function validManifestPair(version, count) {
 
-  return manifestPolicy.validManifestPair(
+  return manifestV6.validManifestPair(
     version,
     count
   );
@@ -273,10 +316,20 @@ function validManifestPair(version, count) {
 
 function minimumManifest() {
 
-  return manifestPolicy.minimumManifest();
+  const raw =
+    process.env.LSP_PG_REQUIRED_MANIFEST ?? "2";
+
+  ensure(
+
+    /^[23456]$/.test(raw),
+
+    "INVALID_REQUIRED_BACKUP_MANIFEST"
+
+  );
+
+  return Number(raw);
 
 }
-
 /* ==========================================
    AUTOMATIC MANIFEST SELECTION
 ========================================== */
@@ -284,63 +337,20 @@ function minimumManifest() {
    AUTOMATIC BACKUP MANIFEST SELECTOR
 ========================================== */
 
-async function selectBackupManifest(client) {
-
-  const detected =
-
-    await manifestPolicy.detectManifest(
-
-      client,
-
-      minimumManifest()
-
-    );
-
-  const selected =
-    detected.manifestVersion;
-
-
-  ensure(
-
-    validManifestPair(
-
-      selected,
-
-      detected.tablesVerified
-
-    ),
-
-    "INVALID_SELECTED_MANIFEST"
-
-  );
-
-
-  ensure(
-
-    manifestTables(selected).length ===
-
-      detected.tablesVerified,
-
-    "SELECTED_MANIFEST_TABLE_COUNT_MISMATCH"
-
-  );
-
-  return selected;
-
-}
-
 /* ==========================================
-   PROJECT TABLE INVENTORY GUARD
+   MANIFEST V6 DATABASE INVENTORY
+
+   STRICT TABLE DETECTION
+   NO PARTIAL MANIFEST ACCEPTED
 ========================================== */
 
-async function assertProjectInventory(
-  client,
-  tables
-) {
+async function readManifestInventory(client) {
 
   const result = await client.query(`
 
     SELECT
+
+      n.nspname AS schema,
 
       n.nspname || '.' || c.relname AS name,
 
@@ -352,12 +362,40 @@ async function assertProjectInventory(
 
       ON n.oid = c.relnamespace
 
-    WHERE left(n.nspname, 4) = 'lsp_'
+    WHERE left(n.nspname, 3) <> 'pg_'
 
-      AND c.relkind IN ('r', 'p', 'f', 'm')
+      AND n.nspname <> 'information_schema'
+
+      AND c.relkind IN ('r','p','f','m')
 
   `);
 
+  return result.rows;
+
+}
+
+
+/* ==========================================
+   EXACT INVENTORY COMPARISON
+========================================== */
+
+function matchesInventory(rows, tables, strictAll) {
+
+  const selected = strictAll
+
+    ? rows
+
+    : rows.filter(
+
+        row => row.schema.startsWith("lsp_")
+
+      );
+
+  const actual = selected
+
+    .map(row => row.name)
+
+    .sort();
 
   const expected = tables
 
@@ -365,34 +403,114 @@ async function assertProjectInventory(
 
     .sort();
 
+  return (
 
-  const actual = result.rows
+    selected.every(row => row.kind === "r") &&
 
-    .map(row => row.name)
+    JSON.stringify(actual) ===
+      JSON.stringify(expected)
 
-    .sort();
+  );
 
+}
+
+
+/* ==========================================
+   AUTOMATIC MANIFEST SELECTOR V6
+========================================== */
+
+async function selectBackupManifest(client) {
+
+  const required = minimumManifest();
+
+  const rows = await readManifestInventory(client);
+
+  for (
+
+    let version = CURRENT_MANIFEST;
+
+    version >= 1;
+
+    version--
+
+  ) {
+
+    const tables = manifestTables(version);
+
+    if (
+
+      matchesInventory(
+
+        rows,
+
+        tables,
+
+        version === 6
+
+      )
+
+    ) {
+
+      ensure(
+
+        version >= required,
+
+        "REQUIRED_BACKUP_MANIFEST_UNAVAILABLE"
+
+      );
+
+      return version;
+
+    }
+
+  }
+
+  throw Object.assign(
+
+    new Error("PROJECT_TABLE_MANIFEST_MISMATCH"),
+
+    {
+
+      code: "PROJECT_TABLE_MANIFEST_MISMATCH"
+
+    }
+
+  );
+
+}
+
+
+/* ==========================================
+   COMPLETE PROJECT INVENTORY GUARD
+========================================== */
+
+async function assertProjectInventory(client, tables) {
+
+  const rows = await readManifestInventory(client);
 
   ensure(
 
-    result.rows.every(
-      row => row.kind === "r"
-    ) &&
+    matchesInventory(
 
-    JSON.stringify(actual) ===
-      JSON.stringify(expected),
+      rows,
+
+      tables,
+
+      tables.length === 22
+
+    ),
 
     "PROJECT_TABLE_MANIFEST_MISMATCH"
 
   );
 
-pass(
-  `PROJECT_TABLE_INVENTORY_${tables.length}`
-);
+  pass(
+
+    `PROJECT_TABLE_INVENTORY_${tables.length}`
+
+  );
 
 }
-
-
 
 
 /* ==========================================
@@ -893,7 +1011,11 @@ version:
 
           ? V4_VERSION
 
-          : VERSION,
+          : manifestVersion === 5
+
+            ? V5_VERSION
+
+            : VERSION,
 
   manifestVersion,
 
@@ -1178,17 +1300,23 @@ function verifyToc(toc, manifestVersion) {
     );
 
 
-    if (
+if (
 
-      !match ||
+  !match ||
 
-      !match[2].startsWith("lsp_")
+  (
 
-    ) {
+    manifestVersion < 6 &&
 
-      continue;
+    !match[2].startsWith("lsp_")
 
-    }
+  )
+
+) {
+
+  continue;
+
+}
 
 
     const name =
