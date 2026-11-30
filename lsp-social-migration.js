@@ -3397,7 +3397,1130 @@ async function verifySocialRollback(
    MAIN ATOMIC SOCIAL REHEARSAL
 ========================================== */
 
-async function runSocialRehearsal() {
+
+/* ==========================================
+   CONTROLLED SOCIAL PERSISTENT COMMIT
+   V3.0I.4C.3G.4D.8E
+========================================== */
+
+const SOCIAL_COMMIT_VERSION =
+  "V3.0I.4C.3G.4D.8E";
+
+const SOCIAL_COMMIT_APPROVAL =
+  "APPROVE_AUTHORITATIVE_SOCIAL_SNAPSHOT";
+
+const SOCIAL_COMMIT_JOURNAL = path.join(
+  DATA_DIR,
+  "social-migration-v3-commit-journal.json"
+);
+
+const SOCIAL_COMMIT_PIN = Object.freeze({
+
+  requestId:
+    "migration-social-reconcile-v3",
+
+  protectedAccounts:
+    "912af02cff81fa49dd327045989bb36559f244ce7898d91b078b7665e71449c8",
+
+  socialManifest:
+    "a8009b24cef4c2c8212974ad16c6f3c8e41e112a26586e3a92b87799d0c217c8",
+
+  pgBackup:
+    "lsp-pg-2026-11-30T13-26-39-421Z-25d899399d1ca373f6003c36a367b6de.lspenc",
+
+  pgSha256:
+    "f6ab50cc2b4feaeff75d413bb4e8371bac4dd9fff944ccb9e3515ea444ebc2f6",
+
+  pgBytes: 2608126,
+
+  jsonBackup:
+    "hourly-2026-11-30T12-39-29-831Z.lspbak",
+
+  jsonSha256:
+    "3b1876b5e0eb1418ffc9ec7284e4fcdd187c59c4ccb84bcb90ee79519a347e3e",
+
+  jsonBytes: 157903
+
+});
+
+
+function assertNoSocialCommitJournal() {
+
+  try {
+
+    fs.lstatSync(SOCIAL_COMMIT_JOURNAL);
+
+  } catch (error) {
+
+    if (error.code === "ENOENT") {
+
+      return;
+
+    }
+
+    throw error;
+
+  }
+
+  ensure(
+
+    false,
+
+    "SOCIAL_COMMIT_JOURNAL_ALREADY_EXISTS"
+
+  );
+
+}
+
+
+/* ==========================================
+   POSTGRESQL OFFSITE BACKUP REVERIFICATION
+========================================== */
+
+function verifySocialPgBackup() {
+
+  const { execFileSync } =
+    require("node:child_process");
+
+  const output = execFileSync(
+
+    process.execPath,
+
+    [
+
+      path.join(
+        __dirname,
+        "lsp-pg-offsite-backup.js"
+      ),
+
+      "--verify",
+
+      SOCIAL_COMMIT_PIN.pgBackup
+
+    ],
+
+    {
+
+      encoding: "utf8",
+
+      timeout: 180000,
+
+      maxBuffer: 2 * 1024 * 1024,
+
+      stdio: ["ignore", "pipe", "pipe"]
+
+    }
+
+  );
+
+  const match = output.match(
+
+    /\[POSTGRESQL OFFSITE BACKUP REPORT\]\s*(\{[\s\S]*?\})\s*\[LSP DATABASE/
+
+  );
+
+  ensure(
+
+    !!match,
+
+    "SOCIAL_PG_BACKUP_REPORT_MISSING"
+
+  );
+
+  const report = JSON.parse(match[1]);
+
+  ensure(
+
+    report.status === "PASS_OFFSITE_BACKUP" &&
+
+    report.filename === SOCIAL_COMMIT_PIN.pgBackup &&
+
+    report.localSha256 === SOCIAL_COMMIT_PIN.pgSha256 &&
+
+    report.remoteSha256 === SOCIAL_COMMIT_PIN.pgSha256 &&
+
+    report.encryptedBytes === SOCIAL_COMMIT_PIN.pgBytes &&
+
+    report.remoteBytes === SOCIAL_COMMIT_PIN.pgBytes &&
+
+    report.databaseFingerprint ===
+
+      SOCIAL_REHEARSAL_BASELINE.databaseFingerprint &&
+
+    report.manifestVersion === 5 &&
+
+    report.tablesVerified === 18 &&
+
+    report.endToEndIntegrity === true &&
+
+    report.remoteDownloadVerified === true,
+
+    "SOCIAL_PG_BACKUP_VERIFICATION_FAILED"
+
+  );
+
+  socialPass("PINNED_SOCIAL_PG_OFFSITE_BACKUP");
+
+}
+
+
+/* ==========================================
+   DIRECT R2 JSON BACKUP VERIFICATION
+========================================== */
+
+async function verifySocialJsonRemoteBackup() {
+
+  const {
+
+    S3Client,
+
+    GetObjectCommand
+
+  } = require("@aws-sdk/client-s3");
+
+  const accountId =
+    process.env.LSP_R2_BACKUP_ACCOUNT_ID;
+
+  const bucket =
+    process.env.LSP_R2_BACKUP_BUCKET;
+
+  const accessKeyId =
+    process.env.LSP_R2_BACKUP_ACCESS_KEY_ID;
+
+  const secretAccessKey =
+    process.env.LSP_R2_BACKUP_SECRET_ACCESS_KEY;
+
+  ensure(
+
+    process.env.LSP_R2_BACKUP_ENABLED === "true" &&
+
+    /^[a-f0-9]{32}$/i.test(accountId || "") &&
+
+    bucket &&
+
+    accessKeyId &&
+
+    secretAccessKey,
+
+    "SOCIAL_R2_BACKUP_CONFIGURATION_REQUIRED"
+
+  );
+
+  const s3 = new S3Client({
+
+    region: "auto",
+
+    endpoint:
+
+      "https://" +
+
+      accountId +
+
+      ".r2.cloudflarestorage.com",
+
+    forcePathStyle: true,
+
+    maxAttempts: 2,
+
+    requestChecksumCalculation:
+      "WHEN_REQUIRED",
+
+    responseChecksumValidation:
+      "WHEN_REQUIRED",
+
+    credentials: {
+
+      accessKeyId,
+
+      secretAccessKey
+
+    }
+
+  });
+
+  const signal = AbortSignal.timeout(60000);
+
+  let body;
+
+  try {
+
+    const response = await s3.send(
+
+      new GetObjectCommand({
+
+        Bucket: bucket,
+
+        Key:
+
+          "livestreampro/database/" +
+
+          SOCIAL_COMMIT_PIN.jsonBackup
+
+      }),
+
+      { abortSignal: signal }
+
+    );
+
+    body = response.Body;
+
+    ensure(
+
+      !!body &&
+
+      response.ContentLength ===
+
+        SOCIAL_COMMIT_PIN.jsonBytes,
+
+      "SOCIAL_JSON_REMOTE_SIZE_MISMATCH"
+
+    );
+
+    const digest = crypto.createHash("sha256");
+
+    let bytes = 0;
+
+    for await (const chunk of body) {
+
+      signal.throwIfAborted();
+
+      bytes += chunk.length;
+
+      ensure(
+
+        bytes <= SOCIAL_COMMIT_PIN.jsonBytes,
+
+        "SOCIAL_JSON_REMOTE_LIMIT_EXCEEDED"
+
+      );
+
+      digest.update(chunk);
+
+    }
+
+    ensure(
+
+      bytes === SOCIAL_COMMIT_PIN.jsonBytes &&
+
+      digest.digest("hex") ===
+
+        SOCIAL_COMMIT_PIN.jsonSha256,
+
+      "SOCIAL_JSON_REMOTE_HASH_MISMATCH"
+
+    );
+
+    socialPass("PINNED_SOCIAL_JSON_R2_BACKUP");
+
+  } finally {
+
+    body?.destroy?.();
+
+    s3.destroy();
+
+  }
+
+}
+
+
+/* ==========================================
+   JSON BACKUP RECOVERY VERIFICATION
+========================================== */
+
+function verifySocialJsonRecovery() {
+
+  const { execFileSync } =
+    require("node:child_process");
+
+  const archive = path.join(
+
+    DATA_DIR,
+
+    "security-backups",
+
+    SOCIAL_COMMIT_PIN.jsonBackup
+
+  );
+
+  const stat = fs.lstatSync(archive);
+
+  ensure(
+
+    stat.isFile() &&
+
+    !stat.isSymbolicLink() &&
+
+    stat.size === SOCIAL_COMMIT_PIN.jsonBytes,
+
+    "SOCIAL_JSON_BACKUP_SIZE_MISMATCH"
+
+  );
+
+  ensure(
+
+    hash(fs.readFileSync(archive)) ===
+
+      SOCIAL_COMMIT_PIN.jsonSha256,
+
+    "SOCIAL_JSON_BACKUP_HASH_MISMATCH"
+
+  );
+
+  const work = fs.mkdtempSync(
+
+    "/dev/shm/lsp-social-commit-"
+
+  );
+
+  try {
+
+    fs.chmodSync(work, 0o700);
+
+    const restored = path.join(
+
+      work,
+
+      "restored"
+
+    );
+
+    execFileSync(
+
+      process.execPath,
+
+      [
+
+        path.join(
+          __dirname,
+          "security-database.js"
+        ),
+
+        "extract",
+
+        archive,
+
+        restored
+
+      ],
+
+      {
+
+        timeout: 120000,
+
+        maxBuffer: 1024 * 1024,
+
+        stdio: ["ignore", "pipe", "pipe"]
+
+      }
+
+    );
+
+    for (const filename of SOCIAL_SOURCE_FILES) {
+
+      const file = path.join(
+
+        restored,
+
+        filename
+
+      );
+
+      const fileStat = fs.lstatSync(file);
+
+      ensure(
+
+        fileStat.isFile() &&
+
+        !fileStat.isSymbolicLink() &&
+
+        fileStat.size <= MAX_FILE_BYTES,
+
+        "SOCIAL_RESTORED_FILE_INVALID"
+
+      );
+
+      const raw = fs.readFileSync(file);
+
+      try {
+
+        ensure(
+
+          hash(raw) ===
+
+            SOCIAL_REHEARSAL_BASELINE
+
+              .sourceHashes[filename],
+
+          "SOCIAL_RECOVERY_SOURCE_MISMATCH"
+
+        );
+
+      } finally {
+
+        raw.fill(0);
+
+      }
+
+      socialPass(
+
+        "RESTORED_SOCIAL_SOURCE_" +
+
+        filename
+
+      );
+
+    }
+
+  } finally {
+
+    fs.rmSync(work, {
+
+      recursive: true,
+
+      force: true
+
+    });
+
+  }
+
+  socialPass("SOCIAL_JSON_RECOVERY_VERIFIED");
+
+}
+
+
+async function verifySocialCommitBackups() {
+
+  assertNoSocialCommitJournal();
+
+  verifySocialPgBackup();
+
+  await verifySocialJsonRemoteBackup();
+
+  verifySocialJsonRecovery();
+
+  pinnedSocialSource();
+
+  socialPass("ALL_SOCIAL_PRECOMMIT_BACKUPS");
+
+}
+
+
+/* ==========================================
+   DURABLE SOCIAL PRECOMMIT JOURNAL
+========================================== */
+
+function writeSocialCommitJournal(
+
+  before,
+
+  trial,
+
+  report
+
+) {
+
+  ensure(
+
+    report.protectedAccountFingerprint ===
+
+      SOCIAL_COMMIT_PIN.protectedAccounts &&
+
+    report.trialSocialManifest ===
+
+      SOCIAL_COMMIT_PIN.socialManifest &&
+
+    report.trialSocialMismatches === 0,
+
+    "SOCIAL_COMMIT_PLAN_VERIFICATION_FAILED"
+
+  );
+
+  const journal = {
+
+    version: SOCIAL_COMMIT_VERSION,
+
+    requestId: SOCIAL_COMMIT_PIN.requestId,
+
+    approval: SOCIAL_COMMIT_APPROVAL,
+
+    createdAt: new Date().toISOString(),
+
+    classification:
+      "authoritative_social_snapshot_reconciliation",
+
+    sourceHashes:
+      SOCIAL_REHEARSAL_BASELINE.sourceHashes,
+
+    sourceProjectionHash:
+      SOCIAL_REHEARSAL_BASELINE.sourceProjectionHash,
+
+    comparisonDigest:
+      SOCIAL_REHEARSAL_BASELINE.comparisonDigest,
+
+    before: {
+
+      databaseFingerprint:
+        before.databaseFingerprint,
+
+      tables: before.tables
+
+    },
+
+    after: {
+
+      databaseFingerprint:
+        trial.databaseFingerprint,
+
+      tables: trial.tables
+
+    },
+
+    originalSocialManifest:
+      report.originalSocialManifest,
+
+    expectedSocialManifest:
+      report.trialSocialManifest,
+
+    protectedAccountFingerprint:
+      report.protectedAccountFingerprint,
+
+    changedTables:
+      report.changedTables,
+
+    protectedTables:
+      report.protectedTables,
+
+    trialChanges:
+      report.trialChanges,
+
+    pgBackup: {
+
+      filename: SOCIAL_COMMIT_PIN.pgBackup,
+
+      sha256: SOCIAL_COMMIT_PIN.pgSha256
+
+    },
+
+    jsonBackup: {
+
+      filename: SOCIAL_COMMIT_PIN.jsonBackup,
+
+      sha256: SOCIAL_COMMIT_PIN.jsonSha256
+
+    },
+
+    inboxStableIdentityVerified: false,
+
+    financialDataPreserved: true
+
+  };
+
+  const raw = Buffer.from(
+
+    JSON.stringify(journal, null, 2),
+
+    "utf8"
+
+  );
+
+  const fd = fs.openSync(
+
+    SOCIAL_COMMIT_JOURNAL,
+
+    "wx",
+
+    0o600
+
+  );
+
+  try {
+
+    fs.writeFileSync(fd, raw);
+
+    fs.fsyncSync(fd);
+
+  } finally {
+
+    fs.closeSync(fd);
+
+  }
+
+  const dir = fs.openSync(DATA_DIR, "r");
+
+  try {
+
+    fs.fsyncSync(dir);
+
+  } finally {
+
+    fs.closeSync(dir);
+
+  }
+
+  const journalSha256 = hash(raw);
+
+  ensure(
+
+    hash(
+
+      fs.readFileSync(SOCIAL_COMMIT_JOURNAL)
+
+    ) === journalSha256,
+
+    "SOCIAL_COMMIT_JOURNAL_READBACK_FAILED"
+
+  );
+
+  socialPass("DURABLE_SOCIAL_PRECOMMIT_JOURNAL");
+
+  console.log(
+
+    "[SOCIAL JOURNAL SHA256]",
+
+    journalSha256
+
+  );
+
+  console.log(
+
+    "[SOCIAL EXPECTED COMMIT FINGERPRINT]",
+
+    trial.databaseFingerprint
+
+  );
+
+}
+
+
+/* ==========================================
+   READ EXISTING COMMIT JOURNAL
+========================================== */
+
+function readSocialCommitJournal() {
+
+  const fd = fs.openSync(
+
+    SOCIAL_COMMIT_JOURNAL,
+
+    fs.constants.O_RDONLY |
+
+    (fs.constants.O_NOFOLLOW || 0)
+
+  );
+
+  let raw;
+
+  try {
+
+    const stat = fs.fstatSync(fd);
+
+    ensure(
+
+      stat.isFile() &&
+
+      stat.size > 0 &&
+
+      stat.size <= 256 * 1024 &&
+
+      (stat.mode & 0o077) === 0 &&
+
+      stat.uid === process.getuid(),
+
+      "INVALID_SOCIAL_COMMIT_JOURNAL"
+
+    );
+
+    raw = fs.readFileSync(fd);
+
+    return {
+
+      data: JSON.parse(raw.toString("utf8")),
+
+      sha256: hash(raw)
+
+    };
+
+  } finally {
+
+    raw?.fill(0);
+
+    fs.closeSync(fd);
+
+  }
+
+}
+
+
+
+/* ==========================================
+   INDEPENDENT SOCIAL COMMIT VERIFICATION
+========================================== */
+
+async function verifySocialCommitted() {
+
+  const backup = require("./lsp-pg-backup");
+
+  const {
+
+    isDeepStrictEqual: equal
+
+  } = require("node:util");
+
+  const maintenancePid =
+
+    await verifySocialMaintenance();
+
+  const source = pinnedSocialSource();
+
+  const journal = readSocialCommitJournal();
+
+  const j = journal.data;
+
+  ensure(
+
+    j.version === SOCIAL_COMMIT_VERSION &&
+
+    j.requestId === SOCIAL_COMMIT_PIN.requestId &&
+
+    j.approval === SOCIAL_COMMIT_APPROVAL &&
+
+    equal(
+
+      j.sourceHashes,
+
+      SOCIAL_REHEARSAL_BASELINE.sourceHashes
+
+    ) &&
+
+    j.sourceProjectionHash ===
+
+      SOCIAL_REHEARSAL_BASELINE.sourceProjectionHash &&
+
+    j.comparisonDigest ===
+
+      SOCIAL_REHEARSAL_BASELINE.comparisonDigest &&
+
+    j.before.databaseFingerprint ===
+
+      SOCIAL_REHEARSAL_BASELINE.databaseFingerprint &&
+
+    j.expectedSocialManifest ===
+
+      SOCIAL_COMMIT_PIN.socialManifest &&
+
+    j.protectedAccountFingerprint ===
+
+      SOCIAL_COMMIT_PIN.protectedAccounts,
+
+    "SOCIAL_COMMIT_JOURNAL_PLAN_MISMATCH"
+
+  );
+
+  for (const snapshot of [j.before, j.after]) {
+
+    ensure(
+
+      snapshot.tables.length === 18 &&
+
+      hash(JSON.stringify(snapshot.tables)) ===
+
+        snapshot.databaseFingerprint,
+
+      "SOCIAL_JOURNAL_FINGERPRINT_INVALID"
+
+    );
+
+  }
+
+  verifySocialChangeScope(
+
+    j.before,
+
+    j.after
+
+  );
+
+  const client = await db.getPool().connect();
+
+  try {
+
+    await client.query(
+
+      "BEGIN ISOLATION LEVEL " +
+
+      "REPEATABLE READ READ ONLY"
+
+    );
+
+    await client.query(
+
+      "SET LOCAL TIME ZONE 'UTC'"
+
+    );
+
+    await client.query(
+
+      "SET LOCAL statement_timeout = '30s'"
+
+    );
+
+    await verifySocialDatabase(client);
+
+    const actual = await backup.fingerprint(
+
+      client,
+
+      5
+
+    );
+
+    ensure(
+
+      actual.databaseFingerprint ===
+
+        j.after.databaseFingerprint &&
+
+      equal(actual.tables, j.after.tables),
+
+      "SOCIAL_PERSISTED_FINGERPRINT_MISMATCH"
+
+    );
+
+    socialPass("COMMITTED_SOCIAL_18_TABLE_FINGERPRINT");
+
+    const scope = verifySocialChangeScope(
+
+      j.before,
+
+      actual
+
+    );
+
+    ensure(
+
+      await protectedSocialAccountHash(client) ===
+
+        SOCIAL_COMMIT_PIN.protectedAccounts,
+
+      "SOCIAL_PROTECTED_ACCOUNT_MISMATCH"
+
+    );
+
+    socialPass("ACCOUNT_AUTH_AND_FINANCIAL_DATA_PRESERVED");
+
+    await verifySocialAccountCoverage(
+
+      client,
+
+      source
+
+    );
+
+    await verifySocialAccountFields(client);
+
+    await verifySocialTombstones(client);
+
+    const comparison = await compareSource(
+
+      client,
+
+      source
+
+    );
+
+    ensure(
+
+      comparison.mismatches === 0,
+
+      "SOCIAL_COMMITTED_SOURCE_MISMATCH"
+
+    );
+
+    socialPass("COMMITTED_SOCIAL_SOURCE_RECONCILIATION");
+
+    const archive = await verifyArchive(client);
+
+    ensure(
+
+      archive.manifestHash ===
+
+        SOCIAL_COMMIT_PIN.socialManifest,
+
+      "SOCIAL_COMMITTED_MANIFEST_MISMATCH"
+
+    );
+
+    socialPass("COMMITTED_SOCIAL_MANIFEST");
+
+    const baselines = {};
+
+    for (const count of [14, 15, 16, 17, 18]) {
+
+      baselines["tables" + count] = hash(
+
+        JSON.stringify(
+
+          actual.tables.slice(0, count)
+
+        )
+
+      );
+
+    }
+
+    pinnedSocialSource();
+
+    ensure(
+
+      await verifySocialMaintenance() ===
+
+        maintenancePid,
+
+      "SOCIAL_MAINTENANCE_PROCESS_CHANGED"
+
+    );
+
+    await client.query("ROLLBACK");
+
+    console.log(
+
+      "\n[SOCIAL PERSISTENT COMMIT REPORT]"
+
+    );
+
+    console.log(JSON.stringify({
+
+      version: SOCIAL_COMMIT_VERSION,
+
+      requestId: SOCIAL_COMMIT_PIN.requestId,
+
+      manifestVersion: 5,
+
+      tablesVerified: 18,
+
+      journalSha256: journal.sha256,
+
+      beforeDatabaseFingerprint:
+
+        j.before.databaseFingerprint,
+
+      databaseFingerprint:
+
+        actual.databaseFingerprint,
+
+      candidateRevision:
+
+        "SOCIAL_RECONCILIATION",
+
+      baselines,
+
+      tableDigests:
+
+        actual.tables,
+
+      socialManifest:
+
+        archive.manifestHash,
+
+      records:
+
+        Object.fromEntries(
+
+          archive.tables.map(table => [
+
+            table.name,
+
+            table.records
+
+          ])
+
+        ),
+
+      socialMismatches:
+
+        comparison.mismatches,
+
+      changedTables:
+
+        scope.changed,
+
+      protectedTables:
+
+        scope.preserved,
+
+      financialDataPreserved: true,
+
+      inboxStableIdentityVerified: false,
+
+      historicalFinancialEvidenceStatus:
+
+        "INCOMPLETE",
+
+      independentCommitVerified: true,
+
+      synchronizationCommitted: true,
+
+      jsonFilesModified: false,
+
+      sourceStable: true,
+
+      completeProcessVerification: false,
+
+      financialCommitAllowed: false,
+
+      baselineActivated: false,
+
+      postCommitBackupVerified: false,
+
+      postCommitRestoreVerified: false,
+
+      productionCutover: false,
+
+      status:
+
+        "PASS_SOCIAL_PERSISTENT_COMMIT"
+
+    }, null, 2));
+
+  } finally {
+
+    try {
+
+      await client.query("ROLLBACK");
+
+    } catch {}
+
+    client.release(true);
+
+  }
+
+}
+
+
+
+async function runSocialRehearsal(
+  persistentCommit = false
+) {
+
+  if (persistentCommit) {
+
+    ensure(
+
+      process.argv[2] === "--delta-commit" &&
+
+      process.argv[3] === SOCIAL_COMMIT_APPROVAL &&
+
+      process.argv.length === 4,
+
+      "EXPLICIT_SOCIAL_COMMIT_APPROVAL_REQUIRED"
+
+    );
+
+    console.log(
+      "[SOCIAL MODE] APPROVED_PERSISTENT_COMMIT"
+    );
+
+  }
 
   const backup = require("./lsp-pg-backup");
 
@@ -3439,7 +4562,22 @@ async function runSocialRehearsal() {
 
   const source = pinnedSocialSource();
 
-  const client = await db.getPool().connect();
+if (persistentCommit) {
+
+  await verifySocialCommitBackups();
+
+  ensure(
+
+    await verifySocialMaintenance() ===
+      maintenancePid,
+
+    "SOCIAL_MAINTENANCE_PROCESS_CHANGED"
+
+  );
+
+}
+
+const client = await db.getPool().connect();
 
   let transactionActive = false;
 
@@ -3451,11 +4589,15 @@ async function runSocialRehearsal() {
 
   try {
 
-    await client.query(
+await client.query(
 
-      "BEGIN ISOLATION LEVEL REPEATABLE READ"
+  persistentCommit
 
-    );
+    ? "BEGIN ISOLATION LEVEL READ COMMITTED READ WRITE"
+
+    : "BEGIN ISOLATION LEVEL REPEATABLE READ"
+
+);
 
     transactionActive = true;
 
@@ -3573,6 +4715,17 @@ async function runSocialRehearsal() {
       await protectedSocialAccountHash(client);
 
 
+      ensure(
+
+  protectedBefore ===
+    SOCIAL_COMMIT_PIN.protectedAccounts,
+
+  "SOCIAL_PROTECTED_ACCOUNT_BASELINE_MISMATCH"
+
+);
+
+socialPass("PINNED_PROTECTED_ACCOUNT_BASELINE");
+
     /* ======================================
        APPLY TEMPORARY TRANSACTION CHANGES
     ====================================== */
@@ -3635,6 +4788,18 @@ async function runSocialRehearsal() {
     const manifest =
 
       await rehearseSocialManifest(client);
+
+      ensure(
+
+  manifest.manifestHash ===
+    SOCIAL_COMMIT_PIN.socialManifest,
+
+  "SOCIAL_REHEARSED_MANIFEST_MISMATCH"
+
+);
+
+socialPass("EXACT_REHEARSED_SOCIAL_MANIFEST");
+
 
 
     const protectedAfter =
@@ -3709,9 +4874,17 @@ async function runSocialRehearsal() {
 
     report = {
 
-      version: SOCIAL_REHEARSAL_VERSION,
+  version: persistentCommit
 
-      mode: "REHEARSAL_ONLY",
+  ? SOCIAL_COMMIT_VERSION
+
+  : SOCIAL_REHEARSAL_VERSION,
+
+mode: persistentCommit
+
+  ? "APPROVED_PERSISTENT_COMMIT"
+
+  : "REHEARSAL_ONLY",
 
       activeRevision:
         registry.ACTIVE_REVISION,
@@ -3791,11 +4964,95 @@ async function runSocialRehearsal() {
        NEVER COMMIT
     ====================================== */
 
-    await client.query("ROLLBACK");
+ if (persistentCommit) {
 
-    transactionActive = false;
+  /* Exact position-change counts from rehearsal */
 
-    socialPass("SOCIAL_ATOMIC_REHEARSAL_ROLLED_BACK");
+  const changes = report.trialChanges;
+
+  ensure(
+
+    changes.friends.accountsUpdated === 2 &&
+
+    changes.friends.relationshipsUpdated === 2 &&
+
+    changes.friends.edgesInserted === 2 &&
+
+    changes.posts.removedPositions === 0 &&
+
+    changes.posts.updatedPositions === 71 &&
+
+    changes.posts.insertedPositions === 5 &&
+
+    changes.inbox.removedPositions === 0 &&
+
+    changes.inbox.updatedPositions === 119 &&
+
+    changes.inbox.insertedPositions === 9,
+
+    "SOCIAL_REHEARSAL_CHANGE_COUNT_MISMATCH"
+
+  );
+
+  socialPass("EXACT_APPROVED_SOCIAL_CHANGE_COUNTS");
+
+  pinnedSocialSource();
+
+  ensure(
+
+    await verifySocialMaintenance() ===
+
+      maintenancePid,
+
+    "SOCIAL_MAINTENANCE_PROCESS_CHANGED"
+
+  );
+
+  /* Must be durable BEFORE COMMIT */
+
+  writeSocialCommitJournal(
+
+    before,
+
+    trial,
+
+    report
+
+  );
+
+  /* Last source check after durable journal */
+
+  pinnedSocialSource();
+
+  ensure(
+
+    await verifySocialMaintenance() ===
+
+      maintenancePid,
+
+    "SOCIAL_MAINTENANCE_PROCESS_CHANGED"
+
+  );
+
+  await client.query("COMMIT");
+
+  transactionActive = false;
+
+  socialPass("SOCIAL_PERSISTENT_COMMIT_ACK");
+
+} else {
+
+  await client.query("ROLLBACK");
+
+  transactionActive = false;
+
+  socialPass(
+
+    "SOCIAL_ATOMIC_REHEARSAL_ROLLED_BACK"
+
+  );
+
+}
 
   } finally {
 
@@ -3812,6 +5069,15 @@ async function runSocialRehearsal() {
     client.release(true);
 
   }
+
+  if (persistentCommit) {
+
+  await verifySocialCommitted();
+
+  return;
+
+}
+
 
 
   /* Independent database verification */
@@ -3886,6 +5152,18 @@ async function runSocialRehearsal() {
 
 
 async function run(mode) {
+
+  if (mode === "--delta-commit") {
+
+    return runSocialRehearsal(true);
+
+  }
+
+  if (mode === "--delta-verify") {
+
+    return verifySocialCommitted();
+
+  }
 
   if (mode === "--delta-rehearse") {
 
@@ -4263,7 +5541,11 @@ if (![
 
   "--delta-audit",
 
-  "--delta-rehearse"
+  "--delta-rehearse",
+
+  "--delta-commit",
+
+  "--delta-verify"
 
 ].includes(mode)) {
 
