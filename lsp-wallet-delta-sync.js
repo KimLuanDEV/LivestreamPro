@@ -30,7 +30,7 @@ const {
   sha256
 } = require("./lsp-wallet-drift-audit");
 
-const VERSION = "V3.0I.4C.3G.3A";
+const VERSION = "V3.0I.4C.3G.4B";
 
 const counterAudit = require(
   "./lsp-wallet-counter-audit"
@@ -39,8 +39,22 @@ const counterAudit = require(
 const SOURCE_HASH =
   "c5507eccd20533f24720b6b517d1c579b25f7cddfb2e8db2d21fdf39f25258b4";
 
+/* ==========================================
+   VERIFIED MANIFEST V5 BASELINE
+========================================== */
+
 const BASELINE =
+  "29c3f08c34c1be248a5ef985abd67e8d647e7b80314223aea9886c9583f04101";
+
+const LEGACY_BASELINE =
   registry.getBaseline(17, "PROFILE_DELTA");
+
+const COUNTER_SCHEMA_BASELINE =
+  "e2ca15f7bd2e3ab30a35529f230941563c25dca77fc9d7e42de900afea1e140d";
+
+const {
+  verifySchema
+} = require("./lsp-wallet-counter-repository");
 
 const REQUEST_ID =
   "migration-reconcile-v3-profile-delta";
@@ -156,20 +170,32 @@ function fingerprintPlan(plan) {
    GLOBAL MIGRATION LOCKS
 ========================================== */
 
+/* ==========================================
+   GLOBAL 18-TABLE MIGRATION LOCKS
+========================================== */
+
 async function acquireLocks(client) {
 
-  const names = backup.manifestTables(4)
+  const names = backup.manifestTables(5)
     .map(item => item[0]);
 
   ensure(
-    names.length === 17 &&
-    new Set(names).size === 17 &&
+
+    names.length === 18 &&
+
+    new Set(names).size === 18 &&
+
+    names.includes(
+      "lsp_wallet_stage.counter_audit"
+    ) &&
+
     names.every(name =>
       /^[a-z_][a-z0-9_]*\.[a-z_][a-z0-9_]*$/
         .test(name)
     ),
 
     "INVALID_TABLE_INVENTORY"
+
   );
 
   const identifiers = names.map(name =>
@@ -189,20 +215,23 @@ async function acquireLocks(client) {
   for (const id of [303001, 303007]) {
 
     const result = await client.query(`
+
       SELECT pg_try_advisory_xact_lock(
         $1::bigint
       ) AS locked
+
     `, [id]);
 
     ensure(
       result.rows[0].locked === true,
       "WALLET_MIGRATION_LOCK_BUSY"
     );
+
   }
 
-  pass("GLOBAL_17_TABLE_WRITE_LOCKS");
-}
+  pass("GLOBAL_18_TABLE_WRITE_LOCKS");
 
+}
 
 /* ==========================================
    BUILD EXACT WALLET DELTA PLAN
@@ -1058,28 +1087,37 @@ async function verifyCounters(client, plan) {
    PROTECT OTHER 14 DATABASE TABLES
 ========================================== */
 
+/* ==========================================
+   VERIFY EXACT 4-TABLE CHANGE SCOPE
+   PROTECT REMAINING 14 TABLES
+========================================== */
+
 function verifyOtherTables(before, after) {
 
-  const allowed = new Set([
+  const expectedChanges = new Map([
 
-    "lsp_migration.accounts",
+    ["lsp_migration.accounts", 0],
 
-    "lsp_wallet_stage.wallets",
+    ["lsp_wallet_stage.wallets", 0],
 
-    "lsp_wallet_stage.ledger"
+    ["lsp_wallet_stage.ledger", 3],
+
+    ["lsp_wallet_stage.counter_audit", 4]
 
   ]);
 
   ensure(
-    before.tables.length === 17 &&
-    after.tables.length === 17,
+
+    before.tables.length === 18 &&
+    after.tables.length === 18,
 
     "WALLET_MANIFEST_INVENTORY_CHANGED"
+
   );
 
-  let changed = 0;
+  const changed = new Set();
 
-  for (let i = 0; i < 17; i++) {
+  for (let i = 0; i < 18; i++) {
 
     const a = before.tables[i];
 
@@ -1092,11 +1130,8 @@ function verifyOtherTables(before, after) {
 
     const expectedRecords =
 
-      a.name === "lsp_wallet_stage.ledger"
-
-        ? a.records + 3
-
-        : a.records;
+      a.records +
+      (expectedChanges.get(a.name) ?? 0);
 
     ensure(
       b.records === expectedRecords,
@@ -1106,59 +1141,195 @@ function verifyOtherTables(before, after) {
     if (!equal(a, b)) {
 
       ensure(
-        allowed.has(a.name),
-
+        expectedChanges.has(a.name),
         "UNAPPROVED_TABLE_MODIFICATION"
       );
 
-      changed++;
+      changed.add(a.name);
+
     }
+
   }
 
   ensure(
-    changed === 3,
-    "UNEXPECTED_CHANGED_TABLE_COUNT"
+
+    changed.size === 4 &&
+
+    [...expectedChanges.keys()].every(
+      name => changed.has(name)
+    ),
+
+    "UNEXPECTED_CHANGED_TABLE_SCOPE"
+
   );
 
+  pass("EXACT_4_TABLE_CHANGE_SCOPE");
+
   pass("OTHER_14_TABLES_UNCHANGED");
+
 }
-
-
 /* ==========================================
    MAIN REHEARSAL
 ========================================== */
 
+/* ==========================================
+   TRANSACTION CONFIGURATION
+========================================== */
+
+async function configureTransaction(client) {
+
+  await client.query(
+    "SET LOCAL statement_timeout = '30s'"
+  );
+
+  await client.query(
+    "SET LOCAL lock_timeout = '3s'"
+  );
+
+  await client.query(
+    "SET LOCAL TIME ZONE 'UTC'"
+  );
+
+}
+
+
+/* ==========================================
+   COUNTER SCHEMA BASELINE GUARD
+========================================== */
+
+async function verifyCounterSchema(client) {
+
+  const fingerprint =
+    await verifySchema(client);
+
+  ensure(
+    fingerprint === COUNTER_SCHEMA_BASELINE,
+    "COUNTER_SCHEMA_BASELINE_CHANGED"
+  );
+
+  pass("COUNTER_SCHEMA_BASELINE_VERIFIED");
+
+}
+
+
+/* ==========================================
+   WALLET TRIGGER AND RULE GUARD
+========================================== */
+
+async function verifyWriteGuards(client) {
+
+  const result = await client.query(`
+
+    SELECT
+
+      (
+
+        SELECT COUNT(*)::integer
+
+        FROM pg_trigger
+
+        WHERE NOT tgisinternal
+
+          AND tgrelid IN (
+
+            'lsp_migration.accounts'::regclass,
+
+            'lsp_wallet_stage.wallets'::regclass,
+
+            'lsp_wallet_stage.ledger'::regclass,
+
+            'lsp_wallet_stage.counter_audit'::regclass
+
+          )
+
+      ) AS triggers,
+
+      (
+
+        SELECT COUNT(*)::integer
+
+        FROM pg_rewrite
+
+        WHERE ev_class IN (
+
+          'lsp_migration.accounts'::regclass,
+
+          'lsp_wallet_stage.wallets'::regclass,
+
+          'lsp_wallet_stage.ledger'::regclass,
+
+          'lsp_wallet_stage.counter_audit'::regclass
+
+        )
+
+      ) AS rules
+
+  `);
+
+  ensure(
+
+    result.rows[0].triggers === 0 &&
+    result.rows[0].rules === 0,
+
+    "UNREVIEWED_FINANCIAL_WRITE_HOOKS"
+
+  );
+
+  pass("WALLET_TRIGGER_AND_RULE_GUARD");
+
+}
+
+
+/* ==========================================
+   LIVESTREAM PRO V3.0I.4C.3G.4B
+
+   18-TABLE ATOMIC WALLET REHEARSAL
+
+   NEVER COMMIT
+========================================== */
+
 async function main() {
+
+  let client;
+  let transaction = false;
 
   console.log(
     "[LSP WALLET DELTA " + VERSION + "] START"
   );
 
-  let client;
-
-  let transaction = false;
-
   try {
 
     ensure(
       process.argv[2] === "--rehearse",
-
       "REHEARSAL_ONLY_MODE"
     );
 
     ensure(
-      registry.ACTIVE_REVISION === "PROFILE_DELTA" &&
-      backup.minimumManifest() === 4,
+
+      registry.ACTIVE_REVISION ===
+        "PROFILE_DELTA" &&
+
+      backup.minimumManifest() === 5 &&
+
+      backup.CURRENT_MANIFEST === 5,
 
       "INVALID_WALLET_BASELINE_REVISION"
+
     );
+
+    pass("MANIFEST_V5_REQUIRED");
+
 
     const source = readSource();
 
     ensure(
-      source.digest === SOURCE_HASH,
+
+      source.digest === SOURCE_HASH &&
+
+      source.accounts.size === 47,
 
       "WALLET_SOURCE_CHANGED_REAUDIT_REQUIRED"
+
     );
 
     pass("APPROVED_SOURCE_SNAPSHOT");
@@ -1166,6 +1337,11 @@ async function main() {
     await db.healthCheck();
 
     client = await db.getPool().connect();
+
+
+    /* ======================================
+       BEGIN ATOMIC REHEARSAL
+    ====================================== */
 
     await client.query(
 
@@ -1176,65 +1352,51 @@ async function main() {
 
     transaction = true;
 
-    await client.query(
-      "SET LOCAL statement_timeout = '30s'"
-    );
-
-    await client.query(
-      "SET LOCAL lock_timeout = '3s'"
-    );
-
-    await client.query(
-      "SET LOCAL TIME ZONE 'UTC'"
-    );
+    await configureTransaction(client);
 
     await acquireLocks(client);
 
     const before =
-      await backup.fingerprint(client, 4);
+      await backup.fingerprint(client, 5);
 
     ensure(
 
-      before.tables.length === 17 &&
+      before.tables.length === 18 &&
 
       before.databaseFingerprint === BASELINE,
 
       "WALLET_BASELINE_MISMATCH"
+
     );
 
-    pass("ORIGINAL_17_TABLE_BASELINE");
+    pass("ORIGINAL_18_TABLE_BASELINE");
 
-
-    /* Reject unexpected user-defined triggers. */
-
-    const triggers = await client.query(`
-
-      SELECT COUNT(*)::integer AS count
-
-      FROM pg_trigger
-
-      WHERE NOT tgisinternal
-
-      AND tgrelid IN (
-
-        'lsp_migration.accounts'::regclass,
-
-        'lsp_wallet_stage.wallets'::regclass,
-
-        'lsp_wallet_stage.ledger'::regclass
-
-      )
-
-    `);
 
     ensure(
-      triggers.rows[0].count === 0,
 
-      "UNREVIEWED_WALLET_TRIGGERS"
+      sha256(
+        JSON.stringify(
+          before.tables.slice(0, 17)
+        )
+      ) === LEGACY_BASELINE,
+
+      "LEGACY_17_TABLE_BASELINE_CHANGED"
+
     );
 
-    pass("WALLET_TRIGGER_GUARD");
+    pass("LEGACY_17_TABLE_BASELINE_VERIFIED");
 
+
+    await verifyWriteGuards(client);
+
+    await verifyCounterSchema(client);
+
+    await counterAudit.assertTableEmpty(client);
+
+
+    /* ======================================
+       ORIGINAL FINANCIAL STATE
+    ====================================== */
 
     const pg = await readDatabase(client);
 
@@ -1246,16 +1408,47 @@ async function main() {
       analyzeWalletDrift(source, pg);
 
     ensure(
+
       drift.accounts === 47 &&
+
       drift.mismatchedAccounts === 4,
 
       "WALLET_DRIFT_SCOPE_CHANGED"
+
     );
 
     const approved = buildPlan(source, pg);
 
+    const planHash =
+      fingerprintPlan(approved.plan);
+
+    const context = {
+
+      mode: "REHEARSAL_ONLY",
+
+      sourceHash: source.digest,
+
+      planHash,
+
+      baseline: BASELINE
+
+    };
+
+    // Validate source, exact plan and baseline
+    // before any financial test writes.
+
+    counterAudit.validatePlan(context);
+
+    pass("PINNED_FINANCIAL_PLAN_VERIFIED");
+
+
     const protectedBefore =
       await protectedFingerprint(client);
+
+
+    /* ======================================
+       APPLY ALL TRIAL FINANCIAL CHANGES
+    ====================================== */
 
     await createCounterAudit(client);
 
@@ -1263,6 +1456,31 @@ async function main() {
       client,
       approved.plan
     );
+
+
+    const persistentCounterAudit =
+
+      await counterAudit.rehearse(
+        client,
+        context
+      );
+
+    ensure(
+
+      persistentCounterAudit.recordsVerified === 4 &&
+
+      persistentCounterAudit.testsPassed === 8,
+
+      "COUNTER_REHEARSAL_INCOMPLETE"
+
+    );
+
+    pass("ATOMIC_FINANCIAL_WRITES_REHEARSED");
+
+
+    /* ======================================
+       VERIFY COMPLETE FINANCIAL TRANSACTION
+    ====================================== */
 
     const totals =
       await verifyWallets(client, source);
@@ -1286,6 +1504,7 @@ async function main() {
       equal(protectedBefore, protectedAfter),
 
       "PROTECTED_FINANCIAL_DATA_CHANGED"
+
     );
 
     pass("ORIGINAL_OPENING_LEDGER_PRESERVED");
@@ -1294,73 +1513,46 @@ async function main() {
 
     await verifyTombstones(client);
 
+    await verifyCounterSchema(client);
+
+
+    /* ======================================
+       VERIFY ALL 18 TABLES
+    ====================================== */
+
     const after =
-      await backup.fingerprint(client, 4);
+      await backup.fingerprint(client, 5);
 
     verifyOtherTables(before, after);
 
+    ensure(
 
-    /* ==========================================
-   PERSISTENT COUNTER STORAGE REHEARSAL
-========================================== */
+      after.databaseFingerprint ===
 
-const planHash = fingerprintPlan(
-  approved.plan
-);
+        persistentCounterAudit
+          .trialDatabaseFingerprint,
 
-const persistentCounterAudit =
+      "ATOMIC_TRIAL_FINGERPRINT_MISMATCH"
 
-  await counterAudit.rehearse(
+    );
 
-    client,
+    pass("ATOMIC_18_TABLE_FINGERPRINT_VERIFIED");
 
-    {
-
-      mode: "REHEARSAL_ONLY",
-
-      sourceHash: source.digest,
-
-      planHash,
-
-      baseline: BASELINE
-
-    }
-
-  );
-
-
-/*
- * Counter table must be absent again before
- * checking the existing Manifest V4 inventory.
- */
-
-const afterCounterRehearsal =
-
-  await backup.fingerprint(client, 4);
-
-ensure(
-
-  afterCounterRehearsal.databaseFingerprint ===
-
-    after.databaseFingerprint,
-
-  "COUNTER_REHEARSAL_ALTERED_WALLET_STATE"
-
-);
-
-pass("COUNTER_REHEARSAL_STATE_PRESERVED");
 
     ensure(
+
       readSource().digest === source.digest,
 
       "WALLET_SOURCE_CHANGED"
+
     );
 
     pass("WALLET_SOURCE_STABILITY");
 
 
     /* ======================================
-       ROLLBACK ONLY
+       ROLLBACK ALL TRIAL WRITES
+
        NEVER COMMIT
     ====================================== */
 
@@ -1368,10 +1560,12 @@ pass("COUNTER_REHEARSAL_STATE_PRESERVED");
 
     transaction = false;
 
-    pass("WALLET_REHEARSAL_ROLLED_BACK");
+    pass("ATOMIC_WALLET_TRANSACTION_ROLLED_BACK");
 
 
-    /* Verify original persisted state. */
+    /* ======================================
+       VERIFY PERSISTED DATABASE STATE
+    ====================================== */
 
     await client.query(
 
@@ -1382,65 +1576,97 @@ pass("COUNTER_REHEARSAL_STATE_PRESERVED");
 
     transaction = true;
 
-    await client.query(
-      "SET LOCAL TIME ZONE 'UTC'"
-    );
+    await configureTransaction(client);
 
     const persisted =
-      await backup.fingerprint(client, 4);
+      await backup.fingerprint(client, 5);
 
     ensure(
 
-      persisted.databaseFingerprint === BASELINE,
+      persisted.tables.length === 18 &&
+
+      persisted.databaseFingerprint === BASELINE &&
+
+      equal(persisted.tables, before.tables),
 
       "WALLET_ROLLBACK_VERIFICATION_FAILED"
+
     );
+
+    pass("ALL_18_PERSISTED_TABLES_VERIFIED");
+
+
+    await verifyCounterSchema(client);
+
+    await counterAudit.assertTableEmpty(client);
+
 
     const cleanup = await client.query(`
 
       SELECT
 
         to_regclass(
+
           'pg_temp.lsp_wallet_counter_rehearsal'
-        ) IS NULL AS removed
+
+        ) IS NULL AS temporary_removed,
+
+        to_regclass(
+
+          'lsp_wallet_stage.counter_audit'
+
+        ) IS NOT NULL AS persistent_exists
 
     `);
 
     ensure(
-      cleanup.rows[0].removed === true,
+
+      cleanup.rows[0].temporary_removed === true &&
+
+      cleanup.rows[0].persistent_exists === true,
 
       "COUNTER_REHEARSAL_CLEANUP_FAILED"
+
     );
+
+    pass("TEMPORARY_COUNTER_AUDIT_REMOVED");
+
+    pass("PERSISTENT_COUNTER_SCHEMA_PRESERVED");
+
+    pass("ALL_TRIAL_COUNTER_RECORDS_REMOVED");
+
+
+    const original =
+      await readDatabase(client);
+
+    verifyOpeningLedger(source, original);
+
+    await verifyTombstones(client);
 
     await client.query("ROLLBACK");
 
     transaction = false;
 
-    pass("PERSISTED_DATABASE_STATE_VERIFIED");
-
-    pass("TEMPORARY_COUNTER_AUDIT_REMOVED");
-
-
-    await counterAudit.assertTableAbsent(
-  client
-);
-
-pass("PERSISTENT_COUNTER_TABLE_ABSENT");
+    pass("PERSISTED_FINANCIAL_STATE_VERIFIED");
 
 
     ensure(
+
       readSource().digest === source.digest,
 
       "WALLET_SOURCE_CHANGED_AFTER_ROLLBACK"
+
     );
+
+    pass("SOURCE_STABLE_AFTER_ROLLBACK");
 
 
     /* ======================================
-       SAFE REPORT
+       FINAL SAFE REPORT
     ====================================== */
 
     console.log(
-      "\n[WALLET DELTA REHEARSAL REPORT]"
+      "\n[ATOMIC WALLET REHEARSAL REPORT]"
     );
 
     console.log(JSON.stringify({
@@ -1449,9 +1675,17 @@ pass("PERSISTENT_COUNTER_TABLE_ABSENT");
 
       mode: "REHEARSAL_ONLY",
 
+      authoritativeSource: "users.json",
+
+      manifestVersion: 5,
+
+      tablesVerified: 18,
+
       sourceSnapshotSha256: source.digest,
 
-      oldDatabaseFingerprint: BASELINE,
+      adjustmentPlanSha256: planHash,
+
+      originalDatabaseFingerprint: BASELINE,
 
       trialDatabaseFingerprint:
         after.databaseFingerprint,
@@ -1459,13 +1693,18 @@ pass("PERSISTENT_COUNTER_TABLE_ABSENT");
       persistedDatabaseFingerprint:
         persisted.databaseFingerprint,
 
-      tablesVerified: 17,
-
       walletsCompared: 47,
 
       affectedWallets: approved.plan.length,
 
-      counts,
+      counts: {
+
+        ...counts,
+
+        persistentCounterRecords:
+          persistentCounterAudit.recordsVerified
+
+      },
 
       netDelta: approved.totals,
 
@@ -1475,35 +1714,43 @@ pass("PERSISTENT_COUNTER_TABLE_ABSENT");
 
       counterDelta: counters,
 
-adjustmentPlanSha256: planHash,
+      persistentCounterAudit: {
 
-persistentCounterAudit,
+        ...persistentCounterAudit,
 
-persistentCounterStorageVerified: true,
+        recordsRolledBack: true,
 
-financialApprovalGranted: false,
+        outerRollbackRequired: false
 
-financialCommitAllowed: false,
+      },
 
-requiredNextBackupManifest: 5,
+      atomicTransactionVerified: true,
 
-      openingLedgerPreserved: true,
+      exactFourTableScopeVerified: true,
 
       other14TablesUnchanged: true,
 
+      openingLedgerPreserved: true,
+
       nonWalletAccountFieldsUnchanged: true,
 
-      counterAuditTemporaryOnly: true,
+      persistentCounterSchemaPreserved: true,
 
-      persistentCounterAuditCreated: false,
+      persistentCounterRecordsAfterRollback: 0,
 
-      legacyTransactionHistorySynchronized: false,
+      temporaryTableRemoved: true,
 
-      gamePayoutVerified: false,
+      all18OriginalTablesPreserved: true,
 
       financialCauseVerified: false,
 
       transactionCoverageComplete: false,
+
+      financialApprovalGranted: false,
+
+      financialCommitAllowed: false,
+
+      legacyTransactionHistorySynchronized: false,
 
       sourceStable: true,
 
@@ -1519,14 +1766,12 @@ requiredNextBackupManifest: 5,
 
       productionCutover: false,
 
-     status: "PASS_WALLET_COUNTER_STORAGE_REHEARSAL"
+      status: "PASS_ATOMIC_WALLET_REHEARSAL_V18"
 
     }, (_, value) =>
 
       typeof value === "bigint"
-
         ? value.toString()
-
         : value
 
     , 2));
@@ -1536,13 +1781,9 @@ requiredNextBackupManifest: 5,
     process.exitCode = 1;
 
     const code = String(
-
       error?.code ||
-
       error?.message ||
-
-      "WALLET_DELTA_FAILED"
-
+      "ATOMIC_WALLET_REHEARSAL_FAILED"
     );
 
     console.error(
@@ -1550,10 +1791,8 @@ requiredNextBackupManifest: 5,
       "[WALLET DELTA] FAILED",
 
       /^[A-Z0-9_]{1,100}$/.test(code)
-
         ? code
-
-        : "WALLET_DELTA_FAILED"
+        : "ATOMIC_WALLET_REHEARSAL_FAILED"
 
     );
 
@@ -1564,8 +1803,16 @@ requiredNextBackupManifest: 5,
       if (transaction) {
 
         try {
+
           await client.query("ROLLBACK");
-        } catch {}
+
+        } catch {
+
+          console.error(
+            "[WALLET DELTA] ROLLBACK_UNCONFIRMED"
+          );
+
+        }
 
       }
 
@@ -1578,8 +1825,11 @@ requiredNextBackupManifest: 5,
     console.log(
       "[LSP DATABASE] POOL CLOSED"
     );
+
   }
+
 }
+
 
 if (require.main === module) {
 

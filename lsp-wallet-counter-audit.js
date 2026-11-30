@@ -12,7 +12,7 @@ const backup = require("./lsp-pg-backup");
    FINANCIAL APPROVAL NOT GRANTED
 ========================================== */
 
-const VERSION = "V3.0I.4C.3G.3A";
+const VERSION = "V3.0I.4C.3G.4B";
 
 const TABLE =
   "lsp_wallet_stage.counter_audit";
@@ -24,7 +24,7 @@ const APPROVED_PLAN =
   "52beac6141444fcb26b0fd426b31065eda6bf436d3487e629e5f37ed42136e3f";
 
 const APPROVED_BASELINE =
-  "1760a60483dcf8875453acc6ab629b61c7b6b8daf89b2e1ffa72e400968b2221";
+  "29c3f08c34c1be248a5ef985abd67e8d647e7b80314223aea9886c9583f04101";
 
 const REQUEST_ID =
   "migration-reconcile-v3-profile-delta";
@@ -720,177 +720,103 @@ async function testConstraints(client) {
    PUBLIC REHEARSAL ENTRY POINT
 ========================================== */
 
+/* ==========================================
+   EXISTING COUNTER REPOSITORY GUARD
+========================================== */
+
+async function assertTableEmpty(client) {
+
+  const result = await client.query(`
+    SELECT COUNT(*)::integer AS records
+    FROM lsp_wallet_stage.counter_audit
+  `);
+
+  ensure(
+    result.rows[0].records === 0,
+    "COUNTER_REPOSITORY_NOT_EMPTY"
+  );
+
+  pass("EMPTY_PERSISTENT_COUNTER_REPOSITORY");
+
+}
+
+
+/* ==========================================
+   V3.0I.4C.3G.4B
+
+   EXISTING COUNTER TABLE REHEARSAL
+
+   NO CREATE TABLE
+   NO DROP TABLE
+   NO INDEPENDENT COMMIT
+
+   Caller must rollback entire transaction.
+========================================== */
+
 async function rehearse(client, context) {
 
   validatePlan(context);
 
   ensure(
+    backup.CURRENT_MANIFEST === 5 &&
+    backup.minimumManifest() === 5,
 
-  backup.CURRENT_MANIFEST === 5,
-
-  "MANIFEST_V5_SUPPORT_REQUIRED"
-
-);
-
-const manifestV4Before =
-
-  await backup.fingerprint(
-    client,
-    4
+    "MANIFEST_V5_REQUIRED"
   );
 
-ensure(
-
-  manifestV4Before.tables.length === 17,
-
-  "INVALID_PRE_COUNTER_INVENTORY"
-
-);
-
-pass("MANIFEST_V4_PREFIX_CAPTURED");
-
-
-  /*
-   * SAVEPOINT requires an existing transaction.
-   * It also isolates all DDL and test writes.
-   */
+  // Also requires an existing transaction.
 
   await client.query(
-    "SAVEPOINT persistent_counter_rehearsal"
+    "SAVEPOINT counter_data_rehearsal"
   );
-
-  let report;
 
   try {
 
-    await createTable(client);
-
-    await importCounters(client, context);
+    await assertTableEmpty(client);
 
     await verifyStructure(client);
+
+    await importCounters(client, context);
 
     await verifyRecords(client, context);
 
     const testsPassed =
       await testConstraints(client);
 
+    ensure(
+      testsPassed === 8,
+      "COUNTER_SQL_TEST_COUNT_MISMATCH"
+    );
+
     const totals =
       await verifyRecords(client, context);
 
+    const integrity =
+      await backup.fingerprint(client, 5);
 
-      /* ==========================================
-   MANIFEST V5 LIVE TRANSACTION TEST
-========================================== */
+    const counterDigest = integrity.tables.find(
+      item => item.name === TABLE
+    );
 
-const selectedManifest =
+    ensure(
+      integrity.tables.length === 18 &&
+      counterDigest &&
+      counterDigest.records === 4 &&
+      /^[a-f0-9]{64}$/.test(counterDigest.digest),
 
-  await backup.selectBackupManifest(client);
+      "PERSISTENT_COUNTER_DIGEST_MISMATCH"
+    );
 
-ensure(
+    pass("PERSISTENT_COUNTER_RECORDS_VERIFIED");
 
-  selectedManifest === 5,
+    // Release savepoint, not the transaction.
+    // Keep trial rows for global verification.
 
-  "COUNTER_MANIFEST_V5_SELECTION_FAILED"
+    await client.query(
+      "RELEASE SAVEPOINT counter_data_rehearsal"
+    );
 
-);
-
-pass("MANIFEST_V5_AUTOMATIC_SELECTION");
-
-
-const manifestV5 =
-
-  await backup.fingerprint(
-    client,
-    5
-  );
-
-
-ensure(
-
-  manifestV5.tables.length === 18,
-
-  "MANIFEST_V5_TABLE_COUNT_INVALID"
-
-);
-
-pass("MANIFEST_V5_INVENTORY_18");
-
-
-ensure(
-
-  JSON.stringify(
-    manifestV5.tables.slice(0, 17)
-  ) ===
-
-  JSON.stringify(
-    manifestV4Before.tables
-  ),
-
-  "MANIFEST_V4_PREFIX_CHANGED"
-
-);
-
-pass("MANIFEST_V4_PREFIX_PRESERVED");
-
-
-const counterDigest =
-  manifestV5.tables[17];
-
-
-ensure(
-
-  counterDigest.name ===
-    "lsp_wallet_stage.counter_audit" &&
-
-  counterDigest.records === 4 &&
-
-  /^[a-f0-9]{64}$/.test(
-    counterDigest.digest
-  ),
-
-  "MANIFEST_V5_COUNTER_DIGEST_INVALID"
-
-);
-
-pass("MANIFEST_V5_COUNTER_DIGEST");
-
-
-const scopedV4 =
-
-  await backup.fingerprintPrefix(
-    client,
-    4
-  );
-
-
-ensure(
-
-  scopedV4.databaseFingerprint ===
-
-    manifestV4Before.databaseFingerprint,
-
-  "MANIFEST_V4_SCOPED_FINGERPRINT_CHANGED"
-
-);
-
-pass("MANIFEST_V4_SCOPED_FINGERPRINT");
-
-
-    report = {
-
-      manifestV5FingerprintVerified: true,
-
-manifestV5TablesVerified:
-  manifestV5.tables.length,
-
-manifestV5TrialFingerprint:
-  manifestV5.databaseFingerprint,
-
-counterTableFingerprint:
-  counterDigest.digest,
-
-manifestV4PrefixPreserved: true,
-
+    return {
 
       version: VERSION,
 
@@ -906,9 +832,23 @@ manifestV4PrefixPreserved: true,
 
       planHash: context.planHash,
 
-      persistentStructureVerified: true,
+      baselineHash: context.baseline,
 
-      publicAccessRestricted: true,
+      manifestVersion: 5,
+
+      tablesVerified: 18,
+
+      trialDatabaseFingerprint:
+        integrity.databaseFingerprint,
+
+      counterTableFingerprint:
+        counterDigest.digest,
+
+      existingTableReused: true,
+
+      persistentTableCreated: false,
+
+      persistentStructureVerified: true,
 
       evidenceStatus: "INCOMPLETE",
 
@@ -918,71 +858,26 @@ manifestV4PrefixPreserved: true,
 
       commitAllowed: false,
 
-      manifestV5Required: true
+      outerRollbackRequired: true,
 
-      
+      status: "PASS_COUNTER_DATA_REHEARSAL"
 
     };
 
-  } finally {
+  } catch (error) {
 
     await client.query(
-      "ROLLBACK TO SAVEPOINT persistent_counter_rehearsal"
+      "ROLLBACK TO SAVEPOINT counter_data_rehearsal"
     );
 
     await client.query(
-      "RELEASE SAVEPOINT persistent_counter_rehearsal"
+      "RELEASE SAVEPOINT counter_data_rehearsal"
     );
+
+    throw error;
+
   }
 
-  await assertTableAbsent(client);
-
-  pass("PERSISTENT_COUNTER_SCHEMA_ROLLED_BACK");
-
-
-  const restoredManifest =
-
-  await backup.selectBackupManifest(client);
-
-ensure(
-
-  restoredManifest === 4,
-
-  "MANIFEST_V4_RESTORATION_FAILED"
-
-);
-
-const restoredFingerprint =
-
-  await backup.fingerprint(
-    client,
-    4
-  );
-
-ensure(
-
-  restoredFingerprint.databaseFingerprint ===
-
-    manifestV4Before.databaseFingerprint,
-
-  "MANIFEST_ROLLBACK_FINGERPRINT_MISMATCH"
-
-);
-
-pass("MANIFEST_V4_RESTORED_AFTER_ROLLBACK");
-
-
-  return {
-
-    ...report,
-
-    persistentTableCreated: false,
-
-    schemaRolledBack: true,
-
-    status: "PASS_COUNTER_STORAGE_REHEARSAL"
-
-  };
 }
 
 module.exports = Object.freeze({
@@ -991,6 +886,10 @@ module.exports = Object.freeze({
 
   rehearse,
 
+  validatePlan,
+
+  assertTableEmpty,
+
   assertTableAbsent,
 
   createTable,
@@ -998,6 +897,8 @@ module.exports = Object.freeze({
   verifyStructure
 
 });
+
+
 
 if (require.main === module) {
 
