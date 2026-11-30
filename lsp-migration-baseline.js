@@ -7,7 +7,7 @@
    CENTRALIZED BASELINE REGISTRY V2.0
 ========================================== */
 
-const VERSION = "V3.0I.4C.3G.4D.8H";
+const VERSION = "V3.0I.4C.3G.4D.9E";
 
 /*
  * WALLET_RECONCILIATION is registered.
@@ -90,6 +90,25 @@ SOCIAL_RECONCILIATION: Object.freeze({
 
   tables18:
     "fb7788620b428b1b2450d6ff7023a1a8c665b8a10e427279c5d4228bc252e576"
+
+}),
+
+GAME_RECONCILIATION: Object.freeze({
+
+  tables14:
+    "e2e3a5f89645ca0345619aa688494c7ad61e81d52f14ec8ea2cd2ad0a9508766",
+
+  tables15:
+    "02d947751fc39a84f7a087104af05cea36aeca17b41e19915d74933140d42111",
+
+  tables16:
+    "84040e48d01425d80223bfa093fad76a81326e5b1669abfa9ed53fd3b73c676f",
+
+  tables17:
+    "7cb53545c1e3499f29f4b1ce971f7e83f37e8069e220299f3cbf7c5785334907",
+
+  tables18:
+    "36e9c50889fea718ae9934d4751696c4ac137037e4fd8cafcb12541dada23f24"
 
 })
 
@@ -301,6 +320,171 @@ const SOCIAL_APPROVAL = Object.freeze({
 
 
 
+/* ==========================================
+   APPROVED GAME RECONCILIATION
+
+   V3.0I.4C.3G.4D.9E
+========================================== */
+
+const GAME_APPROVAL = Object.freeze({
+
+  requestId:
+    "migration-game-reconcile-v3",
+
+  classification:
+    "append_only_immutable_game_snapshot",
+
+  beforeRevision:
+    "SOCIAL_RECONCILIATION",
+
+  afterRevision:
+    "GAME_RECONCILIATION",
+
+  before:
+    REVISIONS.SOCIAL_RECONCILIATION.tables18,
+
+  after:
+    REVISIONS.GAME_RECONCILIATION.tables18,
+
+  commitJournalSha256:
+    "10c6d1adfe2c0201a1cb501f4eed783585fbd0581de3683018fc29107b8a9ae5",
+
+  comparisonDigest:
+    "b3f5548b92ec606d7c79f0414559eb02b5a931d8225ea43f291c87515295cc4e",
+
+  originalSnapshot: Object.freeze({
+
+    snapshotId:
+      "62ab5ecec01a65437fbba7987a160786ad3435c8835afb3c2b94e63df64130c0",
+
+    files: 17,
+
+    totalBytes: "10000379"
+
+  }),
+
+  appendedSnapshot: Object.freeze({
+
+    snapshotId:
+      "1738135b5f8346ccc8606a3dd1b6bf5383a91288d49329c82a6a37eba121a942",
+
+    files: 17,
+
+    totalBytes: "10286403"
+
+  }),
+
+  combinedInventory: Object.freeze({
+
+    snapshots: 2,
+
+    files: 34,
+
+    bytes: "20286782"
+
+  }),
+
+  originalSnapshotTableDigest:
+    "ba95d2d63ff94a8d1919d4c7232f1ff03969acc1b3b4243ce1610ae0a3d17275",
+
+  originalFileTableDigest:
+    "59e7ca4630ec16cb0b1e8e52ebc29b4bc05bad1cbbbe426f87e0e4d95fa7f6cd",
+
+  committedSnapshotTableDigest:
+    "3f3712e54ae09780075dbecac19cdc6e6a8d3423321fbfa11c65a42d3dfff816",
+
+  committedFileTableDigest:
+    "ecddfa640f7f1c5f31cffac19070865b8cafe6bce1a2eef54342b25524886a0a",
+
+  changedFiles: Object.freeze([
+
+    "dtp_history.json",
+
+    "dtp_round_count.json",
+
+    "time_race_history.json",
+
+    "time_race_round_count.json",
+
+    "wheel8_history.json",
+
+    "wheel8_round_count.json",
+
+    "wheel8_user_history.json"
+
+  ]),
+
+  changedTables: Object.freeze([
+
+    "lsp_game_stage.snapshots",
+
+    "lsp_game_stage.files"
+
+  ]),
+
+  changedTableCount: 2,
+
+  protectedTableCount: 16,
+
+  precommitPgBackup: Object.freeze({
+
+    filename:
+      "lsp-pg-2026-11-30T14-50-10-304Z-de6866c1e75c34ab01a31fd3e46de37d.lspenc",
+
+    sha256:
+      "aba7d13b655397425f58d6ce1499a3704456b9b0a1e69f9e5c21387688c8b455",
+
+    bytes: 2608869
+
+  }),
+
+  precommitJsonBackup: Object.freeze({
+
+    filename:
+      "hourly-2026-11-30T15-54-18-525Z.lspbak",
+
+    sha256:
+      "a557d3c447e86d55d0bc67eb2fcd7771792a8243ed3549b59bc17251dfb3754f",
+
+    bytes: 157975
+
+  }),
+
+  capacityTest: Object.freeze({
+
+    dumpBytes: 5082120,
+
+    maxDumpBytes: 33554432,
+
+    tablesVerified: 18,
+
+    exactTocVerified: true
+
+  }),
+
+  originalSnapshotPreserved: true,
+
+  sourceMismatches: 0,
+
+  financialDataPreserved: true,
+
+  walletModified: false,
+
+  activeRoundStateVerified: false,
+
+  settlementIntegrityVerified: false,
+
+  settlementReplayed: false,
+
+  historicalFinancialEvidenceStatus:
+    "INCOMPLETE",
+
+  synchronizationCommitted: true
+
+});
+
+
+
 function getBaseline(
 
   tableCount,
@@ -373,6 +557,8 @@ WALLET_APPROVAL,
 
 SOCIAL_APPROVAL,
 
+GAME_APPROVAL,
+
 getBaseline
 
 });
@@ -418,6 +604,18 @@ socialRevisionActivated:
 socialApproval:
   SOCIAL_APPROVAL,
 
+  committedGameRevision:
+  "GAME_RECONCILIATION",
+
+gameRevisionActivated:
+
+  ACTIVE_REVISION ===
+    "GAME_RECONCILIATION",
+
+gameApproval:
+  GAME_APPROVAL,
+
+  
 
     databaseVerified: false,
 
