@@ -38,7 +38,10 @@ const MAX_SAFE = Number.MAX_SAFE_INTEGER;
 ========================================== */
 
 const BASELINE =
-  "7dd4ae1dd915da3933c6a82eadf337bed7278c2c5edf2abb23bc5a1418317a10";
+
+  require("./lsp-migration-baseline")
+
+    .getBaseline(16);
 /* ==========================================
    HELPERS
 ========================================== */

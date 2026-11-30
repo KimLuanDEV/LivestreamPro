@@ -36,7 +36,10 @@ const BACKUP_LOCK_ID = 303007;
 ========================================== */
 
 const BASELINE_15_FINGERPRINT =
-  "9d045a80d353d840344ed9ccf015f4af47c9e2305ec2c30dfd4f9a25c3472768";
+
+  require("./lsp-migration-baseline")
+
+    .getBaseline(15);
 
   
 const USERS_FILE =

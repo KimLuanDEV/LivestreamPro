@@ -23,13 +23,18 @@ const {
 const db = require("./lsp-database");
 const backup = require("./lsp-pg-backup");
 
-const VERSION = "V3.0I.4C.3E";
+const VERSION = "V3.0I.4C.3F";
+
+const registry = require(
+  "./lsp-migration-baseline"
+);
+
+const APPROVAL = registry.PROFILE_APPROVAL;
 
 const USERS_FILE =
   "/opt/render/project/data/users.json";
 
-const BASELINE =
-  "ec41ac8f04821fa693df31ff92361a201e30f297f6b5ac9cf49c615f085b6382";
+const BASELINE = APPROVAL.before;
 
 const PROFILE_FIELDS = [
   "uid",
@@ -451,11 +456,69 @@ function buildPlan(source, staging) {
    MIGRATION COORDINATION
 ========================================== */
 
+/* ==========================================
+   GLOBAL MIGRATION WRITE PROTECTION
+========================================== */
+
 async function acquireLocks(client) {
+
+  const tables = backup
+    .manifestTables(4)
+    .map(item => item[0]);
+
+  ensure(
+
+    tables.length === 17 &&
+
+    new Set(tables).size === 17 &&
+
+    tables.every(name =>
+      /^[a-z_][a-z0-9_]*\.[a-z_][a-z0-9_]*$/
+        .test(name)
+    ),
+
+    "INVALID_MIGRATION_TABLE_INVENTORY"
+
+  );
+
+
+  /*
+   * Acquire table locks before fingerprint reads.
+   * Block concurrent writes during migration.
+   */
+
+  const identifiers = tables.map(name =>
+
+    name.split(".")
+      .map(part => '"' + part + '"')
+      .join(".")
+
+  );
+
+
+  await client.query(`
+
+    LOCK TABLE
+
+      ${identifiers.join(", ")}
+
+    IN SHARE ROW EXCLUSIVE MODE
+
+  `);
+
+  pass("GLOBAL_17_TABLE_WRITE_LOCKS");
+
+
+  /* Coordinate with other migration modules */
+
   for (const lockId of [
+
     MIGRATION_LOCK_ID,
+
     BACKUP_LOCK_ID
+
   ]) {
+
     const result = await client.query(`
 
       SELECT pg_try_advisory_xact_lock(
@@ -465,25 +528,18 @@ async function acquireLocks(client) {
     `, [lockId]);
 
     ensure(
+
       result.rows[0].locked === true,
 
       "PROFILE_DELTA_LOCK_BUSY"
+
     );
+
   }
 
-  await client.query(`
-
-    LOCK TABLE
-      lsp_migration.accounts,
-      lsp_accounts.profiles
-
-    IN SHARE ROW EXCLUSIVE MODE
-
-  `);
-
   pass("PROFILE_MIGRATION_LOCKS");
-}
 
+}
 
 /* ==========================================
    PROTECT ALL NON-DELTA ACCOUNT FIELDS
@@ -775,15 +831,52 @@ async function main() {
     "[LSP PROFILE DELTA " + VERSION + "] START"
   );
 
-  let client;
-  let transaction = false;
+const mode = process.argv[2];
 
-  try {
+const apply = mode === "--apply";
+
+let client;
+let transaction = false;
+
+let commitAttempted = false;
+let committed = false;
+
+console.log("[MODE]", mode);
+
+try {
+
+  ensure(
+
+    mode === "--rehearse" || apply,
+
+    "INVALID_PROFILE_DELTA_MODE"
+
+  );
+
+  if (apply) {
+
     ensure(
-      process.argv[2] === "--rehearse",
 
-      "REHEARSAL_ONLY_MODE"
+      process.argv[3] ===
+        APPROVAL.sourceSnapshotSha256 &&
+
+      process.argv[4] ===
+        APPROVAL.after,
+
+      "PROFILE_REHEARSAL_APPROVAL_REQUIRED"
+
     );
+
+    ensure(
+
+      registry.ACTIVE_REVISION ===
+        APPROVAL.beforeRevision,
+
+      "INVALID_PRE_MIGRATION_REVISION"
+
+    );
+
+  }
 
     ensure(
       backup.minimumManifest() === 4,
@@ -791,9 +884,24 @@ async function main() {
       "REQUIRED_MANIFEST_MUST_BE_4"
     );
 
-    const source = readSource();
+   const source = readSource();
 
-    pass("AUTHORITATIVE_PROFILE_SOURCE");
+if (apply) {
+
+  ensure(
+
+    source.digest ===
+      APPROVAL.sourceSnapshotSha256,
+
+    "PROFILE_SOURCE_CHANGED_SINCE_REHEARSAL"
+
+  );
+
+  pass("APPROVED_SOURCE_SNAPSHOT");
+
+}
+
+pass("AUTHORITATIVE_PROFILE_SOURCE");
 
     await db.healthCheck();
 
@@ -944,6 +1052,41 @@ async function main() {
 
     pass("PROPOSED_PROFILE_BASELINES");
 
+
+if (apply) {
+
+  const approvedBaselines =
+
+    registry.REVISIONS[
+      APPROVAL.afterRevision
+    ];
+
+  ensure(
+
+    equal(
+      proposedBaselines,
+      approvedBaselines
+    ),
+
+    "PROFILE_APPROVED_BASELINE_MISMATCH"
+
+  );
+
+  ensure(
+
+    after.databaseFingerprint ===
+      APPROVAL.after,
+
+    "PROFILE_APPROVED_FINGERPRINT_MISMATCH"
+
+  );
+
+  pass(
+    "APPROVED_REHEARSAL_FINGERPRINT_MATCH"
+  );
+
+}
+
     ensure(
       readSource().digest === source.digest,
 
@@ -953,13 +1096,34 @@ async function main() {
     pass("PROFILE_SOURCE_STABILITY");
 
 
-    /* Never commit rehearsal */
+/* ==========================================
+   CONTROLLED TRANSACTION FINALIZATION
+========================================== */
 
-    await client.query("ROLLBACK");
+if (apply) {
 
-    transaction = false;
+  commitAttempted = true;
 
-    pass("PROFILE_REHEARSAL_ROLLED_BACK");
+  await client.query("COMMIT");
+
+  committed = true;
+  transaction = false;
+
+  pass(
+    "PROFILE_DELTA_TRANSACTION_COMMITTED"
+  );
+
+} else {
+
+  await client.query("ROLLBACK");
+
+  transaction = false;
+
+  pass(
+    "PROFILE_REHEARSAL_ROLLED_BACK"
+  );
+
+}
 
 
     /* Independent database verification */
@@ -982,11 +1146,17 @@ async function main() {
       4
     );
 
-    ensure(
-      persisted.databaseFingerprint === BASELINE,
+ensure(
 
-      "PROFILE_ROLLBACK_VERIFICATION_FAILED"
-    );
+  persisted.databaseFingerprint ===
+
+    (apply
+      ? APPROVAL.after
+      : BASELINE),
+
+  "PROFILE_PERSISTED_STATE_MISMATCH"
+
+);
 
     await client.query("ROLLBACK");
 
@@ -997,18 +1167,25 @@ async function main() {
     ensure(
       readSource().digest === source.digest,
 
-      "PROFILE_SOURCE_CHANGED_AFTER_ROLLBACK"
+      "PROFILE_SOURCE_CHANGED_AFTER_FINALIZATION"
     );
 
-    console.log(
-      "\n[PROFILE DELTA REHEARSAL REPORT]"
-    );
+console.log(
 
+  apply
+
+    ? "\n[PROFILE DELTA SYNC REPORT]"
+
+    : "\n[PROFILE DELTA REHEARSAL REPORT]"
+
+);
     console.log(JSON.stringify({
 
       version: VERSION,
 
-      mode: "REHEARSAL_ONLY",
+      mode: apply
+  ? "APPLY"
+  : "REHEARSAL_ONLY",
 
       authoritativeSource: "users.json",
 
@@ -1055,22 +1232,52 @@ async function main() {
 
       sourceStable: true,
 
-      rehearsalRolledBack: true,
+ rehearsalRolledBack: !apply,
 
-      synchronizationCommitted: false,
+synchronizationCommitted: committed,
 
-      databaseRowsModified: false,
+databaseRowsModified: committed,
+
+baselineRevision:
+
+  committed
+
+    ? APPROVAL.afterRevision
+
+    : APPROVAL.beforeRevision,
+
+baselineActivationRequired: committed,
 
       jsonFilesModified: false,
 
       productionCutover: false,
 
-      status: "PASS_PROFILE_DELTA_REHEARSAL"
+      status:
+
+  committed
+
+    ? "PASS_PROFILE_DELTA_SYNC"
+
+    : "PASS_PROFILE_DELTA_REHEARSAL"
 
     }, null, 2));
 
   } catch (error) {
     process.exitCode = 1;
+
+    if (commitAttempted) {
+
+  console.error(
+
+    committed
+
+      ? "[PROFILE DELTA] COMMITTED_REVERIFY_REQUIRED"
+
+      : "[PROFILE DELTA] COMMIT_OUTCOME_UNKNOWN"
+
+  );
+
+}
 
     const code = String(
       error?.code ||
