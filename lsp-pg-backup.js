@@ -1855,6 +1855,10 @@ module.exports = {
 
   VERSION,
 
+  createDump,
+
+  encryptBackup,
+
   BACKUP_DIR,
 
   BACKUP_PATTERN,
