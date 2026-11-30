@@ -1,0 +1,1233 @@
+"use strict";
+
+/* ==========================================
+   LIVESTREAM PRO DATABASE ENGINE
+   V3.0I.4C.3G.3D
+
+   MANIFEST V5 ISOLATED RESTORE
+
+   DIRECT R2 RECOVERY
+   18 TABLE INTEGRITY
+   NEVER RESTORE INTO PRODUCTION
+========================================== */
+
+const { Client } = require("pg");
+const { spawnSync } = require("node:child_process");
+
+const {
+  isDeepStrictEqual: equal
+} = require("node:util");
+
+const {
+  S3Client,
+  GetObjectCommand
+} = require("@aws-sdk/client-s3");
+
+const backup = require("./lsp-pg-backup");
+
+const {
+  verifySchema
+} = require("./lsp-wallet-counter-repository");
+
+
+const VERSION = "V3.0I.4C.3G.3D";
+
+const TARGET_DATABASE = "lsp_restore_test_v18";
+
+const TARGET_USER = "lsp_restore_user";
+
+const R2_PREFIX = "livestreampro/postgresql/";
+
+
+/* ==========================================
+   PINNED VERIFIED BACKUP
+========================================== */
+
+const BASELINE = Object.freeze({
+
+  filename:
+    "lsp-pg-2026-11-30T11-38-13-057Z-ef93de45ec9c09e20133b0a9abb9db41.lspenc",
+
+  encryptedBytes: 2606636,
+
+  encryptedSha256:
+    "8c66036b830c555d55d4ea89705735f7c3df312822698a805be6f45a9d3f906e",
+
+  databaseFingerprint:
+    "29c3f08c34c1be248a5ef985abd67e8d647e7b80314223aea9886c9583f04101",
+
+  legacy17Fingerprint:
+    "1760a60483dcf8875453acc6ab629b61c7b6b8daf89b2e1ffa72e400968b2221",
+
+  counterFingerprint:
+    "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+
+  schemaFingerprint:
+    "e2ca15f7bd2e3ab30a35529f230941563c25dca77fc9d7e42de900afea1e140d",
+
+  manifestVersion: 5,
+
+  tablesVerified: 18
+
+});
+
+
+/* ==========================================
+   HELPERS
+========================================== */
+
+function ensure(condition, code) {
+
+  if (!condition) {
+    throw new Error(code);
+  }
+
+}
+
+function pass(name) {
+  console.log("[CHECK]", name, "PASS");
+}
+
+
+/* ==========================================
+   ISOLATED TARGET CONFIGURATION
+========================================== */
+
+function getTargetConfig() {
+
+  ensure(
+    process.env.LSP_DATABASE_URL &&
+    process.env.LSP_PG_RESTORE_V18_URL,
+
+    "RESTORE_CONFIGURATION_MISSING"
+  );
+
+  const source = new URL(
+    process.env.LSP_DATABASE_URL
+  );
+
+  const target = new URL(
+    process.env.LSP_PG_RESTORE_V18_URL
+  );
+
+  const host = target.hostname.toLowerCase();
+
+  const sourceHost =
+    source.hostname.toLowerCase();
+
+  const database =
+    decodeURIComponent(target.pathname.slice(1));
+
+  const sourceDatabase =
+    decodeURIComponent(source.pathname.slice(1));
+
+  const user =
+    decodeURIComponent(target.username);
+
+  const password =
+    decodeURIComponent(target.password);
+
+  ensure(
+    ["postgres:", "postgresql:"]
+      .includes(target.protocol),
+
+    "INVALID_RESTORE_PROTOCOL"
+  );
+
+  ensure(
+    /^dpg-[a-z0-9-]+$/.test(host) &&
+    /^dpg-[a-z0-9-]+$/.test(sourceHost),
+
+    "RENDER_INTERNAL_HOST_REQUIRED"
+  );
+
+  ensure(
+    host !== sourceHost,
+
+    "PRODUCTION_HOST_REJECTED"
+  );
+
+  ensure(
+    database === TARGET_DATABASE &&
+    database !== sourceDatabase,
+
+    "PRODUCTION_DATABASE_REJECTED"
+  );
+
+  ensure(
+    user === TARGET_USER &&
+    password &&
+    !password.includes("\0"),
+
+    "INVALID_RESTORE_CREDENTIALS"
+  );
+
+  ensure(
+    !target.hash &&
+    Number(target.port || 5432) === 5432,
+
+    "INVALID_RESTORE_ENDPOINT"
+  );
+
+  for (const [name, value]
+    of target.searchParams) {
+
+    ensure(
+      name === "sslmode" &&
+      value === "require",
+
+      "UNSUPPORTED_RESTORE_URL_OPTION"
+    );
+
+  }
+
+  pass("ISOLATED_TARGET_CONFIGURATION");
+
+  return {
+
+    host,
+
+    port: 5432,
+
+    database,
+
+    user,
+
+    password,
+
+    ssl: {
+      rejectUnauthorized: false
+    },
+
+    connectionTimeoutMillis: 5000,
+
+    statement_timeout: 30000,
+
+    application_name:
+      "LSP-IsolatedRestore-V18"
+
+  };
+
+}
+
+
+/* ==========================================
+   TARGET CONNECTION
+========================================== */
+
+async function withTarget(config, handler) {
+
+  const client = new Client(config);
+
+  try {
+
+    await client.connect();
+
+    return await handler(client);
+
+  } finally {
+
+    await client.end();
+
+  }
+
+}
+
+
+/* ==========================================
+   VERIFY TARGET IDENTITY AND EMPTY DATABASE
+========================================== */
+
+async function verifyTarget(client, empty) {
+
+  const result = await client.query(`
+
+    SELECT
+
+      current_database() AS database,
+
+      current_user AS username,
+
+      current_setting(
+        'server_version_num'
+      )::integer AS version,
+
+      COALESCE(
+
+        (
+          SELECT ssl
+          FROM pg_stat_ssl
+          WHERE pid = pg_backend_pid()
+        ),
+
+        false
+
+      ) AS tls
+
+  `);
+
+  const row = result.rows[0];
+
+  ensure(
+    row.database === TARGET_DATABASE &&
+    row.username === TARGET_USER,
+
+    "UNEXPECTED_RESTORE_DATABASE"
+  );
+
+  ensure(
+    Math.floor(row.version / 10000) === 18,
+
+    "POSTGRESQL_VERSION_MISMATCH"
+  );
+
+  ensure(
+    row.tls === true,
+
+    "RESTORE_TLS_REQUIRED"
+  );
+
+  pass("TARGET_DATABASE_IDENTITY");
+  pass("TARGET_POSTGRESQL_18");
+  pass("TARGET_TLS");
+
+  if (!empty) return;
+
+  const inventory = await client.query(`
+
+    SELECT
+
+      (
+        SELECT COUNT(*)::integer
+        FROM pg_namespace
+        WHERE nspname NOT IN (
+          'public',
+          'information_schema'
+        )
+        AND left(nspname, 3) <> 'pg_'
+      ) AS custom_schemas,
+
+      (
+        SELECT COUNT(*)::integer
+        FROM pg_class c
+        JOIN pg_namespace n
+          ON n.oid = c.relnamespace
+        WHERE n.nspname = 'public'
+      ) AS public_relations,
+
+      (
+        SELECT COUNT(*)::integer
+        FROM pg_proc p
+        JOIN pg_namespace n
+          ON n.oid = p.pronamespace
+        WHERE n.nspname = 'public'
+      ) AS public_routines,
+
+      (
+        SELECT COUNT(*)::integer
+        FROM pg_type t
+        JOIN pg_namespace n
+          ON n.oid = t.typnamespace
+        WHERE n.nspname = 'public'
+      ) AS public_types,
+
+      (
+        SELECT COUNT(*)::integer
+        FROM pg_extension
+        WHERE extname <> 'plpgsql'
+      ) AS extra_extensions,
+
+      (
+        SELECT COUNT(*)::integer
+        FROM pg_stat_activity
+        WHERE datname = current_database()
+          AND pid <> pg_backend_pid()
+          AND backend_type = 'client backend'
+      ) AS other_connections
+
+  `);
+
+  ensure(
+
+    Object.values(inventory.rows[0])
+      .every(value => value === 0),
+
+    "RESTORE_TARGET_NOT_EMPTY_OR_IN_USE"
+
+  );
+
+  pass("EMPTY_ISOLATED_TARGET");
+
+}
+
+
+/* ==========================================
+   DIRECT CLOUDFLARE R2 DOWNLOAD
+========================================== */
+
+async function downloadRemoteBackup() {
+
+  const env = process.env;
+
+  ensure(
+
+    env.LSP_R2_BACKUP_ENABLED === "true" &&
+
+    /^[a-f0-9]{32}$/i.test(
+      env.LSP_R2_BACKUP_ACCOUNT_ID || ""
+    ) &&
+
+    env.LSP_R2_BACKUP_BUCKET &&
+    env.LSP_R2_BACKUP_ACCESS_KEY_ID &&
+    env.LSP_R2_BACKUP_SECRET_ACCESS_KEY,
+
+    "R2_CONFIGURATION_INVALID"
+
+  );
+
+  const client = new S3Client({
+
+    region: "auto",
+
+    endpoint:
+
+      "https://" +
+      env.LSP_R2_BACKUP_ACCOUNT_ID +
+      ".r2.cloudflarestorage.com",
+
+    credentials: {
+
+      accessKeyId:
+        env.LSP_R2_BACKUP_ACCESS_KEY_ID,
+
+      secretAccessKey:
+        env.LSP_R2_BACKUP_SECRET_ACCESS_KEY
+
+    },
+
+    forcePathStyle: true,
+
+    maxAttempts: 2,
+
+    requestChecksumCalculation:
+      "WHEN_REQUIRED",
+
+    responseChecksumValidation:
+      "WHEN_REQUIRED"
+
+  });
+
+  const signal = AbortSignal.timeout(60000);
+
+  let body;
+  let abortBody;
+
+  try {
+
+    const result = await client.send(
+
+      new GetObjectCommand({
+
+        Bucket: env.LSP_R2_BACKUP_BUCKET,
+
+        Key: R2_PREFIX + BASELINE.filename
+
+      }),
+
+      { abortSignal: signal }
+
+    );
+
+    body = result.Body;
+
+    ensure(
+
+      body &&
+      typeof body[Symbol.asyncIterator] ===
+        "function",
+
+      "INVALID_R2_RESPONSE"
+
+    );
+
+    abortBody = () => {
+
+      body.destroy?.(
+        new Error("R2_DOWNLOAD_TIMEOUT")
+      );
+
+    };
+
+    signal.addEventListener(
+      "abort",
+      abortBody,
+      { once: true }
+    );
+
+    signal.throwIfAborted();
+
+    ensure(
+
+      result.ContentLength ===
+        BASELINE.encryptedBytes &&
+
+      result.ContentLength <=
+        backup.MAX_ENCRYPTED_BYTES,
+
+      "REMOTE_BACKUP_SIZE_MISMATCH"
+
+    );
+
+    const chunks = [];
+
+    let total = 0;
+
+    for await (const chunk of body) {
+
+      signal.throwIfAborted();
+
+      const data = Buffer.from(chunk);
+
+      total += data.length;
+
+      ensure(
+
+        total <= BASELINE.encryptedBytes,
+
+        "REMOTE_BACKUP_DOWNLOAD_LIMIT"
+
+      );
+
+      chunks.push(data);
+
+    }
+
+    ensure(
+      total === BASELINE.encryptedBytes,
+
+      "REMOTE_BACKUP_INCOMPLETE"
+    );
+
+    const encrypted =
+      Buffer.concat(chunks, total);
+
+    ensure(
+
+      backup.sha256(encrypted) ===
+        BASELINE.encryptedSha256 &&
+
+      result.Metadata?.sha256 ===
+        BASELINE.encryptedSha256,
+
+      "REMOTE_BACKUP_SHA256_MISMATCH"
+
+    );
+
+    pass("R2_DIRECT_DOWNLOAD");
+
+    pass("PINNED_ENCRYPTED_BACKUP_SHA256");
+
+    return encrypted;
+
+  } finally {
+
+    if (abortBody) {
+
+      signal.removeEventListener(
+        "abort",
+        abortBody
+      );
+
+    }
+
+    body?.destroy?.();
+
+    client.destroy();
+
+  }
+
+}
+
+
+/* ==========================================
+   AUTHENTICATE MANIFEST V5 BACKUP
+========================================== */
+
+function verifyArchive(encrypted, key) {
+
+  const metadata =
+    backup.verifyEncrypted(encrypted, key);
+
+  ensure(
+
+    backup.readManifestVersion(metadata) === 5 &&
+
+    metadata.tablesVerified === 18 &&
+
+    metadata.databaseFingerprint ===
+      BASELINE.databaseFingerprint,
+
+    "RESTORE_ARCHIVE_BASELINE_MISMATCH"
+
+  );
+
+  ensure(
+
+    Array.isArray(metadata.tableDigests) &&
+
+    metadata.tableDigests.length === 18,
+
+    "RESTORE_TABLE_DIGEST_INVENTORY"
+
+  );
+
+  ensure(
+
+    backup.sha256(
+
+      JSON.stringify(
+        metadata.tableDigests.slice(0, 17)
+      )
+
+    ) === BASELINE.legacy17Fingerprint,
+
+    "RESTORE_LEGACY_PREFIX_MISMATCH"
+
+  );
+
+  const counter = metadata.tableDigests[17];
+
+  ensure(
+
+    counter.name ===
+      "lsp_wallet_stage.counter_audit" &&
+
+    counter.records === 0 &&
+
+    counter.digest ===
+      BASELINE.counterFingerprint,
+
+    "RESTORE_COUNTER_BASELINE_MISMATCH"
+
+  );
+
+  pass("MANIFEST_V5_ARCHIVE_AUTHENTICATED");
+
+  pass("ARCHIVED_18_TABLE_FINGERPRINT");
+
+  return metadata;
+
+}
+
+
+/* ==========================================
+   RESTORE AUTHENTICATED ARCHIVE
+
+   No --clean.
+   No --create.
+   No plaintext dump file.
+========================================== */
+
+function restoreArchive(config, dump) {
+
+  const result = spawnSync(
+
+    "pg_restore",
+
+    [
+
+      "--dbname=" + TARGET_DATABASE,
+
+      "--no-password",
+
+      "--no-owner",
+
+      "--no-privileges",
+
+      "--single-transaction",
+
+      "--exit-on-error"
+
+    ],
+
+    {
+
+      input: dump,
+
+      encoding: "utf8",
+
+      timeout: 120000,
+
+      killSignal: "SIGKILL",
+
+      maxBuffer: 4 * 1024 * 1024,
+
+      shell: false,
+
+      env: {
+
+        PATH: process.env.PATH || "",
+
+        LANG: "C",
+
+        LC_ALL: "C",
+
+        PGHOST: config.host,
+
+        PGPORT: String(config.port),
+
+        PGDATABASE: TARGET_DATABASE,
+
+        PGUSER: TARGET_USER,
+
+        PGPASSWORD: config.password,
+
+        PGSSLMODE: "require",
+
+        PGCONNECT_TIMEOUT: "5",
+
+        PGPASSFILE: "/dev/null",
+
+        PGAPPNAME: "LSP-IsolatedRestore-V18"
+
+      }
+
+    }
+
+  );
+
+  ensure(
+
+    !result.error &&
+    result.status === 0,
+
+    "PG_RESTORE_FAILED_OR_UNCONFIRMED"
+
+  );
+
+  pass("PG_RESTORE_SINGLE_TRANSACTION");
+
+}
+
+
+/* ==========================================
+   VERIFY RESTORED DATA
+========================================== */
+
+async function verifyRestored(config, metadata) {
+
+  return withTarget(config, async client => {
+
+    await verifyTarget(client, false);
+
+    await client.query(
+
+      "BEGIN ISOLATION LEVEL " +
+      "REPEATABLE READ READ ONLY"
+
+    );
+
+    try {
+
+      await client.query(
+        "SET LOCAL TIME ZONE 'UTC'"
+      );
+
+      const integrity =
+        await backup.fingerprint(client, 5);
+
+      ensure(
+
+        integrity.tables.length === 18 &&
+
+        integrity.databaseFingerprint ===
+          BASELINE.databaseFingerprint &&
+
+        equal(
+          integrity.tables,
+          metadata.tableDigests
+        ),
+
+        "RESTORED_DATABASE_FINGERPRINT_MISMATCH"
+
+      );
+
+      pass("RESTORED_18_TABLE_DIGESTS");
+
+      pass("RESTORED_DATABASE_FINGERPRINT");
+
+
+      const schemaFingerprint =
+        await verifySchema(client);
+
+      ensure(
+
+        schemaFingerprint ===
+          BASELINE.schemaFingerprint,
+
+        "RESTORED_COUNTER_SCHEMA_MISMATCH"
+
+      );
+
+      pass("RESTORED_COUNTER_SCHEMA_FINGERPRINT");
+
+
+      const inventory = await client.query(`
+
+        SELECT
+
+          (
+            SELECT COUNT(*)::integer
+            FROM lsp_wallet_stage.wallets
+          ) AS wallets,
+
+          (
+            SELECT COUNT(*)::integer
+            FROM lsp_wallet_stage.ledger
+            WHERE kind = 'opening'
+          ) AS opening_records,
+
+          (
+            SELECT COUNT(*)::integer
+            FROM lsp_wallet_stage.ledger
+            WHERE kind <> 'opening'
+          ) AS adjustment_records,
+
+          (
+            SELECT COUNT(*)::integer
+            FROM lsp_wallet_stage.counter_audit
+          ) AS counter_records,
+
+          (
+            SELECT COUNT(*)::integer
+            FROM lsp_accounts.profiles
+          ) AS profiles,
+
+          (
+            SELECT COUNT(*)::integer
+            FROM lsp_accounts.credentials
+          ) AS credentials,
+
+          (
+            SELECT COUNT(*)::integer
+            FROM lsp_accounts.trusted_devices
+          ) AS trusted_devices,
+
+          (
+            SELECT COUNT(*)::integer
+            FROM lsp_deletion_stage.tombstones
+          ) AS tombstones
+
+      `);
+
+      ensure(
+
+        equal(inventory.rows[0], {
+
+          wallets: 47,
+
+          opening_records: 47,
+
+          adjustment_records: 0,
+
+          counter_records: 0,
+
+          profiles: 47,
+
+          credentials: 47,
+
+          trusted_devices: 461,
+
+          tombstones: 1
+
+        }),
+
+        "RESTORED_RECORD_INVENTORY_MISMATCH"
+
+      );
+
+      pass("RESTORED_RECORD_INVENTORY");
+
+
+      const financial = await client.query(`
+
+        SELECT
+
+          SUM(coins)::text AS coins,
+
+          SUM(coin_deposit)::text
+            AS "coinDeposit",
+
+          SUM(coin_sent)::text
+            AS "coinSent",
+
+          SUM(coin_received)::text
+            AS "coinReceived"
+
+        FROM lsp_wallet_stage.wallets
+
+      `);
+
+      ensure(
+
+        equal(financial.rows[0], {
+
+          coins: "20769501",
+
+          coinDeposit: "19681289",
+
+          coinSent: "184832629",
+
+          coinReceived: "38648082"
+
+        }),
+
+        "RESTORED_WALLET_TOTAL_MISMATCH"
+
+      );
+
+      pass("RESTORED_WALLET_TOTALS");
+
+
+      const ledger = await client.query(`
+
+        SELECT COUNT(*)::integer AS mismatches
+
+        FROM lsp_wallet_stage.wallets w
+
+        FULL JOIN lsp_wallet_stage.ledger l
+          ON w.uid = l.uid
+
+        WHERE
+
+          w.uid IS NULL OR
+
+          l.uid IS NULL OR
+
+          l.kind <> 'opening' OR
+
+          l.request_id <> 'opening-v3' OR
+
+          l.balance_before <> 0 OR
+
+          l.delta <> w.coins OR
+
+          l.balance_after <> w.coins
+
+      `);
+
+      ensure(
+
+        ledger.rows[0].mismatches === 0,
+
+        "RESTORED_LEDGER_MISMATCH"
+
+      );
+
+      pass("RESTORED_OPENING_LEDGER");
+
+
+      const tombstones = await client.query(`
+
+        WITH account_uids AS (
+
+          SELECT uid FROM lsp_migration.accounts
+
+          UNION
+
+          SELECT uid FROM lsp_wallet_stage.wallets
+
+          UNION
+
+          SELECT uid FROM lsp_accounts.profiles
+
+          UNION
+
+          SELECT uid FROM lsp_accounts.credentials
+
+          UNION
+
+          SELECT uid FROM lsp_accounts.trusted_devices
+
+        )
+
+        SELECT COUNT(*)::integer AS conflicts
+
+        FROM account_uids a
+
+        JOIN lsp_deletion_stage.tombstones t
+
+          ON t.uid_hash = encode(
+
+            pg_catalog.sha256(
+              convert_to(a.uid, 'UTF8')
+            ),
+
+            'hex'
+
+          )
+
+      `);
+
+      ensure(
+
+        tombstones.rows[0].conflicts === 0,
+
+        "RESTORED_TOMBSTONE_CONFLICT"
+
+      );
+
+      pass("RESTORED_TOMBSTONE_GUARD");
+
+      return {
+
+        tablesVerified: 18,
+
+        databaseFingerprint:
+          integrity.databaseFingerprint,
+
+        schemaFingerprint,
+
+        recordInventory:
+          inventory.rows[0],
+
+        financialTotals:
+          financial.rows[0],
+
+        ledgerMismatches: 0,
+
+        tombstoneConflicts: 0
+
+      };
+
+    } finally {
+
+      await client.query("ROLLBACK");
+
+    }
+
+  });
+
+}
+
+
+/* ==========================================
+   MAIN RESTORE ENGINE
+========================================== */
+
+async function main() {
+
+  const mode = process.argv[2];
+
+  let key;
+  let restored;
+
+  let restoreAttempted = false;
+
+  console.log(
+
+    "[LSP ISOLATED RESTORE " +
+    VERSION + "] START"
+
+  );
+
+  try {
+
+    ensure(
+
+      [
+        "--preflight",
+        "--restore",
+        "--verify"
+      ].includes(mode),
+
+      "INVALID_RESTORE_MODE"
+
+    );
+
+    if (mode === "--restore") {
+
+      ensure(
+
+        process.argv[3] ===
+          "RESTORE_ISOLATED_DATABASE",
+
+        "RESTORE_CONFIRMATION_REQUIRED"
+
+      );
+
+    }
+
+    const config = getTargetConfig();
+
+    await withTarget(config, client =>
+
+      verifyTarget(
+        client,
+        mode !== "--verify"
+      )
+
+    );
+
+    key = backup.getKey();
+
+    const encrypted =
+      await downloadRemoteBackup();
+
+    const metadata =
+      verifyArchive(encrypted, key);
+
+    if (mode === "--preflight") {
+
+      console.log(JSON.stringify({
+
+        version: VERSION,
+
+        targetDatabase: TARGET_DATABASE,
+
+        manifestVersion: 5,
+
+        tablesVerified: 18,
+
+        emptyTargetVerified: true,
+
+        remoteBackupVerified: true,
+
+        restoreExecuted: false,
+
+        restoreVerified: false,
+
+        productionCutover: false,
+
+        status: "PASS_RESTORE_V18_PREFLIGHT"
+
+      }, null, 2));
+
+      return;
+
+    }
+
+    if (mode === "--restore") {
+
+      restored =
+        backup.decryptBackup(encrypted, key);
+
+      await withTarget(config, async client => {
+
+        await verifyTarget(client, true);
+
+        restoreAttempted = true;
+
+        restoreArchive(config, restored.dump);
+
+      });
+
+      restored.plain.fill(0);
+
+      restored = null;
+
+    }
+
+    const result =
+      await verifyRestored(config, metadata);
+
+    console.log(
+      "\n[MANIFEST V5 ISOLATED RESTORE REPORT]"
+    );
+
+    console.log(JSON.stringify({
+
+      version: VERSION,
+
+      mode,
+
+      targetDatabase: TARGET_DATABASE,
+
+      filename: BASELINE.filename,
+
+      sourceProvider: "Cloudflare R2",
+
+      manifestVersion: 5,
+
+      ...result,
+
+      localBackupRequired: false,
+
+      remoteBackupVerified: true,
+
+      restoreExecuted: mode === "--restore",
+
+      restoreVerified: true,
+
+      plaintextBackupOnDisk: false,
+
+      originalOwnershipRestored: false,
+
+      originalPrivilegesRestored: false,
+
+      productionDatabaseModified: false,
+
+      financialCommitAllowed: false,
+
+      productionCutover: false,
+
+      status: "PASS_ISOLATED_RESTORE_18"
+
+    }, null, 2));
+
+  } catch (error) {
+
+    process.exitCode = 1;
+
+    if (restoreAttempted) {
+
+      console.error(
+        "[RESTORE] TARGET_REVERIFY_REQUIRED"
+      );
+
+    }
+
+    const code = String(
+
+      error?.code ||
+      error?.message ||
+      "RESTORE_V18_FAILED"
+
+    );
+
+    console.error(
+
+      "[RESTORE V18] FAILED",
+
+      /^[A-Z0-9_]{1,100}$/.test(code)
+
+        ? code
+
+        : "RESTORE_V18_FAILED"
+
+    );
+
+  } finally {
+
+    restored?.plain?.fill(0);
+
+    key?.fill(0);
+
+  }
+
+}
+
+
+if (require.main === module) {
+
+  main().catch(() => {
+
+    process.exitCode = 1;
+
+    console.error(
+      "[RESTORE V18] FATAL_ERROR"
+    );
+
+  });
+
+}

@@ -974,6 +974,13 @@ async function main() {
 }
 
 
+
+module.exports = Object.freeze({
+  VERSION,
+  verifySchema
+});
+
+
 if (require.main === module) {
 
   main().catch(() => {
