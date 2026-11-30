@@ -665,15 +665,16 @@ async function restoreArchive(encrypted, key) {
       "RESTORE_ARCHIVE_BASELINE_MISMATCH"
     );
 
-    const result = spawnSync(
-      "pg_restore",
-      [
-        "--no-password",
-        "--no-owner",
-        "--no-privileges",
-        "--single-transaction",
-        "--exit-on-error"
-      ],
+const result = spawnSync(
+  "pg_restore",
+  [
+    `--dbname=${DESTINATION}`,
+    "--no-password",
+    "--no-owner",
+    "--no-privileges",
+    "--single-transaction",
+    "--exit-on-error"
+  ],
       {
         input: decoded.dump,
         encoding: "utf8",
@@ -706,10 +707,26 @@ async function restoreArchive(encrypted, key) {
       }
     );
 
-    ensure(
-      !result.error && result.status === 0,
-      "PG_RESTORE_V6_FAILED"
-    );
+if (result.error || result.status !== 0) {
+
+  console.error(
+    "[PG RESTORE DIAGNOSTICS]",
+    JSON.stringify({
+      exitCode: result.status,
+      signal: result.signal,
+      systemError: result.error?.code || null,
+      stderrBytes: Buffer.byteLength(
+        result.stderr || ""
+      )
+    })
+  );
+
+}
+
+ensure(
+  !result.error && result.status === 0,
+  "PG_RESTORE_V6_FAILED"
+);
 
     pass("V6_SINGLE_TRANSACTION_RESTORE");
 
@@ -725,7 +742,396 @@ async function restoreArchive(encrypted, key) {
    MAIN DISASTER RECOVERY LAB
 ========================================== */
 
+
+/* ==========================================
+   V6 DISASTER RECOVERY RESUME MODE
+
+   REUSE EXISTING R2 ARCHIVE
+   REUSE EMPTY RESTORE DATABASE
+   NO NEW BACKUP
+========================================== */
+
+const RESUME_OBJECT_KEY =
+  "livestreampro/recovery-lab/manifest-v6/" +
+  "trial-v6-9b08b2cb6949414ed414402e9a25ce79.lspenc";
+
+
+async function verifyExistingEmptyDestination() {
+
+  const client = await connect(DESTINATION);
+
+  try {
+
+    await client.query("BEGIN READ ONLY");
+
+    const result = await client.query(`
+      SELECT
+
+        (
+          SELECT COUNT(*)::integer
+          FROM pg_namespace
+          WHERE nspname NOT IN (
+            'public',
+            'information_schema'
+          )
+          AND left(nspname, 3) <> 'pg_'
+        ) AS custom_schemas,
+
+        (
+          SELECT COUNT(*)::integer
+          FROM pg_class c
+          JOIN pg_namespace n
+            ON n.oid = c.relnamespace
+          WHERE n.nspname = 'public'
+        ) AS public_relations,
+
+        (
+          SELECT COUNT(*)::integer
+          FROM pg_proc p
+          JOIN pg_namespace n
+            ON n.oid = p.pronamespace
+          WHERE n.nspname = 'public'
+        ) AS public_routines,
+
+        (
+          SELECT COUNT(*)::integer
+          FROM pg_type t
+          JOIN pg_namespace n
+            ON n.oid = t.typnamespace
+          WHERE n.nspname = 'public'
+        ) AS public_types,
+
+        (
+          SELECT COUNT(*)::integer
+          FROM pg_extension
+          WHERE extname <> 'plpgsql'
+        ) AS custom_extensions,
+
+        (
+          SELECT COUNT(*)::integer
+          FROM pg_stat_activity
+          WHERE datname = current_database()
+          AND pid <> pg_backend_pid()
+        ) AS other_connections,
+
+        (
+          SELECT COUNT(*)::integer
+          FROM pg_prepared_xacts
+          WHERE database = current_database()
+        ) AS prepared_transactions
+    `);
+
+    const state = result.rows[0];
+
+    ensure(
+      Object.values(state).every(n => n === 0),
+      "RESTORE_DESTINATION_NOT_EMPTY_OR_BUSY"
+    );
+
+    await client.query("ROLLBACK");
+
+    pass("EXISTING_RESTORE_TARGET_EMPTY");
+
+  } finally {
+
+    await client.end();
+
+  }
+
+}
+
+
+/* ==========================================
+   RECOVER EXISTING R2 OBJECT RECEIPT
+========================================== */
+
+async function readResumeReceipt(r2) {
+
+  const {
+    HeadObjectCommand
+  } = require("@aws-sdk/client-s3");
+
+  const result = await r2.send(
+
+    new HeadObjectCommand({
+
+      Bucket: process.env.LSP_R2_BACKUP_BUCKET,
+
+      Key: RESUME_OBJECT_KEY
+
+    }),
+
+    {
+      abortSignal: AbortSignal.timeout(30000)
+    }
+
+  );
+
+  const bytes = result.ContentLength;
+
+  const digest = result.Metadata?.sha256;
+
+  ensure(
+
+    Number.isSafeInteger(bytes) &&
+
+    bytes > 0 &&
+
+    bytes <= backup.MAX_ENCRYPTED_BYTES &&
+
+    typeof digest === "string" &&
+
+    /^[a-f0-9]{64}$/.test(digest) &&
+
+    result.Metadata?.manifest === "6" &&
+
+    result.Metadata?.purpose ===
+      "isolated-recovery-lab" &&
+
+    result.Metadata?.format ===
+      "lsp-pg-encrypted-v1",
+
+    "RESUME_OBJECT_METADATA_INVALID"
+
+  );
+
+  pass("EXISTING_R2_ARCHIVE_FOUND");
+
+  return {
+
+    objectKey: RESUME_OBJECT_KEY,
+
+    digest,
+
+    bytes
+
+  };
+
+}
+
+
+/* ==========================================
+   RESUME DISASTER RECOVERY
+========================================== */
+
+async function resumeRecovery() {
+
+  configureIsolatedEnvironment();
+
+  let key;
+  let r2;
+  let remote;
+
+  try {
+
+    const before = await verifyDatabase(SOURCE);
+
+    await verifyExistingEmptyDestination();
+
+    key = backup.getKey();
+
+    r2 = createR2();
+
+    const receipt = await readResumeReceipt(r2);
+
+    remote = await downloadArchive(r2, receipt);
+
+    const metadata = backup.verifyEncrypted(
+      remote,
+      key
+    );
+
+    ensure(
+
+      backup.readManifestVersion(metadata) === 6 &&
+
+      metadata.tablesVerified === 22 &&
+
+      metadata.databaseFingerprint ===
+        EXPECTED_FINGERPRINT,
+
+      "RESUME_ARCHIVE_BASELINE_MISMATCH"
+
+    );
+
+    assert.deepEqual(
+
+      metadata.tableDigests,
+
+      before.tables
+
+    );
+
+    pass("RESUME_ARCHIVE_AUTHENTICATED");
+
+    pass("RESUME_ALL_22_TABLE_DIGESTS_VERIFIED");
+
+
+    /* REJECT TAMPERED ARCHIVE */
+
+    const tampered = Buffer.from(remote);
+
+    try {
+
+      tampered[tampered.length - 1] ^= 1;
+
+      assert.throws(() =>
+        backup.decryptBackup(tampered, key)
+      );
+
+    } finally {
+
+      tampered.fill(0);
+
+    }
+
+    pass("RESUME_TAMPER_REJECTION");
+
+
+    /* VERIFY TARGET AGAIN BEFORE RESTORE */
+
+    await verifyExistingEmptyDestination();
+
+
+    /* RESTORE EXISTING ARCHIVE */
+
+    await restoreArchive(remote, key);
+
+
+    /* INDEPENDENT POST-RESTORE VERIFICATION */
+
+    const restored = await verifyDatabase(
+      DESTINATION
+    );
+
+    assert.deepEqual(restored, before);
+
+    pass("ALL_22_RESTORED_TABLE_DIGESTS_MATCH");
+
+
+    /* VERIFY SOURCE STILL UNCHANGED */
+
+    const after = await verifyDatabase(SOURCE);
+
+    assert.deepEqual(after, before);
+
+    pass("SOURCE_DATABASE_UNCHANGED");
+
+
+    console.log(
+      "\n[MANIFEST V6 DISASTER RECOVERY REPORT]"
+    );
+
+    console.log(JSON.stringify({
+
+      version: VERSION + ".1",
+
+      mode: "RESUME_EXISTING_ARCHIVE",
+
+      sourceDatabase: SOURCE,
+
+      restoredDatabase: DESTINATION,
+
+      manifestVersion: 6,
+
+      tablesVerified: 22,
+
+      databaseFingerprint:
+        restored.databaseFingerprint,
+
+      historicalFingerprint:
+        EXPECTED_HISTORICAL,
+
+      walletTotals: restored.totals,
+
+      runtimeTableDigests:
+        restored.tables.slice(18),
+
+      dumpBytes: metadata.dumpBytes,
+
+      dumpSha256: metadata.dumpSha256,
+
+      encryptedBytes: receipt.bytes,
+
+      encryptedSha256: receipt.digest,
+
+      r2ObjectKey: receipt.objectKey,
+
+      existingArchiveReused: true,
+
+      existingRestoreDatabaseReused: true,
+
+      newBackupCreated: false,
+
+      newR2UploadPerformed: false,
+
+      newDatabaseCreated: false,
+
+      archiveVerified: true,
+
+      encryptionVerified: true,
+
+      remoteMetadataSha256Verified: true,
+
+      independentEncryptedShaPinVerified: false,
+
+      exactRemoteBytesComparedInThisRun: false,
+
+      tamperedArchiveRejected: true,
+
+      independentRestoreVerified: true,
+
+      all22TableDigestsMatched: true,
+
+      sourceDatabaseUnchanged: true,
+
+      originalOwnersRestored: false,
+
+      originalPrivilegesRestored: false,
+
+      plaintextBackupOnDisk: false,
+
+      productionBackupDirectoryModified: false,
+
+      schedulerStateModified: false,
+
+      productionSchemaModified: false,
+
+      productionDataModified: false,
+
+      productionCutover: false,
+
+      status:
+        "PASS_MANIFEST_V6_DISASTER_RECOVERY"
+
+    }, null, 2));
+
+  } finally {
+
+    key?.fill(0);
+
+    remote?.fill(0);
+
+    r2?.destroy();
+
+    await db?.close();
+
+  }
+
+}
+
+
+
 async function main() {
+
+  if (
+    process.argv.length === 3 &&
+    process.argv[2] === "--resume"
+  ) {
+
+    return resumeRecovery();
+
+  }
 
   ensure(
     process.argv.length === 3 &&
