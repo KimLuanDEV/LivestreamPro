@@ -1872,8 +1872,2026 @@ async function runSocialDeltaAudit() {
 }
 
 
+/* ==========================================
+   SOCIAL ATOMIC DELTA REHEARSAL
+   V3.0I.4C.3G.4D.8C
+
+   APPROVED AUDIT SNAPSHOT
+   REHEARSAL ONLY
+   ALWAYS ROLLBACK
+========================================== */
+
+const SOCIAL_REHEARSAL_VERSION =
+  "V3.0I.4C.3G.4D.8C";
+
+const SOCIAL_REHEARSAL_BASELINE = Object.freeze({
+
+  databaseFingerprint:
+    "529c02d0a7235c1c5f23ac3178759f1d2bc365e02df54aa3ff79f497f8eed7f9",
+
+  socialManifestHash:
+    "6d067231fcfc98623cf56c8fcf0670bcd354aa6529eeed1c81da0ac1dfca9dc2",
+
+  sourceProjectionHash:
+    "f5379f01ca1cd5b6bd7165a6557a52636f384b7c5dcce4a4dc6574dfaa422bf8",
+
+  comparisonDigest:
+    "d0eee94b448012f788665c252a4ca647a7e639bcd287d7a37babf417e223b9d1",
+
+  sourceHashes: Object.freeze({
+
+    "users.json":
+      "c5507eccd20533f24720b6b517d1c579b25f7cddfb2e8db2d21fdf39f25258b4",
+
+    "social_posts.json":
+      "154a2f8cd02b1fdfdcb12cd41ac951ea8c6fca549634efd46ae013dc97725b9f",
+
+    "inbox.json":
+      "0f277267f644a90507604c44bd77973812cc148283aa432d1c2f275b5e39da4d"
+
+  })
+
+});
+
+
+const SOCIAL_CHANGE_SCOPE = Object.freeze([
+
+  "lsp_migration.accounts",
+
+  "lsp_social_stage.relationships",
+
+  "lsp_social_stage.edges",
+
+  "lsp_social_stage.posts",
+
+  "lsp_social_stage.inbox_items",
+
+  "lsp_social_stage.snapshot"
+
+]);
+
+
+/* ==========================================
+   REHEARSAL HELPERS
+========================================== */
+
+function socialPass(name) {
+
+  console.log("[CHECK]", name, "PASS");
+
+}
+
+
+function pinnedSocialSource() {
+
+  const source = readSocialSnapshot();
+
+  const expected = SOCIAL_REHEARSAL_BASELINE;
+
+  for (const filename of SOCIAL_SOURCE_FILES) {
+
+    ensure(
+
+      source.hashes[filename] ===
+        expected.sourceHashes[filename],
+
+      "PINNED_SOCIAL_SOURCE_CHANGED"
+
+    );
+
+  }
+
+  ensure(
+
+    source.sourceHash ===
+      expected.sourceProjectionHash &&
+
+    source.reviewRequired === false &&
+
+    source.diagnostics.accounts === 47 &&
+
+    source.diagnostics.friendLinks === 44 &&
+
+    source.diagnostics.incomingRequests === 1 &&
+
+    source.diagnostics.blockedLinks === 0 &&
+
+    source.diagnostics.posts === 76 &&
+
+    source.diagnostics.inboxOwners === 14 &&
+
+    source.diagnostics.inboxItems === 632,
+
+    "PINNED_SOCIAL_INVENTORY_MISMATCH"
+
+  );
+
+  socialPass("PINNED_SOCIAL_SOURCE");
+
+  return source;
+
+}
+
+
+/* ==========================================
+   EXCLUSIVE MAINTENANCE CHECK
+
+   OPERATOR CONFIRMATION REQUIRED
+   NO PERSISTENT COMMIT
+========================================== */
+
+async function verifySocialMaintenance() {
+
+  ensure(
+
+    process.env.LSP_WALLET_WRITERS_STOPPED ===
+      "ALL_OTHER_WRITERS_STOPPED",
+
+    "SOCIAL_WRITER_CONFIRMATION_REQUIRED"
+
+  );
+
+  const port = Number(
+    process.env.PORT || 10000
+  );
+
+  const response = await fetch(
+
+    "http://127.0.0.1:" +
+
+      port +
+
+      "/__lsp_wallet_migration_guard",
+
+    {
+
+      signal: AbortSignal.timeout(3000)
+
+    }
+
+  );
+
+  ensure(
+
+    response.ok,
+
+    "SOCIAL_MAINTENANCE_UNAVAILABLE"
+
+  );
+
+  const guard = await response.json();
+
+  ensure(
+
+    guard.mode === "WALLET_MIGRATION_EXCLUSIVE" &&
+
+    Number.isSafeInteger(guard.pid) &&
+
+    guard.pid > 0,
+
+    "SOCIAL_EXCLUSIVE_MAINTENANCE_REQUIRED"
+
+  );
+
+  socialPass("SOCIAL_MAINTENANCE_GUARD");
+
+  return guard.pid;
+
+}
+
+
+/* ==========================================
+   DATABASE TARGET CHECK
+========================================== */
+
+async function verifySocialDatabase(client) {
+
+  const url = new URL(
+    process.env.LSP_DATABASE_URL
+  );
+
+  const host =
+    process.env.LSP_WALLET_EXPECTED_DB_HOST;
+
+  const name =
+    process.env.LSP_WALLET_EXPECTED_DB_NAME;
+
+  ensure(
+
+    host &&
+
+    name &&
+
+    url.hostname === host &&
+
+    decodeURIComponent(
+      url.pathname.slice(1)
+    ) === name &&
+
+    !/^lsp_restore/i.test(name),
+
+    "SOCIAL_DATABASE_TARGET_MISMATCH"
+
+  );
+
+  const result = await client.query(`
+
+    SELECT
+
+      current_database() AS database,
+
+      COALESCE(
+
+        (
+          SELECT ssl
+
+          FROM pg_stat_ssl
+
+          WHERE pid = pg_backend_pid()
+        ),
+
+        false
+
+      ) AS tls
+
+  `);
+
+  ensure(
+
+    result.rows[0].database === name &&
+
+    result.rows[0].tls === true,
+
+    "SOCIAL_DATABASE_IDENTITY_MISMATCH"
+
+  );
+
+  socialPass("SOCIAL_DATABASE_IDENTITY");
+
+}
+
+
+/* ==========================================
+   GLOBAL TRANSACTION LOCKS
+========================================== */
+
+async function acquireSocialRehearsalLocks(
+
+  client,
+
+  backup
+
+) {
+
+  for (const id of [
+
+    303001,
+
+    303006,
+
+    303007
+
+  ]) {
+
+    const result = await client.query(`
+
+      SELECT pg_try_advisory_xact_lock(
+
+        $1::bigint
+
+      ) AS locked
+
+    `, [id]);
+
+    ensure(
+
+      result.rows[0].locked === true,
+
+      "SOCIAL_MIGRATION_LOCK_BUSY"
+
+    );
+
+  }
+
+  const tables = backup
+
+    .manifestTables(5)
+
+    .map(([name]) => name);
+
+  ensure(
+
+    tables.length === 18,
+
+    "SOCIAL_MANIFEST_INVENTORY_MISMATCH"
+
+  );
+
+  await client.query(
+
+    "LOCK TABLE " +
+
+      tables.join(", ") +
+
+      " IN SHARE ROW EXCLUSIVE MODE"
+
+  );
+
+  socialPass("SOCIAL_MIGRATION_LOCK");
+
+  socialPass("SOCIAL_BACKUP_COORDINATION");
+
+  socialPass("GLOBAL_18_TABLE_WRITE_LOCKS");
+
+}
+
+
+/* ==========================================
+   TRIGGER AND REWRITE RULE GUARD
+========================================== */
+
+async function verifySocialWriteGuards(client) {
+
+  const result = await client.query(`
+
+    SELECT
+
+      (
+        SELECT COUNT(*)::integer
+
+        FROM pg_trigger
+
+        WHERE tgrelid = ANY($1::regclass[])
+
+          AND NOT tgisinternal
+
+      ) AS triggers,
+
+      (
+        SELECT COUNT(*)::integer
+
+        FROM pg_rewrite
+
+        WHERE ev_class = ANY($1::regclass[])
+
+      ) AS rules
+
+  `, [SOCIAL_CHANGE_SCOPE]);
+
+  ensure(
+
+    result.rows[0].triggers === 0 &&
+
+    result.rows[0].rules === 0,
+
+    "SOCIAL_UNEXPECTED_TRIGGER_OR_RULE"
+
+  );
+
+  socialPass("SOCIAL_WRITE_GUARDS");
+
+}
+
+
+
+/* ==========================================
+   PROTECTED ACCOUNT FINGERPRINT
+
+   EXCLUDE ONLY THE APPROVED FRIENDS FIELD
+========================================== */
+
+async function protectedSocialAccountHash(client) {
+
+  const result = await client.query(`
+
+    SELECT encode(
+
+      pg_catalog.sha256(
+
+        convert_to(
+
+          COALESCE(
+
+            jsonb_agg(
+
+              to_jsonb(a) ||
+
+              jsonb_build_object(
+
+                'profile_data',
+
+                a.profile_data - 'friends'
+
+              )
+
+              ORDER BY a.uid COLLATE "C"
+
+            ),
+
+            '[]'::jsonb
+
+          )::text,
+
+          'UTF8'
+
+        )
+
+      ),
+
+      'hex'
+
+    ) AS digest
+
+    FROM lsp_migration.accounts a
+
+  `);
+
+  return result.rows[0].digest;
+
+}
+
+
+/* ==========================================
+   ACCOUNT / RELATIONSHIP CONSISTENCY
+========================================== */
+
+async function verifySocialAccountFields(client) {
+
+  const result = await client.query(`
+
+    WITH expected AS (
+
+      SELECT
+
+        a.uid,
+
+        COALESCE(
+
+          (
+
+            SELECT jsonb_object_agg(
+
+              j.key,
+
+              j.value
+
+            )
+
+            FROM jsonb_each(a.profile_data) j
+
+            WHERE j.key IN (
+
+              'friends',
+
+              'friendRequests',
+
+              'blockedUsers'
+
+            )
+
+          ),
+
+          '{}'::jsonb
+
+        ) AS fields
+
+      FROM lsp_migration.accounts a
+
+    )
+
+    SELECT COUNT(*)::integer AS errors
+
+    FROM expected e
+
+    FULL JOIN lsp_social_stage.relationships r
+
+      ON r.uid = e.uid
+
+    WHERE
+
+      e.uid IS NULL
+
+      OR r.uid IS NULL
+
+      OR e.fields IS DISTINCT FROM r.fields
+
+  `);
+
+  ensure(
+
+    result.rows[0].errors === 0,
+
+    "SOCIAL_ACCOUNT_RELATIONSHIP_MISMATCH"
+
+  );
+
+  socialPass("ACCOUNT_RELATIONSHIP_CONSISTENCY");
+
+}
+
+
+/* ==========================================
+   VERIFY EXACT FRIEND LINK ADDITIONS
+========================================== */
+
+async function verifySocialFriendAdditions(
+
+  client,
+
+  source
+
+) {
+
+  const result = await client.query(`
+
+    WITH expected AS (
+
+      SELECT
+
+        owner_uid,
+
+        kind,
+
+        position,
+
+        target_uid
+
+      FROM jsonb_to_recordset($1::jsonb)
+
+      AS incoming(
+
+        owner_uid text,
+
+        kind text,
+
+        position integer,
+
+        target_uid text
+
+      )
+
+    ),
+
+    additions AS (
+
+      SELECT * FROM expected
+
+      EXCEPT ALL
+
+      SELECT
+
+        owner_uid,
+
+        kind,
+
+        position,
+
+        target_uid
+
+      FROM lsp_social_stage.edges
+
+    ),
+
+    removals AS (
+
+      SELECT
+
+        owner_uid,
+
+        kind,
+
+        position,
+
+        target_uid
+
+      FROM lsp_social_stage.edges
+
+      EXCEPT ALL
+
+      SELECT * FROM expected
+
+    )
+
+    SELECT
+
+      (
+        SELECT COUNT(*)::integer
+        FROM additions
+      ) AS added,
+
+      (
+        SELECT COUNT(*)::integer
+        FROM removals
+      ) AS removed,
+
+      (
+        SELECT COUNT(*)::integer
+
+        FROM additions a
+
+        WHERE
+
+          a.kind <> 'friends'
+
+          OR a.owner_uid = a.target_uid
+
+          OR NOT EXISTS (
+
+            SELECT 1
+
+            FROM additions b
+
+            WHERE
+
+              b.owner_uid = a.target_uid
+
+              AND b.target_uid = a.owner_uid
+
+              AND b.kind = 'friends'
+
+          )
+
+      ) AS invalid_additions
+
+  `, [
+
+    JSON.stringify(source.data.edges)
+
+  ]);
+
+  const row = result.rows[0];
+
+  ensure(
+
+    row.added === 2 &&
+
+    row.removed === 0 &&
+
+    row.invalid_additions === 0,
+
+    "SOCIAL_FRIEND_SCOPE_MISMATCH"
+
+  );
+
+  socialPass("EXACT_MUTUAL_FRIEND_PAIR_ADDITION");
+
+  return row;
+
+}
+
+
+/* ==========================================
+   VERIFY NO TOMBSTONE REFERENCES
+========================================== */
+
+async function verifySocialTombstones(client) {
+
+  const result = await client.query(`
+
+    WITH references_to_accounts AS (
+
+      SELECT uid
+      FROM lsp_migration.accounts
+
+      UNION
+
+      SELECT uid
+      FROM lsp_social_stage.relationships
+
+      UNION
+
+      SELECT owner_uid
+      FROM lsp_social_stage.edges
+
+      UNION
+
+      SELECT target_uid
+      FROM lsp_social_stage.edges
+
+      UNION
+
+      SELECT uid
+      FROM lsp_social_stage.inbox_owners
+
+    )
+
+    SELECT COUNT(*)::integer AS errors
+
+    FROM references_to_accounts a
+
+    JOIN lsp_deletion_stage.tombstones t
+
+      ON t.uid_hash = encode(
+
+        pg_catalog.sha256(
+
+          convert_to(a.uid, 'UTF8')
+
+        ),
+
+        'hex'
+
+      )
+
+  `);
+
+  ensure(
+
+    result.rows[0].errors === 0,
+
+    "SOCIAL_TOMBSTONE_CONFLICT"
+
+  );
+
+  socialPass("SOCIAL_TOMBSTONE_GUARD");
+
+}
+
+
+
+/* ==========================================
+   CONTROLLED FRIEND RELATIONSHIP SYNC
+========================================== */
+
+async function rehearseSocialFriends(
+
+  client,
+
+  source
+
+) {
+
+  const relationships = JSON.stringify(
+
+    source.data.relationships
+
+  );
+
+  const accounts = await client.query(`
+
+    WITH incoming AS (
+
+      SELECT uid, fields
+
+      FROM jsonb_to_recordset($1::jsonb)
+
+      AS incoming(uid text, fields jsonb)
+
+    )
+
+    UPDATE lsp_migration.accounts a
+
+    SET profile_data = jsonb_set(
+
+      a.profile_data,
+
+      '{friends}',
+
+      e.fields->'friends',
+
+      true
+
+    )
+
+    FROM incoming e
+
+    WHERE
+
+      a.uid = e.uid
+
+      AND jsonb_typeof(
+        e.fields->'friends'
+      ) = 'array'
+
+      AND a.profile_data->'friends'
+
+        IS DISTINCT FROM e.fields->'friends'
+
+  `, [relationships]);
+
+  ensure(
+
+    accounts.rowCount === 2,
+
+    "SOCIAL_ACCOUNT_UPDATE_COUNT_MISMATCH"
+
+  );
+
+
+  const relations = await client.query(`
+
+    WITH incoming AS (
+
+      SELECT uid, fields
+
+      FROM jsonb_to_recordset($1::jsonb)
+
+      AS incoming(uid text, fields jsonb)
+
+    )
+
+    UPDATE lsp_social_stage.relationships r
+
+    SET fields = jsonb_set(
+
+      r.fields,
+
+      '{friends}',
+
+      e.fields->'friends',
+
+      true
+
+    )
+
+    FROM incoming e
+
+    WHERE
+
+      r.uid = e.uid
+
+      AND jsonb_typeof(
+        e.fields->'friends'
+      ) = 'array'
+
+      AND r.fields->'friends'
+
+        IS DISTINCT FROM e.fields->'friends'
+
+  `, [relationships]);
+
+  ensure(
+
+    relations.rowCount === 2,
+
+    "SOCIAL_RELATIONSHIP_UPDATE_COUNT_MISMATCH"
+
+  );
+
+
+  const edges = await client.query(`
+
+    INSERT INTO lsp_social_stage.edges (
+
+      owner_uid,
+
+      kind,
+
+      position,
+
+      target_uid
+
+    )
+
+    SELECT
+
+      e.owner_uid,
+
+      e.kind,
+
+      e.position,
+
+      e.target_uid
+
+    FROM jsonb_to_recordset($1::jsonb)
+
+    AS e(
+
+      owner_uid text,
+
+      kind text,
+
+      position integer,
+
+      target_uid text
+
+    )
+
+    WHERE NOT EXISTS (
+
+      SELECT 1
+
+      FROM lsp_social_stage.edges r
+
+      WHERE
+
+        r.owner_uid = e.owner_uid
+
+        AND r.kind = e.kind
+
+        AND r.position = e.position
+
+    )
+
+  `, [
+
+    JSON.stringify(source.data.edges)
+
+  ]);
+
+  ensure(
+
+    edges.rowCount === 2,
+
+    "SOCIAL_EDGE_INSERT_COUNT_MISMATCH"
+
+  );
+
+  socialPass("CONTROLLED_FRIEND_DELTA_APPLIED");
+
+  return {
+
+    accountsUpdated: accounts.rowCount,
+
+    relationshipsUpdated: relations.rowCount,
+
+    edgesInserted: edges.rowCount
+
+  };
+
+}
+
+
+/* ==========================================
+   POSITION-BASED SNAPSHOT RECONCILIATION
+
+   POSTS AND INBOX ITEMS ONLY
+========================================== */
+
+async function rehearseSocialContent(
+
+  client,
+
+  source,
+
+  name
+
+) {
+
+  const mappings = {
+
+    posts: {
+
+      columns: "position, payload",
+
+      types: "position integer, payload jsonb",
+
+      match: "t.position = e.position"
+
+    },
+
+    inbox_items: {
+
+      columns: "uid, position, payload",
+
+      types:
+        "uid text, position integer, payload jsonb",
+
+      match:
+
+        "t.uid = e.uid AND " +
+
+        "t.position = e.position"
+
+    }
+
+  };
+
+  ensure(
+
+    Object.hasOwn(mappings, name),
+
+    "SOCIAL_CONTENT_SCOPE_REJECTED"
+
+  );
+
+  const mapping = mappings[name];
+
+  const table = "lsp_social_stage." + name;
+
+  const params = [
+
+    JSON.stringify(source.data[name])
+
+  ];
+
+  const incoming = `
+
+    WITH expected AS (
+
+      SELECT ${mapping.columns}
+
+      FROM jsonb_to_recordset($1::jsonb)
+
+      AS incoming(${mapping.types})
+
+    )
+
+  `;
+
+
+  /* Remove positions absent from the source */
+
+  const removed = await client.query(
+
+    incoming + `
+
+      DELETE FROM ${table} t
+
+      WHERE NOT EXISTS (
+
+        SELECT 1
+
+        FROM expected e
+
+        WHERE ${mapping.match}
+
+      )
+
+    `,
+
+    params
+
+  );
+
+
+  /* Update changed content at existing positions */
+
+  const updated = await client.query(
+
+    incoming + `
+
+      UPDATE ${table} t
+
+      SET payload = e.payload
+
+      FROM expected e
+
+      WHERE ${mapping.match}
+
+        AND t.payload IS DISTINCT FROM e.payload
+
+    `,
+
+    params
+
+  );
+
+
+  /* Insert positions absent from PostgreSQL */
+
+  const inserted = await client.query(
+
+    incoming + `
+
+      INSERT INTO ${table} (
+
+        ${mapping.columns}
+
+      )
+
+      SELECT ${mapping.columns}
+
+      FROM expected e
+
+      WHERE NOT EXISTS (
+
+        SELECT 1
+
+        FROM ${table} t
+
+        WHERE ${mapping.match}
+
+      )
+
+    `,
+
+    params
+
+  );
+
+  socialPass(
+
+    "SOCIAL_CONTENT_" +
+
+    name.toUpperCase()
+
+  );
+
+  return {
+
+    removedPositions: removed.rowCount,
+
+    updatedPositions: updated.rowCount,
+
+    insertedPositions: inserted.rowCount
+
+  };
+
+}
+
+
+/* ==========================================
+   SOCIAL MANIFEST REFRESH
+========================================== */
+
+async function rehearseSocialManifest(client) {
+
+  const manifest = await getManifest(client);
+
+  const result = await client.query(`
+
+    UPDATE lsp_social_stage.snapshot
+
+    SET
+
+      manifest_hash = $1,
+
+      created_at = transaction_timestamp()
+
+    WHERE
+
+      singleton = TRUE
+
+      AND manifest_hash = $2
+
+  `, [
+
+    manifest.manifestHash,
+
+    SOCIAL_REHEARSAL_BASELINE.socialManifestHash
+
+  ]);
+
+  ensure(
+
+    result.rowCount === 1,
+
+    "SOCIAL_MANIFEST_UPDATE_MISMATCH"
+
+  );
+
+  const verified = await verifyArchive(client);
+
+  ensure(
+
+    verified.manifestHash === manifest.manifestHash,
+
+    "SOCIAL_NEW_MANIFEST_MISMATCH"
+
+  );
+
+  socialPass("TRIAL_SOCIAL_MANIFEST_VERIFIED");
+
+  return verified;
+
+}
+
+
+
+/* ==========================================
+   VERIFY DEEP AUDIT IDENTITY
+========================================== */
+
+async function verifySocialAuditPlan(
+
+  client,
+
+  source,
+
+  before,
+
+  archive
+
+) {
+
+  const exact = {};
+
+  const withoutPosition = {};
+
+  for (const table of TABLES) {
+
+    exact[table.name] = await compareSocialRows(
+
+      client,
+
+      source,
+
+      table,
+
+      false
+
+    );
+
+    if ([
+
+      "edges",
+
+      "posts",
+
+      "inbox_items"
+
+    ].includes(table.name)) {
+
+      withoutPosition[table.name] =
+
+        await compareSocialRows(
+
+          client,
+
+          source,
+
+          table,
+
+          true
+
+        );
+
+    }
+
+  }
+
+  const relationships =
+
+    await compareRelationshipFields(
+
+      client,
+
+      source
+
+    );
+
+  ensure(
+
+    relationships.account_set_errors === 0 &&
+
+    relationships.changed_accounts === 2 &&
+
+    relationships.friends_changed === 2 &&
+
+    relationships.requests_changed === 0 &&
+
+    relationships.blocked_changed === 0 &&
+
+    exact.inbox_owners.mismatches === 0,
+
+    "SOCIAL_RELATIONSHIP_PLAN_MISMATCH"
+
+  );
+
+  const comparisonDigest = hash(
+
+    JSON.stringify({
+
+      databaseFingerprint:
+        before.databaseFingerprint,
+
+      socialManifestHash:
+        archive.manifestHash,
+
+      sourceHashes:
+        source.hashes,
+
+      sourceProjectionHash:
+        source.sourceHash,
+
+      exact,
+
+      withoutPosition,
+
+      relationships
+
+    })
+
+  );
+
+  ensure(
+
+    comparisonDigest ===
+
+      SOCIAL_REHEARSAL_BASELINE.comparisonDigest,
+
+    "SOCIAL_APPROVED_AUDIT_DIGEST_MISMATCH"
+
+  );
+
+  socialPass("EXACT_DEEP_AUDIT_PLAN");
+
+  return comparisonDigest;
+
+}
+
+
+/* ==========================================
+   VERIFY EXACT SIX-TABLE CHANGE SCOPE
+========================================== */
+
+function verifySocialChangeScope(
+
+  before,
+
+  after
+
+) {
+
+  ensure(
+
+    before.tables.length === 18 &&
+
+    after.tables.length === 18,
+
+    "SOCIAL_TABLE_INVENTORY_CHANGED"
+
+  );
+
+  const expectedCounts = {
+
+    "lsp_migration.accounts": 47,
+
+    "lsp_social_stage.relationships": 47,
+
+    "lsp_social_stage.edges": 45,
+
+    "lsp_social_stage.posts": 76,
+
+    "lsp_social_stage.inbox_items": 632,
+
+    "lsp_social_stage.snapshot": 1
+
+  };
+
+  const changed = [];
+
+  const preserved = [];
+
+  for (let i = 0; i < before.tables.length; i++) {
+
+    const old = before.tables[i];
+
+    const current = after.tables[i];
+
+    ensure(
+
+      old.name === current.name,
+
+      "SOCIAL_MANIFEST_ORDER_CHANGED"
+
+    );
+
+    if (SOCIAL_CHANGE_SCOPE.includes(old.name)) {
+
+      ensure(
+
+        old.digest !== current.digest &&
+
+        current.records ===
+          expectedCounts[old.name],
+
+        "SOCIAL_EXPECTED_TABLE_CHANGE_MISMATCH"
+
+      );
+
+      changed.push(old.name);
+
+    } else {
+
+      ensure(
+
+        old.digest === current.digest &&
+
+        old.records === current.records,
+
+        "SOCIAL_PROTECTED_TABLE_CHANGED"
+
+      );
+
+      preserved.push(old.name);
+
+    }
+
+  }
+
+  ensure(
+
+    changed.length === 6 &&
+
+    preserved.length === 12,
+
+    "SOCIAL_CHANGE_SCOPE_MISMATCH"
+
+  );
+
+  socialPass("EXACT_6_TABLE_CHANGE_SCOPE");
+
+  socialPass("OTHER_12_TABLES_UNCHANGED");
+
+  return {
+
+    changed,
+
+    preserved
+
+  };
+
+}
+
+
+/* ==========================================
+   INDEPENDENT POST-ROLLBACK VERIFICATION
+========================================== */
+
+async function verifySocialRollback(
+
+  backup,
+
+  before
+
+) {
+
+  const client = await db.getPool().connect();
+
+  try {
+
+    await client.query(
+
+      "BEGIN ISOLATION LEVEL " +
+
+      "REPEATABLE READ READ ONLY"
+
+    );
+
+    await client.query(
+
+      "SET LOCAL TIME ZONE 'UTC'"
+
+    );
+
+    await client.query(
+
+      "SET LOCAL statement_timeout = '30s'"
+
+    );
+
+    await verifySocialDatabase(client);
+
+    const restored = await backup.fingerprint(
+
+      client,
+
+      5
+
+    );
+
+    ensure(
+
+      restored.databaseFingerprint ===
+
+        SOCIAL_REHEARSAL_BASELINE.databaseFingerprint &&
+
+      JSON.stringify(restored.tables) ===
+
+        JSON.stringify(before.tables),
+
+      "SOCIAL_ROLLBACK_FINGERPRINT_MISMATCH"
+
+    );
+
+    const archive = await verifyArchive(client);
+
+    ensure(
+
+      archive.manifestHash ===
+
+        SOCIAL_REHEARSAL_BASELINE.socialManifestHash,
+
+      "SOCIAL_ROLLBACK_MANIFEST_MISMATCH"
+
+    );
+
+    await verifySocialAccountFields(client);
+
+    await verifySocialTombstones(client);
+
+    await client.query("ROLLBACK");
+
+    socialPass("INDEPENDENT_ROLLBACK_VERIFIED");
+
+    return restored.databaseFingerprint;
+
+  } finally {
+
+    try {
+
+      await client.query("ROLLBACK");
+
+    } catch {}
+
+    client.release(true);
+
+  }
+
+}
+
+
+/* ==========================================
+   MAIN ATOMIC SOCIAL REHEARSAL
+========================================== */
+
+async function runSocialRehearsal() {
+
+  const backup = require("./lsp-pg-backup");
+
+  const registry = require(
+
+    "./lsp-migration-baseline"
+
+  );
+
+  console.log(
+
+    "[SOCIAL ATOMIC REHEARSAL " +
+
+      SOCIAL_REHEARSAL_VERSION +
+
+      "] START"
+
+  );
+
+  ensure(
+
+    registry.ACTIVE_REVISION ===
+
+      "WALLET_RECONCILIATION" &&
+
+    registry.getBaseline(18) ===
+
+      SOCIAL_REHEARSAL_BASELINE.databaseFingerprint &&
+
+    backup.minimumManifest() === 5,
+
+    "SOCIAL_BASELINE_NOT_APPROVED"
+
+  );
+
+  const maintenancePid =
+
+    await verifySocialMaintenance();
+
+  const source = pinnedSocialSource();
+
+  const client = await db.getPool().connect();
+
+  let transactionActive = false;
+
+  let before;
+
+  let trial;
+
+  let report;
+
+  try {
+
+    await client.query(
+
+      "BEGIN ISOLATION LEVEL REPEATABLE READ"
+
+    );
+
+    transactionActive = true;
+
+    await client.query(
+
+      "SET LOCAL TIME ZONE 'UTC'"
+
+    );
+
+    await client.query(
+
+      "SET LOCAL statement_timeout = '30s'"
+
+    );
+
+    await client.query(
+
+      "SET LOCAL lock_timeout = '3s'"
+
+    );
+
+    await client.query(
+
+      "SET LOCAL idle_in_transaction_session_timeout = '60s'"
+
+    );
+
+    await verifySocialDatabase(client);
+
+    await acquireSocialRehearsalLocks(
+
+      client,
+
+      backup
+
+    );
+
+    before = await backup.fingerprint(
+
+      client,
+
+      5
+
+    );
+
+    ensure(
+
+      before.databaseFingerprint ===
+
+        SOCIAL_REHEARSAL_BASELINE.databaseFingerprint,
+
+      "SOCIAL_PRE_REHEARSAL_BASELINE_MISMATCH"
+
+    );
+
+    socialPass("PINNED_18_TABLE_BASELINE");
+
+
+    await verifySocialWriteGuards(client);
+
+    await verifySocialAccountCoverage(
+
+      client,
+
+      source
+
+    );
+
+    await verifySocialAccountFields(client);
+
+    await verifySocialTombstones(client);
+
+
+    const archive = await verifyArchive(client);
+
+    ensure(
+
+      archive.manifestHash ===
+
+        SOCIAL_REHEARSAL_BASELINE.socialManifestHash,
+
+      "SOCIAL_ORIGINAL_MANIFEST_MISMATCH"
+
+    );
+
+
+    const comparisonDigest =
+
+      await verifySocialAuditPlan(
+
+        client,
+
+        source,
+
+        before,
+
+        archive
+
+      );
+
+
+    const friendAdditions =
+
+      await verifySocialFriendAdditions(
+
+        client,
+
+        source
+
+      );
+
+
+    const protectedBefore =
+
+      await protectedSocialAccountHash(client);
+
+
+    /* ======================================
+       APPLY TEMPORARY TRANSACTION CHANGES
+    ====================================== */
+
+    const friends = await rehearseSocialFriends(
+
+      client,
+
+      source
+
+    );
+
+    const posts = await rehearseSocialContent(
+
+      client,
+
+      source,
+
+      "posts"
+
+    );
+
+    const inbox = await rehearseSocialContent(
+
+      client,
+
+      source,
+
+      "inbox_items"
+
+    );
+
+
+    /* Exact five-group reconciliation */
+
+    const comparison = await compareSource(
+
+      client,
+
+      source
+
+    );
+
+    ensure(
+
+      comparison.mismatches === 0,
+
+      "SOCIAL_TRIAL_RECONCILIATION_FAILED"
+
+    );
+
+    socialPass("EXACT_SOCIAL_SOURCE_RECONCILIATION");
+
+
+    await verifySocialAccountFields(client);
+
+    await verifySocialTombstones(client);
+
+
+    const manifest =
+
+      await rehearseSocialManifest(client);
+
+
+    const protectedAfter =
+
+      await protectedSocialAccountHash(client);
+
+    ensure(
+
+      protectedBefore === protectedAfter,
+
+      "PROTECTED_ACCOUNT_DATA_CHANGED"
+
+    );
+
+    socialPass("ACCOUNT_AUTH_AND_FINANCIAL_DATA_PRESERVED");
+
+
+    trial = await backup.fingerprint(
+
+      client,
+
+      5
+
+    );
+
+    const scope = verifySocialChangeScope(
+
+      before,
+
+      trial
+
+    );
+
+    socialPass("WALLET_LEDGER_COUNTER_UNCHANGED");
+
+
+    const trialBaselines = {};
+
+    for (const count of [
+
+      14, 15, 16, 17, 18
+
+    ]) {
+
+      trialBaselines["tables" + count] = hash(
+
+        JSON.stringify(
+
+          trial.tables.slice(0, count)
+
+        )
+
+      );
+
+    }
+
+
+    /* Check source and maintenance again */
+
+    pinnedSocialSource();
+
+    ensure(
+
+      await verifySocialMaintenance() ===
+
+        maintenancePid,
+
+      "SOCIAL_MAINTENANCE_PROCESS_CHANGED"
+
+    );
+
+
+    report = {
+
+      version: SOCIAL_REHEARSAL_VERSION,
+
+      mode: "REHEARSAL_ONLY",
+
+      activeRevision:
+        registry.ACTIVE_REVISION,
+
+      manifestVersion: 5,
+
+      tablesVerified: 18,
+
+      sourceHashes: source.hashes,
+
+      sourceProjectionHash:
+        source.sourceHash,
+
+      comparisonDigest,
+
+      beforeDatabaseFingerprint:
+        before.databaseFingerprint,
+
+      trialDatabaseFingerprint:
+        trial.databaseFingerprint,
+
+      trialBaselines,
+
+      originalSocialManifest:
+        archive.manifestHash,
+
+      trialSocialManifest:
+        manifest.manifestHash,
+
+      protectedAccountFingerprint:
+        protectedBefore,
+
+      friendAdditions,
+
+      trialChanges: {
+
+        friends,
+
+        posts,
+
+        inbox
+
+      },
+
+      trialSocialRecords:
+
+        Object.fromEntries(
+
+          manifest.tables.map(table => [
+
+            table.name,
+
+            table.records
+
+          ])
+
+        ),
+
+      trialSocialMismatches:
+        comparison.mismatches,
+
+      changedTables:
+        scope.changed,
+
+      protectedTables:
+        scope.preserved,
+
+      financialDataPreserved: true,
+
+      contentIdentityVerified: false
+
+    };
+
+
+    /* ======================================
+       ALWAYS ROLLBACK
+       NEVER COMMIT
+    ====================================== */
+
+    await client.query("ROLLBACK");
+
+    transactionActive = false;
+
+    socialPass("SOCIAL_ATOMIC_REHEARSAL_ROLLED_BACK");
+
+  } finally {
+
+    if (transactionActive) {
+
+      try {
+
+        await client.query("ROLLBACK");
+
+      } catch {}
+
+    }
+
+    client.release(true);
+
+  }
+
+
+  /* Independent database verification */
+
+  const persistedFingerprint =
+
+    await verifySocialRollback(
+
+      backup,
+
+      before
+
+    );
+
+  pinnedSocialSource();
+
+  ensure(
+
+    await verifySocialMaintenance() ===
+
+      maintenancePid,
+
+    "SOCIAL_MAINTENANCE_PROCESS_CHANGED"
+
+  );
+
+
+  console.log(
+
+    "\n[SOCIAL ATOMIC REHEARSAL REPORT]"
+
+  );
+
+  console.log(JSON.stringify({
+
+    ...report,
+
+    persistedDatabaseFingerprint:
+      persistedFingerprint,
+
+    independentRollbackVerified: true,
+
+    transactionRolledBack: true,
+
+    synchronizationCommitted: false,
+
+    persistentDatabaseRowsModified: false,
+
+    jsonFilesModified: false,
+
+    sourceStable: true,
+
+    maintenanceEndpointVerified: true,
+
+    completeProcessVerification: false,
+
+    migrationPlanApproved: false,
+
+    financialCommitAllowed: false,
+
+    commitAllowed: false,
+
+    productionCutover: false,
+
+    status: "PASS_SOCIAL_ATOMIC_DELTA_REHEARSAL"
+
+  }, null, 2));
+
+}
+
+
+
 
 async function run(mode) {
+
+  if (mode === "--delta-rehearse") {
+
+    return runSocialRehearsal();
+
+  }
 
   if (mode === "--delta-audit") {
 
@@ -2243,7 +4261,9 @@ if (![
 
   "--compare",
 
-  "--delta-audit"
+  "--delta-audit",
+
+  "--delta-rehearse"
 
 ].includes(mode)) {
 
@@ -2251,7 +4271,7 @@ if (![
 
       "Usage: node lsp-social-migration.js " +
 
-      "--audit | --import | --verify | --compare | --delta-audit"
+      "--audit | --import | --verify | --compare | --delta-audit | --delta-rehearse"
 
     );
 
