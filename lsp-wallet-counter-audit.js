@@ -1,5 +1,7 @@
 "use strict";
 
+
+const backup = require("./lsp-pg-backup");
 /* ==========================================
    LIVESTREAM PRO DATABASE ENGINE
    V3.0I.4C.3G.3A
@@ -722,6 +724,32 @@ async function rehearse(client, context) {
 
   validatePlan(context);
 
+  ensure(
+
+  backup.CURRENT_MANIFEST === 5,
+
+  "MANIFEST_V5_SUPPORT_REQUIRED"
+
+);
+
+const manifestV4Before =
+
+  await backup.fingerprint(
+    client,
+    4
+  );
+
+ensure(
+
+  manifestV4Before.tables.length === 17,
+
+  "INVALID_PRE_COUNTER_INVENTORY"
+
+);
+
+pass("MANIFEST_V4_PREFIX_CAPTURED");
+
+
   /*
    * SAVEPOINT requires an existing transaction.
    * It also isolates all DDL and test writes.
@@ -749,7 +777,120 @@ async function rehearse(client, context) {
     const totals =
       await verifyRecords(client, context);
 
+
+      /* ==========================================
+   MANIFEST V5 LIVE TRANSACTION TEST
+========================================== */
+
+const selectedManifest =
+
+  await backup.selectBackupManifest(client);
+
+ensure(
+
+  selectedManifest === 5,
+
+  "COUNTER_MANIFEST_V5_SELECTION_FAILED"
+
+);
+
+pass("MANIFEST_V5_AUTOMATIC_SELECTION");
+
+
+const manifestV5 =
+
+  await backup.fingerprint(
+    client,
+    5
+  );
+
+
+ensure(
+
+  manifestV5.tables.length === 18,
+
+  "MANIFEST_V5_TABLE_COUNT_INVALID"
+
+);
+
+pass("MANIFEST_V5_INVENTORY_18");
+
+
+ensure(
+
+  JSON.stringify(
+    manifestV5.tables.slice(0, 17)
+  ) ===
+
+  JSON.stringify(
+    manifestV4Before.tables
+  ),
+
+  "MANIFEST_V4_PREFIX_CHANGED"
+
+);
+
+pass("MANIFEST_V4_PREFIX_PRESERVED");
+
+
+const counterDigest =
+  manifestV5.tables[17];
+
+
+ensure(
+
+  counterDigest.name ===
+    "lsp_wallet_stage.counter_audit" &&
+
+  counterDigest.records === 4 &&
+
+  /^[a-f0-9]{64}$/.test(
+    counterDigest.digest
+  ),
+
+  "MANIFEST_V5_COUNTER_DIGEST_INVALID"
+
+);
+
+pass("MANIFEST_V5_COUNTER_DIGEST");
+
+
+const scopedV4 =
+
+  await backup.fingerprintPrefix(
+    client,
+    4
+  );
+
+
+ensure(
+
+  scopedV4.databaseFingerprint ===
+
+    manifestV4Before.databaseFingerprint,
+
+  "MANIFEST_V4_SCOPED_FINGERPRINT_CHANGED"
+
+);
+
+pass("MANIFEST_V4_SCOPED_FINGERPRINT");
+
+
     report = {
+
+      manifestV5FingerprintVerified: true,
+
+manifestV5TablesVerified:
+  manifestV5.tables.length,
+
+manifestV5TrialFingerprint:
+  manifestV5.databaseFingerprint,
+
+counterTableFingerprint:
+  counterDigest.digest,
+
+manifestV4PrefixPreserved: true,
+
 
       version: VERSION,
 
@@ -779,6 +920,8 @@ async function rehearse(client, context) {
 
       manifestV5Required: true
 
+      
+
     };
 
   } finally {
@@ -795,6 +938,39 @@ async function rehearse(client, context) {
   await assertTableAbsent(client);
 
   pass("PERSISTENT_COUNTER_SCHEMA_ROLLED_BACK");
+
+
+  const restoredManifest =
+
+  await backup.selectBackupManifest(client);
+
+ensure(
+
+  restoredManifest === 4,
+
+  "MANIFEST_V4_RESTORATION_FAILED"
+
+);
+
+const restoredFingerprint =
+
+  await backup.fingerprint(
+    client,
+    4
+  );
+
+ensure(
+
+  restoredFingerprint.databaseFingerprint ===
+
+    manifestV4Before.databaseFingerprint,
+
+  "MANIFEST_ROLLBACK_FINGERPRINT_MISMATCH"
+
+);
+
+pass("MANIFEST_V4_RESTORED_AFTER_ROLLBACK");
+
 
   return {
 

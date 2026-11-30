@@ -1787,9 +1787,15 @@ extendedReceipts:
 
     .filter(r =>
 
-      r.manifestVersion === 2 ||
-      r.manifestVersion === 3 ||
-      r.manifestVersion === 4
+   backup.validManifestPair(
+
+  r.manifestVersion,
+
+  r.tablesVerified
+
+) &&
+
+r.manifestVersion >= 2
 
     ).length,
 
@@ -1817,8 +1823,7 @@ manifestV3Receipts:
 
     
 
-
-manifestV4Receipts:
+  manifestV4Receipts:
 
   Object.values(state.receipts)
 
@@ -1827,6 +1832,26 @@ manifestV4Receipts:
       r.manifestVersion === 4
 
     ).length,
+
+
+      manifestV5Receipts:
+
+  Object.values(state.receipts)
+
+    .filter(r =>
+
+     backup.validManifestPair(
+
+  r.manifestVersion,
+
+  r.tablesVerified
+
+) &&
+
+r.manifestVersion === 5
+
+    ).length,
+
 
 
       lastSuccessAgeMinutes:

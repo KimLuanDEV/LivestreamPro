@@ -21,7 +21,13 @@ const { promisify } = require("node:util");
 const db = require("./lsp-database");
 const execFileAsync = promisify(execFile);
 
-const VERSION = "V3.0I.4C.2";
+const VERSION = "V3.0I.4C.3G.3B.2";
+
+const V4_VERSION = "V3.0I.4C.2";
+
+const manifestPolicy = require(
+  "./lsp-pg-manifest-v5"
+);
 
 const LEGACY_VERSION = "V3.0H.6B";
 
@@ -29,7 +35,8 @@ const V2_VERSION = "V3.0I.3C.2";
 
 const V3_VERSION = "V3.0I.4B.2";
 
-const CURRENT_MANIFEST = 4;
+const CURRENT_MANIFEST =
+  manifestPolicy.CURRENT_MANIFEST;
 
 const DATA_DIR = "/opt/render/project/data";
 const BACKUP_DIR = path.join(DATA_DIR, "postgresql-backups");
@@ -135,7 +142,15 @@ const TABLES_V4 = [
 ];
 
 
+/* ==========================================
+   BACKUP MANIFEST V5
+   PERSISTENT FINANCIAL COUNTER AUDIT
+========================================== */
 
+const TABLES_V5 =
+  manifestPolicy.extendV4Tables(
+    TABLES_V4
+  );
 /* ==========================================
    VERSIONED BACKUP MANIFEST REGISTRY
    V3.0I.4C.2
@@ -155,7 +170,10 @@ function manifestTables(version) {
       return TABLES_V3;
 
     case 4:
-      return TABLES_V4;
+  return TABLES_V4;
+
+case 5:
+  return TABLES_V5;
 
     default:
       throw new Error(
@@ -166,6 +184,12 @@ function manifestTables(version) {
 
 }
 
+
+/* ==========================================
+   BACKWARD COMPATIBLE BACKUP METADATA
+
+   V1 / V2 / V3 / V4 / V5
+========================================== */
 
 function readManifestVersion(metadata) {
 
@@ -179,6 +203,7 @@ function readManifestVersion(metadata) {
     return 1;
   }
 
+
   if (
 
     metadata?.version === V2_VERSION &&
@@ -188,6 +213,7 @@ function readManifestVersion(metadata) {
   ) {
     return 2;
   }
+
 
   if (
 
@@ -199,9 +225,10 @@ function readManifestVersion(metadata) {
     return 3;
   }
 
+
   if (
 
-    metadata?.version === VERSION &&
+    metadata?.version === V4_VERSION &&
 
     metadata.manifestVersion === 4
 
@@ -209,12 +236,27 @@ function readManifestVersion(metadata) {
     return 4;
   }
 
-  throw new Error(
+
+  if (
+
+    metadata?.version === VERSION &&
+
+    metadata.manifestVersion === 5
+
+  ) {
+    return 5;
+  }
+
+
+  ensure(
+
+    false,
+
     "UNSUPPORTED_BACKUP_VERSION"
+
   );
 
 }
-
 
 /* ==========================================
    MANIFEST PAIR VALIDATION
@@ -222,112 +264,70 @@ function readManifestVersion(metadata) {
 
 function validManifestPair(version, count) {
 
-  return (
-
-    (version === 1 && count === 14) ||
-
-    (version === 2 && count === 15) ||
-
-    (version === 3 && count === 16) ||
-
-    (version === 4 && count === 17)
-
+  return manifestPolicy.validManifestPair(
+    version,
+    count
   );
 
 }
-
 
 function minimumManifest() {
 
-  const value =
-    process.env.LSP_PG_REQUIRED_MANIFEST ?? "2";
-
-  ensure(
-
-    ["2", "3", "4"].includes(value),
-
-    "INVALID_REQUIRED_MANIFEST"
-
-  );
-
-  return Number(value);
+  return manifestPolicy.minimumManifest();
 
 }
-
 
 /* ==========================================
    AUTOMATIC MANIFEST SELECTION
 ========================================== */
+/* ==========================================
+   AUTOMATIC BACKUP MANIFEST SELECTOR
+========================================== */
 
 async function selectBackupManifest(client) {
 
-  const result = await client.query(`
+  const detected =
 
-    SELECT
+    await manifestPolicy.detectManifest(
 
-      to_regclass(
-        'lsp_accounts.credentials'
-      ) IS NOT NULL AS credentials_exists,
+      client,
 
-      to_regclass(
-        'lsp_accounts.trusted_devices'
-      ) IS NOT NULL AS trusted_devices_exists
+      minimumManifest()
 
-  `);
-
-  const row = result.rows[0];
-
-  ensure(
-
-    typeof row?.credentials_exists ===
-      "boolean" &&
-
-    typeof row?.trusted_devices_exists ===
-      "boolean",
-
-    "INVALID_MANIFEST_INVENTORY"
-
-  );
-
-
-  /* Trusted devices require credentials */
-
-  ensure(
-
-    !row.trusted_devices_exists ||
-
-    row.credentials_exists,
-
-    "TRUSTED_SCHEMA_DEPENDENCY_MISSING"
-
-  );
-
+    );
 
   const selected =
-
-    row.trusted_devices_exists
-
-      ? 4
-
-      : row.credentials_exists
-
-        ? 3
-
-        : 2;
+    detected.manifestVersion;
 
 
   ensure(
 
-    selected >= minimumManifest(),
+    validManifestPair(
 
-    "REQUIRED_BACKUP_MANIFEST_UNAVAILABLE"
+      selected,
+
+      detected.tablesVerified
+
+    ),
+
+    "INVALID_SELECTED_MANIFEST"
+
+  );
+
+
+  ensure(
+
+    manifestTables(selected).length ===
+
+      detected.tablesVerified,
+
+    "SELECTED_MANIFEST_TABLE_COUNT_MISMATCH"
 
   );
 
   return selected;
 
 }
-
 
 /* ==========================================
    PROJECT TABLE INVENTORY GUARD
@@ -875,9 +875,13 @@ pass(
 
 metadata: {
 
-  version:
+version:
 
-    manifestVersion === 2
+  manifestVersion === 1
+
+    ? LEGACY_VERSION
+
+    : manifestVersion === 2
 
       ? V2_VERSION
 
@@ -885,7 +889,11 @@ metadata: {
 
         ? V3_VERSION
 
-        : VERSION,
+        : manifestVersion === 4
+
+          ? V4_VERSION
+
+          : VERSION,
 
   manifestVersion,
 
