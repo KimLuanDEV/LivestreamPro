@@ -7,7 +7,7 @@
    CENTRALIZED BASELINE REGISTRY V2.0
 ========================================== */
 
-const VERSION = "V3.0I.4C.3G.4D.6B";
+const VERSION = "V3.0I.4C.3G.4D.8F";
 
 /*
  * WALLET_RECONCILIATION is registered.
@@ -72,8 +72,31 @@ const REVISIONS = Object.freeze({
     tables18:
       "529c02d0a7235c1c5f23ac3178759f1d2bc365e02df54aa3ff79f497f8eed7f9"
 
-  })
+  }),
 
+SOCIAL_RECONCILIATION: Object.freeze({
+
+  tables14:
+    "d3805097ae49a5f6a66119a7cdd2a28028fb71fdaf1f32b9b93649ceca46f1b9",
+
+  tables15:
+    "58ef5d24cebc7a57b47eb285d3d0beab973254c6519dc178e8f629907a8779f9",
+
+  tables16:
+    "4e093c0d787902f4834728dd57da52c6de904b789d946a8bd5561f9649825443",
+
+  tables17:
+    "8cb0289783f14798572562bd9cac948c180b70feb3dabac3f82e9a13c89f0bcf",
+
+  tables18:
+    "fb7788620b428b1b2450d6ff7023a1a8c665b8a10e427279c5d4228bc252e576"
+
+})
+
+
+
+
+  
 });
 
 
@@ -167,6 +190,117 @@ const WALLET_APPROVAL = Object.freeze({
    BASELINE VALIDATION
 ========================================== */
 
+
+/* ==========================================
+   APPROVED SOCIAL RECONCILIATION
+========================================== */
+
+const SOCIAL_APPROVAL = Object.freeze({
+
+  requestId:
+    "migration-social-reconcile-v3",
+
+  classification:
+    "authoritative_social_snapshot_reconciliation",
+
+  beforeRevision:
+    "WALLET_RECONCILIATION",
+
+  afterRevision:
+    "SOCIAL_RECONCILIATION",
+
+  before:
+    REVISIONS.WALLET_RECONCILIATION.tables18,
+
+  after:
+    REVISIONS.SOCIAL_RECONCILIATION.tables18,
+
+  commitJournalSha256:
+    "f2c7e41f02c500b31219486b7e54c490b5700a802395f9082241d8baf5e125f2",
+
+  sourceProjectionHash:
+    "f5379f01ca1cd5b6bd7165a6557a52636f384b7c5dcce4a4dc6574dfaa422bf8",
+
+  comparisonDigest:
+    "d0eee94b448012f788665c252a4ca647a7e639bcd287d7a37babf417e223b9d1",
+
+  protectedAccountFingerprint:
+    "912af02cff81fa49dd327045989bb36559f244ce7898d91b078b7665e71449c8",
+
+  sourceHashes: Object.freeze({
+
+    "users.json":
+      "c5507eccd20533f24720b6b517d1c579b25f7cddfb2e8db2d21fdf39f25258b4",
+
+    "social_posts.json":
+      "154a2f8cd02b1fdfdcb12cd41ac951ea8c6fca549634efd46ae013dc97725b9f",
+
+    "inbox.json":
+      "0f277267f644a90507604c44bd77973812cc148283aa432d1c2f275b5e39da4d"
+
+  }),
+
+  beforeSocialManifest:
+    "6d067231fcfc98623cf56c8fcf0670bcd354aa6529eeed1c81da0ac1dfca9dc2",
+
+  afterSocialManifest:
+    "a8009b24cef4c2c8212974ad16c6f3c8e41e112a26586e3a92b87799d0c217c8",
+
+  records: Object.freeze({
+
+    accounts: 47,
+
+    relationships: 47,
+
+    edges: 45,
+
+    posts: 76,
+
+    inbox_owners: 14,
+
+    inbox_items: 632
+
+  }),
+
+  affectedAccounts: 2,
+
+  addedFriendEdges: 2,
+
+  changedTables: Object.freeze([
+
+    "lsp_migration.accounts",
+
+    "lsp_social_stage.relationships",
+
+    "lsp_social_stage.edges",
+
+    "lsp_social_stage.posts",
+
+    "lsp_social_stage.inbox_items",
+
+    "lsp_social_stage.snapshot"
+
+  ]),
+
+  changedTableCount: 6,
+
+  protectedTableCount: 12,
+
+  socialMismatches: 0,
+
+  financialDataPreserved: true,
+
+  inboxStableIdentityVerified: false,
+
+  historicalFinancialEvidenceStatus:
+    "INCOMPLETE",
+
+  synchronizationCommitted: true
+
+});
+
+
+
 function getBaseline(
 
   tableCount,
@@ -235,9 +369,11 @@ module.exports = Object.freeze({
 
   PROFILE_APPROVAL,
 
-  WALLET_APPROVAL,
+WALLET_APPROVAL,
 
-  getBaseline
+SOCIAL_APPROVAL,
+
+getBaseline
 
 });
 
@@ -270,6 +406,19 @@ if (require.main === module) {
     walletApproval:
       WALLET_APPROVAL,
 
+
+      committedSocialRevision:
+  "SOCIAL_RECONCILIATION",
+
+socialRevisionActivated:
+
+  ACTIVE_REVISION ===
+    "SOCIAL_RECONCILIATION",
+
+socialApproval:
+  SOCIAL_APPROVAL,
+
+  
     databaseVerified: false,
 
     productionCutover: false
