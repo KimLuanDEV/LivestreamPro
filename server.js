@@ -7008,10 +7008,259 @@ app.use(express.static(path.join(__dirname, "public")));
 
 
 
+/* ==========================================
+   SHARED SQL ADMIN TOPUP HANDLER
+========================================== */
+
+async function lspHandleSqlAdminTopup(
+
+  req,
+
+  res,
+
+  targetUid,
+
+  amount,
+
+  note = ""
+
+) {
+
+  const actorUid = req.lspAdminActorUid;
+
+  if (!actorUid) {
+
+    return res.status(403).json({
+
+      ok: false,
+
+      success: false,
+
+      error: "NOT_ADMIN"
+
+    });
+
+  }
+
+  const users = loadUsers();
+
+  const admin = users[actorUid];
+
+  const recipient = users[targetUid];
+
+  if (
+
+    admin?.role !== "admin" ||
+
+    admin?.profile?.accountBlocked
+
+  ) {
+
+    return res.status(403).json({
+
+      ok: false,
+
+      success: false,
+
+      error: "NOT_ADMIN"
+
+    });
+
+  }
+
+  if (
+
+    !recipient?.profile ||
+
+    recipient.profile.accountBlocked
+
+  ) {
+
+    return res.status(404).json({
+
+      ok: false,
+
+      success: false,
+
+      error: "RECIPIENT_UNAVAILABLE"
+
+    });
+
+  }
+
+  const add = securityTransaction.parseAmount(
+
+    amount,
+
+    targetUid
+
+  );
+
+  if (
+
+    !Number.isSafeInteger(add) ||
+
+    add <= 0
+
+  ) {
+
+    return res.status(400).json({
+
+      ok: false,
+
+      success: false,
+
+      error: "INVALID_AMOUNT"
+
+    });
+
+  }
+
+  let result;
+
+  let wallet;
+
+  try {
+
+    await lspRunSqlTransfer(async service => {
+
+      result =
+
+        await service.repository.creditAdminTopup({
+
+          actorUid,
+
+          targetUid,
+
+          requestId: req.body?.requestId,
+
+          amount: String(add),
+
+          note
+
+        });
+
+      wallet =
+
+        await service.repository.getWallet(
+
+          targetUid
+
+        );
+
+    });
+
+  } catch (error) {
+
+    const code = error.code || "TOPUP_UNAVAILABLE";
+
+    const invalid = [
+
+      "INVALID_TOPUP_REQUEST_ID",
+
+      "INVALID_TOPUP_NOTE"
+
+    ].includes(code);
+
+    const conflict = [
+
+      "REQUEST_PAYLOAD_CONFLICT",
+
+      "WALLET_OVERFLOW"
+
+    ].includes(code);
+
+    return res.status(
+
+      invalid ? 400 :
+
+      conflict ? 409 : 503
+
+    ).json({
+
+      ok: false,
+
+      success: false,
+
+      error: invalid || conflict
+
+        ? code
+
+        : "TOPUP_STATUS_UNCONFIRMED",
+
+      retryWithSameRequestId: true
+
+    });
+
+  }
+
+  /* Post-commit side effects must not
+     turn a successful credit into failure. */
+
+  try {
+
+    emitCoinUpdate(targetUid);
+
+    if (!result.reused) {
+
+      securityTransaction.record(
+
+        "successfulTransactions",
+
+        targetUid
+
+      );
+
+      emitToUser(targetUid, "system-notify", {
+
+        type: "topup",
+
+        text:
+          `You have received ${add.toLocaleString()} coins`,
+
+        amount: add
+
+      });
+
+    }
+
+  } catch {
+
+    console.warn(
+      "[SQL TOPUP] Postcommit notification failed"
+    );
+
+  }
+
+  return res.json({
+
+    ok: true,
+
+    success: true,
+
+    uid: targetUid,
+
+    coins: Number(wallet.coins),
+
+    operationId:
+
+      result.receipt.operationId,
+
+    requestId:
+
+      result.receipt.requestId,
+
+    reused: result.reused,
+
+    message: "Top-up recorded successfully."
+
+  });
+
+}
 
 
 
-app.post("/api/admin/deposit",(req,res)=>{
+app.post("/api/admin/deposit", async (req,res)=>{
 
 
 const { username, amount } = req.body;
@@ -7029,6 +7278,28 @@ if (
     message: "Invalid member UID or deposit amount."
   });
 }
+
+
+/* PostgreSQL authority path */
+
+if (lspSqlTransferEnabled()) {
+
+  return lspHandleSqlAdminTopup(
+
+    req,
+
+    res,
+
+    uid,
+
+    add,
+
+    req.body?.note ?? ""
+
+  );
+
+}
+
 
 
 const users = loadUsers()
@@ -13263,9 +13534,23 @@ if (
         const before = user.transferRequests.length;
 
         user.transferRequests =
-          user.transferRequests.filter(r => {
+user.transferRequests.filter(r => {
 
-            // NEVER delete pending transfers
+  /* Preserve persistent idempotency records */
+
+  if (
+
+    typeof r?.id === "string" &&
+
+    /^transfer-[a-f0-9]{64}$/.test(r.id)
+
+  ) {
+
+    return true;
+
+  }
+
+  // NEVER delete pending transfers
             if (r.status === "pending") {
               return true;
             }
@@ -13749,7 +14034,7 @@ const pushSubs = new Map();
 
 
 // ===== ADMIN TOPUP COIN =====
-app.post("/api/admin/topup", (req, res) => {
+app.post("/api/admin/topup", async (req, res) => {
   const adminUid = req.lspAdminActorUid;
 
 const {
@@ -13761,6 +14046,30 @@ const {
   if (!adminUid || !targetUid || !amount) {
     return res.status(400).json({ error: "missing" });
   }
+
+
+  /* ==========================================
+   SQL TOPUP AUTHORITY PATH
+========================================== */
+
+if (lspSqlTransferEnabled()) {
+
+  return lspHandleSqlAdminTopup(
+
+    req,
+
+    res,
+
+    targetUid,
+
+    amount,
+
+    note ?? ""
+
+  );
+
+}
+
 
   const db = loadUsers();
   const admin = db[adminUid];
@@ -15194,6 +15503,26 @@ app.post("/api/card-topup/ipn", (req, res) => {
 
       return res.json({ success: true });
     }
+
+
+    /* ==========================================
+   PAYMENT AUTHORITY SAFETY GUARD
+
+   Payment order migration must be completed
+   before PostgreSQL wallet activation.
+========================================== */
+
+if (lspSqlTransferEnabled()) {
+
+  return res.status(503).json({
+
+    success: false,
+
+    error: "PAYMENT_SQL_MIGRATION_REQUIRED"
+
+  });
+
+}
 
     const users = loadUsers();
     const user = users[order.uid];
@@ -20420,6 +20749,48 @@ socket.on("coin-transfer", async (payload = {}, ack) => {
 
 const amount = rawAmount;
 
+/* ==========================================
+   PERSISTENT TRANSFER REQUEST ID
+========================================== */
+
+const clientRequestId = payload.requestId;
+
+if (
+  typeof clientRequestId !== "string" ||
+  !/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i
+    .test(clientRequestId)
+) {
+
+  return respond({
+    ok: false,
+    error: "INVALID_TRANSFER_REQUEST_ID",
+    message: "Please refresh the application."
+  });
+
+}
+
+/* Client UID is only an account consistency check.
+   Actual identity still comes from the session. */
+
+if (payload.expectedSenderUid !== fromUid) {
+
+  return respond({
+    ok: false,
+    error: "ACCOUNT_CHANGED",
+    message: "Please sign in again."
+  });
+
+}
+
+const stableTransferId = require(
+  "./lsp-diamond-transfer-adapter"
+).transferId(
+  fromUid,
+  clientRequestId
+);
+
+
+
 const securityCode =
   typeof payload.securityCode === "string"
     ? payload.securityCode
@@ -20554,25 +20925,90 @@ if (
 
 
 
-  let toUid = null;
+/* ==========================================
+   PERSISTENT JSON TRANSFER REPLAY GUARD
 
-  // Tìm bằng UID chính xác
-  if (Object.hasOwn(users, target)) {
-    toUid = target;
+   Must run after authentication
+   and security code verification.
+========================================== */
+
+const previousTransfer =
+
+  Array.isArray(from.transferRequests)
+
+    ? from.transferRequests.find(
+        item => item.id === stableTransferId
+      )
+
+    : null;
+
+if (previousTransfer) {
+
+  if (
+
+    previousTransfer.fromUid !== fromUid ||
+
+    previousTransfer.toUid !== target ||
+
+    Number(previousTransfer.amount) !== amount
+
+  ) {
+
+    return respond({
+
+      ok: false,
+
+      error: "REQUEST_PAYLOAD_CONFLICT",
+
+      message:
+        "This request ID belongs to another transfer."
+
+    });
+
   }
 
-  // Hoặc tìm bằng tên nhân vật
-  if (!toUid) {
-    const matches = Object.keys(users).filter(uid =>
-      users[uid]?.profile?.name
-        ?.toLowerCase() === target.toLowerCase()
-    );
+  if (
+    !["pending", "approved", "rejected"]
+      .includes(previousTransfer.status)
+  ) {
 
-    // Không chuyển nhầm nếu nhiều người trùng tên
-    if (matches.length === 1) {
-      toUid = matches[0];
-    }
+    return respond({
+
+      ok: false,
+
+      error: "TRANSFER_STATE_UNAVAILABLE",
+
+      message: "Please contact support."
+
+    });
+
   }
+
+  return respond({
+
+    ok: true,
+
+    id: previousTransfer.id,
+
+    status: previousTransfer.status,
+
+    reused: true,
+
+    message: "Transfer request already recorded."
+
+  });
+
+}
+
+/* ==========================================
+   EXACT RECIPIENT UID
+========================================== */
+
+const toUid = Object.hasOwn(users, target)
+
+  ? target
+
+  : null;
 
   const to = toUid ? users[toUid] : null;
 
@@ -20727,9 +21163,11 @@ if (!result.reused) {
     });
   }
 
-  // Tạo mã giao dịch duy nhất
-  const id = crypto.randomUUID();
-  const now = Date.now();
+/* Deterministic ID shared by JSON and SQL */
+
+const id = stableTransferId;
+
+const now = Date.now();
 
   // Trừ khỏi số dư khả dụng để giữ chỗ
   // Chưa cộng kim cương cho người nhận
@@ -20738,9 +21176,14 @@ if (!result.reused) {
   // Danh sách yêu cầu thuộc người gửi
   from.transferRequests ||= [];
 
-  from.transferRequests.unshift({
-    id,
-    fromUid,
+from.transferRequests.unshift({
+
+  id,
+
+  clientRequestId:
+    clientRequestId.toLowerCase(),
+
+  fromUid,
     toUid,
     fromName: String(from.profile.name || fromUid),
     toName: String(to.profile.name || toUid),
@@ -20798,36 +21241,123 @@ if (!result.reused) {
 });
 
 
-socket.on("transfer-preview", ({target}) => {
+/* ==========================================
+   VERIFIED TRANSFER RECIPIENT PREVIEW
+========================================== */
+
+socket.on("transfer-preview", (payload = {}) => {
+
+  const senderUid =
+    securityAuth.getSocketIdentity(socket)?.uid;
+
+  const target =
+    typeof payload?.target === "string"
+      ? payload.target.trim()
+      : "";
+
+  const previewId =
+    typeof payload?.previewId === "string"
+      ? payload.previewId
+      : "";
+
+  const fail = () => {
+
+    socket.emit("transfer-preview-result", {
+
+      ok: false,
+
+      target,
+
+      previewId
+
+    });
+
+  };
+
+  if (
+
+    !senderUid ||
+
+    !target ||
+
+    target.length > 128
+
+  ) {
+
+    return fail();
+
+  }
 
   const users = loadUsers();
 
+  const sender = users[senderUid];
+
+  if (
+    !sender?.profile ||
+    sender.profile.accountBlocked
+  ) {
+
+    return fail();
+
+  }
+
   let uid = null;
 
-  if(users[target]){
+  if (Object.hasOwn(users, target)) {
+
     uid = target;
+
+  } else {
+
+    const matches = Object.keys(users)
+
+      .filter(key =>
+
+        users[key]?.profile?.name
+          ?.toLowerCase() === target.toLowerCase()
+
+      );
+
+    if (matches.length === 1) {
+
+      uid = matches[0];
+
+    }
+
   }
 
-  if(!uid){
-    const key = Object.keys(users).find(u =>
-      users[u]?.profile?.name?.toLowerCase() === target.toLowerCase()
-    );
-    if(key) uid = key;
+  const user = uid ? users[uid] : null;
+
+  if (
+
+    !user?.profile ||
+
+    user.profile.accountBlocked ||
+
+    uid === senderUid
+
+  ) {
+
+    return fail();
+
   }
 
-  if(!uid){
-    return socket.emit("transfer-preview-result",{ok:false});
-  }
+  socket.emit("transfer-preview-result", {
 
-  const u = users[uid];
+    ok: true,
 
-  socket.emit("transfer-preview-result",{
-    ok:true,
+    target,
+
+    previewId,
+
     uid,
-    name: u.profile.name,
-    avatar: u.profile.avatar,
-    level: u.profile.level,
-    coins: u.profile.coins
+
+    name: user.profile.name,
+
+    avatar: user.profile.avatar,
+
+    level: user.profile.level
+
   });
 
 });

@@ -1240,6 +1240,201 @@ const hold = await readHold(
 
   }
 
+  /* ==========================================
+   ATOMIC ADMIN TOP-UP TRANSACTION V1.0
+========================================== */
+
+async function creditAdminTopup(input) {
+
+  const {
+
+    actorUid,
+
+    targetUid,
+
+    requestId,
+
+    amount,
+
+    note = ""
+
+  } = input;
+
+  policy.validateActor(actorUid);
+
+  validateUid(targetUid);
+
+  ensure(
+
+    typeof requestId === "string" &&
+
+    /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i
+      .test(requestId),
+
+    "INVALID_TOPUP_REQUEST_ID"
+
+  );
+
+  ensure(
+
+    typeof note === "string" &&
+
+    note.length <= 1000,
+
+    "INVALID_TOPUP_NOTE"
+
+  );
+
+  const value = parseAmount(amount);
+
+  const id = requestId.toLowerCase();
+
+  const scope = "topup:admin";
+
+  const type = "topup.admin";
+
+  const payloadHash = sha(
+
+    JSON.stringify([
+
+      type,
+
+      actorUid,
+
+      targetUid,
+
+      id,
+
+      amount,
+
+      note
+
+    ])
+
+  );
+
+  return transaction(pool, async client => {
+
+    const existing = await lockRequest(
+
+      client,
+
+      scope,
+
+      id,
+
+      payloadHash
+
+    );
+
+    if (existing) return existing;
+
+    const wallets = await lockWallets(
+
+      client,
+
+      [targetUid],
+
+      validateUid
+
+    );
+
+    const wallet = wallets.get(targetUid);
+
+    const operationId = crypto.randomUUID();
+
+    const entries = [
+
+      planMutation(
+
+        wallet,
+
+        "coins",
+
+        value
+
+      ),
+
+      planMutation(
+
+        wallet,
+
+        "coin_deposit",
+
+        value
+
+      )
+
+    ];
+
+    const receipt = {
+
+      operationId,
+
+      requestId: id,
+
+      operationType: type,
+
+      actorUid,
+
+      targetUid,
+
+      amount,
+
+      note,
+
+      status: "credited",
+
+      entries
+
+    };
+
+    await insertOperation(
+
+      client,
+
+      operationId,
+
+      scope,
+
+      id,
+
+      type,
+
+      payloadHash,
+
+      receipt
+
+    );
+
+    for (const entry of entries) {
+
+      await applyMutation(
+
+        client,
+
+        operationId,
+
+        entry
+
+      );
+
+    }
+
+    return {
+
+      reused: false,
+
+      receipt
+
+    };
+
+  });
+
+}
+
+
+
 /* ==========================================
    READ PERSISTENT TRANSFER REQUESTS
 ========================================== */
@@ -1496,6 +1691,8 @@ return Object.freeze({
   requestTransfer,
 
   decideTransfer,
+
+  creditAdminTopup,
 
   listTransfers,
 
