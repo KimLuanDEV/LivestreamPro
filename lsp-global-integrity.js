@@ -30,7 +30,7 @@ const {
   isDeepStrictEqual: equal
 } = require("node:util");
 
-const VERSION = "V3.0I.4C.3G.4D.8H";
+const VERSION = "V3.0I.4C.3G.4D.9G";
 
 const APPROVAL = registry.WALLET_APPROVAL;
 
@@ -1661,73 +1661,695 @@ async function verifyCommittedSocial(client) {
 }
 
 
-async function fingerprint(client) {
+/* ==========================================
+   COMMITTED GAME INTEGRITY
 
-ensure(
+   V3.0I.4C.3G.4D.9G
 
-  registry.ACTIVE_REVISION ===
-    "SOCIAL_RECONCILIATION",
+   READ ONLY
+   HISTORICAL SNAPSHOT PRESERVATION
+========================================== */
 
-  "ACTIVE_SOCIAL_REVISION_REQUIRED"
+async function verifyCommittedGames(
+  client,
+  integrity
+) {
 
-);
+  const registry = require(
+    "./lsp-migration-baseline"
+  );
 
-ensure(
+  const pgBackup = require(
+    "./lsp-pg-backup"
+  );
 
-  registry.SOCIAL_APPROVAL
-    .synchronizationCommitted === true &&
+  const { isDeepStrictEqual: equal } =
+    require("node:util");
 
-  registry.SOCIAL_APPROVAL.after ===
-    registry.getBaseline(18) &&
-
-  registry.SOCIAL_APPROVAL.before ===
-    registry.getBaseline(
-      18,
-      "WALLET_RECONCILIATION"
-    ),
-
-  "SOCIAL_APPROVAL_REGISTRY_MISMATCH"
-
-);
-
-pass("ACTIVE_SOCIAL_REVISION");
-
-pass("HISTORICAL_WALLET_BASELINE_PRESERVED");
+  const approval = registry.GAME_APPROVAL;
 
   ensure(
 
-    backup.CURRENT_MANIFEST === 5 &&
+    approval &&
+    approval.synchronizationCommitted === true &&
 
-    backup.minimumManifest() === 5,
+    approval.before === registry.getBaseline(
+      18,
+      "SOCIAL_RECONCILIATION"
+    ) &&
+
+    approval.after === registry.getBaseline(
+      18,
+      "GAME_RECONCILIATION"
+    ) &&
+
+    integrity.databaseFingerprint ===
+      approval.after,
+
+    "GAME_APPROVAL_INTEGRITY_MISMATCH"
+
+  );
+
+  pass("COMMITTED_GAME_APPROVAL_METADATA");
+
+
+  /* ======================================
+     EXACT GAME TABLE FINGERPRINTS
+  ====================================== */
+
+  const snapshotTable = integrity.tables.find(
+    table =>
+      table.name === "lsp_game_stage.snapshots"
+  );
+
+  const fileTable = integrity.tables.find(
+    table =>
+      table.name === "lsp_game_stage.files"
+  );
+
+  ensure(
+
+    snapshotTable &&
+    snapshotTable.records === 2 &&
+    snapshotTable.digest ===
+      approval.committedSnapshotTableDigest &&
+
+    fileTable &&
+    fileTable.records === 34 &&
+    fileTable.digest ===
+      approval.committedFileTableDigest,
+
+    "COMMITTED_GAME_TABLE_DIGEST_MISMATCH"
+
+  );
+
+  pass("COMMITTED_GAME_TABLE_DIGESTS");
+
+
+  /* ======================================
+     PRESERVE HISTORICAL SOCIAL BASELINE
+
+     Reconstruct previous fingerprint
+     without modifying any database rows.
+  ====================================== */
+
+  const previous = integrity.tables.map(
+    table => {
+
+      if (
+        table.name === "lsp_game_stage.snapshots"
+      ) {
+
+        return {
+
+          name: table.name,
+
+          records: 1,
+
+          digest:
+            approval.originalSnapshotTableDigest
+
+        };
+
+      }
+
+      if (
+        table.name === "lsp_game_stage.files"
+      ) {
+
+        return {
+
+          name: table.name,
+
+          records: 17,
+
+          digest:
+            approval.originalFileTableDigest
+
+        };
+
+      }
+
+      return table;
+
+    }
+  );
+
+  ensure(
+
+    previous.length === 18 &&
+
+    pgBackup.sha256(
+      JSON.stringify(previous)
+    ) === approval.before,
+
+    "HISTORICAL_SOCIAL_BASELINE_MISMATCH"
+
+  );
+
+  for (const count of [14, 15, 16, 17, 18]) {
+
+    ensure(
+
+      pgBackup.sha256(
+        JSON.stringify(
+          previous.slice(0, count)
+        )
+      ) === registry.getBaseline(
+        count,
+        "SOCIAL_RECONCILIATION"
+      ),
+
+      "HISTORICAL_SOCIAL_PREFIX_MISMATCH"
+
+    );
+
+  }
+
+  pass("HISTORICAL_SOCIAL_BASELINE_PRESERVED");
+
+  pass("OTHER_16_TABLES_PRESERVED");
+
+
+  /* ======================================
+     EXACT SNAPSHOT INVENTORY
+  ====================================== */
+
+  const snapshots = await client.query(`
+
+    SELECT
+
+      snapshot_id,
+
+      manifest,
+
+      file_count,
+
+      total_bytes::text
+
+    FROM lsp_game_stage.snapshots
+
+    ORDER BY snapshot_id COLLATE "C"
+
+  `);
+
+  ensure(
+
+    snapshots.rowCount === 2,
+
+    "COMMITTED_GAME_SNAPSHOT_COUNT_MISMATCH"
+
+  );
+
+  const inventory = [];
+
+  const manifests = new Map();
+
+  for (const expected of [
+
+    approval.originalSnapshot,
+
+    approval.appendedSnapshot
+
+  ]) {
+
+    const item = snapshots.rows.find(
+
+      row =>
+        row.snapshot_id === expected.snapshotId
+
+    );
+
+    ensure(
+
+      item &&
+      item.file_count === expected.files &&
+
+      item.total_bytes === expected.totalBytes &&
+
+      Array.isArray(item.manifest) &&
+
+      pgBackup.sha256(
+        JSON.stringify(item.manifest)
+      ) === expected.snapshotId,
+
+      "COMMITTED_GAME_SNAPSHOT_MISMATCH"
+
+    );
+
+
+    /* Independently verify each payload */
+
+    const files = await client.query(`
+
+      SELECT
+
+        filename,
+
+        sha256,
+
+        byte_count,
+
+        json_kind,
+
+        octet_length(payload) =
+          byte_count AS length_valid,
+
+        encode(
+
+          pg_catalog.sha256(payload),
+
+          'hex'
+
+        ) = sha256 AS hash_valid
+
+      FROM lsp_game_stage.files
+
+      WHERE snapshot_id = $1
+
+      ORDER BY filename COLLATE "C"
+
+    `, [expected.snapshotId]);
+
+    ensure(
+
+      files.rowCount === expected.files &&
+
+      files.rows.every(file =>
+        file.length_valid === true &&
+        file.hash_valid === true
+      ),
+
+      "COMMITTED_GAME_PAYLOAD_MISMATCH"
+
+    );
+
+    const manifest = files.rows.map(
+      file => [
+
+        file.filename,
+
+        file.sha256,
+
+        file.byte_count,
+
+        file.json_kind
+
+      ]
+    );
+
+    ensure(
+
+      equal(manifest, item.manifest),
+
+      "COMMITTED_GAME_MANIFEST_MISMATCH"
+
+    );
+
+    const bytes = manifest.reduce(
+
+      (sum, file) =>
+        sum + BigInt(file[2]),
+
+      0n
+
+    ).toString();
+
+    ensure(
+
+      bytes === expected.totalBytes,
+
+      "COMMITTED_GAME_TOTAL_BYTES_MISMATCH"
+
+    );
+
+    manifests.set(
+      expected.snapshotId,
+      manifest
+    );
+
+    inventory.push({
+
+      snapshotId:
+        expected.snapshotId,
+
+      files:
+        files.rowCount,
+
+      totalBytes:
+        bytes,
+
+      mismatches: 0
+
+    });
+
+  }
+
+
+  /* ======================================
+     ORIGINAL SNAPSHOT METADATA
+  ====================================== */
+
+  const original = await client.query(`
+
+    SELECT encode(
+
+      pg_catalog.sha256(
+
+        convert_to(
+
+          COALESCE(
+
+            jsonb_agg(
+
+              to_jsonb(t)
+
+              ORDER BY t.snapshot_id COLLATE "C"
+
+            ),
+
+            '[]'::jsonb
+
+          )::text,
+
+          'UTF8'
+
+        )
+
+      ),
+
+      'hex'
+
+    ) AS digest
+
+    FROM lsp_game_stage.snapshots t
+
+    WHERE snapshot_id = $1
+
+  `, [
+    approval.originalSnapshot.snapshotId
+  ]);
+
+  ensure(
+
+    original.rows[0].digest ===
+
+      approval.originalSnapshotTableDigest,
+
+    "ORIGINAL_GAME_METADATA_CHANGED"
+
+  );
+
+  pass("ORIGINAL_GAME_SNAPSHOT_PRESERVED");
+
+
+  /* ======================================
+     EXACT SEVEN-FILE DELTA
+  ====================================== */
+
+  const oldFiles = new Map(
+
+    manifests.get(
+      approval.originalSnapshot.snapshotId
+    ).map(file => [
+      file[0],
+      file
+    ])
+
+  );
+
+  const newFiles = new Map(
+
+    manifests.get(
+      approval.appendedSnapshot.snapshotId
+    ).map(file => [
+      file[0],
+      file
+    ])
+
+  );
+
+  ensure(
+
+    equal(
+
+      [...oldFiles.keys()].sort(),
+
+      [...newFiles.keys()].sort()
+
+    ),
+
+    "GAME_FILENAME_SCOPE_MISMATCH"
+
+  );
+
+  const changedFiles = [...newFiles.keys()]
+
+    .filter(filename =>
+
+      !equal(
+
+        oldFiles.get(filename),
+
+        newFiles.get(filename)
+
+      )
+
+    )
+
+    .sort();
+
+  ensure(
+
+    equal(
+
+      changedFiles,
+
+      [...approval.changedFiles].sort()
+
+    ),
+
+    "COMMITTED_GAME_DELTA_MISMATCH"
+
+  );
+
+  pass("COMMITTED_EXACT_7_FILE_DELTA");
+
+
+  /* ======================================
+     COMPLETE GAME INVENTORY
+  ====================================== */
+
+  const totals = {
+
+    snapshots:
+      inventory.length,
+
+    files:
+      inventory.reduce(
+        (sum, row) => sum + row.files,
+        0
+      ),
+
+    bytes:
+      inventory.reduce(
+
+        (sum, row) =>
+          sum + BigInt(row.totalBytes),
+
+        0n
+
+      ).toString()
+
+  };
+
+  ensure(
+
+    equal(
+      totals,
+      approval.combinedInventory
+    ),
+
+    "COMMITTED_GAME_INVENTORY_MISMATCH"
+
+  );
+
+  pass("COMMITTED_2_GAME_SNAPSHOTS");
+
+  pass("COMMITTED_34_GAME_PAYLOADS");
+
+  pass("COMMITTED_GAME_MANIFEST_INTEGRITY");
+
+  return {
+
+    ...totals,
+
+    inventory,
+
+    changedFiles,
+
+    changedFileCount:
+      changedFiles.length,
+
+    protectedTables: 16,
+
+    payloadMismatches: 0,
+
+    originalSnapshotPreserved: true,
+
+    financialDataPreserved: true,
+
+    activeRoundStateVerified: false,
+
+    settlementIntegrityVerified: false,
+
+    settlementReplayed: false
+
+  };
+
+}
+
+/* ==========================================
+   GLOBAL MANIFEST V5 FINGERPRINT
+
+   V3.0I.4C.3G.4D.9G
+========================================== */
+
+async function fingerprint(client) {
+
+  const pgBackup = require(
+    "./lsp-pg-backup"
+  );
+
+  const registry = require(
+    "./lsp-migration-baseline"
+  );
+
+  const walletApproval =
+    registry.WALLET_APPROVAL;
+
+  const socialApproval =
+    registry.SOCIAL_APPROVAL;
+
+  const gameApproval =
+    registry.GAME_APPROVAL;
+
+
+  /* VERIFY ACTIVE GAME REVISION */
+
+  ensure(
+
+    registry.ACTIVE_REVISION ===
+      "GAME_RECONCILIATION" &&
+
+    gameApproval &&
+    gameApproval.synchronizationCommitted === true &&
+
+    gameApproval.after ===
+      registry.getBaseline(18),
+
+    "ACTIVE_GAME_REVISION_REQUIRED"
+
+  );
+
+  pass("ACTIVE_GAME_REVISION");
+
+
+  /* PRESERVE WALLET APPROVAL */
+
+  ensure(
+
+    walletApproval &&
+
+    walletApproval.synchronizationCommitted === true &&
+
+    walletApproval.after === registry.getBaseline(
+
+      18,
+
+      "WALLET_RECONCILIATION"
+
+    ),
+
+    "HISTORICAL_WALLET_BASELINE_MISMATCH"
+
+  );
+
+  pass("HISTORICAL_WALLET_BASELINE_PRESERVED");
+
+
+  /* PRESERVE SOCIAL APPROVAL */
+
+  ensure(
+
+    socialApproval &&
+
+    socialApproval.synchronizationCommitted === true &&
+
+    socialApproval.before ===
+      walletApproval.after &&
+
+    socialApproval.after === registry.getBaseline(
+
+      18,
+
+      "SOCIAL_RECONCILIATION"
+
+    ) &&
+
+    gameApproval.before ===
+      socialApproval.after,
+
+    "HISTORICAL_SOCIAL_APPROVAL_MISMATCH"
+
+  );
+
+  pass("HISTORICAL_SOCIAL_APPROVAL_PRESERVED");
+
+
+  /* VERIFY MANIFEST V5 */
+
+  ensure(
+
+    pgBackup.minimumManifest() === 5 &&
+
+    pgBackup.manifestTables(5).length === 18,
 
     "MANIFEST_V5_REQUIRED"
 
   );
 
-  const result = await backup.fingerprint(
-
+  const integrity = await pgBackup.fingerprint(
     client,
-
-    MANIFEST_VERSION
-
+    5
   );
 
   ensure(
 
-    result.tables.length === 18,
+    integrity.tables.length === 18,
 
-    "GLOBAL_TABLE_INVENTORY_MISMATCH"
+    "MANIFEST_V5_INVENTORY_MISMATCH"
 
   );
 
   pass("MANIFEST_V5_INVENTORY");
 
 
-  const expected = registry.getBaseline(18);
+  /* VERIFY EXACT ACTIVE BASELINE */
 
   ensure(
 
-    result.databaseFingerprint === expected,
+    integrity.databaseFingerprint ===
+
+      registry.getBaseline(18) &&
+
+    integrity.databaseFingerprint ===
+
+      gameApproval.after &&
+
+    integrity.databaseFingerprint ===
+
+      "36e9c50889fea718ae9934d4751696c4ac137037e4fd8cafcb12541dada23f24",
 
     "ACTIVE_DATABASE_FINGERPRINT_MISMATCH"
 
@@ -1736,60 +2358,55 @@ pass("HISTORICAL_WALLET_BASELINE_PRESERVED");
   pass("ACTIVE_DATABASE_FINGERPRINT");
 
 
+  /* VERIFY ALL FIVE SCOPED BASELINES */
+
   const baselines = {};
 
   for (const count of [14, 15, 16, 17, 18]) {
 
-    const actual = hash(
+    const digest = pgBackup.sha256(
 
       JSON.stringify(
-
-        result.tables.slice(0, count)
-
+        integrity.tables.slice(0, count)
       )
 
     );
 
     ensure(
 
-      actual === registry.getBaseline(count),
+      digest === registry.getBaseline(count),
 
-      "ACTIVE_BASELINE_" + count + "_MISMATCH"
+      "ACTIVE_SCOPED_BASELINE_MISMATCH_" + count
 
     );
 
-    baselines["tables" + count] = actual;
+    baselines["tables" + count] = digest;
 
     pass(
-
-      "ACTIVE_BASELINE_" +
-
-      count +
-
-      "_TABLES"
-
+      "ACTIVE_BASELINE_" + count + "_TABLES"
     );
 
   }
 
   pass("ALL_5_SCOPED_BASELINES");
 
+
   return {
 
-    ...result,
+    ...integrity,
 
-    baselines,
+    manifestVersion: 5,
 
-    manifestVersion: MANIFEST_VERSION,
+    activeRevision:
+      registry.ACTIVE_REVISION,
 
-    activeRevision: registry.ACTIVE_REVISION,
+    baselinesVerified: 5,
 
-    baselinesVerified: 5
+    baselines
 
   };
 
 }
-
 /* ==========================================
    VERIFY SOCIAL ARCHIVE MANIFEST
 ========================================== */
@@ -2146,14 +2763,33 @@ const social =
     await verifyInbox(client);
 
 
-    const games =
-
-      await verifyGameSnapshots(client);
-
+const gameArchive =
+  await verifyGameSnapshots(client);
 
     const integrity =
 
       await fingerprint(client);
+
+
+      const games =
+  await verifyCommittedGames(
+    client,
+    integrity
+  );
+
+ensure(
+
+  gameArchive.snapshots === games.snapshots &&
+
+  gameArchive.files === games.files &&
+
+  gameArchive.bytes === games.bytes,
+
+  "GLOBAL_GAME_ARCHIVE_INVENTORY_MISMATCH"
+
+);
+
+pass("GLOBAL_GAME_ARCHIVE_CONSISTENCY");
 
 
     await verifySocialManifest(
@@ -2338,7 +2974,13 @@ productionIntegrationVerified: false,
 
         productionCutover: false,
 
-      status: "PASS_GLOBAL_FINANCIAL_SOCIAL_INTEGRITY_V2"
+gameReconciliationVerified: true,
+
+gameArchiveIntegrityVerified: true,
+
+originalGameSnapshotPreserved: true,
+
+status: "PASS_GLOBAL_FINANCIAL_SOCIAL_GAME_INTEGRITY_V3"
 
       }, null, 2)
 
