@@ -309,7 +309,7 @@ function createContentWriter({
 
     ensure(
 
-["create", "create_rewarded"].includes(action)
+["create", "create_rewarded", "gift_post"].includes(action)
 
   ? expectedRevision === null
 
@@ -416,6 +416,72 @@ function createContentWriter({
    ATOMIC DAILY SOCIAL POST WRITER
    V21F.5B
 ========================================== */
+
+/* ==========================================
+   ATOMIC SOCIAL GIFT WRITER
+   V21F.5D.2
+========================================== */
+
+async function sendPostGift({
+
+  actorUid,
+  authVersion,
+  targetUid,
+  postId,
+  requestId,
+  giftId,
+  assertAuthorized
+
+}) {
+
+  assertAuthority();
+
+  ensure(
+
+    validId(actorUid) &&
+    validId(targetUid) &&
+    actorUid !== targetUid &&
+    validId(postId) &&
+
+    typeof requestId === "string" &&
+
+    /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/
+      .test(requestId) &&
+
+    typeof giftId === "string" &&
+
+    giftId.length >= 1 &&
+    giftId.length <= 32,
+
+    "CONTENT_INVALID_GIFT"
+
+  );
+
+  return writePost({
+
+    actorUid,
+
+    authVersion,
+
+    action: "gift_post",
+
+    postId,
+
+    expectedRevision: null,
+
+    payload: {
+      id: postId,
+      toUid: targetUid,
+      requestId,
+      giftId
+    },
+
+    assertAuthorized
+
+  });
+
+}
+
 
 async function createRewardedPost({
 
@@ -1548,6 +1614,8 @@ controlMessage,
 appendNotification,
 
 createRewardedPost,
+
+sendPostGift,
 
   stats,
 

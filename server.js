@@ -28062,7 +28062,184 @@ socket.on("auth-login", () => {
 
 
 
-socket.on("lp-gift-post", async ({ postId, toUid, fromUid, giftId, coin }) => {
+/* ==========================================
+   SQL SOCIAL GIFT RUNTIME
+   V21F.5D.2
+========================================== */
+
+async function lspRunSqlPostGift(socket, input, ack) {
+
+  if (typeof ack !== "function") {
+
+    socket.emit("gift-failed", {
+      reason: "CONTENT_ACK_REQUIRED"
+    });
+
+    return;
+  }
+
+  lspDeletionAsyncInFlight++;
+
+  let result;
+  let identity;
+
+  try {
+
+    identity = lspVerifiedSocketIdentity(socket);
+
+    const {
+      postId,
+      toUid,
+      fromUid,
+      giftId,
+      requestId,
+      coin
+    } = input;
+
+    const cost = lspGetPostGiftCost(giftId);
+
+    if (
+      !identity ||
+      typeof identity.authVersion !== "string" ||
+      identity.uid !== fromUid ||
+      fromUid === toUid ||
+      !lspValidLoginUid(toUid) ||
+      cost === null ||
+      coin !== cost
+    ) {
+      throw new Error("CONTENT_INVALID_GIFT");
+    }
+
+    function authorized() {
+
+      const latest =
+        lspVerifiedSocketIdentity(socket);
+
+      return (
+
+        lspContentRuntimeReady() &&
+
+        lspSqlTransferEnabled() &&
+
+        lspLife.state === "ready" &&
+
+        !lspDeletionRunning &&
+
+        socket.connected === true &&
+
+        latest?.uid === identity.uid &&
+
+        latest.sessionId === identity.sessionId &&
+
+        latest.authVersion === identity.authVersion &&
+
+        Boolean(lspGetSqlSocialAccount(fromUid)) &&
+
+        Boolean(lspGetSqlSocialAccount(toUid))
+
+      );
+
+    }
+
+    if (!authorized()) {
+      throw new Error("CONTENT_AUTHORIZATION_DENIED");
+    }
+
+    result = await getSqlContentWriter()
+      .sendPostGift({
+
+        actorUid: identity.uid,
+
+        authVersion: identity.authVersion,
+
+        targetUid: toUid,
+
+        postId,
+
+        requestId,
+
+        giftId,
+
+        assertAuthorized: authorized
+
+      });
+
+    lspContentFeedEpoch++;
+
+  } catch (error) {
+
+    const code = error.code || error.message;
+
+    return ack({
+
+      ok: false,
+
+      error: /^CONTENT_[A-Z0-9_]+$/.test(code)
+        ? code
+        : "CONTENT_GIFT_FAILED"
+
+    });
+
+  } finally {
+
+    lspDeletionAsyncInFlight--;
+
+  }
+
+
+  /* Transaction committed */
+
+  ack({
+    ...result,
+    ok: true
+  });
+
+  try {
+
+    emitCoinUpdate(result.fromUid);
+    emitCoinUpdate(result.toUid);
+
+    await lspSendSqlContentFeeds(
+      io.sockets.sockets.values()
+    );
+
+  } catch {
+
+    console.warn(
+      "[SQL SOCIAL GIFT] Synchronization pending"
+    );
+
+  }
+
+}
+
+socket.on("lp-gift-post", async (input, ack) => {
+
+  if (
+    !input ||
+    typeof input !== "object" ||
+    Array.isArray(input)
+  ) {
+    return;
+  }
+
+  if (lspContentSqlRequested()) {
+
+    return lspRunSqlPostGift(
+      socket,
+      input,
+      ack
+    );
+
+  }
+
+  const {
+    postId,
+    toUid,
+    fromUid,
+    giftId,
+    coin
+  } = input;
 
 
 if (

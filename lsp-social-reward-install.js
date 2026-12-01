@@ -217,7 +217,7 @@ async function main() {
 
     "'create',",
 
-    "'create',\n       'create_rewarded',"
+    "'create',\n       'create_rewarded',\n       'gift_post',"
 
   );
 
@@ -372,8 +372,12 @@ ensure(
 
   normalize(original.body) === normalize(patched) ||
 
-  sha(original.definition) ===
-    "6e8d09f3ec656aa0e87759368df6f2fcf6a1c93c616a3b078ec6f8fcdbb96797",
+[
+  "6e8d09f3ec656aa0e87759368df6f2fcf6a1c93c616a3b078ec6f8fcdbb96797",
+
+  "a00ca132abaa409b98996616b1c3f279d0d6e439dac4e697ef0432fa0a2e2fc8"
+
+].includes(sha(original.definition)),
 
   "POST_FUNCTION_SOURCE_MISMATCH"
 

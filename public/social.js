@@ -3926,7 +3926,187 @@ function confirmSelectedGift() {
    SEND GIFT - KEEP EXISTING SOCKET EVENT
 ========================================== */
 
+
+/* ==========================================
+   PERSISTENT SQL SOCIAL GIFT REQUEST
+========================================== */
+
+async function lspSendSqlPostGift(giftId, coin) {
+
+  if (
+    giftSendPending ||
+    !socket.connected ||
+    !auth.uid ||
+    !giftPostId ||
+    !giftPostOwner ||
+    lspContentMode !== "POSTGRESQL"
+  ) {
+    return;
+  }
+
+  const gift = POST_GIFTS.find(
+    item => item.id === giftId
+  );
+
+  if (!gift || gift.coin !== coin) return;
+
+  const uid = auth.uid;
+
+  const key =
+    "lsp-social-gift-pending-v1:" +
+    encodeURIComponent(uid);
+
+  const input = {
+
+    postId: giftPostId,
+    toUid: giftPostOwner,
+    fromUid: uid,
+    giftId,
+    coin
+
+  };
+
+  giftSendPending = true;
+
+  const btn =
+    document.getElementById("confirmGiftBtn");
+
+  if (btn) btn.disabled = true;
+
+  try {
+
+    let pending = JSON.parse(
+      localStorage.getItem(key) || "null"
+    );
+
+    if (pending) {
+
+      if (
+        Object.keys(input).some(
+          field => pending[field] !== input[field]
+        )
+      ) {
+
+        throw new Error(
+          "Previous gift is awaiting confirmation."
+        );
+
+      }
+
+      if (!confirm(
+        "Retry the previous gift using the same Request ID?"
+      )) {
+        return;
+      }
+
+    } else {
+
+      pending = {
+        ...input,
+        requestId: crypto.randomUUID()
+      };
+
+      localStorage.setItem(
+        key,
+        JSON.stringify(pending)
+      );
+
+    }
+
+    if (auth.uid !== uid || !socket.connected) {
+      throw new Error("Account or connection changed.");
+    }
+
+    const result = await new Promise((resolve, reject) => {
+
+      socket.timeout(15000).emit(
+
+        "lp-gift-post",
+
+        pending,
+
+        (error, data) => {
+
+          if (error) {
+
+            return reject(new Error(
+              "Gift status unknown. Retry the same gift."
+            ));
+
+          }
+
+          resolve(data);
+
+        }
+
+      );
+
+    });
+
+    if (
+      result?.ok !== true ||
+      result.requestId !== pending.requestId ||
+      result.postId !== pending.postId ||
+      result.fromUid !== uid ||
+      result.toUid !== pending.toUid ||
+      result.giftId !== pending.giftId ||
+      result.amount !== pending.coin
+    ) {
+
+      throw new Error(
+        result?.error || "Gift not confirmed."
+      );
+
+    }
+
+    const saved = JSON.parse(
+      localStorage.getItem(key) || "null"
+    );
+
+    if (saved?.requestId === pending.requestId) {
+      localStorage.removeItem(key);
+    }
+
+    showToast(
+      "Gift sent successfully!",
+      "success"
+    );
+
+    closeGift();
+
+    requestSocialFeed();
+
+  } catch (error) {
+
+    showToast(error.message, "error");
+
+  } finally {
+
+    giftSendPending = false;
+
+    if (btn) btn.disabled = false;
+
+  }
+
+}
+
+
+
 function sendGift(giftId, coin) {
+
+if (lspContentMode === "POSTGRESQL") {
+
+  return lspSendSqlPostGift(
+    giftId,
+    coin
+  );
+
+}
+
+if (lspContentMode === null) {
+  return;
+}
+
 
   if (!giftPostId || !giftPostOwner) return;
 

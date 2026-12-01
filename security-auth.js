@@ -407,7 +407,6 @@ return {
   sessionId: session.sessionId
 
 };
-
 }
 
 
