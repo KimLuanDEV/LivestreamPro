@@ -1512,7 +1512,95 @@ function saveInbox(db){
 let userInbox = new Map(Object.entries(loadInbox()));
 
 
+/* ==========================================
+   UNIFIED NOTIFICATION REPOSITORY
+   V21E.6C.3
+========================================== */
 
+function lspAppendLegacyNotification(uid, payload) {
+
+  // Never write legacy inbox under SQL authority.
+  if (
+    lspContentSqlRequested() ||
+    lspSqlAccountReadRequested()
+  ) {
+
+    console.error(
+      "[NOTIFICATION] SQL_RUNTIME_REQUIRED"
+    );
+
+    return false;
+
+  }
+
+  if (
+    !lspValidLoginUid(uid) ||
+    lspLoginDeletionBlocked(uid) ||
+    !payload ||
+    typeof payload !== "object" ||
+    Array.isArray(payload) ||
+    typeof payload.type !== "string" ||
+    typeof payload.text !== "string"
+  ) {
+
+    return false;
+
+  }
+
+  const previous = userInbox.get(uid);
+
+  const notification = {
+
+    ...payload,
+
+    time: payload.time ?? payload.ts ?? Date.now(),
+
+    read: false,
+
+    seen: false
+
+  };
+
+  const updated = [
+
+    notification,
+
+    ...(Array.isArray(previous) ? previous : [])
+
+  ];
+
+  userInbox.set(uid, updated);
+
+  try {
+
+    saveInbox(
+      Object.fromEntries(userInbox)
+    );
+
+    return true;
+
+  } catch (error) {
+
+    if (previous === undefined) {
+
+      userInbox.delete(uid);
+
+    } else {
+
+      userInbox.set(uid, previous);
+
+    }
+
+    console.error(
+      "[NOTIFICATION] PERSISTENCE_FAILED",
+      error.code || error.name
+    );
+
+    return false;
+
+  }
+
+}
 
 
 
@@ -9594,20 +9682,14 @@ async function lspAdminTopupRequest(
       `You have received ${amount.toLocaleString()} coins` +
       (note ? `\nNote: ${note}` : "");
 
-    if (!userInbox.has(targetUid)) {
-      userInbox.set(targetUid, []);
-    }
-
-    userInbox.get(targetUid).unshift({
-      type: "topup",
-      from: actorUid,
-      text,
-      amount,
-      time: now,
-      read: false
-    });
-
-    saveInbox(Object.fromEntries(userInbox));
+lspAppendLegacyNotification(targetUid, {
+  type: "topup",
+  from: actorUid,
+  text,
+  amount,
+  time: now,
+  read: false
+});
 
     emitToUser(targetUid, "system-notify", {
       type: "topup",
@@ -11425,19 +11507,13 @@ if (blockIfBoothLockedById(boothId, buyerUid)) {
   emitCoinUpdate(booth.ownerUid);
 
   // 🔔 INBOX CHO CHỦ SHOP
-  if (!userInbox.has(booth.ownerUid))
-    userInbox.set(booth.ownerUid, []);
-
-  userInbox.get(booth.ownerUid).unshift({
-    type: "market-order",
-    boothId,
-    text: `New order: ${product.name} ×${qty}`,
-    time: Date.now(),
-    read: false
-  });
-
-  saveInbox(Object.fromEntries(userInbox));
-
+lspAppendLegacyNotification(booth.ownerUid, {
+  type: "market-order",
+  boothId,
+  text: `New order: ${product.name} ×${qty}`,
+  time: Date.now(),
+  read: false
+});
 
 
 // ===============================
@@ -11764,16 +11840,14 @@ if (ownerUid) {
     : `🔓 Your booth #${boothId} has been unlocked by an admin`;
 
   // 1️⃣ LƯU INBOX (offline vẫn thấy)
-  if (!userInbox.has(ownerUid)) userInbox.set(ownerUid, []);
-  userInbox.get(ownerUid).unshift({
-    type: "market-booth",
-    boothId,
-    action: lock ? "lock" : "unlock",
-    text: msg,
-    time: Date.now(),
-    read: false
-  });
-  saveInbox(Object.fromEntries(userInbox));
+lspAppendLegacyNotification(ownerUid, {
+  type: "market-booth",
+  boothId,
+  action: lock ? "lock" : "unlock",
+  text: msg,
+  time: Date.now(),
+  read: false
+});
 
   // 2️⃣ REALTIME NẾU ONLINE
   const sockets = activeUsers.get(ownerUid);
@@ -11987,17 +12061,16 @@ app.post("/api/admin/delete-comment", (req, res) => {
     saveSocial();
 
     // 🔔 inbox user bị xoá reply
-    if (reply.uid) {
-      userInbox.set(reply.uid, userInbox.get(reply.uid) || []);
-      userInbox.get(reply.uid).unshift({
-        type: "reply-deleted",
-        text: `Your reply was deleted by an admin${reason ? `\nReason: ${reason}` : ""}`,
-        time: Date.now(),
-        read: false
-      });
-      saveInbox(Object.fromEntries(userInbox));
-    }
+if (reply.uid) {
 
+  lspAppendLegacyNotification(reply.uid, {
+    type: "reply-deleted",
+    text: `Your reply was deleted by an admin${reason ? `\nReason: ${reason}` : ""}`,
+    time: Date.now(),
+    read: false
+  });
+
+}
    
 emitPrivateSocialEvent(
   "social-update",
@@ -12021,17 +12094,16 @@ emitPrivateSocialEvent(
   saveSocial();
 
   // 🔔 inbox user bị xoá comment
-  if (removed.uid) {
-    userInbox.set(removed.uid, userInbox.get(removed.uid) || []);
-    userInbox.get(removed.uid).unshift({
-      type: "comment-deleted",
-      text: `Your comment was deleted by an admin${reason ? `\nReason: ${reason}` : ""}`,
-      time: Date.now(),
-      read: false
-    });
-    saveInbox(Object.fromEntries(userInbox));
-  }
+if (removed.uid) {
 
+  lspAppendLegacyNotification(removed.uid, {
+    type: "comment-deleted",
+    text: `Your comment was deleted by an admin${reason ? `\nReason: ${reason}` : ""}`,
+    time: Date.now(),
+    read: false
+  });
+
+}
 
 emitPrivateSocialEvent(
   "social-update",
@@ -12136,24 +12208,16 @@ function handleAdminDeletePost(req, res) {
 
     try {
 
-      if (!userInbox.has(ownerUid)) {
-        userInbox.set(ownerUid, []);
-      }
+lspAppendLegacyNotification(ownerUid, {
+  type: "post-deleted",
 
-      userInbox.get(ownerUid).unshift({
-        type: "post-deleted",
+  text:
+    "Your post was deleted by an admin" +
+    (reason ? `\nReason: ${reason}` : ""),
 
-        text:
-          "Your post was deleted by an admin" +
-          (reason ? `\nReason: ${reason}` : ""),
-
-        time: Date.now(),
-        read: false
-      });
-
-      saveInbox(
-        Object.fromEntries(userInbox)
-      );
+  time: Date.now(),
+  read: false
+});
 
     } catch (error) {
 
@@ -14118,26 +14182,15 @@ if (lspSqlTransferEnabled()) {
 
       emitCoinUpdate(uid);
 
-      if (!userInbox.has(uid)) {
-        userInbox.set(uid, []);
-      }
+lspAppendLegacyNotification(uid, {
+  type: "withdraw-request",
 
-      userInbox.get(uid).unshift({
+  text:
+    `Withdrawal request submitted for ${amt.toLocaleString()} 💎`,
 
-        type: "withdraw-request",
-
-        text:
-          `Withdrawal request submitted for ${amt.toLocaleString()} 💎`,
-
-        time: now,
-
-        read: false
-
-      });
-
-      saveInbox(
-        Object.fromEntries(userInbox)
-      );
+  time: now,
+  read: false
+});
 
     } catch (error) {
 
@@ -17274,16 +17327,27 @@ function emitAllUsers() {
 }
 
 
-function pushNotify(uid, payload){
-  if(!uid || lspDeletionTombstones.has(String(uid))) return;
-  if(!userInbox.has(uid)) userInbox.set(uid, []);
-  userInbox.get(uid).unshift({
-    ...payload,
-    ts: Date.now(),
-    read:false
-  });
-}
+/* ==========================================
+   PERSISTENT LIVE NOTIFICATION
+========================================== */
 
+function pushNotify(uid, payload) {
+
+  return lspAppendLegacyNotification(
+
+    uid,
+
+    {
+
+      ...payload,
+
+      ts: Date.now()
+
+    }
+
+  );
+
+}
 
 
 /* ==========================================
@@ -18442,16 +18506,14 @@ const notifyText =
   (note ? `\nReason: ${note}` : "");
 
   // 1️⃣ inbox
-  if (!userInbox.has(targetUid)) userInbox.set(targetUid, []);
-  userInbox.get(targetUid).unshift({
-    type: "withdraw",
-    from: adminUid,
-    text: notifyText,
-    amount: sub,
-    time: Date.now(),
-    read: false
-  });
-  saveInbox(Object.fromEntries(userInbox));
+lspAppendLegacyNotification(targetUid, {
+  type: "withdraw",
+  from: adminUid,
+  text: notifyText,
+  amount: sub,
+  time: Date.now(),
+  read: false
+});
 
   // 2️⃣ realtime nếu online
   const sockets = activeUsers.get(targetUid);
@@ -27228,20 +27290,13 @@ socket.on("topup-transferred", async ({ fromUid, agentUid, time }) => {
   // =====================
   // 2️⃣ LƯU INBOX cho đại lý (offline vẫn thấy)
   // =====================
-  if (!userInbox.has(agentUid)) {
-    userInbox.set(agentUid, []);
-  }
-
-  userInbox.get(agentUid).unshift({
-    type: "topup-waiting",
-    from: fromUid,
-    text: `${fromUid} has sent a transfer — please check`,
-    time: ts,
-    read: false
-  });
-
-  saveInbox(Object.fromEntries(userInbox));
-
+lspAppendLegacyNotification(agentUid, {
+  type: "topup-waiting",
+  from: fromUid,
+  text: `${fromUid} has sent a transfer — please check`,
+  time: ts,
+  read: false
+});
   // =====================
   // 3️⃣ PUSH NOTIFICATION cho đại lý (khi offline)
   // =====================
@@ -27448,19 +27503,15 @@ emitPrivateSocialEvent(
   const giftText =
     `🎁 ${from.profile.name} gifted you ${cost.toLocaleString()} 💎`;
 
-  if (!userInbox.has(toUid)) userInbox.set(toUid, []);
-
-  userInbox.get(toUid).unshift({
-    type: "post-gift",
-    from: fromUid,
-    text: giftText,
-    postId,
-    amount: cost,
-    time: Date.now(),
-    read: false
-  });
-
-  saveInbox(Object.fromEntries(userInbox));
+lspAppendLegacyNotification(toUid, {
+  type: "post-gift",
+  from: fromUid,
+  text: giftText,
+  postId,
+  amount: cost,
+  time: Date.now(),
+  read: false
+});
 
   await sendPushToUser(toUid, {
     title: "You received a gift",

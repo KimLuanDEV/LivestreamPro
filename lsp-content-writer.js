@@ -396,6 +396,240 @@ function createContentWriter({
    V21E.6C.2D
 ========================================== */
 
+/* ==========================================
+   SQL NOTIFICATION WRITER
+   V21E.6C.3
+
+   Trusted committed server events only.
+========================================== */
+
+async function appendNotification({
+
+  actorUid,
+  authVersion,
+  targetUid,
+  eventId,
+  payload,
+  assertAuthorized
+
+}) {
+
+  assertAuthority();
+
+  const allowedTypes = new Set([
+
+    "topup",
+    "withdraw",
+    "withdraw-request",
+    "market-order",
+    "market-booth",
+    "reply-deleted",
+    "comment-deleted",
+    "post-deleted",
+    "topup-waiting",
+    "post-gift",
+    "system"
+
+  ]);
+
+  ensure(
+
+    validId(actorUid) &&
+
+    validId(targetUid) &&
+
+    typeof authVersion === "string" &&
+
+    authVersion.length >= 1 &&
+
+    authVersion.length <= 256 &&
+
+    typeof eventId === "string" &&
+
+    eventId.length >= 1 &&
+
+    eventId.length <= 256 &&
+
+    payload &&
+
+    allowedTypes.has(payload.type) &&
+
+    typeof payload.text === "string" &&
+
+    payload.text.length <= 4000 &&
+
+    Number.isSafeInteger(payload.time) &&
+
+    payload.time > 0,
+
+    "INBOX_INVALID_NOTIFICATION"
+
+  );
+
+
+  const requestId =
+
+    "notify-" +
+
+    require("node:crypto")
+
+      .createHash("sha256")
+
+      .update(JSON.stringify([
+
+        actorUid,
+
+        targetUid,
+
+        payload.type,
+
+        eventId
+
+      ]))
+
+      .digest("hex");
+
+
+  const notification = {
+
+    type: payload.type,
+
+    text: payload.text,
+
+    time: payload.time,
+
+    read: false,
+
+    seen: false,
+
+    delivered: false
+
+  };
+
+
+  // Preserve supported metadata only.
+
+  for (const key of [
+
+    "amount",
+    "boothId",
+    "postId",
+    "productId",
+    "action"
+
+  ]) {
+
+    if (payload[key] !== undefined) {
+
+      notification[key] = payload[key];
+
+    }
+
+  }
+
+  if (payload.from !== undefined) {
+
+    ensure(
+
+      payload.from === actorUid,
+
+      "INBOX_INVALID_NOTIFICATION_ACTOR"
+
+    );
+
+    notification.from = actorUid;
+
+  }
+
+
+  const serialized = JSON.stringify(
+    notification
+  );
+
+  ensure(
+
+    Buffer.byteLength(serialized) <= 16384,
+
+    "INBOX_NOTIFICATION_TOO_LARGE"
+
+  );
+
+
+  return transaction(
+
+    assertAuthorized,
+
+    async client => {
+
+      const result = await client.query(`
+
+        SELECT lsp_runtime.write_inbox_item_v1(
+
+          $1::text,
+
+          $2::text,
+
+          $3::text,
+
+          'append'::text,
+
+          NULL::bigint,
+
+          NULL::bigint,
+
+          $4::text,
+
+          $5::jsonb
+
+        ) AS result
+
+      `, [
+
+        actorUid,
+
+        authVersion,
+
+        targetUid,
+
+        requestId,
+
+        serialized
+
+      ]);
+
+      const outcome = result.rows[0]?.result;
+
+      ensure(
+
+        result.rowCount === 1 &&
+
+        outcome?.ok === true &&
+
+        typeof outcome.itemKey === "string" &&
+
+        /^-?\d+$/.test(outcome.itemKey) &&
+
+        typeof outcome.replayed === "boolean",
+
+        "INBOX_NOTIFICATION_WRITE_FAILED"
+
+      );
+
+      return {
+
+        ...outcome,
+
+        requestId
+
+      };
+
+    }
+
+  );
+
+}
+
+
 async function controlMessage({
 
   actorUid,
@@ -1205,6 +1439,8 @@ return Object.freeze({
   sendPrivateMessage,
 
 controlMessage,
+
+appendNotification,
 
   stats,
 
