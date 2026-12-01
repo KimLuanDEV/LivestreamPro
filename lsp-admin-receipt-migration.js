@@ -1082,21 +1082,37 @@ async function main() {
 
 }
 
-main()
+if (require.main === module) {
 
-  .catch(error => {
+  main()
 
-    console.error(
-      "[ADMIN RECEIPT MIGRATION]",
-      error.code || error.message
-    );
+    .catch(error => {
 
-    process.exitCode = 1;
+      console.error(
+        "[ADMIN RECEIPT MIGRATION]",
+        error.code || error.message
+      );
 
-  })
+      process.exitCode = 1;
 
-  .finally(async () => {
+    })
 
-    await db.close();
+    .finally(async () => {
 
-  });
+      await db.close();
+
+    });
+
+}
+
+module.exports = Object.freeze({
+
+  verifyMaintenance,
+
+  verifyBackup,
+
+  verifyWallets,
+
+  readSource
+
+});

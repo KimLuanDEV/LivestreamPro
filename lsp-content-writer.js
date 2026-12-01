@@ -295,16 +295,25 @@ function createContentWriter({
       typeof authVersion === "string" &&
       authVersion.length >= 1 &&
       authVersion.length <= 256 &&
-      ["create", "edit", "interact", "delete"]
-        .includes(action),
+[
+  "create",
+  "create_rewarded",
+  "edit",
+  "interact",
+  "delete"
+].includes(action),
+
+
       "CONTENT_INVALID_MUTATION"
     );
 
     ensure(
 
-      action === "create"
-        ? expectedRevision === null
-        : validRevision(expectedRevision),
+["create", "create_rewarded"].includes(action)
+
+  ? expectedRevision === null
+
+  : validRevision(expectedRevision),
 
       "CONTENT_INVALID_EXPECTED_REVISION"
 
@@ -402,6 +411,84 @@ function createContentWriter({
 
    Trusted committed server events only.
 ========================================== */
+
+/* ==========================================
+   ATOMIC DAILY SOCIAL POST WRITER
+   V21F.5B
+========================================== */
+
+async function createRewardedPost({
+
+  actorUid,
+  authVersion,
+  requestId,
+  text,
+  assertAuthorized
+
+}) {
+
+  assertAuthority();
+
+  ensure(
+
+    validId(actorUid) &&
+
+    typeof requestId === "string" &&
+
+    /^[A-Za-z0-9_-]{16,128}$/.test(requestId) &&
+
+    typeof text === "string" &&
+
+    text.trim().length >= 1 &&
+
+    text.trim().length <= 500,
+
+    "CONTENT_INVALID_REWARD_POST"
+
+  );
+
+  const postId = "post-" +
+
+    require("node:crypto")
+
+      .createHash("sha256")
+
+      .update(JSON.stringify([
+        actorUid,
+        requestId
+      ]))
+
+      .digest("hex");
+
+  return writePost({
+
+    actorUid,
+
+    authVersion,
+
+    action: "create_rewarded",
+
+    postId,
+
+    expectedRevision: null,
+
+    payload: {
+
+      id: postId,
+
+      uid: actorUid,
+
+      text: text.trim()
+
+    },
+
+    assertAuthorized
+
+  });
+
+}
+
+
 
 async function appendNotification({
 
@@ -1441,6 +1528,8 @@ return Object.freeze({
 controlMessage,
 
 appendNotification,
+
+createRewardedPost,
 
   stats,
 
