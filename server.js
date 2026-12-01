@@ -5894,6 +5894,122 @@ let lspSqlSessionTimer = null;
    V21E.2
 ========================================== */
 
+/* ==========================================
+   SOCIAL SQL AUTHORITY INTEGRATION
+   V21E.5
+========================================== */
+
+const lspSocialAuthority =
+  require("./lsp-social-authority");
+
+const lspRelationshipProvider =
+  lspSocialAuthority.createRelationshipProvider({
+    ttlMs: 3000
+  });
+
+let lspSqlSocialWriter = null;
+let lspSocialRefreshTimer = null;
+
+
+function lspSocialRuntimeReady() {
+
+  return (
+    lspSocialSqlRequested() &&
+    lspSqlAccountReady() &&
+    Number(process.env.LSP_PG_REQUIRED_MANIFEST) >= 8
+  );
+
+}
+
+
+function getSqlSocialWriter() {
+
+  if (!lspSocialRuntimeReady()) {
+    throw new Error("SOCIAL_SQL_RUNTIME_NOT_READY");
+  }
+
+  if (!lspSqlSocialWriter) {
+
+    lspSqlSocialWriter =
+      lspSocialAuthority.createSocialWriter({
+
+        provider: lspRelationshipProvider,
+
+        isRuntimeReady: lspSocialRuntimeReady
+
+      });
+
+  }
+
+  return lspSqlSocialWriter;
+
+}
+
+
+/* ==========================================
+   RELATIONSHIP CACHE LIFECYCLE
+========================================== */
+
+async function startSqlSocialProvider() {
+
+  if (!lspSocialSqlRequested()) return;
+
+  if (lspSocialRefreshTimer) return;
+
+  await lspRelationshipProvider.refresh();
+
+  if (lspLife.state === "draining") {
+
+    lspRelationshipProvider.invalidate();
+
+    return;
+
+  }
+
+  lspSocialRefreshTimer = setInterval(() => {
+
+    if (lspLife.state !== "ready") return;
+
+    if (
+      lspRelationshipProvider.stats()
+        .activeMutations > 0
+    ) {
+      return;
+    }
+
+    void lspRelationshipProvider.refresh()
+
+      .catch(error => {
+
+        console.error(
+          "[SOCIAL CACHE]",
+          error.code || error.name
+        );
+
+      });
+
+  }, 1000);
+
+  lspSocialRefreshTimer.unref();
+
+}
+
+
+function stopSqlSocialProvider() {
+
+  if (lspSocialRefreshTimer) {
+
+    clearInterval(lspSocialRefreshTimer);
+
+    lspSocialRefreshTimer = null;
+
+  }
+
+  lspRelationshipProvider.invalidate();
+
+}
+
+
 function lspSocialSqlRequested() {
 
   return (
@@ -5903,7 +6019,101 @@ function lspSocialSqlRequested() {
 }
 
 
-function lspMutateRelationship(
+/* ==========================================
+   UNIFIED RELATIONSHIP READ AUTHORITY
+========================================== */
+
+function lspGetSqlSocialAccount(uid) {
+
+  if (
+    !lspSocialRuntimeReady() ||
+    !lspValidLoginUid(uid) ||
+    lspLoginDeletionBlocked(uid) ||
+    lspSqlAuthMutationPending.has(uid)
+  ) {
+    return null;
+  }
+
+  try {
+
+    const account =
+      lspSqlSessionProvider?.get(uid);
+
+    if (!account || account.blocked !== false) {
+      return null;
+    }
+
+    return account;
+
+  } catch {
+    return null;
+  }
+
+}
+
+
+function lspGetSqlRelationship(viewerUid, targetUid) {
+
+  if (
+    !lspGetSqlSocialAccount(viewerUid) ||
+    !lspGetSqlSocialAccount(targetUid)
+  ) {
+    return null;
+  }
+
+  try {
+
+    return lspRelationshipProvider.getRelationship(
+      viewerUid,
+      targetUid
+    );
+
+  } catch {
+
+    return null;
+
+  }
+
+}
+
+
+/* ==========================================
+   UNIFIED SQL RELATIONSHIP VISIBILITY
+========================================== */
+
+function lspCanViewSqlSocialPost(viewerUid, ownerUid) {
+
+  const viewer =
+    lspGetSqlSocialAccount(viewerUid);
+
+  const owner =
+    lspGetSqlSocialAccount(ownerUid);
+
+  if (!viewer || !owner) return false;
+
+  const relation =
+    lspGetSqlRelationship(viewerUid, ownerUid);
+
+  if (!relation) return false;
+
+  if (viewerUid === ownerUid) return true;
+
+  // Preserve existing administrator privileges.
+
+  if (
+    viewer.role === "admin" ||
+    owner.role === "admin"
+  ) {
+    return true;
+  }
+
+  return relation.canDiscover === true;
+
+}
+
+
+
+async function lspMutateRelationship(
   socket,
   targetUid,
   action
@@ -5938,16 +6148,113 @@ function lspMutateRelationship(
      Do not allow mixed SQL and JSON writes.
   ====================================== */
 
-  if (
-    lspSocialSqlRequested() ||
-    lspSqlAccountReadRequested()
-  ) {
+/* ==========================================
+   POSTGRESQL SOCIAL TRANSACTION
+========================================== */
+
+if (lspSocialSqlRequested()) {
+
+  if (!lspSocialRuntimeReady()) {
 
     throw new Error(
       "SOCIAL_SQL_RUNTIME_NOT_READY"
     );
 
   }
+
+  const writer = getSqlSocialWriter();
+
+  const actorProfile = Object.freeze({
+
+    name:
+      socket.data.profile?.name || actorUid,
+
+    avatar:
+      socket.data.profile?.avatar || ""
+
+  });
+
+  const result = await writer.mutate({
+
+    actorUid,
+
+    targetUid,
+
+    action,
+
+    expectedVersion: identity.authVersion,
+
+    assertAuthorized: () => {
+
+      const latest =
+        lspVerifiedSocketIdentity(socket);
+
+      return (
+
+        lspSocialRuntimeReady() &&
+
+        socket.connected === true &&
+
+        latest?.uid === actorUid &&
+
+        latest.sessionId === identity.sessionId &&
+
+        latest.authVersion === identity.authVersion &&
+
+        !lspLoginDeletionBlocked(actorUid) &&
+
+        !lspLoginDeletionBlocked(targetUid) &&
+
+        !lspSqlAuthMutationPending.has(targetUid)
+
+      );
+
+    }
+
+  });
+
+
+  /* Refresh committed relationship state */
+
+  let synchronizationPending = false;
+
+  try {
+
+    await lspRelationshipProvider.refresh();
+
+  } catch (error) {
+
+    synchronizationPending = true;
+
+    console.error(
+      "[SOCIAL POST-COMMIT REFRESH]",
+      error.code || error.name
+    );
+
+  }
+
+  return Object.freeze({
+
+    ...result,
+
+    actorProfile,
+
+    synchronizationPending
+
+  });
+
+}
+
+
+/* Never allow legacy writes under mixed authority */
+
+if (lspSqlAccountReadRequested()) {
+
+  throw new Error(
+    "SOCIAL_SQL_RUNTIME_NOT_READY"
+  );
+
+}
 
 
   /* ======================================
@@ -6143,7 +6450,7 @@ function lspPublishRelationship(
    EXECUTE SOCKET RELATIONSHIP ACTION
 ========================================== */
 
-function lspRunRelationshipAction(
+async function lspRunRelationshipAction(
   socket,
   targetUid,
   action,
@@ -6154,11 +6461,21 @@ function lspRunRelationshipAction(
 
   try {
 
-    result = lspMutateRelationship(
-      socket,
-      targetUid,
-      action
-    );
+lspDeletionAsyncInFlight++;
+
+try {
+
+  result = await lspMutateRelationship(
+    socket,
+    targetUid,
+    action
+  );
+
+} finally {
+
+  lspDeletionAsyncInFlight--;
+
+}
 
   } catch (error) {
 
@@ -6169,10 +6486,16 @@ function lspRunRelationshipAction(
       code
     );
 
-    const response = {
-      ok: false,
-      error: "SOCIAL_ACTION_DENIED"
-    };
+const response = {
+
+  ok: false,
+
+  error:
+    code === "SOCIAL_COMMIT_OUTCOME_UNKNOWN"
+      ? code
+      : "SOCIAL_ACTION_DENIED"
+
+};
 
     if (typeof ack === "function") {
 
@@ -6191,12 +6514,15 @@ function lspRunRelationshipAction(
 
   try {
 
-    lspPublishRelationship(
-      socket,
-      action,
-      result
-    );
+if (!result.synchronizationPending) {
 
+  lspPublishRelationship(
+    socket,
+    action,
+    result
+  );
+
+}
   } catch (error) {
 
     console.error(
@@ -6207,11 +6533,18 @@ function lspRunRelationshipAction(
   }
 
 
-  const response = {
-    ok: true,
-    status: result.status,
-    changed: result.changed
-  };
+const response = {
+
+  ok: true,
+
+  status: result.status,
+
+  changed: result.changed,
+
+  synchronizationPending:
+    result.synchronizationPending === true
+
+};
 
   if (typeof ack === "function") {
     return ack(response);
@@ -6266,8 +6599,8 @@ function lspSqlAccountReady() {
     process.env.LSP_AUTH_SQL_WRITER_ENABLED
       === "true" &&
 
-    process.env.LSP_PG_REQUIRED_MANIFEST
-      === "7" &&
+Number(process.env.LSP_PG_REQUIRED_MANIFEST)
+  >= 7 &&
 
     wallet.sqlAuthoritative === true &&
 
@@ -15519,6 +15852,23 @@ function canViewSocialPost(viewerUid, post, db) {
 
   if (!viewerUid || !post?.uid) return false;
 
+
+  /* POSTGRESQL SOCIAL READ AUTHORITY */
+
+  if (lspSocialSqlRequested()) {
+
+    return lspCanViewSqlSocialPost(
+
+      String(viewerUid),
+
+      String(post.uid)
+
+    );
+
+  }
+
+  db ??= loadUsers();
+
   const viewerId = String(viewerUid);
   const ownerId = String(post.uid);
 
@@ -15590,7 +15940,14 @@ function canViewSocialPost(viewerUid, post, db) {
 
 }
 
-function getVisibleSocialPosts(uid, db = loadUsers()) {
+function getVisibleSocialPosts(uid, db) {
+
+  if (!lspSocialSqlRequested()) {
+
+    db ??= loadUsers();
+
+  }
+
   return lpPosts
     .filter(post => canViewSocialPost(uid, post, db))
     .slice(0, 50);
@@ -15619,7 +15976,11 @@ function emitSocialPostToAllowedUsers(
     if (!client.data.uid) continue;
 
     // Chỉ đọc khi có người nhận
-    db ??= loadUsers();
+  if (!lspSocialSqlRequested()) {
+
+  db ??= loadUsers();
+
+}
 
     if (
       canViewSocialPost(
@@ -15661,10 +16022,7 @@ function refreshSocialFeedForUser(uid) {
     }
 
     // Chỉ tải và lọc bài đăng một lần
-    posts ??= getVisibleSocialPosts(
-      uid,
-      loadUsers()
-    );
+posts ??= getVisibleSocialPosts(uid);
 
     client.emit(
       "lp-init",
@@ -15680,15 +16038,18 @@ function refreshSocialFeedForUser(uid) {
 ========================================== */
 
 function canInteractSocialPost(socket, post) {
-  const uid = String(socket.data.uid || "");
 
-  if (!uid || !post) return false;
+  const identity =
+    lspVerifiedSocketIdentity(socket);
 
-  const db = loadUsers();
+  if (!identity || !post) return false;
 
-  return canViewSocialPost(uid, post, db);
+  return canViewSocialPost(
+    identity.uid,
+    post
+  );
+
 }
-
 /* ==========================================
    SOCIAL - SEND PRIVATE REALTIME EVENTS
 ========================================== */
@@ -19596,7 +19957,43 @@ const profile =
        BLOCK CHECK
     ====================================== */
 
-    if (viewerUid && db[viewerUid]?.profile) {
+    if (lspSocialSqlRequested()) {
+
+  if (
+    !lspGetSqlSocialAccount(targetUid) ||
+    (viewerUid && !lspGetSqlSocialAccount(viewerUid))
+  ) {
+
+    return res.status(403).json({
+      error: "PROFILE_UNAVAILABLE"
+    });
+
+  }
+
+  if (viewerUid && viewerUid !== targetUid) {
+
+    const relation =
+      lspGetSqlRelationship(viewerUid, targetUid);
+
+    if (
+
+      !relation ||
+
+      relation.blockedByViewer ||
+
+      relation.blockedByTarget
+
+    ) {
+
+      return res.status(403).json({
+        error: "blocked"
+      });
+
+    }
+
+  }
+
+} else if (viewerUid && db[viewerUid]?.profile) {
 
       const viewer =
         db[viewerUid].profile;
@@ -19665,6 +20062,38 @@ try {
         profile: {
 
        ...profile,
+
+       ...(lspSocialSqlRequested()
+
+  ? (() => {
+
+      const state =
+        lspRelationshipProvider.get(targetUid);
+
+      if (!state) {
+
+        throw new Error(
+          "SOCIAL_PROFILE_UNAVAILABLE"
+        );
+
+      }
+
+      return {
+
+        friends: [...state.friends],
+
+        friendRequests: [...state.friendRequests],
+
+        blockedUsers: [...state.blockedUsers]
+
+      };
+
+    })()
+
+  : {}
+),
+
+
 
 cover: normalizeCover(profile.cover),
 
@@ -25026,6 +25455,39 @@ io.to(roomId).emit("viewer-count", {
 
 function canAccessLiveRoomById(room, uid, db) {
 
+/* ==========================================
+   SQL LIVE ROOM ACCESS AUTHORITY
+========================================== */
+
+if (lspSocialSqlRequested()) {
+
+  if (!room || !uid || !room.ownerUid) {
+    return false;
+  }
+
+  const viewerUid = String(uid);
+
+  const hostUid = String(room.ownerUid);
+
+  const relation =
+    lspGetSqlRelationship(
+      viewerUid,
+      hostUid
+    );
+
+  return (
+
+    relation !== null &&
+
+    !relation.blockedByViewer &&
+
+    !relation.blockedByTarget
+
+  );
+
+}
+
+
   if (!room || !uid) return false;
 
   uid = String(uid);
@@ -25080,6 +25542,29 @@ function canAccessLiveRoomById(room, uid, db) {
 
 function canAccessFriendLiveRoom(room, uid, db) {
 
+
+if (lspSocialSqlRequested()) {
+
+  if (!canAccessLiveRoomById(room, uid)) {
+    return false;
+  }
+
+  const viewerUid = String(uid);
+
+  const hostUid = String(room.ownerUid);
+
+  if (viewerUid === hostUid) return true;
+
+  const relation =
+    lspGetSqlRelationship(
+      viewerUid,
+      hostUid
+    );
+
+  return relation?.friends === true;
+
+}
+
   const users = db || loadUsers();
 
   if (!canAccessLiveRoomById(room, uid, users)) {
@@ -25114,6 +25599,29 @@ function canAccessFriendLiveRoom(room, uid, db) {
 ========================================== */
 
 function canDiscoverFollowLiveRoom(room, uid, db) {
+
+
+  if (lspSocialSqlRequested()) {
+
+  if (!canAccessLiveRoomById(room, uid)) {
+    return false;
+  }
+
+  const viewerUid = String(uid);
+
+  const hostUid = String(room.ownerUid);
+
+  if (viewerUid === hostUid) return true;
+
+  const relation =
+    lspGetSqlRelationship(
+      viewerUid,
+      hostUid
+    );
+
+  return relation?.canDiscover === true;
+
+}
 
   const users = db || loadUsers();
 
@@ -27699,6 +28207,65 @@ const you = db[to];
 
 if (!me || !you) return;
 
+
+/* ==========================================
+   SQL PRIVATE MESSAGE PERMISSION
+========================================== */
+
+if (lspSocialSqlRequested()) {
+
+  const relation =
+    lspGetSqlRelationship(fromUid, to);
+
+  const sender =
+    lspGetSqlSocialAccount(fromUid);
+
+  const receiver =
+    lspGetSqlSocialAccount(to);
+
+  if (
+
+    !relation ||
+
+    !sender ||
+
+    !receiver ||
+
+    relation.blockedByViewer ||
+
+    relation.blockedByTarget
+
+  ) {
+
+    socket.emit("msg-blocked", {
+      reason: "blocked",
+      to
+    });
+
+    return;
+
+  }
+
+  const isSqlAdmin =
+
+    sender.role === "admin" ||
+
+    receiver.role === "admin";
+
+  if (!isSqlAdmin && !relation.canChat) {
+
+    socket.emit("msg-blocked", {
+      reason: "not_friend",
+      to
+    });
+
+    return;
+
+  }
+
+} else {
+
+
 // 🚫 BLOCK CHECK (2 chiều)
 me.profile.blockedUsers ||= [];
 you.profile.blockedUsers ||= [];
@@ -27745,6 +28312,8 @@ if (
   return;
 }
 
+
+}
 
 
 // 🔥 CHUẨN HOÁ NỘI DUNG TIN NHẮN
@@ -27905,13 +28474,195 @@ await sendPushToUser(to, {
 
 
 
+
+/* ==========================================
+   SQL FRIENDS API RESPONSE BUILDER
+========================================== */
+
+async function lspReadSqlFriendsResponse(req) {
+
+  const identity = req.auth;
+
+  const uid = identity.uid;
+
+  if (!lspGetSqlSocialAccount(uid)) {
+
+    throw new Error("SOCIAL_ACCOUNT_UNAVAILABLE");
+
+  }
+
+  const directory =
+    await getSqlAccountReader().readDirectory();
+
+  await lspRelationshipProvider.refresh();
+
+  const latest =
+    securityAuth.getIdentity(req.headers.cookie);
+
+  if (
+
+    !latest ||
+
+    latest.uid !== uid ||
+
+    latest.sessionId !== identity.sessionId ||
+
+    latest.authVersion !== identity.authVersion ||
+
+    !lspGetSqlSocialAccount(uid)
+
+  ) {
+
+    throw new Error("SOCIAL_SESSION_CHANGED");
+
+  }
+
+
+  const me = lspRelationshipProvider.get(uid);
+
+  if (!me) {
+
+    throw new Error("SOCIAL_ACCOUNT_UNAVAILABLE");
+
+  }
+
+  const accounts = new Map(
+
+    directory.map(account => [
+      account.uid,
+      account
+    ])
+
+  );
+
+  function project(uid, request = false) {
+
+    const account = accounts.get(uid);
+
+    if (
+      !account ||
+      lspLoginDeletionBlocked(uid)
+    ) {
+      return null;
+    }
+
+    const profile = {
+
+      uid,
+
+      name: account.name,
+
+      avatar: request
+        ? account.avatar
+        : normalizeAvatar(account.avatar),
+
+      level: account.level || 1
+
+    };
+
+    if (!request) {
+
+      profile.verified =
+        account.verified === true;
+
+    }
+
+    return profile;
+
+  }
+
+
+  const sentRequests = [];
+
+  for (const account of directory) {
+
+    if (account.uid === uid) continue;
+
+    const relation =
+      lspRelationshipProvider.get(
+        account.uid
+      );
+
+    if (
+      relation?.friendRequests.includes(uid)
+    ) {
+
+      sentRequests.push(account.uid);
+
+    }
+
+  }
+
+  return {
+
+    friends:
+      me.friends
+        .map(uid => project(uid))
+        .filter(Boolean),
+
+    requests:
+      me.friendRequests
+        .map(uid => project(uid, true))
+        .filter(Boolean),
+
+    sentRequests,
+
+    blocked: [...me.blockedUsers],
+
+    blockedProfiles:
+      me.blockedUsers
+        .map(uid => project(uid))
+        .filter(Boolean)
+
+  };
+
+}
+
+
 app.get(
   "/api/friends/:uid",
   securityAuth.requireAuth,
   securityAuth.requireSelf,
-  (req, res) => {
+  async (req, res) => {
+
   const uid = req.auth.uid;
+
+  if (lspSocialSqlRequested()) {
+
+    res.setHeader("Cache-Control", "no-store");
+
+    try {
+
+      const data =
+        await lspReadSqlFriendsResponse(req);
+
+      return res.json({
+
+        friends: data.friends,
+
+        requests: data.requests,
+
+        sentRequests: data.sentRequests,
+
+        blocked: data.blocked
+
+      });
+
+    } catch {
+
+      return res.status(503).json({
+
+        error: "SOCIAL_RUNTIME_UNAVAILABLE"
+
+      });
+
+    }
+
+  }
+
   const db = loadUsers();
+
+
   const me = db[uid];
   if (!me) return res.json({ friends: [], requests: [] });
 
@@ -27979,9 +28730,39 @@ app.get(
   "/api/blocked/:uid",
   securityAuth.requireAuth,
   securityAuth.requireSelf,
-  (req, res) => {
+  async (req, res) => {
+
   const uid = req.auth.uid;
+
+  if (lspSocialSqlRequested()) {
+
+    res.setHeader("Cache-Control", "no-store");
+
+    try {
+
+      const data =
+        await lspReadSqlFriendsResponse(req);
+
+      return res.json({
+
+        blocked: data.blockedProfiles
+
+      });
+
+    } catch {
+
+      return res.status(503).json({
+
+        error: "SOCIAL_RUNTIME_UNAVAILABLE"
+
+      });
+
+    }
+
+  }
+
   const db = loadUsers();
+
   const me = db[uid];
   if (!me) return res.json({ blocked: [] });
 
@@ -30904,6 +31685,26 @@ const hostUid = String(room.ownerUid || "");
 const hostAccount = usersForHost[hostUid];
 const viewerAccount = usersForHost[uid];
 
+const sqlRelation =
+
+  lspSocialSqlRequested()
+
+    ? lspGetSqlRelationship(uid, hostUid)
+
+    : null;
+
+if (
+  lspSocialSqlRequested() &&
+  !sqlRelation
+) {
+
+  return cb({
+    ok: false,
+    error: "SOCIAL_RUNTIME_UNAVAILABLE"
+  });
+
+}
+
 const viewerFriends =
   viewerAccount?.profile?.friends || [];
 
@@ -30919,12 +31720,21 @@ const sfuHostInfo = hostAccount?.profile
       avatar: normalizeAvatar(
         hostAccount.profile.avatar || ""
       ),
-      isFriend: viewerFriends
-        .map(String)
-        .includes(hostUid),
-      requested: hostRequests
-        .map(String)
-        .includes(uid)
+isFriend: lspSocialSqlRequested()
+
+  ? sqlRelation.friends
+
+  : viewerFriends
+      .map(String)
+      .includes(hostUid),
+
+requested: lspSocialSqlRequested()
+
+  ? sqlRelation.following
+
+  : hostRequests
+      .map(String)
+      .includes(uid)
     }
   : null; 
 
@@ -36337,6 +37147,7 @@ function lspShutdown(signal) {
   lspLife.state = "draining";
 
   stopSqlSessionProvider();
+  stopSqlSocialProvider();
 
 /* Stop accepting new wallet shadow reads */
 
@@ -36430,7 +37241,8 @@ if (
 (
   lspSqlAuthWriter ||
   lspSqlRegistration ||
-  lspSqlLifecycleWriter
+  lspSqlLifecycleWriter ||
+  lspSqlSocialWriter
 ) &&
 
   !accountPoolsClosed
@@ -36447,7 +37259,9 @@ void Promise.all([
 
   lspSqlRegistration?.close(),
 
-  lspSqlLifecycleWriter?.close()
+  lspSqlLifecycleWriter?.close(),
+
+  lspSqlSocialWriter?.close()
 
 ])
 
@@ -36626,6 +37440,10 @@ try {
 
   await startSqlSessionProvider();
 
+  await startSqlSocialProvider();
+
+
+
   if (LSP_PROFILE_SQL_READ_ENABLED) {
 
     await lspProfileProvider.initialize();
@@ -36636,6 +37454,7 @@ try {
 
     stopSqlSessionProvider();
 
+    stopSqlSocialProvider();
     return;
 
   }
@@ -36651,6 +37470,7 @@ try {
   );
 
   stopSqlSessionProvider();
+  stopSqlSocialProvider();
 
   lspShutdown("ACCOUNT_RUNTIME_STARTUP_FAILED");
 
