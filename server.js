@@ -2608,7 +2608,7 @@ function settleWheel8Double(uid, action) {
   offer.completedAt = Date.now();
 
   saveUsers(users);
-  emitCoinUpdate(uid);
+  emitCoinUpdate(uid, users);
 
   const result = {
     ok: true,
@@ -2858,9 +2858,19 @@ for (const item of wheel8NewOffers) {
 // 💎 REALTIME COIN UPDATE
 // =======================
 
-wheel8Round.bets.forEach(o=>{
-emitCoinUpdate(o.uid)
-})
+/* ==========================================
+   WHEEL8 - DEDUPLICATED WALLET SYNC
+========================================== */
+
+for (
+  const playerUid of new Set(
+    wheel8Round.bets.map(o => o.uid)
+  )
+) {
+
+  emitCoinUpdate(playerUid, users);
+
+}
 
 
 // =======================
@@ -3567,11 +3577,19 @@ if (dtpRound.bets.length > 0) {
 
 }
 
-dtpRound.bets.forEach(o=>{
+/* ==========================================
+   DTP - DEDUPLICATED WALLET SYNC
+========================================== */
 
+for (
+  const playerUid of new Set(
+    dtpRound.bets.map(o => o.uid)
+  )
+) {
 
-    emitCoinUpdate(o.uid);
-  });
+  emitCoinUpdate(playerUid, users);
+
+}
 
   io.emit("dtp-result",{
     roundId: dtpRound.id,
@@ -4682,22 +4700,19 @@ if (
 // ================================
 // 💎 SEND DIAMOND WHEN CONNECT
 // ================================
-if (meNow?.profile) {
+/* ==========================================
+   UNIFIED WALLET SYNC ON CONNECTION
+========================================== */
 
-  meNow.profile.diamonds = Math.floor(
-    Number(meNow.profile.diamonds || 0)
-  );
+if (
+  meNow?.profile &&
+  socket.data.authenticated === true &&
+  activeUsers.get(uid)?.has(socket.id)
+) {
 
-    meNow.profile.coins = Math.floor(
-    Number(meNow.profile.coins || 0)
-  );
+  emitCoinUpdate(uid, usersNow);
 
-
-socket.emit("coin-update", {
-  coins: meNow.profile.coins
-});
 }
-
 
 
 
@@ -4721,10 +4736,7 @@ if (meNow?.role === "admin" && timeRaceRound) {
 
 
   // 🔥 GỬI COIN NGAY KHI CONNECT (QUAN TRỌNG)
-  const users = loadUsers();
-  const me = users[uid];
-
-  const coins = Number(me?.profile?.coins || 0);
+const me = meNow;
 
 
 
@@ -4852,10 +4864,9 @@ wheel8Round.slotPool[slot-1] += bet
 saveUsers(users)
 
 
-// =====================
 // 💰 UPDATE COIN
 // =====================
-emitCoinUpdate(uid)
+emitCoinUpdate(uid, users)
 
 
 // =====================
@@ -5036,7 +5047,7 @@ socket.on("dtp-bet", ({ side, bet }) => {
 
   emitAdminDtpBets();
   saveUsers(users);
-  emitCoinUpdate(uid);
+  emitCoinUpdate(uid, users);
 
   // =====================
   // UPDATE POOL (REAL + FAKE)
@@ -5073,10 +5084,6 @@ socket.on("dtp-bet", ({ side, bet }) => {
 
 
 
-
-
-
-socket.emit("coin-update", { coins });
 
 
 
@@ -5206,7 +5213,7 @@ socket.on("time-race-bet", data=>{
   // =========================
   me.profile.coins -= bet;
   saveUsers(users);
-  emitCoinUpdate(uid);
+  emitCoinUpdate(uid, users);
 
   // =========================
   // 📥 LƯU BET
@@ -5288,7 +5295,7 @@ socket.emit("time-race-my-history",
 
 
   saveUsers(users);
-  emitCoinUpdate(uid);
+  emitCoinUpdate(uid, users);
 
   socket.emit("time-race-stopped",{
     multiplier: timeRaceRound.currentMultiplier,
@@ -15080,9 +15087,20 @@ function lspEmitSqlCoinUpdate(uid) {
 
 
 
-function emitCoinUpdate(uid) {
+/* ==========================================
+   REALTIME WALLET SYNC V2.0
+
+   COMMITTED SNAPSHOT OPTIMIZATION
+   JSON / POSTGRESQL AUTHORITY
+========================================== */
+
+function emitCoinUpdate(uid, committedDb = null) {
 
   if (!uid) return;
+
+  /* ======================================
+     POSTGRESQL WALLET AUTHORITY
+  ====================================== */
 
   if (lspSqlTransferEnabled()) {
 
@@ -15092,59 +15110,54 @@ function emitCoinUpdate(uid) {
 
   }
 
-  // Kiểm tra online trước khi đọc database
+  /* ======================================
+     SKIP OFFLINE USERS
+  ====================================== */
+
   const sockets = activeUsers.get(uid);
 
   if (!sockets?.size) return;
 
-  const db = loadUsers();
+  /* ======================================
+     REUSE COMMITTED DATABASE SNAPSHOT
+  ====================================== */
+
+  const db = committedDb ?? loadUsers();
 
   const user = db[uid];
 
-  if (!user || !user.profile) return;
+  if (!user?.profile) return;
 
-  // Giữ nguyên cơ chế chuẩn hóa số dư
-  user.profile.coins = Math.floor(
-    Number(user.profile.coins || 0)
-  );
-
-  user.profile.coinSent = Math.floor(
-    Number(user.profile.coinSent || 0)
-  );
-
-  user.profile.coinReceived = Math.floor(
-    Number(user.profile.coinReceived || 0)
-  );
-
-  user.profile.level = Math.floor(
-    Number(user.profile.level || 1)
-  );
-
-  user.profile.exp = Math.floor(
-    Number(user.profile.exp || 0)
-  );
-
-  if (user.profile.coins < 0) {
-
-    user.profile.coins = 0;
-
-  }
+  // Do not mutate the supplied database.
+  const profile = { ...user.profile };
 
   const payload = {
 
-    coins: user.profile.coins,
+    coins: Math.max(
+      0,
+      Math.floor(Number(profile.coins || 0))
+    ),
 
-    coinSent: user.profile.coinSent,
+    coinSent:
+      Math.floor(Number(profile.coinSent || 0)),
 
-    coinReceived: user.profile.coinReceived,
+    coinReceived:
+      Math.floor(Number(profile.coinReceived || 0)),
 
-    coinDeposit: user.profile.coinDeposit || 0,
+    coinDeposit:
+      profile.coinDeposit || 0,
 
-    level: user.profile.level,
+    level:
+      Math.floor(Number(profile.level || 1)),
 
-    exp: user.profile.exp
+    exp:
+      Math.floor(Number(profile.exp || 0))
 
   };
+
+  /* ======================================
+     REALTIME WALLET BROADCAST
+  ====================================== */
 
   for (const sid of sockets) {
 
@@ -15156,8 +15169,6 @@ function emitCoinUpdate(uid) {
   }
 
 }
-
-
 
 webpush.setVapidDetails(
   "https://livestreampro.tv",
