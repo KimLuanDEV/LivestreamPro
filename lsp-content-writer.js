@@ -384,6 +384,464 @@ function createContentWriter({
    V21E.6C.2A
 ========================================== */
 
+
+/* ==========================================
+   ATOMIC PRIVATE MESSAGE WRITER
+   V21E.6C.2B
+========================================== */
+
+async function sendPrivateMessage({
+
+  actorUid,
+  authVersion,
+  targetUid,
+  requestId,
+  text,
+  assertAuthorized
+
+}) {
+
+  assertAuthority();
+
+  ensure(
+
+    validId(actorUid) &&
+    validId(targetUid) &&
+    actorUid !== targetUid &&
+
+    typeof authVersion === "string" &&
+    authVersion.length >= 1 &&
+    authVersion.length <= 256 &&
+
+    typeof requestId === "string" &&
+    /^[A-Za-z0-9_-]{16,128}$/.test(requestId) &&
+
+    typeof text === "string" &&
+    text.trim().length >= 1 &&
+    text.length <= 4000,
+
+    "INBOX_INVALID_MESSAGE"
+
+  );
+
+  text = text.trim();
+
+  // Media requires a separate ownership check.
+  ensure(
+
+    !/^\/(?:img|video|album|location)(?:\s|$)/i.test(text) &&
+
+    text !== "__REVOKED__",
+
+    "INBOX_MEDIA_RUNTIME_NOT_READY"
+
+  );
+
+
+  const crypto = require("node:crypto");
+
+  const db = require("./lsp-database");
+
+  const digest = crypto
+
+    .createHash("sha256")
+
+    .update(JSON.stringify([
+      actorUid,
+      requestId
+    ]))
+
+    .digest("hex");
+
+  const messageId = "chat-" + digest;
+
+  const storageRequestId = messageId;
+
+
+  return transaction(
+
+    assertAuthorized,
+
+    async client => {
+
+      /* ======================================
+         ACCOUNT LIFECYCLE LOCKS
+      ====================================== */
+
+      const orderedUids = [
+        actorUid,
+        targetUid
+      ].sort((a, b) =>
+
+        Buffer.compare(
+          Buffer.from(a),
+          Buffer.from(b)
+        )
+
+      );
+
+      for (const uid of orderedUids) {
+
+        await client.query(`
+
+          SELECT pg_advisory_xact_lock(
+
+            hashtextextended(
+              'lsp-account-lifecycle:' || $1::text,
+              0
+            )
+
+          )
+
+        `, [uid]);
+
+      }
+
+
+      /* ======================================
+         VERIFY CURRENT CHAT PERMISSION
+
+         Trusted database reader.
+         Lifecycle locks remain held by writer.
+      ====================================== */
+
+      const access = await db.query(`
+
+        SELECT
+
+          (
+
+            COALESCE(
+
+              NULLIF(
+                a.credential_data->>'authVersion',
+                ''
+              ),
+
+              'legacy'
+
+            ) = $3
+
+          ) AS version_matches,
+
+          (
+
+            NOT ($2 = ANY(ra.blocked_users))
+
+            AND NOT ($1 = ANY(rb.blocked_users))
+
+            AND (
+
+              a.authorization_data
+                ->'account'
+                ->>'role' = 'admin'
+
+              OR b.authorization_data
+                ->'account'
+                ->>'role' = 'admin'
+
+              OR (
+
+                $2 = ANY(ra.friends)
+
+                AND $1 = ANY(rb.friends)
+
+              )
+
+            )
+
+          ) AS allowed
+
+        FROM lsp_accounts.credentials a
+
+        JOIN lsp_runtime.relationships ra
+          ON ra.uid = a.uid
+
+        CROSS JOIN lsp_accounts.credentials b
+
+        JOIN lsp_runtime.relationships rb
+          ON rb.uid = b.uid
+
+        WHERE a.uid = $1
+
+          AND b.uid = $2
+
+          AND COALESCE(
+
+            a.authorization_data
+              ->'profile'
+              ->'accountBlocked',
+
+            'false'::jsonb
+
+          ) = 'false'::jsonb
+
+          AND COALESCE(
+
+            b.authorization_data
+              ->'profile'
+              ->'accountBlocked',
+
+            'false'::jsonb
+
+          ) = 'false'::jsonb
+
+          AND NOT EXISTS (
+
+            SELECT 1
+            FROM lsp_accounts.closures c
+
+            WHERE c.uid IN ($1, $2)
+
+          )
+
+          AND NOT EXISTS (
+
+            SELECT 1
+            FROM lsp_deletion_stage.tombstones t
+
+            WHERE t.uid_hash IN (
+
+              encode(
+                sha256(convert_to($1, 'UTF8')),
+                'hex'
+              ),
+
+              encode(
+                sha256(convert_to($2, 'UTF8')),
+                'hex'
+              )
+
+            )
+
+          )
+
+      `, [
+
+        actorUid,
+        targetUid,
+        authVersion
+
+      ]);
+
+      ensure(
+
+        access.rowCount === 1 &&
+
+        access.rows[0].version_matches === true &&
+
+        access.rows[0].allowed === true,
+
+        "INBOX_CHAT_PERMISSION_DENIED"
+
+      );
+
+
+      /* ======================================
+         REQUEST REPLAY PROTECTION
+      ====================================== */
+
+      const existing = await db.query(`
+
+        SELECT uid, payload
+
+        FROM lsp_runtime.inbox_items
+
+        WHERE uid IN ($1, $2)
+
+          AND request_id = $3
+
+      `, [
+
+        actorUid,
+        targetUid,
+        storageRequestId
+
+      ]);
+
+      if (existing.rowCount > 0) {
+
+        ensure(
+
+          existing.rowCount === 2 &&
+
+          new Set(
+            existing.rows.map(row => row.uid)
+          ).size === 2 &&
+
+          existing.rows.every(row =>
+
+            row.payload?.id === messageId &&
+
+            row.payload?.from === actorUid &&
+
+            row.payload?.to === targetUid &&
+
+            row.payload?.text === text &&
+
+            row.payload?.revoked !== true
+
+          ),
+
+          "INBOX_REQUEST_CONFLICT"
+
+        );
+
+        const senderCopy = existing.rows.find(
+          row => row.uid === actorUid
+        );
+
+        const receiverCopy = existing.rows.find(
+          row => row.uid === targetUid
+        );
+
+        ensure(
+
+          Number.isSafeInteger(
+            senderCopy.payload.time
+          ) &&
+
+          senderCopy.payload.time ===
+            receiverCopy.payload.time,
+
+          "INBOX_MESSAGE_TIME_MISMATCH"
+
+        );
+
+        return {
+
+          ok: true,
+
+          message: senderCopy.payload,
+
+          replayed: true
+
+        };
+
+      }
+
+
+      /* ======================================
+         SERVER-AUTHORITATIVE MESSAGE
+      ====================================== */
+
+      const message = {
+
+        id: messageId,
+
+        from: actorUid,
+
+        to: targetUid,
+
+        text,
+
+        peer: actorUid,
+
+        time: Date.now(),
+
+        seen: false,
+
+        delivered: false
+
+      };
+
+
+      /* ======================================
+         INSERT BOTH INBOX COPIES
+
+         One transaction, one COMMIT.
+      ====================================== */
+
+      for (const uid of orderedUids) {
+
+        const payload = {
+
+          ...message,
+
+          seen: uid === actorUid
+
+        };
+
+        const result = await client.query(`
+
+          SELECT lsp_runtime.write_inbox_item_v1(
+
+            $1::text,
+
+            $2::text,
+
+            $3::text,
+
+            'append'::text,
+
+            NULL::bigint,
+
+            NULL::bigint,
+
+            $4::text,
+
+            $5::jsonb
+
+          ) AS result
+
+        `, [
+
+          actorUid,
+
+          authVersion,
+
+          uid,
+
+          storageRequestId,
+
+          JSON.stringify(payload)
+
+        ]);
+
+        const outcome = result.rows[0]?.result;
+
+        ensure(
+
+          result.rowCount === 1 &&
+
+          outcome?.ok === true &&
+
+          outcome.replayed === false &&
+
+          typeof outcome.itemKey === "string" &&
+
+          outcome.revision === "0",
+
+          "INBOX_ATOMIC_APPEND_FAILED"
+
+        );
+
+      }
+
+
+      return {
+
+        ok: true,
+
+        message: {
+
+          ...message,
+
+          seen: true
+
+        },
+
+        replayed: false
+
+      };
+
+    }
+
+  );
+
+}
+
+
 async function markOwnInboxSeen({
 
   actorUid,
@@ -618,6 +1076,8 @@ return Object.freeze({
   writePost,
 
   markOwnInboxSeen,
+
+  sendPrivateMessage,
 
   stats,
 
