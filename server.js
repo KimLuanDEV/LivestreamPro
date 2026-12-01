@@ -1334,6 +1334,59 @@ function loadInbox(){
 
 const MARKET_FILE = "/opt/render/project/data/market_booths.json";
 
+
+/* ==========================================
+   MARKET RENTAL POLICY V21F.8A
+========================================== */
+
+const LSP_MARKET_RENT_PLANS = Object.freeze({
+
+  7: 1000,
+
+  30: 3500,
+
+  90: 9000
+
+});
+
+function lspValidMarketRent(days, price, trial = false) {
+
+  if (
+    !Number.isSafeInteger(days) ||
+    days < 1 ||
+    days > 180 ||
+    !Number.isSafeInteger(price)
+  ) {
+    return false;
+  }
+
+  if (trial === true) {
+    return days === 30 && price === 0;
+  }
+
+  return (
+
+    price > 0 &&
+
+    (
+      price === LSP_MARKET_RENT_PLANS[days] ||
+      price === days * 150
+    )
+
+  );
+
+}
+
+function lspMarketSqlRequested() {
+
+  return (
+    lspSqlAccountReadRequested() ||
+    lspSqlTransferEnabled()
+  );
+
+}
+
+
 function loadMarket(){
   if(!fs.existsSync(MARKET_FILE)) return {};
   return JSON.parse(fs.readFileSync(MARKET_FILE,"utf8"));
@@ -1375,27 +1428,55 @@ if (blockIfBoothLockedById(boothId, uid)) {
 
 
 
-function cleanupExpiredBooths(){
+function cleanupExpiredBooths() {
+
+  // Preserve the migration snapshot.
+  if (
+    LSP_MAINTENANCE ||
+    lspMarketSqlRequested()
+  ) {
+    return;
+  }
+
   const market = loadMarket();
+
   let changed = false;
+
   const now = Date.now();
 
-  Object.keys(market).forEach(id=>{
-    const booth = market[id];
-    if(!booth) return;
+  for (const [id, booth] of Object.entries(market)) {
 
-    if(booth.expireAt && booth.expireAt < now){
-      console.log("⏱ Booth expired:", id);
-      market[id] = null;
-      changed = true;
+    if (!booth) continue;
+
+    if (
+      !booth.expireAt ||
+      booth.expireAt >= now
+    ) {
+      continue;
     }
-  });
 
-  if(changed){
+    // Never delete historical or unresolved orders.
+    if (
+      booth.orders != null &&
+      (
+        !Array.isArray(booth.orders) ||
+        booth.orders.length > 0
+      )
+    ) {
+      continue;
+    }
+
+    market[id] = null;
+
+    changed = true;
+
+  }
+
+  if (changed) {
     saveMarket(market);
   }
-}
 
+}
 
 
 
@@ -10297,6 +10378,36 @@ app.get("/lsp-admin-128995.html", (req, res) => {
 });
 
 
+
+/* ==========================================
+   MARKET SQL CUTOVER GUARD
+========================================== */
+
+app.use([
+
+  "/api/market",
+
+  "/api/admin/market"
+
+], (req, res, next) => {
+
+  if (lspMarketSqlRequested()) {
+
+    return res.status(503).json({
+
+      ok: false,
+
+      error: "MARKET_SQL_RUNTIME_NOT_READY"
+
+    });
+
+  }
+
+  next();
+
+});
+
+
 app.post("/api/admin/market/approve-dispute", (req,res)=>{
   const { adminUid, orderId } = req.body;
 
@@ -10341,7 +10452,7 @@ app.post("/api/admin/market/approve-dispute", (req,res)=>{
 
   emitCoinUpdate(booth.ownerUid);
 
-  io.emit("order-updated",{ boothId, order: found });
+emitMarketUpdate("order-update", boothId);
 
   // 🔔 notify buyer + seller
   sendPushToUser(found.buyerUid,{
@@ -10657,22 +10768,45 @@ app.get("/api/admin/live-rooms", (req, res) => {
   });
 });
 
-app.get("/api/market", (req,res)=>{
+app.get("/api/market", (req, res) => {
+
   cleanupExpiredBooths();
+
   const market = loadMarket();
 
-  // 🔧 đảm bảo product nào cũng có images[]
-  Object.values(market).forEach(booth=>{
-    (booth?.products || []).forEach(p=>{
-      if (!Array.isArray(p.images) || p.images.length === 0) {
-        p.images = p.image ? [p.image] : [];
-      }
-    });
+  const result = Object.create(null);
+
+  for (const [id, booth] of Object.entries(market)) {
+
+    result[id] = booth ? {
+
+      boothId: id,
+
+      ownerUid: booth.ownerUid,
+
+      name: booth.name,
+
+      logo: booth.logo,
+
+      expireAt: booth.expireAt,
+
+      locked: Boolean(booth.locked)
+
+    } : null;
+
+  }
+
+  res.set("Cache-Control", "no-store");
+
+  return res.json({
+
+    ok: true,
+
+    market: result
+
   });
 
-  res.json({ ok:true, market });
 });
-
 
 app.post("/api/market/order/received", (req,res)=>{
   const uid = req.headers["x-uid"];
@@ -10711,7 +10845,7 @@ app.post("/api/market/order/received", (req,res)=>{
 
   saveMarket(market);
 
-  io.emit("order-updated",{ boothId, order: found });
+ emitMarketUpdate("order-update", boothId);
 
 
 // =========================
@@ -10789,7 +10923,7 @@ found.dispute = {
 
   saveMarket(market);
 
-  io.emit("order-updated",{ boothId, order: found });
+emitMarketUpdate("order-update", boothId);
 
   // 🔔 notify seller
   sendPushToUser(booth.ownerUid,{
@@ -10838,7 +10972,7 @@ app.post("/api/admin/market/refund", (req,res)=>{
 
   emitCoinUpdate(found.buyerUid);
 
-  io.emit("order-updated",{ boothId, order: found });
+  emitMarketUpdate("order-update", boothId);
 
   res.json({ ok:true });
 });
@@ -10895,10 +11029,7 @@ if (!["done", "cancelled", "refunded"].includes(order.status)) {
   saveMarket(market);
 
   // 🔄 realtime update ĐÚNG boothId
-  io.emit("order-updated", {
-    boothId,
-    order
-  });
+emitMarketUpdate("order-update", boothId);
 
   res.json({ ok:true });
 });
@@ -11045,11 +11176,7 @@ app.post("/api/market/order/done", (req, res) => {
   saveMarket(market);
 
   // 🔄 realtime update ĐÚNG boothId
-  io.emit("order-updated", {
-    boothId,
-    order: found
-  });
-
+ emitMarketUpdate("order-update", boothId);
   // 🔄 realtime update coin cho seller
   emitCoinUpdate(booth.ownerUid);
 
@@ -11123,10 +11250,10 @@ app.post("/api/market/order/contact", (req, res) => {
   saveMarket(market);
 
   // 🔄 realtime update booth
-io.emit("order-updated", {
-  boothId: booth.boothId,
-  order: found
-});
+emitMarketUpdate(
+  "order-update",
+  booth.boothId
+);
 
 
 
@@ -11199,6 +11326,32 @@ if(found.status !== "pending"){
   // =========================
   // 1️⃣ cập nhật trạng thái
   // =========================
+
+if (
+
+  !Number.isSafeInteger(found.totalPrice) ||
+
+  found.totalPrice <= 0 ||
+
+  found.escrow !== found.totalPrice ||
+
+  !Number.isSafeInteger(found.qty) ||
+
+  found.qty <= 0
+
+) {
+
+  return res.status(409).json({
+
+    ok: false,
+
+    error: "INVALID_ORDER_ESCROW"
+
+  });
+
+}
+
+
   found.status = "cancelled";
   found.cancelledAt = Date.now();
 
@@ -11222,14 +11375,14 @@ if(found.status !== "pending"){
     );
   }
 
-  // 🏪 SELLER
-  const owner = users[booth.ownerUid];
-  if(owner && owner.profile){
-    owner.profile.coinReceived = Math.max(
-      0,
-      (owner.profile.coinReceived || 0) - found.totalPrice
-    );
-  }
+/* ==========================================
+   ESCROW CANCELLATION
+
+   Seller has not received the escrow yet.
+   Never deduct seller's receiving wallet.
+========================================== */
+
+found.escrow = 0;
 
   saveUsers(users);
   saveMarket(market);
@@ -11263,10 +11416,10 @@ if(found.status !== "pending"){
 
 
 // 🔄 REALTIME ORDER UPDATE (KHÔNG RELOAD)
-io.emit("order-updated", {
-  boothId: booth.boothId,
-  order: found
-});
+emitMarketUpdate(
+  "order-update",
+  booth.boothId
+);
 
 
 
@@ -11456,7 +11609,22 @@ app.post("/api/market/product/buy", (req, res) => {
   if (!buyerUid || !boothId || !productId || !buyerInfo)
     return res.status(400).json({ error: "missing" });
 
-  const qty = Math.max(1, Number(buyerInfo.qty || 1));
+  const qty = Number(buyerInfo.qty);
+
+if (
+  !Number.isSafeInteger(qty) ||
+  qty <= 0
+) {
+
+  return res.status(400).json({
+
+    ok: false,
+
+    error: "INVALID_QUANTITY"
+
+  });
+
+}
 
   const users = loadUsers();
   const buyer = users[buyerUid];
@@ -11487,6 +11655,38 @@ if (blockIfBoothLockedById(boothId, buyerUid)) {
 
   const price = Number(product.price || 0);
   const totalPrice = price * qty;
+
+if (
+
+  !Number.isSafeInteger(price) ||
+
+  price <= 0 ||
+
+  !Number.isSafeInteger(totalPrice) ||
+
+  totalPrice <= 0 ||
+
+  !Number.isSafeInteger(product.stock) ||
+
+  booth.ownerUid === buyerUid ||
+
+  !Number.isSafeInteger(booth.expireAt) ||
+
+  booth.expireAt <= Date.now()
+
+) {
+
+  return res.status(400).json({
+
+    ok: false,
+
+    error: "INVALID_PURCHASE"
+
+  });
+
+}
+
+
   const buyerCoins = Number(buyer.profile.coins || 0);
 
   if (buyerCoins < totalPrice)
@@ -11726,6 +11926,34 @@ app.post("/api/market/extend", (req, res) => {
   const uid = req.headers["x-uid"];
   const { boothId, days, price } = req.body || {};
 
+
+  if (
+
+  !Number.isSafeInteger(days) ||
+
+  !Number.isSafeInteger(price) ||
+
+  !Object.hasOwn(
+    LSP_MARKET_RENT_PLANS,
+    days
+  ) ||
+
+  LSP_MARKET_RENT_PLANS[days] !== price
+
+) {
+
+  return res.status(400).json({
+
+    ok: false,
+
+    error: "INVALID_EXTENSION_PLAN"
+
+  });
+
+}
+
+
+
   if (!uid || !boothId || !days || !price)
     return res.status(400).json({ error: "missing" });
 
@@ -11774,49 +12002,147 @@ if (blockIfBoothLockedById(boothId, uid)) {
 });
 
 
-
 app.get("/api/market/booth/:id", (req, res) => {
-  const boothId = req.params.id;
-  const uid = req.headers["x-uid"];
 
-  const users = loadUsers();
-  const me = uid ? users[uid] : null;
-  const isAdmin = me?.role === "admin";
+  res.set("Cache-Control", "no-store");
 
-  const market = loadMarket();
-  const booth = market[boothId];
+  try {
 
-  if (!booth) {
-    return res.status(404).json({
-      ok: false,
-      message: "Booth not found"
+    const boothId = req.params.id;
+
+    const identity = securityAuth.getIdentity(
+      req.headers.cookie
+    );
+
+    const uid = identity?.uid || null;
+
+    const adminSession =
+      getLspAdminSession(req);
+
+    const isAdmin = Boolean(
+
+      adminSession &&
+
+      adminSession.session.actorUid ===
+        getLspAdminActorUid()
+
+    );
+
+    const market = loadMarket();
+
+    const booth = Object.hasOwn(market, boothId)
+      ? market[boothId]
+      : null;
+
+    if (!booth) {
+
+      return res.status(404).json({
+
+        ok: false,
+
+        message: "Booth not found"
+
+      });
+
+    }
+
+    if (booth.locked && !isAdmin) {
+
+      return res.status(403).json({
+
+        ok: false,
+
+        locked: true,
+
+        message: "This booth has been locked by an admin"
+
+      });
+
+    }
+
+    const isOwner =
+      Boolean(uid && booth.ownerUid === uid);
+
+    const products = (booth.products || []).map(p => ({
+
+      id: p.id,
+
+      name: p.name,
+
+      price: p.price,
+
+      desc: p.desc,
+
+      stock: p.stock,
+
+      image: p.image,
+
+      images:
+        Array.isArray(p.images) && p.images.length
+
+          ? p.images
+
+          : p.image
+            ? [p.image]
+            : [],
+
+      createdAt: p.createdAt
+
+    }));
+
+    const orders = Array.isArray(booth.orders)
+
+      ? booth.orders.filter(order =>
+
+          isOwner ||
+
+          (uid && order.buyerUid === uid)
+
+        )
+
+      : [];
+
+    return res.json({
+
+      ok: true,
+
+      booth: {
+
+        boothId,
+
+        ownerUid: booth.ownerUid,
+
+        name: booth.name,
+
+        logo: booth.logo,
+
+        locked: Boolean(booth.locked),
+
+        trial: Boolean(booth.trial),
+
+        expireAt: booth.expireAt,
+
+        products,
+
+        orders
+
+      }
+
     });
-  }
 
-  // 🔒 Booth bị khoá
-  if (booth.locked && !isAdmin) {
-    return res.status(403).json({
+  } catch {
+
+    return res.status(503).json({
+
       ok: false,
-      locked: true,
-      message: "This booth has been locked by an admin"
+
+      error: "MARKET_UNAVAILABLE"
+
     });
+
   }
 
-// 🔧 đảm bảo product nào cũng có images[]
-(booth.products || []).forEach(p=>{
-  if (!Array.isArray(p.images) || p.images.length === 0) {
-    p.images = p.image ? [p.image] : [];
-  }
 });
-
-res.json({
-  ok: true,
-  booth
-});
-
-});
-
-
 
 
 app.post("/api/admin/market/lock", (req,res)=>{
@@ -11911,6 +12237,26 @@ app.post("/api/admin/market/revoke", (req,res)=>{
   if(!market[boothId])
     return res.status(404).json({ error:"not_found" });
 
+
+if (
+  market[boothId].orders != null &&
+  (
+    !Array.isArray(market[boothId].orders) ||
+    market[boothId].orders.length > 0
+  )
+) {
+
+  return res.status(409).json({
+
+    ok: false,
+
+    error: "BOOTH_HAS_ORDER_HISTORY"
+
+  });
+
+}
+
+
 market[boothId] = null;
 saveMarket(market);
 
@@ -11926,6 +12272,24 @@ res.json({ ok:true });
 app.post("/api/market/rent", (req,res)=>{
   const uid = req.headers["x-uid"];
   const { boothId, days, price, trial } = req.body || {};
+
+if (
+  !lspValidMarketRent(
+    days,
+    price,
+    trial === true
+  )
+) {
+
+  return res.status(400).json({
+
+    ok: false,
+
+    error: "INVALID_RENT_PLAN"
+
+  });
+
+}
 
   if(!uid || !boothId || !days)
     return res.status(400).json({ error:"missing" });
