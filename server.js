@@ -2261,6 +2261,22 @@ function emitWheel8Admin(event, data) {
 
 function createWheel8Round(){
 
+
+  /* ==========================================
+   WHEEL8 SQL MIGRATION SAFETY GATE
+========================================== */
+
+if (lspWalletAuthority.status().sqlAuthoritative) {
+
+  throw Object.assign(
+    new Error("WHEEL8_SQL_RUNTIME_NOT_READY"),
+    {
+      code: "WHEEL8_SQL_RUNTIME_NOT_READY"
+    }
+  );
+
+}
+
   const todayStart = getTodayStartTsVN()
 
   // 🔥 nếu qua ngày → chỉ đánh dấu (KHÔNG reset ngay)
@@ -2546,6 +2562,19 @@ const W8_DOUBLE_TIMEOUT = 60000;
 
 // Thanh toán một lời mời nhân đôi
 function settleWheel8Double(uid, action) {
+
+
+  if (lspWalletAuthority.status().sqlAuthoritative) {
+
+  return {
+    ok: false,
+    message: "Wheel8 reward migration required",
+    code: "WHEEL8_DOUBLE_SQL_NOT_READY"
+  };
+
+}
+
+
   const users = loadUsers();
   const user = users[uid];
 
@@ -2888,9 +2917,8 @@ wheel8Round.bets.forEach(o=>{
     win = o.bet * slotMulti
   }
 
-  if(win > 0){
+if(win > 0){
 
-const users = loadUsers()
 const user = users[o.uid]
 
 let displayName = "???"
