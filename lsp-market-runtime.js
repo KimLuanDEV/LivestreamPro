@@ -22,7 +22,9 @@ const ACTIONS = [
   "done",
   "dispute",
   "refund",
-  "approve"
+"approve",
+"hide",
+"product-delete"
 ];
 
 const TYPES = ACTIONS.map(
@@ -273,6 +275,24 @@ function createMarketRuntime({
 
     }
 
+
+    if (event.action === "product-delete") {
+
+  const index = booth.products.findIndex(
+    p => p.id === change.productId
+  );
+
+  ensure(
+    index >= 0,
+    "PRODUCT_NOT_FOUND"
+  );
+
+  booth.products.splice(index, 1);
+
+  return;
+
+}
+
     const order = (booth.orders || []).find(
       item => item.id === change.orderId
     );
@@ -406,7 +426,7 @@ function createMarketRuntime({
 
     const payload = {};
 
-    if (["rent", "extend", "buy"].includes(action)) {
+    if (["rent", "extend", "buy", "product-delete"].includes(action)) {
 
       payload.boothId = String(input.boothId);
 
@@ -466,12 +486,32 @@ function createMarketRuntime({
 
     }
 
-    if (!["rent", "extend", "buy"].includes(action)) {
+    if (!["rent", "extend", "buy", "product-delete"].includes(action)) {
 
       payload.orderId =
         text(input.orderId, 128);
 
     }
+
+
+    if (action === "product-delete") {
+
+  payload.productId =
+    text(input.productId, 128);
+
+}
+
+if (action === "hide") {
+
+  ensure(
+    ["buyer", "seller"].includes(input.role),
+    "INVALID_ORDER_ROLE"
+  );
+
+  payload.role = input.role;
+
+}
+
 
     if (action === "dispute") {
 
@@ -630,6 +670,23 @@ function createMarketRuntime({
       ==================================== */
 
       if (action === "rent") {
+
+const maxSlot = Math.max(
+
+  12,
+
+  ...Object.keys(state.market).map(Number)
+
+);
+
+ensure(
+
+  Number(boothId) <= maxSlot,
+
+  "INVALID_BOOTH_ID"
+
+);
+
 
         ensure(
           !booth,
@@ -881,6 +938,99 @@ function createMarketRuntime({
         };
 
       }
+
+
+/* PRODUCT INVENTORY DELETION */
+
+else if (action === "product-delete") {
+
+  ensure(
+
+    booth &&
+    booth.ownerUid === actorUid &&
+    !booth.locked,
+
+    "NO_PERMISSION"
+
+  );
+
+  ensure(
+
+    booth.products.some(
+      p => p.id === payload.productId
+    ),
+
+    "PRODUCT_NOT_FOUND"
+
+  );
+
+  ensure(
+
+    !(booth.orders || []).some(order =>
+
+      order.productId === payload.productId &&
+
+      !["done", "cancelled", "refunded"]
+        .includes(order.status)
+
+    ),
+
+    "PRODUCT_HAS_ACTIVE_ORDERS"
+
+  );
+
+  change = {
+    productId: payload.productId
+  };
+
+}
+
+/* HIDE COMPLETED ORDER HISTORY */
+
+else if (action === "hide") {
+
+  ensure(order && booth, "ORDER_NOT_FOUND");
+
+  ensure(
+
+    ["done", "cancelled", "refunded"]
+      .includes(order.status),
+
+    "ORDER_NOT_ALLOWED"
+
+  );
+
+  ensure(
+
+    payload.role === "buyer"
+
+      ? order.buyerUid === actorUid
+
+      : booth.ownerUid === actorUid,
+
+    "NO_PERMISSION"
+
+  );
+
+  change = {
+
+    orderId: order.id,
+
+    previousStatus: order.status,
+
+    patch: {
+
+      [payload.role === "buyer"
+        ? "hiddenByBuyer"
+        : "hiddenBySeller"]: true
+
+    },
+
+    restoreStock: false
+
+  };
+
+}
 
       /* ====================================
          ORDER STATE / SETTLEMENT

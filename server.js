@@ -10470,8 +10470,557 @@ async function lspRunSqlMarketMutation(input) {
 
 }
 
+
+
+/* ==========================================
+   MARKET SQL API CONTROLLER V21F.8C.1
+========================================== */
+
+const LSP_MARKET_USER_ACTIONS = Object.freeze({
+
+  "/rent": "rent",
+
+  "/extend": "extend",
+
+  "/product/buy": "buy",
+
+  "/product/delete": "product-delete",
+
+  "/order/contact": "contact",
+
+  "/order/received": "received",
+
+  "/order/cancel": "cancel",
+
+  "/order/done": "done",
+
+  "/order/hide": "hide"
+
+});
+
+function lspMarketPublicBooth(id, booth) {
+
+  if (!booth) return null;
+
+  return {
+
+    boothId: id,
+
+    ownerUid: booth.ownerUid,
+
+    name: booth.name,
+
+    logo: normalizeAvatar(booth.logo),
+
+    expireAt: booth.expireAt,
+
+    locked: Boolean(booth.locked),
+
+    trial: Boolean(booth.trial)
+
+  };
+
+}
+
+
+/* SQL MARKET READ API */
+
+async function lspHandleSqlMarketRead(req, res) {
+
+  const identity = securityAuth.getIdentity(
+    req.headers.cookie
+  );
+
+  const uid = identity?.uid || null;
+
+  const state = await lspReadSqlMarket();
+
+  const latest = securityAuth.getIdentity(
+    req.headers.cookie
+  );
+
+  if (
+
+    (latest?.uid || null) !== uid ||
+
+    latest?.sessionId !== identity?.sessionId ||
+
+    latest?.authVersion !== identity?.authVersion ||
+
+    (uid && lspLoginDeletionBlocked(uid))
+
+  ) {
+
+    return res.status(401).json({
+
+      ok: false,
+
+      error: "SESSION_CHANGED"
+
+    });
+
+  }
+
+  /* MARKET DIRECTORY */
+
+  if (req.path === "/") {
+
+    const market = Object.create(null);
+
+    const maxSlot = Math.max(
+
+      12,
+
+      ...Object.keys(state.market).map(Number)
+
+    );
+
+    if (
+      !Number.isSafeInteger(maxSlot) ||
+      maxSlot > 9999
+    ) {
+
+      throw new Error("INVALID_MARKET_INVENTORY");
+
+    }
+
+    for (let i = 1; i <= maxSlot; i++) {
+
+      const id = String(i);
+
+      market[id] = lspMarketPublicBooth(
+        id,
+        state.market[id]
+      );
+
+    }
+
+    return res.json({
+
+      ok: true,
+
+      market,
+
+      revision: state.revision,
+
+      viewerUid: uid,
+
+      hasUsedTrial: Boolean(
+        uid &&
+        state.usedTrials.includes(uid)
+      )
+
+    });
+
+  }
+
+  /* BOOTH DETAILS */
+
+  const match = req.path.match(
+    /^\/booth\/([1-9][0-9]{0,3})\/?$/
+  );
+
+  if (!match) {
+
+    return res.status(404).json({
+
+      ok: false,
+
+      error: "MARKET_ROUTE_NOT_FOUND"
+
+    });
+
+  }
+
+  const id = match[1];
+  const booth = state.market[id];
+
+  if (!booth) {
+
+    return res.status(404).json({
+
+      ok: false,
+
+      error: "BOOTH_NOT_FOUND"
+
+    });
+
+  }
+
+  if (booth.locked) {
+
+    return res.status(403).json({
+
+      ok: false,
+
+      locked: true,
+
+      error: "BOOTH_LOCKED"
+
+    });
+
+  }
+
+  const isOwner =
+    Boolean(uid && booth.ownerUid === uid);
+
+  const products = (booth.products || []).map(p => ({
+
+    id: p.id,
+
+    name: p.name,
+
+    price: p.price,
+
+    desc: p.desc,
+
+    stock: p.stock,
+
+    image: p.image,
+
+    images: Array.isArray(p.images)
+
+      ? p.images
+
+      : p.image ? [p.image] : [],
+
+    createdAt: p.createdAt
+
+  }));
+
+  const orders = (booth.orders || []).filter(order =>
+
+    isOwner
+
+      ? !order.hiddenBySeller
+
+      : Boolean(
+          uid &&
+          order.buyerUid === uid &&
+          !order.hiddenByBuyer
+        )
+
+  );
+
+  return res.json({
+
+    ok: true,
+
+    revision: state.revision,
+
+    booth: {
+
+      ...lspMarketPublicBooth(id, booth),
+
+      products,
+
+      orders
+
+    }
+
+  });
+
+}
+
+
+/* SQL MARKET WRITE API */
+
+async function lspHandleSqlMarketWrite(
+  req,
+  res,
+  action
+) {
+
+  const identity = req.auth;
+
+  const fail = (status, error, retry = true) =>
+
+    res.status(status).json({
+
+      ok: false,
+
+      error,
+
+      message: "Unable to complete market operation.",
+
+      retryWithSameRequestId: retry
+
+    });
+
+  if (
+
+    !identity ||
+
+    typeof identity.authVersion !== "string" ||
+
+    req.body?.expectedActorUid !== identity.uid
+
+  ) {
+
+    return fail(403, "MARKET_IDENTITY_CHANGED");
+
+  }
+
+  const uid = identity.uid;
+
+  const requestId = req.body?.requestId;
+
+  if (
+
+    typeof requestId !== "string" ||
+
+    !/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/
+      .test(requestId)
+
+  ) {
+
+    return fail(400, "INVALID_MARKET_REQUEST_ID");
+
+  }
+
+  function sessionValid() {
+
+    const latest = securityAuth.getIdentity(
+      req.headers.cookie
+    );
+
+    return Boolean(
+
+      lspMarketRuntimeReady() &&
+
+      !req.aborted &&
+
+      !res.destroyed &&
+
+      latest?.uid === uid &&
+
+      latest.sessionId === identity.sessionId &&
+
+      latest.authVersion === identity.authVersion &&
+
+      !lspLoginDeletionBlocked(uid) &&
+
+      !lspSqlAuthMutationPending.has(uid)
+
+    );
+
+  }
+
+  async function authorized(context) {
+
+    if (
+
+      !sessionValid() ||
+
+      context.actorUid !== uid ||
+
+      context.admin !== false ||
+
+      !Array.isArray(context.participants)
+
+    ) return false;
+
+    const accounts =
+      await lspReadSqlGiftAccounts(
+        context.participants
+      );
+
+    return (
+
+      sessionValid() &&
+
+      accounts.get(uid)?.auth_version ===
+        identity.authVersion &&
+
+      context.participants.every(id =>
+
+        accounts.has(id) &&
+
+        !lspLoginDeletionBlocked(id) &&
+
+        !lspSqlAuthMutationPending.has(id)
+
+      )
+
+    );
+
+  }
+
+  async function readProfile(id) {
+
+    if (id !== uid || !sessionValid()) {
+      throw new Error("MARKET_AUTHORIZATION_DENIED");
+    }
+
+    const accounts =
+      await lspReadSqlGiftAccounts([id]);
+
+    const profile = accounts.get(id);
+
+    if (!profile) {
+      throw new Error("MARKET_PROFILE_UNAVAILABLE");
+    }
+
+    return {
+
+      uid: id,
+
+      name: profile.name,
+
+      avatar: normalizeAvatar(profile.avatar)
+
+    };
+
+  }
+
+  let result;
+
+  try {
+
+    result = await lspRunSqlMarketMutation({
+
+      ...req.body,
+
+      actorUid: uid,
+
+      action,
+
+      requestId,
+
+      readProfile,
+
+      assertAuthorized: authorized
+
+    });
+
+  } catch (error) {
+
+    const code = error.code || error.message;
+
+    console.warn("[SQL MARKET]", code);
+
+    const rejected = new Set([
+
+      "INVALID_MARKET_INTEGER",
+
+      "INVALID_MARKET_TEXT",
+
+      "INVALID_RENT_PLAN",
+
+      "INVALID_TRIAL_PLAN",
+
+      "INVALID_BOOTH_ID",
+
+      "INSUFFICIENT_BALANCE",
+
+      "ALREADY_RENTED",
+
+      "ALREADY_HAVE_BOOTH",
+
+      "TRIAL_USED",
+
+      "OUT_OF_STOCK",
+
+      "PRODUCT_PRICE_CHANGED",
+
+      "PRODUCT_NOT_FOUND",
+
+      "PRODUCT_HAS_ACTIVE_ORDERS",
+
+      "ORDER_NOT_ALLOWED",
+
+      "INVALID_ORDER_STATUS"
+
+    ]);
+
+    if (rejected.has(code)) {
+
+      return fail(409, code, false);
+
+    }
+
+    return fail(503, "MARKET_OPERATION_UNCONFIRMED");
+
+  }
+
+  /* Transaction committed */
+
+  const receipt = result.receipt;
+
+  if (
+
+    receipt.requestId !== requestId ||
+
+    receipt.actorUid !== uid ||
+
+    receipt.action !== action
+
+  ) {
+
+    return fail(503, "MARKET_RECEIPT_INVALID");
+
+  }
+
+  if (!result.reused) {
+
+    try {
+
+      for (const id of new Set(
+
+        receipt.entries.map(entry => entry.uid)
+
+      )) {
+
+        emitCoinUpdate(id);
+
+      }
+
+      emitMarketUpdate(
+
+        "market-sql-update",
+
+        receipt.boothId
+
+      );
+
+    } catch {
+
+      console.warn("[MARKET] REALTIME_SYNC_PENDING");
+
+    }
+
+  }
+
+  return res.json({
+
+    ok: true,
+
+    requestId,
+
+    reused: result.reused === true,
+
+    operationId: receipt.operationId,
+
+    boothId: receipt.boothId,
+
+    revision: receipt.marketRevision,
+
+    expireAt: receipt.change.expireAt ??
+      receipt.change.booth?.expireAt,
+
+    orderId: receipt.change.order?.id ??
+      receipt.change.orderId
+
+  });
+
+}
+
+
 /* ==========================================
    MARKET SQL CUTOVER GUARD
+========================================== */
+/* ==========================================
+   MARKET AUTHORITY ROUTER V21F.8C.1
 ========================================== */
 
 app.use([
@@ -10480,9 +11029,32 @@ app.use([
 
   "/api/admin/market"
 
-], (req, res, next) => {
+], async (req, res, next) => {
 
-  if (lspMarketSqlRequested()) {
+  if (!lspMarketSqlRequested()) {
+
+    // New SQL-only requests must never fall
+    // back to the legacy financial writer.
+
+    if (req.get("x-lsp-market-runtime") === "sql-v1") {
+
+      return res.status(503).json({
+
+        ok: false,
+
+        error: "MARKET_SQL_NOT_READY"
+
+      });
+
+    }
+
+    return next();
+
+  }
+
+  res.set("Cache-Control", "no-store");
+
+  if (!lspMarketRuntimeReady()) {
 
     return res.status(503).json({
 
@@ -10494,10 +11066,88 @@ app.use([
 
   }
 
-  next();
+  try {
+
+    // Admin operations remain isolated until
+    // admin authorization integration is ready.
+
+    if (req.baseUrl !== "/api/market") {
+
+      return res.status(503).json({
+
+        ok: false,
+
+        error: "MARKET_ADMIN_SQL_NOT_READY"
+
+      });
+
+    }
+
+    if (req.method === "GET") {
+
+      return await lspHandleSqlMarketRead(
+        req,
+        res
+      );
+
+    }
+
+    if (
+
+      req.method === "POST" &&
+
+      Object.hasOwn(
+        LSP_MARKET_USER_ACTIONS,
+        req.path
+      )
+
+    ) {
+
+      return await lspHandleSqlMarketWrite(
+
+        req,
+
+        res,
+
+        LSP_MARKET_USER_ACTIONS[req.path]
+
+      );
+
+    }
+
+    return res.status(503).json({
+
+      ok: false,
+
+      error: "MARKET_ACTION_NOT_ACTIVATED"
+
+    });
+
+  } catch (error) {
+
+    console.warn(
+
+      "[MARKET SQL API]",
+
+      error.code || error.name
+
+    );
+
+    if (!res.headersSent) {
+
+      return res.status(503).json({
+
+        ok: false,
+
+        error: "MARKET_UNAVAILABLE"
+
+      });
+
+    }
+
+  }
 
 });
-
 
 app.post("/api/admin/market/approve-dispute", (req,res)=>{
   const { adminUid, orderId } = req.body;

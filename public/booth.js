@@ -41,6 +41,8 @@ let editingImages = [];
 let isSubmittingProduct = false;
 let editingProductId = null;
 let buyingProductId = null;
+let buyingProductQuote = null;
+
 let currentProductPage = 1;
 const PRODUCTS_PER_PAGE = 4;
 
@@ -609,7 +611,7 @@ async function confirmExtendBooth(days, price){
   }
 
   try{
-    const res = await fetch("/api/market/extend",{
+    const res = await lspMarketRequest("/api/market/extend",{
       method:"POST",
       headers:{
         "Content-Type":"application/json",
@@ -1095,7 +1097,7 @@ async function submitEditProduct(){
 
 async function deleteProductConfirmed(productId) {
   const me = JSON.parse(localStorage.getItem("user_profile"));
-  const res = await fetch("/api/market/product/delete",{
+  const res = await lspMarketRequest("/api/market/product/delete",{
     method:"POST",
     headers:{
       "Content-Type":"application/json",
@@ -1161,6 +1163,17 @@ function buyProduct(productId){
   }
 
   buyingProductId = productId;
+
+buyingProductQuote = {
+
+  productId: p.id,
+
+  ownerUid: booth.ownerUid,
+
+  price: Number(p.price)
+
+};
+
   document.getElementById("buyFormModal").classList.remove("hidden");
 
   if (me?.name) buyName.value = me.name;
@@ -1266,16 +1279,47 @@ async function submitBuyForm(){
     return;
   }
 
-  const res = await fetch("/api/market/product/buy",{
+
+if (
+
+  !buyingProductQuote ||
+
+  buyingProductQuote.productId !== buyingProductId ||
+
+  !Number.isSafeInteger(buyingProductQuote.price) ||
+
+  buyingProductQuote.price <= 0
+
+) {
+
+  showModal({
+
+    title: "Product Changed",
+
+    message: "Please reopen the purchase form."
+
+  });
+
+  return;
+
+}
+
+  const res = await lspMarketRequest("/api/market/product/buy",{
     method:"POST",
     headers:{
       "Content-Type":"application/json",
       "x-uid": me.uid
     },
     body: JSON.stringify({
-      boothId,
-      productId: buyingProductId,
-      buyerInfo: info
+ boothId,
+
+productId: buyingProductId,
+
+expectedOwnerUid: buyingProductQuote.ownerUid,
+
+expectedPrice: buyingProductQuote.price,
+
+buyerInfo: info
     })
   });
 
@@ -1817,7 +1861,7 @@ async function cancelMyOrder(orderId){
       if(!me?.uid) return;
 
       try{
-        const res = await fetch("/api/market/order/cancel",{
+        const res = await lspMarketRequest("/api/market/order/cancel",{
           method:"POST",
           headers:{
             "Content-Type":"application/json",
@@ -1873,7 +1917,7 @@ async function contactOrder(orderId){
       }
 
       try{
-        const res = await fetch("/api/market/order/contact",{
+        const res = await lspMarketRequest("/api/market/order/contact",{
           method: "POST",
           headers: {
             "Content-Type": "application/json",
@@ -1927,7 +1971,7 @@ async function completeOrder(orderId){
       }
 
       try{
-        const res = await fetch("/api/market/order/done",{
+        const res = await lspMarketRequest("/api/market/order/done",{
           method: "POST",
           headers:{
             "Content-Type":"application/json",
@@ -1999,7 +2043,7 @@ if (
       const me = JSON.parse(localStorage.getItem("user_profile"));
       if(!me?.uid) return;
 
-      const res = await fetch("/api/market/order/hide",{
+      const res = await lspMarketRequest("/api/market/order/hide",{
         method:"POST",
         headers:{
           "Content-Type":"application/json",
@@ -2038,7 +2082,7 @@ async function markOrderReceived(orderId){
     confirm:true,
     onOk: async ()=>{
       const me = JSON.parse(localStorage.getItem("user_profile"));
-      const res = await fetch("/api/market/order/received",{
+      const res = await lspMarketRequest("/api/market/order/received",{
         method:"POST",
         headers:{
           "Content-Type":"application/json",

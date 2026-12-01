@@ -205,6 +205,35 @@ async function loadMarketFromServer(){
 
     const market = data.market || {};
 
+
+    const me = JSON.parse(
+
+  localStorage.getItem("user_profile") || "{}"
+
+);
+
+if (
+
+  me.uid &&
+
+  data.viewerUid === me.uid &&
+
+  typeof data.hasUsedTrial === "boolean"
+
+) {
+
+  me.hasUsedTrial = data.hasUsedTrial;
+
+  localStorage.setItem(
+
+    "user_profile",
+
+    JSON.stringify(me)
+
+  );
+
+}
+
     // xác định số gian (tối thiểu 12)
     const totalSlots = Math.max(12, Object.keys(market).length);
 
@@ -732,7 +761,7 @@ const uid = me.uid;
 try{
   const api = "/api/market/rent";
 
-  const res = await fetch(api,{
+  const res = await lspMarketRequest(api,{
     method:"POST",
     headers:{
       "Content-Type":"application/json",

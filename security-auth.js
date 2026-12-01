@@ -404,7 +404,9 @@ return {
 
   expiresAt: session.expiresAt,
 
-  sessionId: session.sessionId
+ sessionId: session.sessionId,
+
+authVersion: sessionVersion
 
 };
 }
