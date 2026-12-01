@@ -14770,6 +14770,48 @@ let selectedLiveGift = null;
 let liveGiftSending = false;
 let liveGiftBalanceValue = null;
 let pendingLiveGiftRequest = null;
+
+let liveGiftContext = null;
+let liveGiftPendingKey = null;
+
+function restoreSfuGiftRequest(context) {
+
+  const key = "lsp-sfu-gift-v2:" +
+    encodeURIComponent(
+      JSON.stringify([
+        context.senderUid,
+        roomId
+      ])
+    );
+
+  if (liveGiftPendingKey === key) return;
+
+  pendingLiveGiftRequest = JSON.parse(
+    sessionStorage.getItem(key) || "null"
+  );
+
+  liveGiftPendingKey = key;
+
+  if (pendingLiveGiftRequest) {
+
+    selectedLiveGift =
+      pendingLiveGiftRequest.giftId;
+
+    selectedGiftQuantity =
+      pendingLiveGiftRequest.quantity;
+
+    document.querySelectorAll(".sfu-gift-card")
+      .forEach(card => {
+        card.classList.toggle(
+          "selected",
+          card.dataset.giftId === selectedLiveGift
+        );
+      });
+
+  }
+
+}
+
 let giftAnnouncementTimer = null;
 
 
@@ -14869,7 +14911,45 @@ function refreshLiveGiftBalance() {
         return;
       }
 
-      setLiveGiftBalance(result.coins);
+      try {
+
+  if (
+    !result.senderUid ||
+    !result.ownerUid ||
+    !result.liveSession
+  ) {
+    throw new Error("Invalid gift context");
+  }
+
+  const context = {
+    senderUid: result.senderUid,
+    ownerUid: result.ownerUid,
+    liveSession: result.liveSession
+  };
+
+  restoreSfuGiftRequest(context);
+
+  liveGiftContext = context;
+
+  setLiveGiftBalance(result.coins);
+
+  if (pendingLiveGiftRequest) {
+
+    giftFeedback.textContent =
+      "Previous gift unconfirmed. Retry the same request.";
+
+  }
+
+} catch {
+
+  liveGiftContext = null;
+
+  giftFeedback.textContent =
+    "Unable to restore gift transaction.";
+
+}
+
+updateLiveGiftButton();
     }
   );
 }
@@ -14889,6 +14969,7 @@ function updateLiveGiftButton() {
   const total = gift ? gift.cost * quantity : 0;
 
   giftConfirm.disabled =
+    !liveGiftContext ||
     !gift ||
     liveGiftSending ||
     !sfuChatLive ||
@@ -14993,13 +15074,45 @@ giftConfirm.addEventListener("click", () => {
   }
 
   // Giữ cùng ID và số lượng khi retry.
-  if (!pendingLiveGiftRequest) {
-    pendingLiveGiftRequest = {
-      requestId: crypto.randomUUID(),
-      giftId: selectedLiveGift,
-      quantity
-    };
-  }
+if (!liveGiftContext || !liveGiftPendingKey) {
+  refreshLiveGiftBalance();
+  return;
+}
+
+if (!pendingLiveGiftRequest) {
+
+  pendingLiveGiftRequest = {
+    requestId: crypto.randomUUID(),
+    roomId,
+    giftId: selectedLiveGift,
+    quantity,
+    expectedSenderUid:
+      liveGiftContext.senderUid,
+    expectedOwnerUid:
+      liveGiftContext.ownerUid,
+    expectedLiveSession:
+      liveGiftContext.liveSession,
+    expectedCost:
+      gift.cost * quantity
+  };
+
+}
+
+try {
+
+  sessionStorage.setItem(
+    liveGiftPendingKey,
+    JSON.stringify(pendingLiveGiftRequest)
+  );
+
+} catch {
+
+  giftFeedback.textContent =
+    "Unable to preserve gift request.";
+
+  return;
+
+}
 
   liveGiftSending = true;
   giftFeedback.textContent = "";
@@ -15008,12 +15121,7 @@ giftConfirm.addEventListener("click", () => {
 
   socket.timeout(10000).emit(
     "sfu:gift:send",
-    {
-      roomId,
-      giftId: pendingLiveGiftRequest.giftId,
-      quantity: pendingLiveGiftRequest.quantity,
-      requestId: pendingLiveGiftRequest.requestId
-    },
+{ ...pendingLiveGiftRequest },
     (error, response) => {
 
       liveGiftSending = false;
@@ -15031,7 +15139,7 @@ giftConfirm.addEventListener("click", () => {
         giftFeedback.textContent =
           response?.error || "Unable to send gift combo.";
 
-        pendingLiveGiftRequest = null;
+      
 
         if (typeof response?.coins === "number") {
           setLiveGiftBalance(response.coins);
@@ -15043,7 +15151,29 @@ giftConfirm.addEventListener("click", () => {
         return;
       }
 
-      pendingLiveGiftRequest = null;
+      if (
+  response.transactionId !==
+    pendingLiveGiftRequest?.requestId
+) {
+
+  giftFeedback.textContent =
+    "Gift receipt could not be verified.";
+
+  updateLiveGiftButton();
+
+  return;
+
+}
+
+try {
+
+  sessionStorage.removeItem(
+    liveGiftPendingKey
+  );
+
+} catch {}
+
+pendingLiveGiftRequest = null;
 
       setLiveGiftBalance(response.coins);
 

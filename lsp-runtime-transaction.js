@@ -1248,6 +1248,273 @@ const hold = await readHold(
    SFU + LINKED LIVE
 ========================================== */
 
+/* ==========================================
+   DIAMOND CONVERSION ENGINE V1.0
+========================================== */
+
+
+/* ==========================================
+   DURABLE SFU GIFT STATISTICS
+========================================== */
+
+async function getSfuGiftSummary(input) {
+
+  const {
+    hostUid,
+    roomId,
+    liveSession,
+    dayTs
+  } = input;
+
+  validateUid(hostUid);
+
+  ensure(
+    typeof roomId === "string" &&
+    roomId.length > 0 &&
+    roomId.length <= 128 &&
+    typeof liveSession === "string" &&
+    /^[0-9]{1,16}$/.test(liveSession) &&
+    Number.isSafeInteger(dayTs) &&
+    dayTs >= 0,
+    "INVALID_GIFT_SUMMARY_FILTER"
+  );
+
+  return transaction(pool, async client => {
+
+    const result = await client.query(`
+
+      WITH gifts AS (
+
+        SELECT
+
+          receipt->>'fromUid' AS uid,
+
+          (receipt->>'amount')::numeric AS amount,
+
+          (
+            receipt->>'roomId' = $2
+            AND receipt->>'liveSession' = $3
+          ) AS in_room,
+
+          (
+            (receipt->>'createdAt')::bigint >= $4::bigint
+            AND
+            (receipt->>'createdAt')::bigint <
+              $4::bigint + 86400000
+          ) AS in_day
+
+        FROM lsp_runtime.operations
+
+        WHERE operation_type = 'gift.live.send'
+
+        AND receipt->>'source' = 'sfu'
+
+        AND receipt->>'toUid' = $1
+
+      )
+
+      SELECT
+
+        uid,
+
+        COALESCE(
+          SUM(amount) FILTER (WHERE in_room),
+          0
+        )::text AS room_amount,
+
+        COALESCE(
+          SUM(amount) FILTER (WHERE in_day),
+          0
+        )::text AS daily_amount
+
+      FROM gifts
+
+      WHERE in_room OR in_day
+
+      GROUP BY uid
+
+    `, [
+      hostUid,
+      roomId,
+      liveSession,
+      dayTs
+    ]);
+
+    function safeAmount(value) {
+
+      const n = Number(value);
+
+      ensure(
+        Number.isSafeInteger(n) && n >= 0,
+        "GIFT_SUMMARY_OVERFLOW"
+      );
+
+      return n;
+
+    }
+
+    const room = [];
+    const daily = [];
+
+    for (const row of result.rows) {
+
+      const roomAmount =
+        safeAmount(row.room_amount);
+
+      const dailyAmount =
+        safeAmount(row.daily_amount);
+
+      if (roomAmount > 0) {
+        room.push({
+          uid: row.uid,
+          amount: roomAmount
+        });
+      }
+
+      if (dailyAmount > 0) {
+        daily.push({
+          uid: row.uid,
+          amount: dailyAmount
+        });
+      }
+
+    }
+
+    const totalCoins = room.reduce(
+      (sum, row) => sum + BigInt(row.amount),
+      0n
+    );
+
+    ensure(
+      totalCoins <= MAX,
+      "GIFT_SUMMARY_OVERFLOW"
+    );
+
+    return {
+      dayTs,
+      room,
+      daily,
+      totalCoins: Number(totalCoins)
+    };
+
+  });
+
+}
+
+
+async function convertDiamonds(input) {
+
+  const { uid, amount, requestId } = input;
+
+  validateUid(uid);
+
+  ensure(
+    typeof requestId === "string" &&
+    /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
+      .test(requestId),
+    "INVALID_CONVERSION_REQUEST_ID"
+  );
+
+  const value = parseAmount(amount);
+
+  ensure(
+    value <= 1000000000n,
+    "INVALID_CONVERSION_AMOUNT"
+  );
+
+  const received = value * 75n / 100n;
+
+  const fee = value - received;
+
+  ensure(
+    received > 0n,
+    "INVALID_CONVERSION_AMOUNT"
+  );
+
+  const id = requestId.toLowerCase();
+  const scope = "convert:user:" + uid;
+  const type = "wallet.convert";
+
+  const payloadHash = sha(JSON.stringify([
+    type,
+    uid,
+    id,
+    amount,
+    75
+  ]));
+
+  return transaction(pool, async client => {
+
+    const previous = await lockRequest(
+      client, scope, id, payloadHash
+    );
+
+    if (previous) return previous;
+
+    const wallets = await lockWallets(
+      client,
+      [uid],
+      validateUid
+    );
+
+    const wallet = wallets.get(uid);
+
+    const operationId = crypto.randomUUID();
+
+    const entries = [
+      planMutation(
+        wallet,
+        "coin_received",
+        -value
+      ),
+      planMutation(
+        wallet,
+        "coins",
+        received
+      )
+    ];
+
+    const receipt = {
+      operationId,
+      requestId: id,
+      uid,
+      amount,
+      received: received.toString(),
+      fee: fee.toString(),
+      conversionRate: 75,
+      status: "completed",
+      createdAt: Date.now(),
+      entries
+    };
+
+    await insertOperation(
+      client,
+      operationId,
+      scope,
+      id,
+      type,
+      payloadHash,
+      receipt
+    );
+
+    for (const entry of entries) {
+      await applyMutation(
+        client,
+        operationId,
+        entry
+      );
+    }
+
+    return {
+      reused: false,
+      receipt
+    };
+
+  });
+
+}
+
+
 async function sendLiveGift(input) {
 
   const {
@@ -1264,11 +1531,13 @@ async function sendLiveGift(input) {
 
     giftId,
 
-    quantity,
+quantity,
 
-    unitCost
+unitCost,
 
-  } = input;
+liveSession = null
+
+} = input;
 
   validateUid(fromUid);
   validateUid(toUid);
@@ -1332,6 +1601,18 @@ async function sendLiveGift(input) {
 
   );
 
+
+  ensure(
+  liveSession === null ||
+  (
+    typeof liveSession === "string" &&
+    /^[0-9]{1,16}$/.test(liveSession)
+  ),
+  "INVALID_GIFT_SESSION"
+);
+
+
+
   const price = parseAmount(unitCost);
 
   const value = price * BigInt(quantity);
@@ -1366,10 +1647,11 @@ async function sendLiveGift(input) {
 
       giftId,
 
-      quantity,
+quantity,
 
-      unitCost
+unitCost,
 
+...(liveSession === null ? [] : [liveSession])
     ])
 
   );
@@ -1453,6 +1735,8 @@ async function sendLiveGift(input) {
       source,
 
       roomId,
+
+      liveSession,
 
       giftId,
 
@@ -3153,9 +3437,13 @@ return Object.freeze({
 
   sendLiveGift,
 
+  convertDiamonds,
+
   listTransfers,
 
-  findTransfer
+  findTransfer,
+  
+  getSfuGiftSummary,
 
 });
 }

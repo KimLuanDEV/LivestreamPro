@@ -10353,9 +10353,38 @@ function diamondConvertIsValidNumber(value) {
 app.get(
   "/api/diamonds/convert/state",
   spiritAuth,
-  (req, res) => {
+  async (req, res) => {
 
     res.set("Cache-Control", "no-store");
+
+
+    if (lspSqlTransferEnabled()) {
+
+  try {
+
+    const wallet = await lspRunSqlTransfer(
+      service =>
+        service.repository.getWallet(req.spiritUid)
+    );
+
+    return res.json({
+      ok: true,
+      walletDiamonds: Number(wallet.coin_received),
+      gameDiamonds: Number(wallet.coins),
+      conversionRate: DIAMOND_CONVERT_RATE,
+      feePercent: 25
+    });
+
+  } catch {
+
+    return res.status(503).json({
+      ok: false,
+      message: "Wallet temporarily unavailable."
+    });
+
+  }
+
+}
 
     const db = loadUsers();
     const user = db[req.spiritUid];
@@ -10406,17 +10435,6 @@ app.post(
   spiritAuth,
   async (req, res) => {
 
-if (lspSqlTransferEnabled()) {
-
-  return res.status(503).json({
-
-    ok: false,
-
-    error: "SQL_CONVERSION_INTEGRATION_REQUIRED"
-
-  });
-
-}
 
 
   lspDeletionAsyncInFlight++;
@@ -10617,9 +10635,11 @@ if (
         : [];
 
       // Step 4: Idempotency.
-      const previous = history.find(
-        item => item.id === requestId
-      );
+const previous = history.find(
+  item =>
+    String(item.id).toLowerCase() ===
+    requestId.toLowerCase()
+);
 
       if (previous) {
 
@@ -10629,6 +10649,25 @@ if (
             message: "Transaction ID already used."
           });
         }
+
+/* Historical receipt: never credit twice */
+
+if (lspSqlTransferEnabled()) {
+
+  const wallet = await lspRunSqlTransfer(
+    service => service.repository.getWallet(uid)
+  );
+
+  return res.json({
+    ok: true,
+    duplicate: true,
+    received: previous.received,
+    fee: previous.fee,
+    walletDiamonds: Number(wallet.coin_received),
+    gameDiamonds: Number(wallet.coins)
+  });
+
+}
 
 
         securityTransaction.record(
@@ -10648,6 +10687,52 @@ if (
             Number(profile.coins)
         });
       }
+
+
+      /* ==========================================
+   SQL DIAMOND CONVERSION AUTHORITY
+========================================== */
+
+if (lspSqlTransferEnabled()) {
+
+  const result = await lspRunSqlTransfer(
+    service =>
+      service.repository.convertDiamonds({
+        uid,
+        requestId,
+        amount: String(amount)
+      })
+  );
+
+  const wallet = await lspRunSqlTransfer(
+    service => service.repository.getWallet(uid)
+  );
+
+  try {
+
+    emitCoinUpdate(uid);
+
+    if (!result.reused) {
+      securityTransaction.record(
+        "successfulTransactions",
+        uid
+      );
+    }
+
+  } catch {}
+
+  return res.json({
+    ok: true,
+    duplicate: result.reused,
+    requestId: result.receipt.requestId,
+    received: Number(result.receipt.received),
+    fee: Number(result.receipt.fee),
+    walletDiamonds: Number(wallet.coin_received),
+    gameDiamonds: Number(wallet.coins)
+  });
+
+}
+
 
       const walletDiamonds = Number(
         profile.coinReceived ?? 0
@@ -11515,6 +11600,312 @@ app.post("/api/admin/transfer-auto", (req, res) => {
 /* ==========================================
    SQL DIAMOND TRANSFER INTEGRATION V1.0
 ========================================== */
+
+
+/* ==========================================
+   SHARED LIVE GIFT CONTROLLER V2.0
+========================================== */
+
+const lspGiftInFlight = new Set();
+const lspGiftCooldown = new Set();
+
+function lspFindLegacyGift(profile, requestId) {
+
+  return (
+    profile.lspSfuGiftReceipts?.[requestId] ||
+    profile.linkedGiftReceipts?.[requestId] ||
+    (
+      Array.isArray(profile.liveGiftHistory)
+        ? profile.liveGiftHistory.find(
+            row =>
+              row.id === requestId &&
+              row.direction === "sent"
+          )
+        : null
+    ) ||
+    null
+  );
+
+}
+
+
+function lspGiftReceiptMatches(row, input) {
+
+  return (
+    row.fromUid === input.fromUid &&
+    row.toUid === input.toUid &&
+    (row.source || "sfu") === input.source &&
+    row.roomId === input.roomId &&
+    row.giftId === input.giftId &&
+    Number(row.quantity) === input.quantity &&
+    Number(row.amount) ===
+      Number(input.unitCost) * input.quantity &&
+    (
+      row.liveSession == null ||
+      row.liveSession === input.liveSession
+    )
+  );
+
+}
+
+
+/* ==========================================
+   DURABLE SQL GIFT + POSTCOMMIT EVENTS
+========================================== */
+
+
+async function lspReplayLegacyGift(
+  ack,
+  profile,
+  previous,
+  input
+) {
+
+  if (!lspGiftReceiptMatches(previous, input)) {
+
+    return ack({
+      ok: false,
+      error: "Transaction ID already used."
+    });
+
+  }
+
+  try {
+
+    const coins = lspSqlTransferEnabled()
+
+      ? Number(
+          (
+            await lspRunSqlTransfer(
+              service =>
+                service.repository.getWallet(
+                  input.fromUid
+                )
+            )
+          ).coins
+        )
+
+      : Number(profile.coins);
+
+    return ack({
+      ok: true,
+      duplicate: true,
+      transactionId: input.requestId,
+      coins
+    });
+
+  } catch {
+
+    return ack({
+      ok: false,
+      error: "Gift status unconfirmed.",
+      retryWithSameRequestId: true
+    });
+
+  }
+
+}
+
+
+async function lspSendSqlGift(
+  socket,
+  ack,
+  input,
+  gift,
+  senderName,
+  sfuRoom = null
+) {
+
+  const uid = input.fromUid;
+
+  const fail = error => ack({
+    ok: false,
+    error,
+    retryWithSameRequestId: true
+  });
+
+  if (
+    lspGiftInFlight.has(uid) ||
+    lspGiftCooldown.has(uid)
+  ) {
+    return fail("Please wait before retrying.");
+  }
+
+  if (
+    getVerifiedTransferUid(socket) !== uid
+  ) {
+    return fail("Session expired.");
+  }
+
+  lspGiftInFlight.add(uid);
+
+  let result;
+  let wallet;
+
+  try {
+
+    await lspRunSqlTransfer(async service => {
+
+      result = await service.repository
+        .sendLiveGift(input);
+
+      wallet = await service.repository
+        .getWallet(uid);
+
+    });
+
+  } catch (error) {
+
+    console.error(
+      "[SQL LIVE GIFT]",
+      error.code || error.name
+    );
+
+    return fail(
+      error.code === "REQUEST_PAYLOAD_CONFLICT"
+
+        ? "Transaction ID already used."
+
+        : error.code === "INSUFFICIENT_BALANCE"
+
+          ? "Insufficient diamonds."
+
+          : "Gift status unconfirmed. Retry the same request."
+    );
+
+  } finally {
+
+    lspGiftInFlight.delete(uid);
+
+    lspGiftCooldown.add(uid);
+
+    setTimeout(() => {
+      lspGiftCooldown.delete(uid);
+    }, 1000).unref();
+
+  }
+
+  const tx = result.receipt;
+
+  /* Receipt already committed */
+
+  ack({
+    ok: true,
+    duplicate: result.reused,
+    transactionId: tx.requestId,
+    coins: Number(wallet.coins)
+  });
+
+  try {
+
+    emitCoinUpdate(tx.fromUid);
+    emitCoinUpdate(tx.toUid);
+
+    if (input.source === "sfu") {
+
+      if (
+        !sfuRoom ||
+        rooms.get(input.roomId) !== sfuRoom ||
+        String(sfuRoom.liveStartTs) !==
+          input.liveSession
+      ) return;
+
+      const profile =
+        loadUsers()[tx.toUid]?.profile;
+
+      const stats = await lspGetSfuGiftStats(
+        sfuRoom,
+        profile
+      );
+
+      if (
+        rooms.get(input.roomId) !== sfuRoom ||
+        String(sfuRoom.liveStartTs) !==
+          input.liveSession
+      ) return;
+
+      if (!result.reused) {
+
+        io.to(tx.roomId).emit("sfu:gift:new", {
+          roomId: tx.roomId,
+          transactionId: tx.requestId,
+          donor: senderName,
+          giftId: tx.giftId,
+          giftName: gift.name,
+          emoji: gift.emoji,
+          quantity: tx.quantity,
+          unitCost: Number(tx.unitCost),
+          cost: Number(tx.amount),
+          totalCoins: sfuRoom.giftTotal,
+          ts: tx.createdAt
+        });
+
+      }
+
+      if (stats.latest) {
+
+        io.to(tx.roomId).emit(
+          "sfu:supporters:daily",
+          {
+            roomId: tx.roomId,
+            dayTs: stats.dayTs,
+            supporters: stats.supporters
+          }
+        );
+
+      }
+
+    } else if (!result.reused) {
+
+      const transaction = {
+        id: tx.requestId,
+        source: tx.source,
+        roomId: tx.roomId,
+        giftId: tx.giftId,
+        giftName: gift.name,
+        quantity: tx.quantity,
+        unitCost: Number(tx.unitCost),
+        amount: Number(tx.amount),
+        fromUid: tx.fromUid,
+        toUid: tx.toUid,
+        ts: tx.createdAt
+      };
+
+      io.to(
+        virtualLiveChannel(tx.roomId)
+      ).emit("virtual-live:gift:new", {
+        roomId: tx.roomId,
+        transactionId: tx.requestId,
+        donor: senderName,
+        giftId: tx.giftId,
+        giftName: gift.name,
+        emoji: gift.emoji,
+        quantity: tx.quantity,
+        cost: Number(tx.amount),
+        ts: tx.createdAt
+      });
+
+      emitToUser(
+        tx.toUid,
+        "virtual-live:gift:received",
+        transaction
+      );
+
+    }
+
+  } catch (error) {
+
+    // A notification error must not undo
+    // or repeat a committed wallet transaction.
+
+    console.warn(
+      "[SQL GIFT POSTCOMMIT]",
+      error.code || error.name
+    );
+
+  }
+
+}
 
 function lspSqlTransferEnabled() {
   return (
@@ -20319,6 +20710,136 @@ function sfuSupporterKey(hostUid, uid) {
 
 }
 
+
+/* ==========================================
+   SFU SQL STATISTICS PROJECTION
+========================================== */
+
+async function lspGetSfuGiftStats(room, profile) {
+
+  if (!lspSqlTransferEnabled()) {
+
+    return {
+      ...getSfuDailySupporters(room, profile),
+      latest: true
+    };
+
+  }
+
+  // Recover actual room ID from the room map.
+  const roomId = [...rooms].find(
+    ([, value]) => value === room
+  )?.[0];
+
+  if (!roomId || !room.liveStartTs) {
+    throw new Error("LIVE_SESSION_UNAVAILABLE");
+  }
+
+  const session = String(room.liveStartTs);
+
+  const dayTs = getTodayStartTsVN();
+
+  const seq =
+    (room.lspGiftStatsSeq || 0) + 1;
+
+  room.lspGiftStatsSeq = seq;
+
+  const summary = await lspRunSqlTransfer(
+    service =>
+      service.repository.getSfuGiftSummary({
+        hostUid: String(room.ownerUid),
+        roomId,
+        liveSession: session,
+        dayTs
+      })
+  );
+
+  if (
+    rooms.get(roomId) !== room ||
+    String(room.liveStartTs) !== session ||
+    getTodayStartTsVN() !== dayTs
+  ) {
+    throw new Error("LIVE_SESSION_CHANGED");
+  }
+
+  const latest = room.lspGiftStatsSeq === seq;
+
+  // Room totals are caches, not financial records.
+
+  if (
+    latest &&
+    summary.totalCoins >= Number(room.giftTotal || 0)
+  ) {
+
+    room.giftTotal = summary.totalCoins;
+
+    room.giftByUser = new Map(
+      summary.room.map(row => [
+        row.uid,
+        row.amount
+      ])
+    );
+
+  }
+
+  // Preserve the historical JSON baseline
+  // if cutover occurs during the same day.
+
+  const legacy = profile?.sfuDailySupporters;
+
+  const entries = new Map();
+
+  if (
+    legacy?.dayTs === dayTs &&
+    Array.isArray(legacy.entries)
+  ) {
+
+    for (const row of legacy.entries) {
+
+      entries.set(String(row.uid), {
+        ...row
+      });
+
+    }
+
+  }
+
+  const users = loadUsers();
+
+  for (const row of summary.daily) {
+
+    const old = entries.get(row.uid);
+
+    const donor = users[row.uid]?.profile;
+
+    const amount =
+      Number(old?.amount || 0) + row.amount;
+
+    if (!Number.isSafeInteger(amount)) {
+      throw new Error("GIFT_SUMMARY_OVERFLOW");
+    }
+
+    entries.set(row.uid, {
+      uid: row.uid,
+      name: donor?.name || old?.name || "Viewer",
+      avatar: donor?.avatar || old?.avatar || "",
+      amount
+    });
+
+  }
+
+  return {
+    ...getSfuDailySupporters(room, {
+      sfuDailySupporters: {
+        dayTs,
+        entries: [...entries.values()]
+      }
+    }),
+    latest
+  };
+
+}
+
 function getSfuDailySupporters(room, profile) {
 
   const dayTs = getTodayStartTsVN();
@@ -20365,7 +20886,7 @@ function getSfuDailySupporters(room, profile) {
 
 let sfuSupporterDayTs = getTodayStartTsVN();
 
-setInterval(() => {
+setInterval(async () => {
 
   const dayTs = getTodayStartTsVN();
 
@@ -20387,17 +20908,24 @@ setInterval(() => {
       const profile =
         db[room.ownerUid]?.profile;
 
-      io.to(id).emit("sfu:supporters:daily", {
+const stats = await lspGetSfuGiftStats(
+  room,
+  profile
+);
 
-        roomId: id,
+if (
+  stats.latest &&
+  rooms.get(id) === room &&
+  room.liveStartTs
+) {
 
-        ...getSfuDailySupporters(
-          room,
-          profile
-        )
+  io.to(id).emit("sfu:supporters:daily", {
+    roomId: id,
+    dayTs: stats.dayTs,
+    supporters: stats.supporters
+  });
 
-      });
-
+}
     }
 
   } catch (error) {
@@ -26223,6 +26751,15 @@ return cb({
 socket.on("sfu:pk:invite", (data, ack) => {
   if (typeof ack !== "function") return;
 
+if (lspSqlTransferEnabled()) {
+
+  return ack({
+    ok: false,
+    error: "PK_SQL_INTEGRATION_REQUIRED"
+  });
+
+}
+
   const from = pkHost(data?.roomId, socket.id);
   const targetId = normRoomId(data?.targetRoomId);
 
@@ -26309,6 +26846,15 @@ ack({
 
 socket.on("sfu:pk:respond", (data, ack) => {
   if (typeof ack !== "function") return;
+
+  if (lspSqlTransferEnabled()) {
+
+  return ack({
+    ok: false,
+    error: "PK_SQL_INTEGRATION_REQUIRED"
+  });
+
+}
 
   const target = pkHost(data?.roomId, socket.id);
 
@@ -26416,6 +26962,15 @@ socket.on("sfu:pk:rematch-invite", (data, ack) => {
 
   if (typeof ack !== "function") return;
 
+  if (lspSqlTransferEnabled()) {
+
+  return ack({
+    ok: false,
+    error: "PK_SQL_INTEGRATION_REQUIRED"
+  });
+
+}
+
   const host = pkHost(data?.roomId, socket.id);
 
   if (!host) {
@@ -26514,6 +27069,15 @@ socket.on("sfu:pk:rematch-invite", (data, ack) => {
 socket.on("sfu:pk:rematch-respond", (data, ack) => {
 
   if (typeof ack !== "function") return;
+
+  if (lspSqlTransferEnabled()) {
+
+  return ack({
+    ok: false,
+    error: "PK_SQL_INTEGRATION_REQUIRED"
+  });
+
+}
 
   const host = pkHost(data?.roomId, socket.id);
 
@@ -28101,7 +28665,7 @@ const SFU_LIVE_GIFTS = Object.freeze({
    LINKED LIVE - GIFT CATALOG
 ========================================== */
 
-socket.on("virtual-live:gift:catalog", (data, ack) => {
+socket.on("virtual-live:gift:catalog", async (data, ack) => {
 
   if (typeof ack !== "function") return;
 
@@ -28135,6 +28699,33 @@ socket.on("virtual-live:gift:catalog", (data, ack) => {
       !account.profile.accountBlocked
     );
 
+let coins = authenticated
+  ? Number(account.profile.coins || 0)
+  : 0;
+
+if (authenticated && lspSqlTransferEnabled()) {
+
+  const wallet = await lspRunSqlTransfer(
+    service => service.repository.getWallet(uid)
+  );
+
+  coins = Number(wallet.coins);
+
+  if (
+    getVerifiedTransferUid(socket) !== uid ||
+    !socket.rooms.has(virtualLiveChannel(roomId))
+  ) {
+
+    return ack({
+      ok: false,
+      error: "Session changed."
+    });
+
+  }
+
+}
+
+
     ack({
 
       ok: true,
@@ -28150,9 +28741,9 @@ socket.on("virtual-live:gift:catalog", (data, ack) => {
         isLinkedLiveActive(roomId)
       ),
 
-      coins: authenticated
-        ? Number(account.profile.coins || 0)
-        : 0,
+     senderUid: authenticated ? uid : null,
+
+coins,
 
       gifts: Object.entries(SFU_LIVE_GIFTS)
         .map(([id, gift]) => ({
@@ -28185,21 +28776,10 @@ socket.on("virtual-live:gift:catalog", (data, ack) => {
    LINKED LIVE - SECURE GIFT TRANSACTION
 ========================================== */
 
-socket.on("virtual-live:gift:send", (data, ack) => {
+socket.on("virtual-live:gift:send", async (data, ack) => {
 
   if (typeof ack !== "function") return;
 
-if (lspSqlTransferEnabled()) {
-
-  return ack({
-
-    ok: false,
-
-    error: "SQL_GIFT_INTEGRATION_REQUIRED"
-
-  });
-
-}
 
 
   const fail = error => ack({
@@ -28225,6 +28805,15 @@ if (lspSqlTransferEnabled()) {
     ) {
       return fail("Please sign in first.");
     }
+
+
+if (data?.expectedSenderUid !== uid) {
+
+  return fail(
+    "Account changed. Please verify the transaction."
+  );
+
+}
 
 
     /* VALIDATE ROOM */
@@ -28264,7 +28853,9 @@ if (lspSqlTransferEnabled()) {
 
     /* TRANSACTION ID */
 
-    const requestId = String(data?.requestId || "");
+  const requestId = String(
+  data?.requestId || ""
+).toLowerCase();
 
     if (
       !/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i
@@ -28292,31 +28883,38 @@ if (lspSqlTransferEnabled()) {
 
     /* PREVENT DUPLICATE PAYMENT */
 
-    sp.linkedGiftReceipts ||= {};
+const previous = lspFindLegacyGift(
+  sp,
+  requestId
+);
 
-    const previous = sp.linkedGiftReceipts[requestId];
+if (previous) {
 
-    if (previous) {
+  if (
+    Number(data.expectedCost) !==
+      Number(previous.amount)
+  ) {
+    return fail("Transaction ID already used.");
+  }
 
-      if (
-        previous.roomId !== roomId ||
-        previous.giftId !== giftId ||
-        previous.quantity !== quantity ||
-        previous.toUid !== data?.expectedOwnerUid ||
-        previous.amount !== data?.expectedCost
-      ) {
-        return fail("Transaction ID already used.");
-      }
-
-      return ack({
-        ok: true,
-        duplicate: true,
-        transactionId: requestId,
-        coins: Number(sp.coins || 0)
-      });
-
+  return lspReplayLegacyGift(
+    ack,
+    sp,
+    previous,
+    {
+      fromUid: uid,
+      toUid: data.expectedOwnerUid,
+      requestId,
+      source: "linked-live",
+      roomId,
+      giftId,
+      quantity,
+      unitCost: String(gift.cost),
+      liveSession: null
     }
+  );
 
+}
 
     /* SERVER CONTROLLED RECIPIENT */
 
@@ -28348,6 +28946,31 @@ if (lspSqlTransferEnabled()) {
     if (!isLinkedLiveActive(roomId)) {
       return fail("The livestream is offline.");
     }
+
+/* ==========================================
+   SQL LINKED LIVE GIFT AUTHORITY
+========================================== */
+
+if (lspSqlTransferEnabled()) {
+
+  return lspSendSqlGift(
+    socket,
+    ack,
+    {
+      fromUid: uid,
+      toUid: hostUid,
+      requestId,
+      source: "linked-live",
+      roomId,
+      giftId,
+      quantity,
+      unitCost: String(gift.cost)
+    },
+    gift,
+    String(sp.name || "Viewer").slice(0, 50)
+  );
+
+}
 
 
     /* RATE LIMIT */
@@ -28434,7 +29057,9 @@ if (lspSqlTransferEnabled()) {
     };
 
 
-    sp.linkedGiftReceipts[requestId] = transaction;
+   sp.linkedGiftReceipts ||= {};
+
+sp.linkedGiftReceipts[requestId] = transaction;
 
 
     sp.liveGiftHistory = [
@@ -28479,7 +29104,11 @@ if (lspSqlTransferEnabled()) {
 
     console.error("[LINKED LIVE GIFT]", error);
 
-    return fail("Unable to process gift.");
+    return ack({
+  ok: false,
+  error: "Gift status unconfirmed.",
+  retryWithSameRequestId: true
+});
 
   }
 
@@ -28544,34 +29173,106 @@ if (lspSqlTransferEnabled()) {
 });
 
 // Return authenticated viewer's real balance.
-socket.on("sfu:gift:balance", (data, ack) => {
+socket.on("sfu:gift:balance", async (data, ack) => {
+
   if (typeof ack !== "function") return;
 
-  const access = getAuthorizedSfuChatRoom(data?.roomId);
+  const access = getAuthorizedSfuChatRoom(
+    data?.roomId
+  );
 
-  if (!access || access.isHost) {
-    return ack({ ok: false, error: "Viewer access required." });
+  if (
+    !access ||
+    access.isHost ||
+    !access.room.liveStartTs ||
+    getVerifiedTransferUid(socket) !== access.uid
+  ) {
+
+    return ack({
+      ok: false,
+      error: "Viewer access required."
+    });
+
   }
 
   const account = loadUsers()[access.uid];
 
-  if (!account?.profile) {
-    return ack({ ok: false, error: "Account unavailable." });
+  if (
+    !account?.profile ||
+    account.profile.accountBlocked
+  ) {
+
+    return ack({
+      ok: false,
+      error: "Account unavailable."
+    });
+
   }
 
-  ack({
-    ok: true,
-    coins: Math.max(0, Math.floor(Number(account.profile.coins) || 0))
-  });
+  const ownerUid = String(access.room.ownerUid);
+
+  const liveSession = String(
+    access.room.liveStartTs
+  );
+
+  try {
+
+    const coins = lspSqlTransferEnabled()
+
+      ? Number(
+          (
+            await lspRunSqlTransfer(
+              service =>
+                service.repository.getWallet(
+                  access.uid
+                )
+            )
+          ).coins
+        )
+
+      : Number(account.profile.coins);
+
+    if (
+      !Number.isSafeInteger(coins) ||
+      coins < 0 ||
+      getVerifiedTransferUid(socket) !== access.uid ||
+      getAuthorizedSfuChatRoom(data?.roomId)?.room !==
+        access.room ||
+      String(access.room.liveStartTs) !== liveSession ||
+      String(access.room.ownerUid) !== ownerUid
+    ) {
+
+      return ack({
+        ok: false,
+        error: "Wallet unavailable."
+      });
+
+    }
+
+    return ack({
+      ok: true,
+      coins,
+      senderUid: access.uid,
+      ownerUid,
+      liveSession
+    });
+
+  } catch {
+
+    return ack({
+      ok: false,
+      error: "Wallet temporarily unavailable."
+    });
+
+  }
+
 });
-
-
 
 /* ==========================================
    SFU - GET DAILY SUPPORTERS
 ========================================== */
 
-socket.on("sfu:supporters:get", (data, ack) => {
+socket.on("sfu:supporters:get", async (data, ack) => {
 
   if (typeof ack !== "function") return;
 
@@ -28594,19 +29295,25 @@ socket.on("sfu:supporters:get", (data, ack) => {
     const profile =
       db[access.room.ownerUid]?.profile;
 
-    return ack({
+const stats = await lspGetSfuGiftStats(
+  access.room,
+  profile
+);
 
-      ok: true,
+if (
+  getVerifiedTransferUid(socket) !== access.uid ||
+  getAuthorizedSfuChatRoom(data?.roomId)?.room !==
+    access.room
+) {
+  return ack({ ok: false });
+}
 
-      roomId: access.id,
-
-      ...getSfuDailySupporters(
-        access.room,
-        profile
-      )
-
-    });
-
+return ack({
+  ok: true,
+  roomId: access.id,
+  dayTs: stats.dayTs,
+  supporters: stats.supporters
+});
   } catch (error) {
 
     console.error(
@@ -28624,21 +29331,11 @@ socket.on("sfu:supporters:get", (data, ack) => {
 
 
 
-socket.on("sfu:gift:send", (data, ack) => {
+socket.on("sfu:gift:send", async (data, ack) => {
 
   if (typeof ack !== "function") return;
 
-  if (lspSqlTransferEnabled()) {
 
-  return ack({
-
-    ok: false,
-
-    error: "SQL_GIFT_INTEGRATION_REQUIRED"
-
-  });
-
-}
 
 
   const reply = (error) => ack({
@@ -28721,9 +29418,37 @@ if (
 
 
 
-  const requestId = String(data?.requestId || "");
+const requestId = String(
+  data?.requestId || ""
+).toLowerCase();
 
-  if (!/^[a-f0-9-]{36}$/i.test(requestId)) {
+if (
+
+  getVerifiedTransferUid(socket) !== access.uid ||
+
+  data?.expectedSenderUid !== access.uid ||
+
+  data?.expectedOwnerUid !== hostUid ||
+
+  data?.expectedCost !== cost ||
+
+  data?.expectedLiveSession !==
+    String(room.liveStartTs)
+
+) {
+
+  return reply(
+    "Gift details changed. Please verify the transaction."
+  );
+
+}
+
+  if (
+  !/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i
+    .test(requestId)
+) {
+
+
     return reply("Invalid transaction ID.");
   }
 
@@ -28748,20 +29473,66 @@ if (
     ? senderProfile.liveGiftHistory
     : [];
 
-  // Idempotency: an acknowledged transaction cannot
-  // be charged again if the same request is retried.
-  const previous = history.find(
-    tx => tx.id === requestId && tx.direction === "sent"
+
+
+/* ==========================================
+   UNIFIED GIFT REQUEST
+========================================== */
+
+const input = {
+  fromUid: access.uid,
+  toUid: hostUid,
+  requestId,
+  source: "sfu",
+  roomId: access.id,
+  liveSession: String(room.liveStartTs),
+  giftId,
+  quantity,
+  unitCost: String(gift.cost)
+};
+
+const previous = lspFindLegacyGift(
+  senderProfile,
+  requestId
+);
+
+if (previous) {
+
+  return lspReplayLegacyGift(
+    ack,
+    senderProfile,
+    previous,
+    input
   );
 
-  if (previous) {
-    return ack({
-      ok: true,
-      duplicate: true,
-      transactionId: requestId,
-      coins: Math.floor(Number(senderProfile.coins) || 0)
-    });
+}
+
+
+/* ==========================================
+   POSTGRESQL GIFT AUTHORITY
+========================================== */
+
+if (lspSqlTransferEnabled()) {
+
+  if (pkMatches.get(access.id)?.phase === "playing") {
+
+    return reply(
+      "PK gift settlement is temporarily unavailable."
+    );
+
   }
+
+  return lspSendSqlGift(
+    socket,
+    ack,
+    input,
+    gift,
+    String(senderProfile.name || "Viewer")
+      .slice(0, 50),
+    room
+  );
+
+}
 
   const now = Date.now();
 
@@ -28834,7 +29605,9 @@ hostProfile.coinReceived = hostWallet + cost;
 
 const transaction = {
   id: requestId,
+  source: "sfu",
   roomId: access.id,
+  liveSession: String(room.liveStartTs),
 
   giftId,
   giftName: gift.name,
@@ -28847,6 +29620,14 @@ const transaction = {
   toUid: hostUid,
   ts
 };
+
+
+/* Persistent receipt: do not prune with history */
+
+senderProfile.lspSfuGiftReceipts ||= {};
+
+senderProfile.lspSfuGiftReceipts[requestId] =
+  transaction;
 
   // Maintain recent audit history on both accounts.
   senderProfile.liveGiftHistory = [
@@ -28947,7 +29728,11 @@ hostProfile.sfuDailySupporters = {
     saveUsers(db);
   } catch (error) {
     console.error("[SFU GIFT SAVE]", error);
-    return reply("Unable to save gift transaction.");
+   return ack({
+  ok: false,
+  error: "Gift status unconfirmed.",
+  retryWithSameRequestId: true
+});
   }
 
   socket.data.lastSfuGiftAt = now;
