@@ -391,6 +391,111 @@ async function readOwnInbox(
 
 }
 
+/* ==========================================
+   VERIFIED INCOMING MESSAGE READER
+   V21E.6C.2C
+========================================== */
+
+async function readIncomingMessage({
+  uid,
+  authVersion,
+  peer,
+  msgId
+}) {
+
+  assertAuthority();
+
+  ensure(
+    validUid(uid) &&
+    validUid(peer) &&
+    uid !== peer &&
+    typeof authVersion === "string" &&
+    authVersion.length >= 1 &&
+    authVersion.length <= 256 &&
+    typeof msgId === "string" &&
+    msgId.length >= 1 &&
+    msgId.length <= 128,
+    "INBOX_INVALID_MESSAGE_IDENTITY"
+  );
+
+  const result = await db.query(`
+    SELECT
+      i.item_key::text,
+      i.revision::text,
+      i.payload
+
+    FROM lsp_runtime.inbox_items i
+
+    JOIN lsp_accounts.credentials c
+      ON c.uid = i.uid
+
+    WHERE i.uid = $1
+
+      AND i.payload->>'from' = $2
+
+      AND i.payload->>'to' = $1
+
+      AND i.payload->>'id' = $3
+
+      AND COALESCE(
+        NULLIF(
+          c.credential_data->>'authVersion',
+          ''
+        ),
+        'legacy'
+      ) = $4
+
+      AND COALESCE(
+        c.authorization_data
+          ->'profile'
+          ->'accountBlocked',
+        'false'::jsonb
+      ) = 'false'::jsonb
+
+      AND NOT EXISTS (
+        SELECT 1
+        FROM lsp_accounts.closures x
+        WHERE x.uid = i.uid
+      )
+
+      AND NOT EXISTS (
+        SELECT 1
+        FROM lsp_deletion_stage.tombstones t
+        WHERE t.uid_hash = encode(
+          sha256(convert_to(i.uid, 'UTF8')),
+          'hex'
+        )
+      )
+
+    LIMIT 2
+
+  `, [
+    uid,
+    peer,
+    msgId,
+    authVersion
+  ]);
+
+  assertAuthority();
+
+  ensure(
+    result.rowCount <= 1,
+    "INBOX_DUPLICATE_MESSAGE"
+  );
+
+  if (!result.rowCount) return null;
+
+  const row = result.rows[0];
+
+  return {
+    itemKey: row.item_key,
+    revision: row.revision,
+    item: row.payload
+  };
+
+}
+
+
 
 module.exports = Object.freeze({
 
@@ -400,6 +505,8 @@ module.exports = Object.freeze({
 
   readPost,
 
-  readOwnInbox
+  readOwnInbox,
+
+  readIncomingMessage
 
 });

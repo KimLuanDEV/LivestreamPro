@@ -581,7 +581,16 @@ pushMsg(
   text,
   isMe,
   m.id,
-  "",
+
+  isMe
+    ? (
+        m.read === true
+          ? "👁"
+          : m.delivered === true
+            ? "✓"
+            : ""
+      )
+    : "",
   isMe ? auth.avatar : currentTarget.avatar,
   m.time
 );
@@ -983,14 +992,71 @@ if (chatModal.classList.contains("hidden")) {
 
 
 
+/* ==========================================
+   MESSAGE STATUS CACHE
+   V21E.6C.2C
+========================================== */
+
 socket.on("msg-status", ({ msgId, status }) => {
-  const el = document.querySelector(`[data-msg-id="${msgId}"] .msg-status`);
-  if(!el) return;
 
-  if(status === "delivered") el.textContent = "✓";
-  if(status === "seen") el.textContent = "👁";
+  if (
+    typeof msgId !== "string" ||
+    !["delivered", "seen"].includes(status)
+  ) {
+    return;
+  }
+
+  for (const line of chatBox.children) {
+
+    if (line.dataset.msgId !== msgId) {
+      continue;
+    }
+
+    const el = line.querySelector(".msg-status");
+
+    if (!el) continue;
+
+    if (status === "seen") {
+
+      el.textContent = "👁";
+
+    } else if (el.textContent !== "👁") {
+
+      el.textContent = "✓";
+
+    }
+
+  }
+
+  // Save status in the current conversation.
+
+  const key = chatKey();
+
+  if (!key) return;
+
+  const messages = JSON.parse(
+    localStorage.getItem(key) || "[]"
+  );
+
+  const message = messages.find(m =>
+    m.id === msgId &&
+    m.from === auth.uid
+  );
+
+  if (!message) return;
+
+  message.delivered = true;
+
+  if (status === "seen") {
+    message.read = true;
+  }
+
+  localStorage.setItem(
+    key,
+    JSON.stringify(messages)
+  );
+
 });
-
 
 
 
