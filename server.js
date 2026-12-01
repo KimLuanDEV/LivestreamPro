@@ -20,6 +20,40 @@ lspWalletAuthority.assertStartup();
 
 let lspRuntimeTransferService = null;
 
+
+/* ==========================================
+   WHEEL8 PERSISTENT HISTORY PROVIDER
+========================================== */
+
+let lspWheel8HistoryService = null;
+
+function getWheel8HistoryService() {
+
+  if (!lspWheel8HistoryService) {
+
+    const database =
+      require("./lsp-database");
+
+    const history =
+      require("./lsp-wheel8-history-runtime");
+
+    lspWheel8HistoryService =
+      history.createHistoryRuntime(
+
+        () => history.loadVerifiedArchive(
+          database.getPool()
+        )
+
+      );
+
+  }
+
+  return lspWheel8HistoryService;
+
+}
+
+
+
 function getRuntimeTransferService() {
 
   const status = lspWalletAuthority.status();
@@ -4628,6 +4662,148 @@ socket.on("wheel8-double-select", (data, callback) => {
 socket.on("wheel8-get-history",()=>{
 socket.emit("wheel8-history",wheel8History)
 })
+
+
+/* ==========================================
+   WHEEL8 VERIFIED SQL ARCHIVE HISTORY
+========================================== */
+
+socket.on("wheel8-archive:get", async (data, ack) => {
+
+  if (typeof ack !== "function") return;
+
+  if (
+    process.env.LSP_WHEEL8_ARCHIVE_READ_ENABLED
+      !== "true"
+  ) {
+
+    return ack({
+      ok: false,
+      code: "ARCHIVE_READER_DISABLED"
+    });
+
+  }
+
+  function authorizedUid() {
+
+    const uid = getVerifiedTransferUid(socket);
+
+    if (
+
+      !uid ||
+
+      !socket.connected ||
+
+      socket.data.authenticated !== true ||
+
+      socket.data.uid !== uid ||
+
+      lspDeletionTombstones.has(uid)
+
+    ) {
+
+      return null;
+
+    }
+
+    const account = loadUsers()[uid];
+
+    if (
+
+      !account?.profile ||
+
+      account.profile.accountBlocked
+
+    ) {
+
+      return null;
+
+    }
+
+    return uid;
+
+  }
+
+  try {
+
+    const uid = authorizedUid();
+
+    if (!uid) {
+
+      return ack({
+        ok: false,
+        code: "AUTHENTICATION_REQUIRED"
+      });
+
+    }
+
+    const kind = data?.kind;
+
+    const offset = data?.offset ?? 0;
+
+    const limit = data?.limit ?? 50;
+
+    const history =
+      getWheel8HistoryService();
+
+    const result = await history.readPage({
+
+      kind,
+
+      // Never accept UID from client payload.
+
+      uid,
+
+      offset,
+
+      limit
+
+    });
+
+    // Recheck session after asynchronous SQL read.
+
+    if (authorizedUid() !== uid) {
+
+      return ack({
+
+        ok: false,
+
+        code: "SESSION_CHANGED"
+
+      });
+
+    }
+
+    return ack({
+
+      ok: true,
+
+      ...result
+
+    });
+
+  } catch (error) {
+
+    console.warn(
+
+      "[WHEEL8 ARCHIVE]",
+
+      error.code || error.name
+
+    );
+
+    return ack({
+
+      ok: false,
+
+      code: "HISTORY_UNAVAILABLE"
+
+    });
+
+  }
+
+});
+
 
 
 socket.emit("wheel8-round-info",{
