@@ -14803,7 +14803,7 @@ async function lspReadSqlTransferProjection(
 
         WHEN $1::text IS NULL OR p.uid = $1
 
-        THEN a.extra_data->'transferHistory'
+        THEN a.receipt->'transferHistory'
 
         ELSE NULL
 
@@ -14813,7 +14813,7 @@ async function lspReadSqlTransferProjection(
 
         WHEN $1::text IS NULL OR p.uid = $1
 
-        THEN a.extra_data->'transferRequests'
+        THEN a.receipt->'transferRequests'
 
         ELSE NULL
 
@@ -14821,8 +14821,13 @@ async function lspReadSqlTransferProjection(
 
     FROM lsp_accounts.profiles p
 
-    LEFT JOIN lsp_migration.accounts a
-      ON a.uid = p.uid
+   LEFT JOIN lsp_runtime.operations a
+
+  ON a.actor_scope = 'archive:transfer:' || p.uid
+
+  AND a.request_id = 'transfer-history-v1'
+
+  AND a.operation_type = 'legacy.transfer.archive'
 
     WHERE NOT EXISTS (
 
