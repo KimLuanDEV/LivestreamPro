@@ -16880,6 +16880,40 @@ if (room?.passwordHash) {
     host.data.roomId !== id
   ) return null;
 
+
+
+/* ==========================================
+   VERIFIED PK HOST AUTHORITY
+========================================== */
+
+const identity =
+  lspVerifiedSocketIdentity(host);
+
+const ownerUid =
+  String(room.ownerUid || "");
+
+if (
+  !identity ||
+  identity.uid !== ownerUid ||
+  lspLoginDeletionBlocked(ownerUid) ||
+  lspSqlAuthMutationPending.has(ownerUid)
+) {
+  return null;
+}
+
+if (lspSqlAccountReadRequested()) {
+
+  if (
+    !lspSqlAccountReady() ||
+    !lspSqlSessionProvider?.get(ownerUid) ||
+    lspSqlSessionProvider.get(ownerUid).blocked !== false
+  ) {
+    return null;
+  }
+
+}
+
+
   return { id, room, host };
 }
 
@@ -37634,69 +37668,145 @@ const SFU_LIVE_GIFTS = Object.freeze({
 /* ==========================================
    LINKED LIVE - GIFT CATALOG
 ========================================== */
+/* ==========================================
+   UNIFIED LINKED LIVE GIFT CATALOG
+   V21F.7C
+========================================== */
 
 socket.on("virtual-live:gift:catalog", async (data, ack) => {
 
   if (typeof ack !== "function") return;
 
+  const fail = error => ack({
+    ok: false,
+    error
+  });
+
   try {
 
     const roomId = String(data?.roomId || "");
 
-    if (
-      !Object.hasOwn(VIRTUAL_LIVE_ROOMS, roomId) ||
-      !socket.rooms.has(virtualLiveChannel(roomId))
-    ) {
-      return ack({
-        ok: false,
-        error: "Room access required."
-      });
+    function roomValid() {
+
+      return (
+        socket.connected &&
+        Object.hasOwn(VIRTUAL_LIVE_ROOMS, roomId) &&
+        socket.rooms.has(
+          virtualLiveChannel(roomId)
+        )
+      );
+
     }
 
-    const uid = getVerifiedTransferUid(socket);
+    if (!roomValid()) {
+      return fail("Room access required.");
+    }
 
-    const db = loadUsers();
+    const identity =
+      lspVerifiedSocketIdentity(socket);
 
-    const owner = getLinkedLiveOwner(roomId, db);
+    const uid = identity?.uid || null;
 
-    const account = uid ? db[uid] : null;
+    const sqlMode =
+      lspSqlAccountReadRequested() ||
+      lspSqlTransferEnabled();
 
-    const authenticated = Boolean(
-      uid &&
-      socket.data.authenticated === true &&
-      socket.data.uid === uid &&
-      account?.profile &&
-      !account.profile.accountBlocked
-    );
+    let owner = null;
+    let authenticated = false;
+    let coins = 0;
 
-let coins = authenticated
-  ? Number(account.profile.coins || 0)
-  : 0;
+    /* ======================================
+       POSTGRESQL AUTHORITY
+    ====================================== */
 
-if (authenticated && lspSqlTransferEnabled()) {
+    if (sqlMode) {
 
-  const wallet = await lspRunSqlTransfer(
-    service => service.repository.getWallet(uid)
-  );
+      if (!lspSqlAccountReady()) {
+        return fail("Gift service unavailable.");
+      }
 
-  coins = Number(wallet.coins);
+      owner = await lspReadLinkedLiveOwner(roomId);
 
-  if (
-    getVerifiedTransferUid(socket) !== uid ||
-    !socket.rooms.has(virtualLiveChannel(roomId))
-  ) {
+      if (uid) {
+
+        const accounts =
+          await lspReadSqlGiftAccounts([uid]);
+
+        authenticated = accounts.has(uid);
+
+        if (authenticated) {
+
+          const wallet = await lspRunSqlTransfer(
+            service =>
+              service.repository.getWallet(uid)
+          );
+
+          coins = Number(wallet.coins);
+
+        }
+
+      }
+
+    } else {
+
+      /* LEGACY JSON AUTHORITY */
+
+      const db = loadUsers();
+
+      owner = getLinkedLiveOwner(roomId, db);
+
+      const account = uid ? db[uid] : null;
+
+      authenticated = Boolean(
+        uid &&
+        account?.profile &&
+        !account.profile.accountBlocked
+      );
+
+      coins = authenticated
+        ? Number(account.profile.coins || 0)
+        : 0;
+
+    }
+
+    /* Revalidate after asynchronous SQL reads */
+
+    const latest =
+      lspVerifiedSocketIdentity(socket);
+
+    if (
+
+      !roomValid() ||
+
+      (latest?.uid || null) !== uid ||
+
+      latest?.sessionId !== identity?.sessionId ||
+
+      latest?.authVersion !== identity?.authVersion ||
+
+      (uid && lspLoginDeletionBlocked(uid)) ||
+
+      (
+        owner &&
+        (
+          lspLoginDeletionBlocked(owner.uid) ||
+          String(
+            VIRTUAL_LIVE_ROOMS[roomId]?.ownerUid || ""
+          ).trim() !== owner.uid
+        )
+      ) ||
+
+      !Number.isSafeInteger(coins) ||
+
+      coins < 0
+
+    ) {
+
+      return fail("Session changed.");
+
+    }
 
     return ack({
-      ok: false,
-      error: "Session changed."
-    });
-
-  }
-
-}
-
-
-    ack({
 
       ok: true,
 
@@ -37711,16 +37821,19 @@ if (authenticated && lspSqlTransferEnabled()) {
         isLinkedLiveActive(roomId)
       ),
 
-     senderUid: authenticated ? uid : null,
+      senderUid: authenticated ? uid : null,
 
-coins,
+      coins,
 
       gifts: Object.entries(SFU_LIVE_GIFTS)
         .map(([id, gift]) => ({
 
           id,
+
           name: gift.name,
+
           emoji: gift.emoji,
+
           cost: gift.cost
 
         }))
@@ -37729,17 +37842,16 @@ coins,
 
   } catch (error) {
 
-    console.error("[LINKED GIFT CATALOG]", error);
+    console.error(
+      "[LINKED GIFT CATALOG]",
+      error.code || error.name
+    );
 
-    ack({
-      ok: false,
-      error: "Unable to load gifts."
-    });
+    return fail("Unable to load gifts.");
 
   }
 
 });
-
 
 
 /* ==========================================
@@ -40136,6 +40248,68 @@ const VIRTUAL_LIVE_ROOMS = Object.freeze({
    LINKED LIVE - ACCOUNT MANAGEMENT
 ========================================== */
 
+/* ==========================================
+   LINKED LIVE SQL OWNER PROVIDER
+   V21F.7C
+========================================== */
+
+async function lspReadLinkedLiveOwner(roomId) {
+
+  if (!Object.hasOwn(VIRTUAL_LIVE_ROOMS, roomId)) {
+    return null;
+  }
+
+  if (!lspSqlAccountReadRequested()) {
+    return getLinkedLiveOwner(roomId);
+  }
+
+  if (!lspSqlAccountReady()) {
+    throw new Error("LINKED_LIVE_SQL_NOT_READY");
+  }
+
+  const uid = String(
+    VIRTUAL_LIVE_ROOMS[roomId].ownerUid || ""
+  ).trim();
+
+  if (
+    !lspValidLoginUid(uid) ||
+    lspLoginDeletionBlocked(uid) ||
+    lspSqlAuthMutationPending.has(uid)
+  ) {
+    return null;
+  }
+
+  const accounts =
+    await lspReadSqlGiftAccounts([uid]);
+
+  const account = accounts.get(uid);
+
+  if (
+    !account ||
+    lspLoginDeletionBlocked(uid) ||
+    lspSqlAuthMutationPending.has(uid) ||
+    String(
+      VIRTUAL_LIVE_ROOMS[roomId]?.ownerUid || ""
+    ).trim() !== uid
+  ) {
+    return null;
+  }
+
+  return {
+
+    uid,
+
+    name: account.name || "User",
+
+    avatar: normalizeAvatar(account.avatar),
+
+    verified: account.verified === true
+
+  };
+
+}
+
+
 function getLinkedLiveOwner(roomId, db = loadUsers()) {
 
   if (!Object.hasOwn(VIRTUAL_LIVE_ROOMS, roomId)) {
@@ -40862,7 +41036,22 @@ if (
       ? await refreshYoutube2()
       : await refreshYoutube3();
 
-const linkedOwner = getLinkedLiveOwner(roomId);
+let linkedOwner;
+
+try {
+
+  linkedOwner =
+    await lspReadLinkedLiveOwner(roomId);
+
+} catch (error) {
+
+  return res.status(503).json({
+
+    error: "LINKED_LIVE_OWNER_UNAVAILABLE"
+
+  });
+
+}
 
 return res.json({
 
