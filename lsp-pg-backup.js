@@ -23,8 +23,13 @@ const execFileAsync = promisify(execFile);
 
 const V6_VERSION = "V3.0I.4C.3G.4D.10B.4B";
 
-const VERSION =
+const V7_VERSION =
   "V3.0I.4C.3G.4D.10B.21D.6B";
+
+const manifestV8 =
+  require("./lsp-pg-manifest-v8");
+
+const VERSION = manifestV8.VERSION;
 
 const manifestV7 =
   require("./lsp-pg-manifest-v7");
@@ -46,7 +51,7 @@ const V2_VERSION = "V3.0I.3C.2";
 const V3_VERSION = "V3.0I.4B.2";
 
 const CURRENT_MANIFEST =
-  manifestV7.CURRENT_MANIFEST;
+  manifestV8.CURRENT_MANIFEST;
 
 const DATA_DIR = "/opt/render/project/data";
 const BACKUP_DIR = path.join(DATA_DIR, "postgresql-backups");
@@ -190,6 +195,16 @@ const TABLES_V7 =
 
 
 
+  /* ==========================================
+   BACKUP MANIFEST V8
+   SOCIAL RELATIONSHIP RUNTIME
+========================================== */
+
+const TABLES_V8 =
+  manifestV8.extendV7Tables(TABLES_V7);
+
+
+
 function manifestTables(version) {
 
   switch (version) {
@@ -214,6 +229,9 @@ case 6:
 
 case 7:
   return TABLES_V7;
+
+case 8:
+  return TABLES_V8;
 
     default:
       throw new Error(
@@ -309,9 +327,11 @@ if (
 
 /* MANIFEST V7 — ACCOUNT CLOSURE FORMAT */
 
+/* MANIFEST V7 — ACCOUNT CLOSURE FORMAT */
+
 if (
 
-  metadata?.version === VERSION &&
+  metadata?.version === V7_VERSION &&
 
   metadata.manifestVersion === 7
 
@@ -321,6 +341,20 @@ if (
 
 }
 
+
+/* MANIFEST V8 — SOCIAL RUNTIME FORMAT */
+
+if (
+
+  metadata?.version === VERSION &&
+
+  metadata.manifestVersion === 8
+
+) {
+
+  return 8;
+
+}
 
   ensure(
 
@@ -342,12 +376,9 @@ if (
 
 function validManifestPair(version, count) {
 
-  return manifestV7.validManifestPair(
-
+  return manifestV8.validManifestPair(
     version,
-
     count
-
   );
 
 }
@@ -360,7 +391,7 @@ function minimumManifest() {
 
   ensure(
 
-    /^[234567]$/.test(raw),
+  /^[2345678]$/.test(raw),
 
     "INVALID_REQUIRED_BACKUP_MANIFEST"
 
@@ -729,7 +760,7 @@ async function fingerprint(
    MANIFEST V7 SECURITY INTEGRITY
 ========================================== */
 
-if (manifestVersion === 7) {
+if (manifestVersion >= 7) {
 
   await manifestV7.assertClosureIntegrity(
 
@@ -749,6 +780,30 @@ if (manifestVersion === 7) {
   pass("ACCOUNT_RECOVERY_PROTECTION");
 
 }
+
+
+/* ==========================================
+   MANIFEST V8 SOCIAL RUNTIME INTEGRITY
+========================================== */
+
+if (manifestVersion >= 8) {
+
+  await manifestV8.assertSocialIntegrity(
+    client
+  );
+
+  pass("SOCIAL_RUNTIME_INTEGRITY");
+
+
+  await manifestV8.assertSocialProtection(
+    client
+  );
+
+  pass("SOCIAL_RUNTIME_PROTECTION");
+
+}
+
+
 
   const tables = [];
 
@@ -1078,11 +1133,15 @@ version:
 
   ? V5_VERSION
 
-  : manifestVersion === 6
+: manifestVersion === 6
 
     ? V6_VERSION
 
-    : VERSION,
+    : manifestVersion === 7
+
+      ? V7_VERSION
+
+      : VERSION,
 
   manifestVersion,
 
@@ -1510,13 +1569,26 @@ verifyToc(
    ACCOUNT RECOVERY ARCHIVE COVERAGE
 ========================================== */
 
-if (manifestVersion === 7) {
+if (manifestVersion >= 7) {
 
   manifestV7.verifyRecoveryToc(toc);
 
   pass("ACCOUNT_FUNCTION_ARCHIVE_COVERAGE");
 
   pass("CLOSURE_TRIGGER_ARCHIVE_COVERAGE");
+
+}
+
+
+/* ==========================================
+   SOCIAL RUNTIME ARCHIVE COVERAGE
+========================================== */
+
+if (manifestVersion >= 8) {
+
+  manifestV8.verifySocialToc(toc);
+
+  pass("SOCIAL_RUNTIME_ARCHIVE_COVERAGE");
 
 }
 

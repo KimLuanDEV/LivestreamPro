@@ -752,7 +752,7 @@ if (registry.rows[0].present) {
 
   registry.rows[0].db === "livestreampro" &&
 
-  process.env.LSP_PG_REQUIRED_MANIFEST === "7"
+Number(process.env.LSP_PG_REQUIRED_MANIFEST) >= 7
 
 ) {
 
@@ -765,11 +765,63 @@ if (registry.rows[0].present) {
 }
 
 
+/* ==========================================
+   MANIFEST V8 SOCIAL RUNTIME INTEGRITY
+========================================== */
+
+let social = null;
+
+const socialRegistry = await client.query(`
+
+  SELECT
+
+    to_regclass(
+      'lsp_runtime.relationships'
+    ) IS NOT NULL AS present
+
+`);
+
+
+if (socialRegistry.rows[0].present) {
+
+  const policy =
+    require("./lsp-pg-manifest-v8");
+
+  social =
+    await policy.verifySocialIntegrity(client);
+
+  if (!social.valid) {
+
+    blockers.push(
+      "SOCIAL_RUNTIME_INTEGRITY_FAILED"
+    );
+
+  }
+
+  await policy.assertSocialProtection(client);
+
+} else if (
+
+  registry.rows[0].db === "livestreampro" &&
+
+  Number(process.env.LSP_PG_REQUIRED_MANIFEST) >= 8
+
+) {
+
+  blockers.push(
+    "REQUIRED_SOCIAL_RUNTIME_MISSING"
+  );
+
+}
+
+
   return {
 
     inventory: inventory.rows[0],
 
 closure,
+
+social,
 
     wallet,
 
