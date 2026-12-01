@@ -122,6 +122,104 @@ let withdrawRequestId = null;
 let withdrawSubmitting = false;
 let withdrawRequestPayload = null;
 
+/* ==========================================
+   PERSISTENT WITHDRAWAL REQUEST V2.0
+========================================== */
+
+function wdRequestStorageKey(uid) {
+  return "lsp-withdraw-request-v2:" +
+    encodeURIComponent(uid);
+}
+
+async function wdPayloadFingerprint(payload) {
+
+  const bytes = new TextEncoder().encode(
+    JSON.stringify(payload)
+  );
+
+  const digest = await crypto.subtle.digest(
+    "SHA-256",
+    bytes
+  );
+
+  return Array.from(new Uint8Array(digest))
+    .map(value =>
+      value.toString(16).padStart(2, "0")
+    )
+    .join("");
+
+}
+
+async function wdGetPersistentRequest(
+  uid,
+  amount,
+  bank
+) {
+
+  const key = wdRequestStorageKey(uid);
+
+  const fingerprint =
+    await wdPayloadFingerprint([
+      uid,
+      amount,
+      bank
+    ]);
+
+  const stored = JSON.parse(
+    localStorage.getItem(key) || "null"
+  );
+
+  if (stored) {
+
+    if (
+      !/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i
+        .test(stored.requestId || "")
+    ) {
+      throw new Error(
+        "Invalid saved transaction. Contact support."
+      );
+    }
+
+    if (stored.fingerprint !== fingerprint) {
+      throw new Error(
+        "An unconfirmed withdrawal already exists. " +
+        "Retry using the original amount and bank details."
+      );
+    }
+
+    return stored.requestId;
+
+  }
+
+  const requestId = crypto.randomUUID();
+
+  localStorage.setItem(
+    key,
+    JSON.stringify({
+      requestId,
+      fingerprint
+    })
+  );
+
+  return requestId;
+
+}
+
+function wdClearPersistentRequest(uid, requestId) {
+
+  const key = wdRequestStorageKey(uid);
+
+  const saved = JSON.parse(
+    localStorage.getItem(key) || "null"
+  );
+
+  if (saved?.requestId === requestId) {
+    localStorage.removeItem(key);
+  }
+
+}
+
+
 const params = new URLSearchParams(location.search);
 let received = Math.max(
   0,
@@ -131,7 +229,7 @@ let received = Math.max(
 // 🔁 TỶ GIÁ (bạn chỉnh tùy ý)
 const RATE = 0.00773; // 1 kim cương = 0.00773 / giá đô $
 // ⛔ RÚT TỐI THIỂU
-const MIN_WITHDRAW = 3000; // 💎 tối thiểu để được rút
+const MIN_WITHDRAW = 5000; // 💎 tối thiểu để được rút
 
 
 const receivedVal = document.getElementById("receivedVal");
@@ -342,40 +440,36 @@ async function submitWithdraw(securityCode) {
   const bank =
     `${bankName} | STK: ${bankAccount} | ${bankOwner}`;
 
-  const payloadKey = JSON.stringify({
-    uid: me.uid,
-    amount,
-    bank
-  });
+/* ==========================================
+   RECOVER PERSISTENT REQUEST ID
+========================================== */
 
+withdrawSubmitting = true;
 
-  /* PREVENT DUPLICATE WITHDRAWALS */
+try {
 
-  if (
-    withdrawRequestId &&
-    withdrawRequestPayload !== payloadKey
-  ) {
-
-    showNotifyModal(
-      "A previous withdrawal has not been confirmed. Retry the original request before changing its details.",
-      "warn",
-      "Pending Transaction"
+  withdrawRequestId =
+    await wdGetPersistentRequest(
+      me.uid,
+      amount,
+      bank
     );
 
-    return;
+} catch (error) {
 
-  }
+  withdrawSubmitting = false;
 
-  if (!withdrawRequestId) {
+  updateMoney();
 
-    withdrawRequestId =
-      crypto.randomUUID();
+  showNotifyModal(
+    error.message,
+    "warn",
+    "Transaction Verification"
+  );
 
-    withdrawRequestPayload =
-      payloadKey;
+  return;
 
-  }
-
+}
 
   withdrawSubmitting = true;
 
@@ -400,6 +494,9 @@ async function submitWithdraw(securityCode) {
 
         cache: "no-store",
 
+        signal: AbortSignal.timeout(15000),
+
+
         headers: {
           "Content-Type": "application/json",
           "x-uid": me.uid
@@ -413,7 +510,9 @@ async function submitWithdraw(securityCode) {
 
           securityCode,
 
-          requestId: withdrawRequestId
+          requestId: withdrawRequestId,
+
+expectedUid: me.uid
 
         })
 
@@ -425,9 +524,24 @@ async function submitWithdraw(securityCode) {
 
     /* TRANSACTION SUCCESS */
 
-    if (res.ok && data.ok) {
+if (res.ok && data.ok) {
 
-      withdrawRequestId = null;
+  try {
+
+    wdClearPersistentRequest(
+      me.uid,
+      withdrawRequestId
+    );
+
+  } catch {
+
+    console.warn(
+      "[WITHDRAW] Unable to clear saved request"
+    );
+
+  }
+
+  withdrawRequestId = null;
 
       withdrawRequestPayload = null;
 
@@ -625,6 +739,64 @@ async function loadWithdrawHistory(
     withdrawCache = Array.isArray(data.list)
       ? data.list
       : [];
+
+     /* ==========================================
+   CONFIRM UNACKNOWLEDGED REQUEST
+   USING VERIFIED SERVER HISTORY
+========================================== */
+
+try {
+
+  const saved = JSON.parse(
+
+    localStorage.getItem(
+      wdRequestStorageKey(me.uid)
+    ) || "null"
+
+  );
+
+  if (saved?.requestId) {
+
+    const confirmed = withdrawCache.some(item =>
+
+      item.uid === me.uid &&
+
+      (
+        item.requestId === saved.requestId ||
+
+        item.id ===
+          me.uid + "_" +
+          saved.requestId.toLowerCase()
+      )
+
+    );
+
+    if (confirmed) {
+
+      wdClearPersistentRequest(
+        me.uid,
+        saved.requestId
+      );
+
+      if (
+        withdrawRequestId === saved.requestId
+      ) {
+        withdrawRequestId = null;
+        withdrawRequestPayload = null;
+      }
+
+    }
+
+  }
+
+} catch {
+
+  console.warn(
+    "[WITHDRAW] Request recovery unavailable"
+  );
+
+}
+
 
     const totalPages = Math.max(
       1,

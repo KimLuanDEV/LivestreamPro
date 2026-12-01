@@ -8012,7 +8012,7 @@ const WITHDRAW_HISTORY_DAYS = 30;
 const WITHDRAW_HISTORY_TTL =
   WITHDRAW_HISTORY_DAYS * 24 * 60 * 60 * 1000;
 
-app.get("/api/withdraw-history", (req, res) => {
+app.get("/api/withdraw-history", async (req, res) => {
 
   const uid = req.auth?.uid;
 
@@ -8074,6 +8074,91 @@ app.get("/api/withdraw-history", (req, res) => {
       Number(b.createdAt || 0) -
       Number(a.createdAt || 0)
     );
+
+
+    /* ==========================================
+   SQL WITHDRAWAL HISTORY - 30 DAYS
+========================================== */
+
+if (lspSqlTransferEnabled()) {
+
+  try {
+
+    const sqlRows = await lspRunSqlTransfer(
+      service =>
+
+        service.repository.listWithdrawals({
+
+          uid,
+
+          cutoff
+
+        })
+
+    );
+
+    const identity = securityAuth.getIdentity(
+      req.headers.cookie
+    );
+
+    if (
+      !identity ||
+      identity.uid !== uid ||
+      identity.sessionId !== req.auth.sessionId
+    ) {
+
+      return res.status(401).json({
+
+        ok: false,
+
+        error: "SESSION_EXPIRED"
+
+      });
+
+    }
+
+    const existingIds = new Set(
+      mine.map(row => row.id)
+    );
+
+    for (const row of sqlRows) {
+
+      if (!existingIds.has(row.id)) {
+
+        const { metaSeq, ...display } = row;
+
+        mine.push({
+
+          ...display,
+
+          name: users[uid]?.profile?.name || uid
+
+        });
+
+      }
+
+    }
+
+    mine.sort(
+
+      (a, b) => b.createdAt - a.createdAt
+
+    );
+
+  } catch {
+
+    return res.status(503).json({
+
+      ok: false,
+
+      error: "WITHDRAWAL_HISTORY_UNAVAILABLE"
+
+    });
+
+  }
+
+}
+
 
   return res.json({
     ok: true,
@@ -10320,6 +10405,20 @@ app.post(
   "/api/diamonds/convert",
   spiritAuth,
   async (req, res) => {
+
+if (lspSqlTransferEnabled()) {
+
+  return res.status(503).json({
+
+    ok: false,
+
+    error: "SQL_CONVERSION_INTEGRATION_REQUIRED"
+
+  });
+
+}
+
+
   lspDeletionAsyncInFlight++;
   try {
 
@@ -10655,14 +10754,7 @@ if (
 
 app.post("/api/withdraw-request", async (req, res) => {
 
-  if (lspSqlTransferEnabled()) {
 
-  return res.status(503).json({
-    ok: false,
-    error: "SQL_WITHDRAWAL_INTEGRATION_REQUIRED"
-  });
-
-}
 
 
   lspDeletionAsyncInFlight++;
@@ -10686,6 +10778,20 @@ app.post("/api/withdraw-request", async (req, res) => {
     securityCode,
     requestId
   } = req.body || {};
+
+
+  if (req.body?.expectedUid !== uid) {
+
+  return res.status(409).json({
+
+    ok: false,
+
+    error: "ACCOUNT_STATE_CHANGED"
+
+  });
+
+}
+
 
   const amt =
     securityTransaction.parseAmount(
@@ -10974,6 +11080,159 @@ if (hasUnrecoveredWithdrawal) {
   });
 
 }
+
+
+/* ==========================================
+   POSTGRESQL WITHDRAWAL AUTHORITY
+========================================== */
+
+if (lspSqlTransferEnabled()) {
+
+  /* Preserve unresolved legacy holds */
+
+  const unresolved = profile.withdrawHold.some(
+    hold =>
+
+      !hold?.id ||
+
+      !list.some(item =>
+
+        item.id === hold.id &&
+
+        item.uid === uid &&
+
+        ["approved", "rejected"]
+          .includes(item.status)
+
+      )
+
+  );
+
+  if (unresolved) {
+
+    return res.status(409).json({
+
+      ok: false,
+
+      error: "WITHDRAWAL_RECOVERY_REQUIRED"
+
+    });
+
+  }
+
+  try {
+
+    const result = await lspRunSqlTransfer(
+      service =>
+
+        service.repository.requestWithdrawal({
+
+          uid,
+
+          requestId: requestId.toLowerCase(),
+
+          amount: String(amt),
+
+          bank
+
+        })
+
+    );
+
+    const current = await lspRunSqlTransfer(
+      service =>
+
+        service.repository.findWithdrawal(
+
+          result.receipt.holdId
+
+        )
+
+    );
+
+    if (!current || current.uid !== uid) {
+
+      throw Object.assign(
+        new Error("WITHDRAWAL_STATE_UNAVAILABLE"),
+        { code: "WITHDRAWAL_STATE_UNAVAILABLE" }
+      );
+
+    }
+
+    try {
+
+      emitCoinUpdate(uid);
+
+      emitWithdrawUpdate();
+
+      if (!result.reused) {
+
+        securityTransaction.record(
+          "successfulTransactions",
+          uid
+        );
+
+      }
+
+    } catch {}
+
+    return res.json({
+
+      ok: true,
+
+      id: current.id,
+
+      requestId: requestId.toLowerCase(),
+
+      status: current.status,
+
+      duplicate: result.reused
+
+    });
+
+  } catch (error) {
+
+    const errors = {
+
+      INSUFFICIENT_BALANCE: 400,
+
+      WITHDRAWAL_ALREADY_PENDING: 409,
+
+      REQUEST_PAYLOAD_CONFLICT: 409,
+
+      INVALID_WITHDRAWAL_BANK: 400
+
+    };
+
+    const known = Object.hasOwn(
+      errors,
+      error.code
+    );
+
+    return res.status(
+      known ? errors[error.code] : 503
+    ).json({
+
+      ok: false,
+
+      error:
+
+        error.code === "INSUFFICIENT_BALANCE"
+
+          ? "not_enough_received"
+
+          : known
+
+            ? error.code
+
+            : "TRANSACTION_UNCONFIRMED"
+
+    });
+
+  }
+
+}
+
 
     /* BALANCE PROTECTION */
 
@@ -12068,37 +12327,111 @@ setInterval(
 ).unref();
 
 
+app.get(
+  "/api/admin/withdraw-requests",
+  async (req, res) => {
 
-app.get("/api/admin/withdraw-requests", (req, res) => {
-  const adminUid = req.headers["x-uid"];
-  if (!adminUid) return res.status(403).json({ error: "no_auth" });
+    res.setHeader("Cache-Control", "no-store");
 
-  const db = loadUsers();
-  const admin = db[adminUid];
-  if (!admin || admin.role !== "admin") {
-    return res.status(403).json({ error: "not_admin" });
+    const adminUid = req.lspAdminActorUid;
+
+    const db = loadUsers();
+
+    const admin = db[adminUid];
+
+    if (
+
+      !adminUid ||
+
+      admin?.role !== "admin" ||
+
+      admin?.profile?.accountBlocked
+
+    ) {
+
+      return res.status(403).json({
+
+        ok: false,
+
+        error: "not_admin"
+
+      });
+
+    }
+
+    const list = loadWithdraws();
+
+    if (lspSqlTransferEnabled()) {
+
+      try {
+
+        const sqlRows = await lspRunSqlTransfer(
+          service =>
+            service.repository.listWithdrawals()
+        );
+
+        const ids = new Set(
+          list.map(row => row.id)
+        );
+
+        for (const row of sqlRows) {
+
+          if (ids.has(row.id)) continue;
+
+          const { metaSeq, ...display } = row;
+
+          list.push({
+
+            ...display,
+
+            name:
+
+              db[row.uid]?.profile?.name ||
+
+              row.uid
+
+          });
+
+        }
+
+      } catch {
+
+        return res.status(503).json({
+
+          ok: false,
+
+          error: "WITHDRAWAL_LIST_UNAVAILABLE"
+
+        });
+
+      }
+
+    }
+
+    list.sort(
+
+      (a, b) => b.createdAt - a.createdAt
+
+    );
+
+    return res.json({
+
+      ok: true,
+
+      list
+
+    });
+
   }
-
-  const list = loadWithdraws();
-  res.json({ ok: true, list });
-});
-
+);
 
 /* ==========================================
    ADMIN WITHDRAWAL STATUS + NOTES
    Pending / Processing / Approved / Rejected
 ========================================== */
 
-app.post("/api/admin/withdraw-action", (req, res) => {
+app.post("/api/admin/withdraw-action", async (req, res) => {
 
-  if (lspSqlTransferEnabled()) {
-
-  return res.status(503).json({
-    ok: false,
-    error: "SQL_WITHDRAWAL_INTEGRATION_REQUIRED"
-  });
-
-}
 
 
   const adminUid = req.lspAdminActorUid;
@@ -12134,6 +12467,202 @@ app.post("/api/admin/withdraw-action", (req, res) => {
       error: "invalid_note"
     });
   }
+
+/* ==========================================
+   SQL ADMIN WITHDRAWAL ACTION
+========================================== */
+
+if (lspSqlTransferEnabled()) {
+
+  const accounts = loadUsers();
+
+  const actor = accounts[adminUid];
+
+  if (
+
+    actor?.role !== "admin" ||
+
+    actor?.profile?.accountBlocked
+
+  ) {
+
+    return res.status(403).json({
+
+      ok: false,
+
+      error: "not_admin"
+
+    });
+
+  }
+
+  /* Never settle historical JSON
+     withdrawals using the new SQL wallet. */
+
+  if (!/^withdraw-[a-f0-9]{64}$/.test(wid)) {
+
+    return res.status(409).json({
+
+      ok: false,
+
+      error: "LEGACY_WITHDRAWAL_RECONCILIATION_REQUIRED"
+
+    });
+
+  }
+
+  try {
+
+    const result = await lspRunSqlTransfer(
+      async service => {
+
+        const current =
+
+          await service.repository.findWithdrawal(wid);
+
+        if (!current) {
+
+          throw Object.assign(
+
+            new Error("WITHDRAWAL_NOT_FOUND"),
+
+            { code: "WITHDRAWAL_NOT_FOUND" }
+
+          );
+
+        }
+
+        const defaults = {
+
+          pending:
+            "Your withdrawal request is awaiting review.",
+
+          processing:
+            "Your withdrawal is being processed.",
+
+          approved:
+            "Your withdrawal has been approved.",
+
+          rejected:
+            "Your withdrawal request was rejected."
+
+        };
+
+        if (
+          ["processing", "note"].includes(action)
+        ) {
+
+          return service.repository
+            .updateWithdrawalMeta({
+
+              actorUid: adminUid,
+
+              uid: current.uid,
+
+              holdId: wid,
+
+              action,
+
+              note
+
+            });
+
+        }
+
+        const status =
+
+          action === "approve"
+
+            ? "approved"
+
+            : "rejected";
+
+        const decision = await service.repository
+          .decideWithdrawal({
+
+            actorUid: adminUid,
+
+            uid: current.uid,
+
+            holdId: wid,
+
+            action,
+
+            note: note.trim() || defaults[status]
+
+          });
+
+        return {
+
+          ...decision,
+
+          uid: current.uid,
+
+          status: decision.receipt.status,
+
+          note: decision.receipt.note
+
+        };
+
+      }
+    );
+
+    try {
+
+      if (result.uid) {
+
+        emitCoinUpdate(result.uid);
+
+      }
+
+      emitWithdrawUpdate();
+
+    } catch {}
+
+    return res.json({
+
+      ok: true,
+
+      status: result.status,
+
+      note: result.note,
+
+      reused: result.reused
+
+    });
+
+  } catch (error) {
+
+    const status =
+
+      error.code === "WITHDRAWAL_NOT_FOUND"
+
+        ? 404
+
+        : [
+
+            "HOLD_ALREADY_TERMINAL",
+
+            "REQUEST_PAYLOAD_CONFLICT"
+
+          ].includes(error.code)
+
+            ? 409
+
+            : 503;
+
+    return res.status(status).json({
+
+      ok: false,
+
+      error: error.code || "WITHDRAWAL_UNCONFIRMED"
+
+    });
+
+  }
+
+}
+
 
   const db = loadUsers();
   const list = loadWithdraws();
@@ -27660,6 +28189,19 @@ socket.on("virtual-live:gift:send", (data, ack) => {
 
   if (typeof ack !== "function") return;
 
+if (lspSqlTransferEnabled()) {
+
+  return ack({
+
+    ok: false,
+
+    error: "SQL_GIFT_INTEGRATION_REQUIRED"
+
+  });
+
+}
+
+
   const fail = error => ack({
     ok: false,
     error
@@ -28085,6 +28627,19 @@ socket.on("sfu:supporters:get", (data, ack) => {
 socket.on("sfu:gift:send", (data, ack) => {
 
   if (typeof ack !== "function") return;
+
+  if (lspSqlTransferEnabled()) {
+
+  return ack({
+
+    ok: false,
+
+    error: "SQL_GIFT_INTEGRATION_REQUIRED"
+
+  });
+
+}
+
 
   const reply = (error) => ack({
     ok: false,

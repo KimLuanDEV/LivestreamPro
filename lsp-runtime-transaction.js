@@ -1241,6 +1241,284 @@ const hold = await readHold(
   }
 
 
+
+/* ==========================================
+   LIVESTREAM GIFT TRANSACTION ENGINE V1.0
+
+   SFU + LINKED LIVE
+========================================== */
+
+async function sendLiveGift(input) {
+
+  const {
+
+    fromUid,
+
+    toUid,
+
+    requestId,
+
+    source,
+
+    roomId,
+
+    giftId,
+
+    quantity,
+
+    unitCost
+
+  } = input;
+
+  validateUid(fromUid);
+  validateUid(toUid);
+
+  ensure(
+
+    fromUid !== toUid,
+
+    "SELF_GIFT_NOT_ALLOWED"
+
+  );
+
+  ensure(
+
+    typeof requestId === "string" &&
+
+    /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i
+      .test(requestId),
+
+    "INVALID_GIFT_REQUEST_ID"
+
+  );
+
+  ensure(
+
+    ["sfu", "linked-live"].includes(source),
+
+    "INVALID_GIFT_SOURCE"
+
+  );
+
+  ensure(
+
+    typeof roomId === "string" &&
+
+    roomId.length > 0 &&
+
+    roomId.length <= 128,
+
+    "INVALID_GIFT_ROOM"
+
+  );
+
+  ensure(
+
+    typeof giftId === "string" &&
+
+    giftId.length > 0 &&
+
+    giftId.length <= 128,
+
+    "INVALID_GIFT_ID"
+
+  );
+
+  ensure(
+
+    [1, 5, 10, 20, 50].includes(quantity),
+
+    "INVALID_GIFT_QUANTITY"
+
+  );
+
+  const price = parseAmount(unitCost);
+
+  const value = price * BigInt(quantity);
+
+  ensure(
+
+    value <= Number.MAX_SAFE_INTEGER,
+
+    "GIFT_AMOUNT_OVERFLOW"
+
+  );
+
+  const id = requestId.toLowerCase();
+
+  const scope = "gift:user:" + fromUid;
+
+  const type = "gift.live.send";
+
+  const payloadHash = sha(
+
+    JSON.stringify([
+
+      type,
+
+      fromUid,
+
+      toUid,
+
+      source,
+
+      roomId,
+
+      giftId,
+
+      quantity,
+
+      unitCost
+
+    ])
+
+  );
+
+  return transaction(pool, async client => {
+
+    const existing = await lockRequest(
+
+      client,
+
+      scope,
+
+      id,
+
+      payloadHash
+
+    );
+
+    if (existing) return existing;
+
+    const wallets = await lockWallets(
+
+      client,
+
+      [fromUid, toUid],
+
+      validateUid
+
+    );
+
+    const sender = wallets.get(fromUid);
+
+    const host = wallets.get(toUid);
+
+    const operationId = crypto.randomUUID();
+
+    /* THREE ATOMIC WALLET MUTATIONS */
+
+    const entries = [
+
+      planMutation(
+
+        sender,
+
+        "coins",
+
+        -value
+
+      ),
+
+      planMutation(
+
+        sender,
+
+        "coin_sent",
+
+        value
+
+      ),
+
+      planMutation(
+
+        host,
+
+        "coin_received",
+
+        value
+
+      )
+
+    ];
+
+    const receipt = {
+
+      operationId,
+
+      requestId: id,
+
+      operationType: type,
+
+      source,
+
+      roomId,
+
+      giftId,
+
+      quantity,
+
+      unitCost,
+
+      amount: value.toString(),
+
+      fromUid,
+
+      toUid,
+
+      status: "completed",
+
+      createdAt: Date.now(),
+
+      entries
+
+    };
+
+    await insertOperation(
+
+      client,
+
+      operationId,
+
+      scope,
+
+      id,
+
+      type,
+
+      payloadHash,
+
+      receipt
+
+    );
+
+    for (const entry of entries) {
+
+      await applyMutation(
+
+        client,
+
+        operationId,
+
+        entry
+
+      );
+
+    }
+
+    return {
+
+      reused: false,
+
+      receipt
+
+    };
+
+  });
+
+}
+
+
   /* ==========================================
    SEPAY PAYMENT ORDER ENGINE V1.0
 ========================================== */
@@ -1777,6 +2055,421 @@ async function requestWithdrawal(input) {
     return {
       reused: false,
       receipt
+    };
+
+  });
+
+}
+
+
+/* ==========================================
+   WITHDRAWAL STATE REPOSITORY V2.0
+========================================== */
+
+async function readWithdrawalRows(
+  client,
+  options = {}
+) {
+
+  const {
+    uid = null,
+    holdId = null,
+    cutoff = null
+  } = options;
+
+  const result = await client.query(`
+
+    SELECT
+
+      h.hold_id AS id,
+
+      h.uid,
+
+      h.amount::text,
+
+      o.receipt->>'bank' AS bank,
+
+      o.receipt->>'requestId'
+        AS "requestId",
+
+      (o.receipt->>'createdAt')::bigint::text
+        AS "createdAt",
+
+      CASE
+
+        WHEN h.status = 'finalized'
+          THEN 'approved'
+
+        WHEN h.status = 'released'
+          THEN 'rejected'
+
+        WHEN m.receipt->>'status' = 'processing'
+          THEN 'processing'
+
+        ELSE 'pending'
+
+      END AS status,
+
+      COALESCE(
+        t.receipt->>'note',
+        m.receipt->>'note',
+        ''
+      ) AS note,
+
+      t.receipt->>'actorUid'
+        AS "handledBy",
+
+      t.receipt->>'handledAt'
+        AS "handledAt",
+
+      m.receipt->>'processingAt'
+        AS "processingAt",
+
+      COALESCE(
+        (m.receipt->>'seq')::bigint,
+        0
+      )::text AS "metaSeq"
+
+    FROM lsp_runtime.holds h
+
+    JOIN lsp_runtime.operations o
+
+      ON o.operation_id =
+        h.created_operation_id
+
+    LEFT JOIN lsp_runtime.operations t
+
+      ON t.operation_id =
+        h.terminal_operation_id
+
+    LEFT JOIN LATERAL (
+
+      SELECT receipt
+
+      FROM lsp_runtime.operations
+
+      WHERE actor_scope =
+        'withdraw:meta:' || h.hold_id
+
+      AND operation_type =
+        'withdraw.meta'
+
+      ORDER BY
+        (receipt->>'seq')::bigint DESC
+
+      LIMIT 1
+
+    ) m ON true
+
+    WHERE h.asset = 'coin_received'
+
+      AND o.operation_type =
+        'withdraw.request'
+
+      AND (
+        $1::text IS NULL OR h.uid = $1
+      )
+
+      AND (
+        $2::text IS NULL OR h.hold_id = $2
+      )
+
+      AND (
+
+        $3::bigint IS NULL
+
+        OR h.status = 'reserved'
+
+        OR COALESCE(
+          (t.receipt->>'handledAt')::bigint,
+          (o.receipt->>'createdAt')::bigint
+        ) >= $3
+
+      )
+
+    ORDER BY
+
+      h.created_at DESC,
+
+      h.hold_id COLLATE "C"
+
+  `, [
+    uid,
+    holdId,
+    cutoff
+  ]);
+
+  return result.rows.map(row => ({
+
+    ...row,
+
+    amount: Number(row.amount),
+
+    createdAt: Number(row.createdAt),
+
+    handledAt:
+      row.handledAt === null
+        ? null
+        : Number(row.handledAt),
+
+    processingAt:
+      row.processingAt === null
+        ? null
+        : Number(row.processingAt),
+
+    metaSeq: Number(row.metaSeq)
+
+  }));
+
+}
+
+
+async function listWithdrawals(options = {}) {
+
+  if (options.uid != null) {
+    validateUid(options.uid);
+  }
+
+  if (options.holdId != null) {
+
+    ensure(
+      /^withdraw-[a-f0-9]{64}$/
+        .test(options.holdId),
+      "INVALID_WITHDRAWAL_ID"
+    );
+
+  }
+
+  if (options.cutoff != null) {
+
+    ensure(
+      Number.isSafeInteger(options.cutoff) &&
+      options.cutoff >= 0,
+      "INVALID_HISTORY_CUTOFF"
+    );
+
+  }
+
+  return transaction(
+    pool,
+    client =>
+      readWithdrawalRows(client, options)
+  );
+
+}
+
+
+async function findWithdrawal(holdId) {
+
+  const rows = await listWithdrawals({
+    holdId
+  });
+
+  ensure(
+    rows.length <= 1,
+    "AMBIGUOUS_WITHDRAWAL_ID"
+  );
+
+  return rows[0] || null;
+
+}
+
+
+/* ==========================================
+   PROCESSING AND NOTE EVENTS
+
+   No wallet mutation.
+   No ledger mutation.
+========================================== */
+
+async function updateWithdrawalMeta(input) {
+
+  const {
+
+    actorUid,
+
+    uid,
+
+    holdId,
+
+    action,
+
+    note = ""
+
+  } = input;
+
+  policy.validateActor(actorUid);
+
+  validateUid(uid);
+
+  ensure(
+    /^withdraw-[a-f0-9]{64}$/.test(holdId),
+    "INVALID_WITHDRAWAL_ID"
+  );
+
+  ensure(
+    ["processing", "note"].includes(action),
+    "INVALID_WITHDRAWAL_ACTION"
+  );
+
+  ensure(
+    typeof note === "string" &&
+    note.length <= 1000,
+    "INVALID_WITHDRAWAL_NOTE"
+  );
+
+  return transaction(pool, async client => {
+
+    /* Same lock order as terminal decisions */
+
+    await lockWallets(
+      client,
+      [uid],
+      validateUid
+    );
+
+    const locked = await client.query(`
+
+      SELECT hold_id
+
+      FROM lsp_runtime.holds
+
+      WHERE uid = $1
+
+      AND hold_id = $2
+
+      FOR UPDATE
+
+    `, [uid, holdId]);
+
+    ensure(
+      locked.rowCount === 1,
+      "WITHDRAWAL_NOT_FOUND"
+    );
+
+    const rows = await readWithdrawalRows(
+      client,
+      { uid, holdId }
+    );
+
+    ensure(
+      rows.length === 1,
+      "WITHDRAWAL_NOT_FOUND"
+    );
+
+    const current = rows[0];
+
+    ensure(
+      ["pending", "processing"]
+        .includes(current.status),
+      "HOLD_ALREADY_TERMINAL"
+    );
+
+    const status =
+      action === "processing"
+        ? "processing"
+        : current.status;
+
+    const finalNote = note.trim() || (
+
+      status === "processing"
+
+        ? "Your withdrawal is being processed."
+
+        : "Your withdrawal request is awaiting review."
+
+    );
+
+    if (
+      current.status === status &&
+      current.note === finalNote
+    ) {
+
+      return {
+        reused: true,
+        status,
+        note: finalNote
+      };
+
+    }
+
+    const seq = current.metaSeq + 1;
+
+    ensure(
+      Number.isSafeInteger(seq),
+      "WITHDRAWAL_META_OVERFLOW"
+    );
+
+    const operationId = crypto.randomUUID();
+
+    const requestId = "meta-" + seq;
+
+    const scope = "withdraw:meta:" + holdId;
+
+    const type = "withdraw.meta";
+
+    const now = Date.now();
+
+    const receipt = {
+
+      operationId,
+
+      actorUid,
+
+      uid,
+
+      holdId,
+
+      action,
+
+      seq,
+
+      status,
+
+      note: finalNote,
+
+      processingAt:
+
+        current.processingAt ||
+
+        (status === "processing" ? now : null),
+
+      updatedAt: now,
+
+      entries: []
+
+    };
+
+    const payloadHash = sha(
+      JSON.stringify(receipt)
+    );
+
+    await insertOperation(
+
+      client,
+
+      operationId,
+
+      scope,
+
+      requestId,
+
+      type,
+
+      payloadHash,
+
+      receipt
+
+    );
+
+    return {
+
+      reused: false,
+
+      status,
+
+      note: finalNote
+
     };
 
   });
@@ -2452,12 +3145,19 @@ return Object.freeze({
 
   decideWithdrawal,
 
+  listWithdrawals,
+
+  findWithdrawal,
+
+  updateWithdrawalMeta,
+
+  sendLiveGift,
+
   listTransfers,
 
   findTransfer
 
 });
-
 }
 
 
