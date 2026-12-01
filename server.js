@@ -29757,12 +29757,171 @@ emitSocialPostToAllowedUsers(
 
 
 
+/* ==========================================
+   ATOMIC SQL POST RUNTIME
+   V21F.5C
+========================================== */
+
+async function lspRunSqlRewardedPost(socket, post, ack) {
+
+  if (typeof ack !== "function") {
+
+    socket.emit("content-error", {
+      error: "CONTENT_ACK_REQUIRED"
+    });
+
+    return;
+
+  }
+
+  lspDeletionAsyncInFlight++;
+
+  let identity;
+  let result;
+
+  try {
+
+    identity = lspVerifiedSocketIdentity(socket);
+
+    if (
+      !identity ||
+      !lspContentRuntimeReady() ||
+      !lspSqlTransferEnabled() ||
+      lspLife.state !== "ready" ||
+      lspDeletionRunning
+    ) {
+      throw new Error("CONTENT_SQL_RUNTIME_NOT_READY");
+    }
+
+    if (
+      !post ||
+      typeof post !== "object" ||
+      Array.isArray(post)
+    ) {
+      throw new Error("CONTENT_INVALID_REWARD_POST");
+    }
+
+    // Media requires verified R2 ownership.
+    if (
+      (post.images != null &&
+        (!Array.isArray(post.images) || post.images.length)) ||
+      (post.video != null && post.video !== "")
+    ) {
+      throw new Error("CONTENT_MEDIA_POST_NOT_READY");
+    }
+
+    function authorized() {
+
+      const latest =
+        lspVerifiedSocketIdentity(socket);
+
+      return (
+        lspContentRuntimeReady() &&
+        lspSqlTransferEnabled() &&
+        lspLife.state === "ready" &&
+        !lspDeletionRunning &&
+        socket.connected === true &&
+        latest?.uid === identity.uid &&
+        latest.sessionId === identity.sessionId &&
+        latest.authVersion === identity.authVersion &&
+        !lspLoginDeletionBlocked(identity.uid)
+      );
+
+    }
+
+    result = await getSqlContentWriter()
+      .createRewardedPost({
+
+        actorUid: identity.uid,
+
+        authVersion: identity.authVersion,
+
+        requestId: post.requestId,
+
+        text: post.text,
+
+        assertAuthorized: authorized
+
+      });
+
+    lspContentFeedEpoch++;
+
+  } catch (error) {
+
+    const code = error.code || error.message;
+
+    console.error("[SQL REWARD POST]", code);
+
+    return ack({
+
+      ok: false,
+
+      error: /^CONTENT_[A-Z0-9_]+$/.test(code)
+        ? code
+        : "CONTENT_POST_FAILED"
+
+    });
+
+  } finally {
+
+    lspDeletionAsyncInFlight--;
+
+  }
+
+  // Transaction has already committed.
+
+  ack({
+
+    ok: true,
+
+    requestId: post.requestId,
+
+    postId: result.postId,
+
+    revision: result.revision,
+
+    rewarded: result.rewarded,
+
+    amount: result.amount,
+
+    day: result.day,
+
+    replayed: result.replayed
+
+  });
+
+  try {
+
+    emitCoinUpdate(identity.uid);
+
+    await lspSendSqlContentFeeds(
+      io.sockets.sockets.values()
+    );
+
+  } catch (error) {
+
+    console.warn(
+      "[SQL POST] Synchronization pending"
+    );
+
+  }
+
+}
 
 
-socket.on("lp-post", post => {
+socket.on("lp-post", async (post, ack) => {
+
+if (lspContentSqlRequested()) {
+
+  return lspRunSqlRewardedPost(
+    socket,
+    post,
+    ack
+  );
+
+}
 
 if (
-  lspContentSqlRequested() ||
   lspSqlAccountReadRequested() ||
   lspWalletAuthority.status().sqlAuthoritative
 ) {

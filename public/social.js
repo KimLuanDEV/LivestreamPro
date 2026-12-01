@@ -1360,10 +1360,181 @@ if (cachedPost) {
 });
 
 
+/* ==========================================
+   PERSISTENT SQL POST REQUEST
+   V21F.5C
+========================================== */
+
+async function lspSubmitSqlPost(text) {
+
+  if (
+    !socket.connected ||
+    lspContentMode !== "POSTGRESQL" ||
+    !auth.uid
+  ) {
+    throw new Error("Connection unavailable.");
+  }
+
+  text = text.trim();
+
+  if (!text || text.length > 500) {
+    throw new Error("Post must contain 1–500 characters.");
+  }
+
+  const key =
+    "lsp-social-post-pending-v1:" +
+    encodeURIComponent(auth.uid);
+
+  let pending = JSON.parse(
+    localStorage.getItem(key) || "null"
+  );
+
+  if (pending) {
+
+    if (pending.text !== text) {
+
+      throw new Error(
+        "Previous post is awaiting confirmation. " +
+        "Retry the previous text first."
+      );
+
+    }
+
+    if (!confirm(
+      "Retry the previous post using the same Request ID?"
+    )) {
+      return false;
+    }
+
+  } else {
+
+    pending = {
+
+      requestId: crypto.randomUUID(),
+
+      text
+
+    };
+
+    localStorage.setItem(
+      key,
+      JSON.stringify(pending)
+    );
+
+  }
+
+  const response = await new Promise((resolve, reject) => {
+
+    socket.timeout(15000).emit(
+
+      "lp-post",
+
+      {
+
+        requestId: pending.requestId,
+
+        text: pending.text,
+
+        images: [],
+
+        video: ""
+
+      },
+
+      (error, result) => {
+
+        if (error) {
+
+          reject(new Error(
+            "Result unknown. Retry using the same post."
+          ));
+
+          return;
+
+        }
+
+        resolve(result);
+
+      }
+
+    );
+
+  });
+
+  if (
+    response?.ok !== true ||
+    response.requestId !== pending.requestId ||
+    typeof response.postId !== "string" ||
+    !/^post-[a-f0-9]{64}$/.test(response.postId)
+  ) {
+
+    throw new Error(
+      response?.error || "Post not confirmed."
+    );
+
+  }
+
+  const saved = JSON.parse(
+    localStorage.getItem(key) || "null"
+  );
+
+  if (saved?.requestId === pending.requestId) {
+    localStorage.removeItem(key);
+  }
+
+  if (
+    response.rewarded === true &&
+    response.amount === 100 &&
+    response.replayed === false
+  ) {
+
+    showToast(
+      "Daily mission completed! +100 Diamonds",
+      "success",
+      4500
+    );
+
+  }
+
+  requestSocialFeed();
+
+  return true;
+
+}
+
+
 async function submitPost(){
   const text = postText.value.trim();
   const imageFiles = [...postImage.files];
   const videoFile = postVideo.files[0];
+
+
+  /* ==========================================
+   CONTENT AUTHORITY ROUTER
+========================================== */
+
+if (lspContentMode === null) {
+
+  throw new Error(
+    "Please refresh the social feed."
+  );
+
+}
+
+if (lspContentMode === "POSTGRESQL") {
+
+  if (imageFiles.length || videoFile) {
+
+    throw new Error(
+      "Media posting is temporarily unavailable."
+    );
+
+  }
+
+  return lspSubmitSqlPost(text);
+
+}
+
 
   if(!text && imageFiles.length === 0 && !videoFile) return;
 
@@ -1970,7 +2141,7 @@ const time = `
 
 
 
-<div class="lp-post-text">${p.text.replace(/\n/g, "<br>")}</div>
+<div class="lp-post-text"></div>
 
 
 ${(p.images && p.images.length) ? `
@@ -2114,6 +2285,14 @@ ${p.gifts?.byUser ? `
 
  </div>
 `;
+
+const safePostText =
+  div.querySelector(".lp-post-text");
+
+safePostText.textContent = String(p.text ?? "");
+
+safePostText.style.whiteSpace = "pre-wrap";
+
 
 
   if(top) feed.prepend(div);
@@ -2508,36 +2687,52 @@ function closeComposeModal(){
 
 }
 
-async function submitFromModal(){
-  if(isPosting) return;
+async function submitFromModal() {
+
+  if (isPosting) return;
 
   isPosting = true;
+
   submitBtn.classList.add("loading");
   submitBtn.disabled = true;
 
   postText.value = modalTextarea.value;
 
-try {
-  await submitPost();
+  try {
 
-  showToast("✅ Post published successfully");
+    const success = await submitPost();
 
-} catch (e) {
-  console.error(e);
+    if (success !== true) return;
 
-  showToast("❌ Failed to publish the post");
+    postText.value = "";
+    modalTextarea.value = "";
+
+    clearComposeMedia();
+
+    showToast(
+      "Post published successfully",
+      "success"
+    );
+
+    closeComposeModal();
+
+  } catch (error) {
+
+    showToast(
+      error.message || "Failed to publish the post",
+      "error"
+    );
+
+  } finally {
+
+    isPosting = false;
+
+    submitBtn.classList.remove("loading");
+    submitBtn.disabled = false;
+
+  }
+
 }
-
-  clearComposeMedia();             // 🔥 reset preview
-  modalTextarea.value = "";
-
-  isPosting = false;
-  submitBtn.classList.remove("loading");
-  submitBtn.disabled = false;
-
-  closeComposeModal();
-}
-
 
 
 
@@ -3333,7 +3528,8 @@ socket.on("lp-edit-post", ({ postId, text, images })=>{
   // update text
   const textEl = postEl.querySelector(".lp-post-text");
   if(textEl){
-    textEl.innerHTML = text.replace(/\n/g,"<br>");
+    textEl.textContent = String(text ?? "");
+textEl.style.whiteSpace = "pre-wrap";
   }
 
   // update images
