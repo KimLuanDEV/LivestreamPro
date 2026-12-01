@@ -1447,15 +1447,32 @@ async function findActivePkForGift(
 
   async function requestTransfer(input) {
 
-    const {
+const {
 
-      fromUid,
-      toUid,
-      requestId,
-      amount
+  fromUid,
+  toUid,
+  requestId,
+  amount,
+  assertAuthorized
 
-    } = input;
+} = input;
 
+const production =
+  policy.requireTransferAuthorization === true;
+
+if (production) {
+
+  ensure(
+    typeof assertAuthorized === "function",
+    "TRANSFER_AUTHORIZATION_REQUIRED"
+  );
+
+  ensure(
+    /^transfer-[a-f0-9]{64}$/.test(requestId),
+    "INVALID_TRANSFER_REQUEST_ID"
+  );
+
+}
     validateUid(fromUid);
     validateUid(toUid);
 
@@ -1486,6 +1503,142 @@ async function findActivePkForGift(
     ]));
 
     return transaction(pool, async client => {
+
+      /* ==========================================
+   TRANSFER AUTHORITY & HISTORICAL REPLAY
+   V21F.6B
+========================================== */
+
+if (production) {
+
+  // Coordinate with password change,
+  // security code change and account closure.
+
+  const accounts = [fromUid, toUid].sort(
+    (a, b) => Buffer.compare(
+      Buffer.from(a),
+      Buffer.from(b)
+    )
+  );
+
+  for (const uid of accounts) {
+
+    await client.query(`
+      SELECT pg_advisory_xact_lock(
+        hashtextextended($1, 0)
+      )
+    `, ["lsp-account-lifecycle:" + uid]);
+
+  }
+
+  ensure(
+    await assertAuthorized() === true,
+    "TRANSFER_AUTHORIZATION_DENIED"
+  );
+
+  /* Check migrated historical requests */
+
+  const archive = await client.query(`
+
+    SELECT receipt
+
+    FROM lsp_runtime.operations
+
+    WHERE actor_scope = $1
+
+      AND request_id = 'transfer-history-v1'
+
+      AND operation_type = 'legacy.transfer.archive'
+
+  `, ["archive:transfer:" + fromUid]);
+
+  ensure(
+    archive.rowCount <= 1,
+    "INVALID_TRANSFER_ARCHIVE"
+  );
+
+  if (archive.rowCount === 1) {
+
+    const record = archive.rows[0].receipt;
+
+    ensure(
+
+      record.ownerUid === fromUid &&
+
+      record.legacyImported === true &&
+
+      record.openingBalanceIncluded === true &&
+
+      Array.isArray(record.transferRequests),
+
+      "INVALID_TRANSFER_ARCHIVE"
+
+    );
+
+    const matches =
+      record.transferRequests.filter(
+        item => item.id === requestId
+      );
+
+    ensure(
+      matches.length <= 1,
+      "DUPLICATE_ARCHIVED_TRANSFER"
+    );
+
+    if (matches.length === 1) {
+
+      const previous = matches[0];
+
+      ensure(
+
+        previous.fromUid === fromUid &&
+
+        previous.toUid === toUid &&
+
+        String(previous.amount) === amount,
+
+        "REQUEST_PAYLOAD_CONFLICT"
+
+      );
+
+      ensure(
+
+        ["approved", "rejected"]
+          .includes(previous.status),
+
+        "INVALID_ARCHIVED_TRANSFER_STATUS"
+
+      );
+
+      return {
+
+        reused: true,
+
+        historical: true,
+
+        receipt: {
+
+          requestId,
+
+          holdId: requestId,
+
+          fromUid,
+
+          toUid,
+
+          amount,
+
+          status: previous.status
+
+        }
+
+      };
+
+    }
+
+  }
+
+}
 
       const existing = await lockRequest(
 
@@ -1595,6 +1748,16 @@ const wallets = await lockWallets(
         entry
 
       );
+
+      if (production) {
+
+  ensure(
+    await assertAuthorized() === true,
+    "TRANSFER_AUTHORIZATION_DENIED"
+  );
+
+}
+
 
       return {
 
@@ -4694,7 +4857,8 @@ function createProductionRepository() {
   });
 
 const repo = createRepositoryCore(pool, {
-
+  
+requireTransferAuthorization: true,
   requireAdminAuthorization: true,
 
   validateUid: validateProductionUid,

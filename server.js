@@ -28641,6 +28641,403 @@ lspAppendLegacyNotification(toUid, {
 
 
 
+/* ==========================================
+   SQL TRANSFER SECURITY PROVIDER
+   V21F.6B
+========================================== */
+
+async function lspReadTransferSecurity(
+  fromUid,
+  toUid
+) {
+
+  if (
+    !lspSqlAccountReady() ||
+    !lspValidLoginUid(fromUid) ||
+    !lspValidLoginUid(toUid) ||
+    fromUid === toUid
+  ) {
+    throw new Error("TRANSFER_ACCOUNT_UNAVAILABLE");
+  }
+
+  const result = await require("./lsp-database").query(`
+
+    SELECT
+
+      c.uid,
+
+      CASE WHEN c.uid = $1
+
+        THEN c.credential_data->>'securityCode'
+
+        ELSE NULL
+
+      END AS security_hash,
+
+      COALESCE(
+        NULLIF(c.credential_data->>'authVersion', ''),
+        'legacy'
+      ) AS auth_version
+
+    FROM lsp_accounts.credentials c
+
+    JOIN lsp_accounts.profiles p
+      ON p.uid = c.uid
+
+    WHERE c.uid IN ($1, $2)
+
+      AND COALESCE(
+
+        c.authorization_data
+          ->'profile'
+          ->'accountBlocked',
+
+        'false'::jsonb
+
+      ) = 'false'::jsonb
+
+      AND NOT EXISTS (
+
+        SELECT 1
+        FROM lsp_accounts.closures x
+        WHERE x.uid = c.uid
+
+      )
+
+      AND NOT EXISTS (
+
+        SELECT 1
+        FROM lsp_deletion_stage.tombstones t
+        WHERE t.uid_hash = encode(
+          sha256(convert_to(c.uid, 'UTF8')),
+          'hex'
+        )
+
+      )
+
+  `, [fromUid, toUid]);
+
+  const accounts = new Map(
+    result.rows.map(row => [row.uid, row])
+  );
+
+  const sender = accounts.get(fromUid);
+
+  if (
+    accounts.size !== 2 ||
+    !sender ||
+    !accounts.has(toUid) ||
+    typeof sender.security_hash !== "string"
+  ) {
+    throw new Error("TRANSFER_ACCOUNT_UNAVAILABLE");
+  }
+
+  return sender;
+
+}
+
+
+/* ==========================================
+   SQL DIAMOND TRANSFER REQUEST
+   V21F.6B
+========================================== */
+
+async function lspSubmitSqlTransfer({
+
+  socket,
+  fromUid,
+  toUid,
+  amount,
+  requestId,
+  securityCode,
+  respond
+
+}) {
+
+  const identity =
+    lspVerifiedSocketIdentity(socket);
+
+  if (
+
+    !lspSqlAccountReady() ||
+
+    !identity ||
+
+    identity.uid !== fromUid ||
+
+    typeof identity.authVersion !== "string" ||
+
+    !socket.connected ||
+
+    !securityCode ||
+
+    Buffer.byteLength(securityCode, "utf8") > 72 ||
+
+    lspLoginDeletionBlocked(fromUid) ||
+
+    lspLoginDeletionBlocked(toUid)
+
+  ) {
+
+    return respond({
+
+      ok: false,
+
+      error: "TRANSFER_AUTHORIZATION_DENIED",
+
+      message: "Transfer authorization failed."
+
+    });
+
+  }
+
+  let result;
+  let status;
+
+  try {
+
+    await lspRunSqlTransfer(async service => {
+
+      const initial = await lspReadTransferSecurity(
+        fromUid,
+        toUid
+      );
+
+      if (initial.auth_version !== identity.authVersion) {
+        throw new Error("TRANSFER_AUTHORIZATION_DENIED");
+      }
+
+      const verification =
+        await securityTransaction.verifySecurityCode(
+
+          fromUid,
+
+          securityCode,
+
+          initial.security_hash,
+
+          (code, hash) => bcrypt.compare(code, hash)
+
+        );
+
+      if (!verification.ok) {
+
+        if (
+          verification.error === "INVALID_SECURITY_CODE"
+        ) {
+
+          securityIDS.record(
+            "TRANSACTION_AUTH_FAILED",
+            lspIDSClientIp(socket.request),
+            "SOCKET"
+          );
+
+        }
+
+        throw Object.assign(
+          new Error(verification.error),
+          { code: verification.error }
+        );
+
+      }
+
+      async function authorized() {
+
+        function sessionValid() {
+
+          const latest =
+            lspVerifiedSocketIdentity(socket);
+
+          return (
+
+            lspSqlAccountReady() &&
+
+            socket.connected === true &&
+
+            !lspDeletionRunning &&
+
+            latest?.uid === fromUid &&
+
+            latest.sessionId === identity.sessionId &&
+
+            latest.authVersion === identity.authVersion &&
+
+            !lspLoginDeletionBlocked(fromUid) &&
+
+            !lspLoginDeletionBlocked(toUid) &&
+
+            !lspSqlAuthMutationPending.has(toUid)
+
+          );
+
+        }
+
+        if (!sessionValid()) return false;
+
+        const current = await lspReadTransferSecurity(
+          fromUid,
+          toUid
+        );
+
+        return (
+
+          sessionValid() &&
+
+          current.auth_version === initial.auth_version &&
+
+          current.security_hash === initial.security_hash
+
+        );
+
+      }
+
+      result = await service.repository.requestTransfer({
+
+        fromUid,
+
+        toUid,
+
+        requestId,
+
+        amount: String(amount),
+
+        assertAuthorized: authorized
+
+      });
+
+      if (result.historical === true) {
+
+        status = result.receipt.status;
+
+      } else {
+
+        const transfer =
+          await service.repository.findTransfer(requestId);
+
+        if (
+
+          !transfer ||
+
+          transfer.fromUid !== fromUid ||
+
+          transfer.toUid !== toUid ||
+
+          transfer.amount !== amount
+
+        ) {
+
+          throw new Error(
+            "TRANSFER_STATE_UNAVAILABLE"
+          );
+
+        }
+
+        status = transfer.status;
+
+      }
+
+      if (
+        !["pending", "approved", "rejected"].includes(status)
+      ) {
+        throw new Error("TRANSFER_STATE_UNAVAILABLE");
+      }
+
+    });
+
+  } catch (error) {
+
+    const code =
+      error.code || error.message;
+
+    const publicErrors = [
+
+      "INVALID_SECURITY_CODE",
+
+      "SECURITY_CODE_LOCKED",
+
+      "TRANSACTION_BUSY",
+
+      "SECURITY_BUSY",
+
+      "TRANSFER_AUTHORIZATION_DENIED",
+
+      "TRANSFER_ACCOUNT_UNAVAILABLE",
+
+      "REQUEST_PAYLOAD_CONFLICT",
+
+      "INSUFFICIENT_BALANCE",
+
+      "WALLET_OVERFLOW",
+
+      "TRANSFER_STATE_UNAVAILABLE",
+
+      "COMMIT_OUTCOME_UNKNOWN"
+
+    ];
+
+    return respond({
+
+      ok: false,
+
+      error: publicErrors.includes(code)
+        ? code
+        : "TRANSFER_UNAVAILABLE",
+
+      retryWithSameRequestId: true,
+
+      message: "Unable to confirm transfer."
+
+    });
+
+  }
+
+  /* Financial transaction confirmed */
+
+  respond({
+
+    ok: true,
+
+    id: requestId,
+
+    status,
+
+    reused: result.reused === true,
+
+    message: result.reused
+
+      ? "Transfer request already recorded."
+
+      : "Transfer request submitted for admin approval."
+
+  });
+
+  if (!result.reused) {
+
+    try {
+
+      securityTransaction.record(
+        "successfulTransactions",
+        fromUid
+      );
+
+      emitCoinUpdate(fromUid);
+
+      io.emit("diamond-transfer-update", {
+        ts: Date.now()
+      });
+
+    } catch {
+
+      console.warn(
+        "[SQL TRANSFER] Synchronization pending"
+      );
+
+    }
+
+  }
+
+}
+
 
 
 socket.on("coin-transfer", async (payload = {}, ack) => {
@@ -28739,6 +29136,51 @@ if (!securityCode || securityCode.length > 128) {
     message: "Please enter a valid security code."
   });
 }
+
+/* ==========================================
+   POSTGRESQL TRANSFER AUTHORITY
+   NO LEGACY ACCOUNT READ
+========================================== */
+
+if (lspSqlTransferEnabled()) {
+
+  return await lspSubmitSqlTransfer({
+
+    socket,
+
+    fromUid,
+
+    toUid: target,
+
+    amount,
+
+    requestId: stableTransferId,
+
+    securityCode,
+
+    respond
+
+  });
+
+}
+
+if (lspSqlAccountReadRequested()) {
+
+  return respond({
+
+    ok: false,
+
+    error: "TRANSFER_SQL_NOT_READY",
+
+    message: "Transfer temporarily unavailable."
+
+  });
+
+}
+
+/* LEGACY JSON AUTHORITY */
+
+
 
 let users = loadUsers();
 let from = users[fromUid];
@@ -28961,130 +29403,7 @@ const toUid = Object.hasOwn(users, target)
     });
   }
 
-  /* ==========================================
-   POSTGRESQL TRANSFER REQUEST PATH
-
-   DISABLED UNTIL FULL WALLET CUTOVER
-========================================== */
-
-if (
-
-  lspWalletAuthority.status()
-    .sqlAuthoritative === true
-
-) {
-
-  try {
-
-    const service =
-
-      getRuntimeTransferService();
-
-    const result = await service.adapter.submit({
-
-      fromUid,
-
-      toUid,
-
-      amount,
-
-      clientRequestId:
-
-        payload.requestId
-
-    });
-
-    /* ======================================
-   POST-COMMIT REALTIME REFRESH
-====================================== */
-
-emitCoinUpdate(fromUid);
-
-io.emit("diamond-transfer-update", {
-  ts: Date.now()
-});
-
-if (!result.reused) {
-
-  securityTransaction.record(
-    "successfulTransactions",
-    fromUid
-  );
-
-}
-
-
-
-    return respond({
-
-      ok: true,
-
-      id: result.id,
-
-      status: result.status,
-
-      reused: result.reused,
-
-      message: "Transfer request recorded."
-
-    });
-
-  } catch (error) {
-
-    const code = String(
-
-      error.code || "TRANSFER_FAILED"
-
-    );
-
-    const publicErrors = [
-
-      "INVALID_TRANSFER_REQUEST_ID",
-
-      "REQUEST_PAYLOAD_CONFLICT",
-
-      "INSUFFICIENT_BALANCE",
-
-      "WALLET_OVERFLOW",
-
-      "WALLET_NOT_FOUND",
-
-      "COMMIT_OUTCOME_UNKNOWN",
-
-      "TRANSFER_STATE_UNAVAILABLE"
-
-    ];
-
-    return respond({
-
-      ok: false,
-
-      error: publicErrors.includes(code)
-
-        ? code
-
-        : "TRANSFER_UNAVAILABLE",
-
-      retryWithSameRequestId:
-
-        code === "COMMIT_OUTCOME_UNKNOWN" ||
-
-        code === "TRANSFER_STATE_UNAVAILABLE" ||
-
-        !publicErrors.includes(code),
-
-      message:
-
-        "Unable to confirm transfer. " +
-
-        "Check status before retrying."
-
-    });
-
-  }
-
-}
-
+ 
 
   const balance = Number(from.profile.coins || 0);
 
