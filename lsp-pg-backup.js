@@ -29,7 +29,12 @@ const V7_VERSION =
 const manifestV8 =
   require("./lsp-pg-manifest-v8");
 
-const VERSION = manifestV8.VERSION;
+const V8_VERSION = manifestV8.VERSION;
+
+const manifestV9 =
+  require("./lsp-pg-manifest-v9");
+
+const VERSION = manifestV9.VERSION;
 
 const manifestV7 =
   require("./lsp-pg-manifest-v7");
@@ -51,7 +56,7 @@ const V2_VERSION = "V3.0I.3C.2";
 const V3_VERSION = "V3.0I.4B.2";
 
 const CURRENT_MANIFEST =
-  manifestV8.CURRENT_MANIFEST;
+  manifestV9.CURRENT_MANIFEST;
 
 const DATA_DIR = "/opt/render/project/data";
 const BACKUP_DIR = path.join(DATA_DIR, "postgresql-backups");
@@ -204,6 +209,10 @@ const TABLES_V8 =
   manifestV8.extendV7Tables(TABLES_V7);
 
 
+  const TABLES_V9 =
+  manifestV9.extendV8Tables(TABLES_V8);
+
+
 
 function manifestTables(version) {
 
@@ -232,6 +241,10 @@ case 7:
 
 case 8:
   return TABLES_V8;
+
+case 9:
+  return TABLES_V9;
+
 
     default:
       throw new Error(
@@ -346,7 +359,7 @@ if (
 
 if (
 
-  metadata?.version === VERSION &&
+  metadata?.version === V8_VERSION &&
 
   metadata.manifestVersion === 8
 
@@ -355,6 +368,20 @@ if (
   return 8;
 
 }
+
+if (
+
+  metadata?.version === VERSION &&
+
+  metadata.manifestVersion === 9
+
+) {
+
+  return 9;
+
+}
+
+
 
   ensure(
 
@@ -376,10 +403,10 @@ if (
 
 function validManifestPair(version, count) {
 
-  return manifestV8.validManifestPair(
-    version,
-    count
-  );
+return manifestV9.validManifestPair(
+  version,
+  count
+);
 
 }
 
@@ -391,7 +418,7 @@ function minimumManifest() {
 
   ensure(
 
-  /^[2345678]$/.test(raw),
+ /^[23456789]$/.test(raw),
 
     "INVALID_REQUIRED_BACKUP_MANIFEST"
 
@@ -805,6 +832,28 @@ if (manifestVersion >= 8) {
 
 
 
+/* ==========================================
+   MANIFEST V9 CONTENT INTEGRITY
+========================================== */
+
+if (manifestVersion >= 9) {
+
+  await manifestV9.assertContentIntegrity(
+    client
+  );
+
+  pass("CONTENT_RUNTIME_INTEGRITY");
+
+
+  await manifestV9.assertContentProtection(
+    client
+  );
+
+  pass("CONTENT_RUNTIME_PROTECTION");
+
+}
+
+
   const tables = [];
 
   for (const [name, order, binary] of required) {
@@ -1137,11 +1186,15 @@ version:
 
     ? V6_VERSION
 
-    : manifestVersion === 7
+: manifestVersion === 7
 
-      ? V7_VERSION
+  ? V7_VERSION
 
-      : VERSION,
+  : manifestVersion === 8
+
+    ? V8_VERSION
+
+    : VERSION,
 
   manifestVersion,
 
@@ -1591,6 +1644,17 @@ if (manifestVersion >= 8) {
   pass("SOCIAL_RUNTIME_ARCHIVE_COVERAGE");
 
 }
+
+
+
+if (manifestVersion >= 9) {
+
+  manifestV9.verifyContentToc(toc);
+
+  pass("CONTENT_RUNTIME_ARCHIVE_COVERAGE");
+
+}
+
 
 
 pass(

@@ -570,3 +570,5 @@ FOR EACH ROW
 
 EXECUTE FUNCTION
   lsp_runtime.initialize_relationship_v1();
+
+
