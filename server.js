@@ -40,7 +40,9 @@ if (
 "LSP_ACCOUNT_LIFECYCLE_SQL_ENABLED",
 
 
-"LSP_ACCOUNT_CLOSURE_SQL_ENABLED"
+"LSP_ACCOUNT_CLOSURE_SQL_ENABLED",
+
+"LSP_SOCIAL_SQL_ENABLED"
 
 
 
@@ -5885,6 +5887,340 @@ let lspSqlSessionTimer = null;
 /* ==========================================
    UNIFIED ACCOUNT READER V21D.7E
 ========================================== */
+
+
+/* ==========================================
+   UNIFIED SOCIAL RELATIONSHIP HANDLER
+   V21E.2
+========================================== */
+
+function lspSocialSqlRequested() {
+
+  return (
+    process.env.LSP_SOCIAL_SQL_ENABLED === "true"
+  );
+
+}
+
+
+function lspMutateRelationship(
+  socket,
+  targetUid,
+  action
+) {
+
+  if (!lspLoginRuntimeReady()) {
+    throw new Error("SERVER_UNAVAILABLE");
+  }
+
+  const identity =
+    lspVerifiedSocketIdentity(socket);
+
+  if (!identity) {
+    throw new Error("SOCIAL_AUTH_REQUIRED");
+  }
+
+  const actorUid = identity.uid;
+
+  if (
+    !lspValidLoginUid(targetUid) ||
+    actorUid === targetUid ||
+    lspLoginDeletionBlocked(actorUid) ||
+    lspLoginDeletionBlocked(targetUid)
+  ) {
+    throw new Error("SOCIAL_INVALID_TARGET");
+  }
+
+
+  /* ======================================
+     AUTHORITY PROTECTION
+
+     Do not allow mixed SQL and JSON writes.
+  ====================================== */
+
+  if (
+    lspSocialSqlRequested() ||
+    lspSqlAccountReadRequested()
+  ) {
+
+    throw new Error(
+      "SOCIAL_SQL_RUNTIME_NOT_READY"
+    );
+
+  }
+
+
+  /* ======================================
+     LEGACY REPOSITORY
+
+     No await between read and save.
+  ====================================== */
+
+  const users = loadUsers();
+
+  const result = require(
+    "./lsp-social-runtime"
+  ).mutateLegacy({
+
+    users,
+
+    actorUid,
+
+    targetUid,
+
+    action
+
+  });
+
+  if (result.changed) {
+
+    saveUsers(users);
+
+  }
+
+  return result;
+
+}
+
+
+/* ==========================================
+   RELATIONSHIP REALTIME SYNCHRONIZATION
+========================================== */
+
+function lspPublishRelationship(
+  socket,
+  action,
+  result
+) {
+
+  if (!result?.changed) return;
+
+  const {
+    actorUid,
+    targetUid,
+    actorProfile
+  } = result;
+
+
+  /* Refresh relationship state on all devices */
+
+  emitToUser(
+    actorUid,
+    "friend-updated",
+    {}
+  );
+
+  emitToUser(
+    targetUid,
+    "friend-updated",
+    {}
+  );
+
+
+  /* ======================================
+     ACTION-SPECIFIC EVENTS
+  ====================================== */
+
+  switch (action) {
+
+    case "request":
+
+      emitToUser(
+        targetUid,
+        "friend-request",
+        {
+          from: actorUid,
+          name: actorProfile.name,
+          avatar: normalizeAvatar(
+            actorProfile.avatar
+          )
+        }
+      );
+
+      break;
+
+
+    case "accept":
+    case "reject":
+
+      emitToUser(
+        targetUid,
+        "friend-respond",
+        {
+          uid: actorUid,
+          accept: action === "accept"
+        }
+      );
+
+      if (action === "accept") {
+
+        const payload = {
+          a: targetUid,
+          b: actorUid
+        };
+
+        emitToUser(
+          actorUid,
+          "friend-accepted",
+          payload
+        );
+
+        emitToUser(
+          targetUid,
+          "friend-accepted",
+          payload
+        );
+
+      }
+
+      break;
+
+
+    case "remove":
+
+      emitToUser(
+        targetUid,
+        "friend-removed",
+        { uid: actorUid }
+      );
+
+      socket.emit(
+        "friend-removed",
+        { uid: targetUid }
+      );
+
+      break;
+
+
+    case "block":
+
+      emitToUser(
+        targetUid,
+        "user-blocked",
+        { by: actorUid }
+      );
+
+      socket.emit(
+        "user-blocked",
+        { uid: targetUid }
+      );
+
+      break;
+
+
+    case "unblock":
+
+      socket.emit(
+        "user-unblocked",
+        { uid: targetUid }
+      );
+
+      emitToUser(
+        targetUid,
+        "user-unblocked-by",
+        { by: actorUid }
+      );
+
+      break;
+
+  }
+
+
+  /* ======================================
+     REFRESH LIVE & SOCIAL VISIBILITY
+  ====================================== */
+
+  emitLobbyUpdate();
+
+  refreshSocialFeedForUser(actorUid);
+
+  refreshSocialFeedForUser(targetUid);
+
+}
+
+
+/* ==========================================
+   EXECUTE SOCKET RELATIONSHIP ACTION
+========================================== */
+
+function lspRunRelationshipAction(
+  socket,
+  targetUid,
+  action,
+  ack
+) {
+
+  let result;
+
+  try {
+
+    result = lspMutateRelationship(
+      socket,
+      targetUid,
+      action
+    );
+
+  } catch (error) {
+
+    const code = error.code || error.message;
+
+    console.warn(
+      "[SOCIAL RELATIONSHIP]",
+      code
+    );
+
+    const response = {
+      ok: false,
+      error: "SOCIAL_ACTION_DENIED"
+    };
+
+    if (typeof ack === "function") {
+
+      return ack(response);
+
+    }
+
+    socket.emit("social-error", response);
+
+    return;
+
+  }
+
+
+  /* Notification failure must not undo a saved action */
+
+  try {
+
+    lspPublishRelationship(
+      socket,
+      action,
+      result
+    );
+
+  } catch (error) {
+
+    console.error(
+      "[SOCIAL REALTIME]",
+      error.code || error.name
+    );
+
+  }
+
+
+  const response = {
+    ok: true,
+    status: result.status,
+    changed: result.changed
+  };
+
+  if (typeof ack === "function") {
+    return ack(response);
+  }
+
+  return response;
+
+}
+
 
 function lspSqlAccountReadRequested() {
 
@@ -26543,367 +26879,99 @@ socket.on("revoke-message", ({ msgId }) => {
 });
 
 
-socket.on("user-block", ({ uid }) => {
-  const me = socket.data.uid;
-  if (!me || !uid || me === uid) return;
-
-  const db = loadUsers();
-  const uMe = db[me];
-  if (!uMe) return;
-
-uMe.profile.blockedUsers ||= [];
-
-  if (!uMe.profile.blockedUsers.includes(uid)) {
-  uMe.profile.blockedUsers.push(uid);
-  }
-
-  // 🔥 BLOCK → TỰ HUỶ KẾT BẠN NẾU CÓ
-  uMe.profile.friends = (uMe.profile.friends || []).filter(x => x !== uid);
-
-  // Remove incoming follow request
-uMe.profile.friendRequests =
-  (uMe.profile.friendRequests || [])
-    .filter(x => String(x) !== String(uid));
-
-  const uYou = db[uid];
-  if (uYou) {
-    uYou.profile.friends =
-      (uYou.profile.friends || []).filter(x => x !== me);
-
-    // xoá request 2 chiều nếu còn
-    uYou.profile.friendRequests =
-      (uYou.profile.friendRequests || []).filter(x => x !== me);
-  }
-
-saveUsers(db);
-
-// REALTIME - FRIEND STATUS
-emitToUser(String(me), "friend-updated", {});
-emitToUser(String(uid), "friend-updated", {});
-
-emitLobbyUpdate();
-/* =====================================
-   REFRESH SOCIAL FEED AFTER BLOCK
-===================================== */
-
-refreshSocialFeedForUser(me);
-refreshSocialFeedForUser(uid);
-
-
-  // 🔔 REALTIME: BLOCK (BÁO CHO NGƯỜI BỊ BLOCK)
-const sockets = activeUsers.get(uid);
-if (sockets) {
-  for (const sid of sockets) {
-    io.to(sid).emit("user-blocked", {
-      by: me
-    });
-  }
-}
-
-
-  socket.emit("user-blocked", { uid });
-});
-
-
-
-
-socket.on("user-unblock", ({ uid }) => {
-  const me = socket.data.uid;
-  if (!me || !uid) return;
-
-  const db = loadUsers();
-  const uMe = db[me];
-  if (!uMe) return;
-
-uMe.profile.blockedUsers =
-  (uMe.profile.blockedUsers || []).filter(x => x !== uid);
-
-
-  saveUsers(db);
-
-  emitLobbyUpdate();
-
-  // 🔔 realtime cho chính mình
-  socket.emit("user-unblocked", { uid });
-
-  // 🔔 realtime cho người vừa được unblock
-  const sockets = activeUsers.get(uid);
-  if (sockets) {
-    for (const sid of sockets) {
-      io.to(sid).emit("user-unblocked-by", {
-        by: me
-      });
-    }
-  }
-});
-
-
-
-
-socket.on("friend-request", ({ to }) => {
-
-  
-  const from = socket.data.uid;
-  if (!from || !to || from === to) return;
-
-  const db = loadUsers();
-  const uFrom = db[from];
-  const uTo = db[to];
-  if (!uFrom || !uTo) return;
-
-
-// 🚫 BLOCK CHECK
-if (
-  (uFrom.profile.blockedUsers || []).includes(to) ||
-  (uTo.profile.blockedUsers || []).includes(from)
-) {
-  return;
-}
-
-  uFrom.profile.friends ||= [];
-  uTo.profile.friends ||= [];
-  uTo.profile.friendRequests ||= [];
-
-  // đã là bạn → bỏ qua
-  if (uFrom.profile.friends.includes(to)) return;
-
-  // đã gửi rồi → bỏ qua
-  if (uTo.profile.friendRequests.includes(from)) return;
-
-uTo.profile.friendRequests.push(from);
-
-saveUsers(db);
-
-// REALTIME - FRIEND NOTIFICATION
-emitToUser(String(to), "friend-updated", {});
-emitToUser(String(from), "friend-updated", {});
-
-// REALTIME - FOLLOW LIVE ROOM
-emitLobbyUpdate();
-
-// REALTIME - FOLLOW SOCIAL POSTS
-refreshSocialFeedForUser(from);
-
-  // realtime nếu online
-  const sockets = activeUsers.get(to);
-  if (sockets) {
-    for (const sid of sockets) {
-      io.to(sid).emit("friend-request", {
-        from,
-        name: uFrom.profile.name,
-        avatar: uFrom.profile.avatar
-      });
-    }
-  }
-});
-
-socket.on("friend-respond", ({ from, accept } = {}) => {
-
-  const identity =
-    lspVerifiedSocketIdentity(socket);
-
-  const to = identity?.uid;
-
-  if (
-    !to ||
-    typeof from !== "string" ||
-    !from ||
-    from === to ||
-    typeof accept !== "boolean"
-  ) {
-    return;
-  }
-
-  const db = loadUsers();
-const uFrom = Object.hasOwn(db, from)
-  ? db[from]
-  : null;
-
-const uTo = Object.hasOwn(db, to)
-  ? db[to]
-  : null;
-
-if (
-  !uFrom?.profile ||
-  !uTo?.profile ||
-  uFrom.profile.accountBlocked ||
-  uTo.profile.accountBlocked ||
-  lspDeletionTombstones.has(from) ||
-  lspDeletionTombstones.has(to)
-) {
-  return;
-}
-
-/* Require an actual incoming request */
-
-if (
-  !Array.isArray(uTo.profile.friendRequests) ||
-  !uTo.profile.friendRequests.includes(from)
-) {
-  return;
-}
-
-/* Deny acceptance when either user is blocked */
-
-if (
-  accept &&
-  (
-    (uFrom.profile.blockedUsers || []).includes(to) ||
-    (uTo.profile.blockedUsers || []).includes(from)
-  )
-) {
-  return;
-}
-
-  uFrom.profile.friends ||= [];
-  uTo.profile.friends ||= [];
-  uTo.profile.friendRequests ||= [];
-
-  // xoá request
-  uTo.profile.friendRequests =
-    uTo.profile.friendRequests.filter(x => x !== from);
-
-if (accept) {
-
-  if (!uFrom.profile.friends.includes(to)) {
-    uFrom.profile.friends.push(to);
-  }
-
-  if (!uTo.profile.friends.includes(from)) {
-    uTo.profile.friends.push(from);
-  }
-
-  // Remove the reverse request if present.
-
-  uFrom.profile.friendRequests =
-    (uFrom.profile.friendRequests || [])
-      .filter(uid => uid !== to);
-
-}
-
-saveUsers(db);
-// REALTIME - UPDATE FRIEND BADGES
-emitToUser(String(from), "friend-updated", {});
-emitToUser(String(to), "friend-updated", {});
-// Refresh live lobby
-emitLobbyUpdate();
-
-// Refresh social feed
-refreshSocialFeedForUser(from);
-refreshSocialFeedForUser(to);
-
-
-  // báo realtime cho người gửi
-  const sockets = activeUsers.get(from);
-  if (sockets) {
-    for (const sid of sockets) {
-      io.to(sid).emit("friend-respond", {
-        uid: to,
-        accept
-      });
-    }
-  }
-
-// 🔔 REALTIME: ĐÃ LÀ BẠN (BẬT CHAT CHO CẢ 2)
-if (accept) {
-  const socketsA = activeUsers.get(from); // người gửi lời mời
-  const socketsB = activeUsers.get(to);   // người accept
-
-  [socketsA, socketsB].forEach(socks => {
-    if (!socks) return;
-    for (const sid of socks) {
-      io.to(sid).emit("friend-accepted", {
-        a: from,
-        b: to
-      });
-    }
-  });
-}
-
-
-});
-
-
 /* ==========================================
-   CANCEL FOLLOW REQUEST
+   SOCIAL RELATIONSHIP SOCKET ROUTER
+   V21E.2
 ========================================== */
 
-socket.on("friend-cancel", ({ uid }) => {
 
-  if (socket.data.authenticated !== true) return;
+/* BLOCK USER */
 
-  const meUid = String(socket.data.uid || "");
-  const targetUid = String(uid || "");
+socket.on("user-block", (data, ack) => {
 
-  if (!meUid || !targetUid || meUid === targetUid) {
+  lspRunRelationshipAction(
+    socket,
+    data?.uid,
+    "block",
+    ack
+  );
+
+});
+
+
+/* UNBLOCK USER */
+
+socket.on("user-unblock", (data, ack) => {
+
+  lspRunRelationshipAction(
+    socket,
+    data?.uid,
+    "unblock",
+    ack
+  );
+
+});
+
+
+/* FRIEND REQUEST / FOLLOW */
+
+socket.on("friend-request", (data, ack) => {
+
+  lspRunRelationshipAction(
+    socket,
+    data?.to,
+    "request",
+    ack
+  );
+
+});
+
+
+/* ACCEPT / REJECT FRIEND REQUEST */
+
+socket.on("friend-respond", (data, ack) => {
+
+  if (typeof data?.accept !== "boolean") {
     return;
   }
 
-  const db = loadUsers();
-
-  const me = db[meUid];
-  const other = db[targetUid];
-
-  if (!me?.profile || !other?.profile) return;
-
-  // Remove outgoing follow request
-  other.profile.friendRequests =
-    (other.profile.friendRequests || [])
-      .filter(id => String(id) !== meUid);
-
-saveUsers(db);
-// REALTIME - REMOVE FRIEND NOTIFICATION
-emitToUser(meUid, "friend-updated", {});
-emitToUser(targetUid, "friend-updated", {});
-// Refresh live lobby
-emitLobbyUpdate();
-
-// Refresh social feed
-refreshSocialFeedForUser(meUid);
+  lspRunRelationshipAction(
+    socket,
+    data.from,
+    data.accept ? "accept" : "reject",
+    ack
+  );
 
 });
 
 
+/* CANCEL FOLLOW REQUEST */
 
+socket.on("friend-cancel", (data, ack) => {
 
-socket.on("friend-remove", ({ uid }) => {
-  const me = socket.data.uid;
-  if (!me || !uid) return;
+  lspRunRelationshipAction(
+    socket,
+    data?.uid,
+    "cancel",
+    ack
+  );
 
-  const db = loadUsers();
-  const uMe = db[me];
-  const uYou = db[uid];
-  if (!uMe || !uYou) return;
-
-  uMe.profile.friends ||= [];
-  uYou.profile.friends ||= [];
-
-  // ❌ xoá 2 chiều
-  uMe.profile.friends = uMe.profile.friends.filter(x => x !== uid);
-  uYou.profile.friends = uYou.profile.friends.filter(x => x !== me);
-
-saveUsers(db);
-
-// REALTIME - FRIEND STATUS
-emitToUser(String(me), "friend-updated", {});
-emitToUser(String(uid), "friend-updated", {});
-
-emitLobbyUpdate();
-
-  refreshSocialFeedForUser(me);
-refreshSocialFeedForUser(uid);
-
-  // 🔁 realtime nếu người kia online
-  const sockets = activeUsers.get(uid);
-  if (sockets) {
-    for (const sid of sockets) {
-      io.to(sid).emit("friend-removed", { uid: me });
-    }
-  }
-
-  // báo lại cho người bấm
-  socket.emit("friend-removed", { uid });
 });
+
+
+/* REMOVE FRIENDSHIP */
+
+socket.on("friend-remove", (data, ack) => {
+
+  lspRunRelationshipAction(
+    socket,
+    data?.uid,
+    "remove",
+    ack
+  );
+
+});
+
 
 socket.on("lp-like-reply", async ({ postId, commentIndex, replyId, uid }) => {
   lspDeletionAsyncInFlight++;
@@ -31480,139 +31548,87 @@ function getAuthorizedSfuChatRoom(roomId) {
    SFU LIVE - SECURE ADD FRIEND
 ========================================== */
 
+/* ==========================================
+   SFU LIVE - UNIFIED FRIEND REQUEST
+========================================== */
+
 socket.on("sfu:friend:request", (data, ack) => {
 
   if (typeof ack !== "function") return;
 
-  // Validate actual membership of this live room.
+  const identity =
+    lspVerifiedSocketIdentity(socket);
+
+  if (!identity) {
+
+    return ack({
+      ok: false,
+      error: "AUTH_REQUIRED"
+    });
+
+  }
+
+
+  /* Verify real room membership */
+
   const access = getAuthorizedSfuChatRoom(
     data?.roomId
   );
 
-  if (!access) {
+  if (
+    !access ||
+    String(access.uid) !== identity.uid
+  ) {
+
     return ack({
       ok: false,
       error: "Room access denied."
     });
+
   }
 
   if (access.isHost) {
+
     return ack({
       ok: false,
       error: "You cannot add yourself."
     });
+
   }
 
-  const from = String(access.uid);
-  const to = String(access.room.ownerUid || "");
 
-  if (!to || from === to) {
+  /* Target UID always comes from server room state */
+
+  const targetUid = String(
+    access.room.ownerUid || ""
+  );
+
+  if (
+    !targetUid ||
+    targetUid === identity.uid
+  ) {
+
     return ack({
       ok: false,
       error: "Invalid host account."
     });
+
   }
 
-  const db = loadUsers();
 
-  const sender = db[from];
-  const receiver = db[to];
+  return lspRunRelationshipAction(
 
-  if (
-    !sender?.profile ||
-    !receiver?.profile
-  ) {
-    return ack({
-      ok: false,
-      error: "Account not available."
-    });
-  }
+    socket,
 
-  if (
-    sender.profile.accountBlocked ||
-    receiver.profile.accountBlocked
-  ) {
-    return ack({
-      ok: false,
-      error: "Account unavailable."
-    });
-  }
+    targetUid,
 
-  const senderBlocked =
-    (sender.profile.blockedUsers || [])
-      .map(String);
+    "request",
 
-  const receiverBlocked =
-    (receiver.profile.blockedUsers || [])
-      .map(String);
+    ack
 
-  if (
-    senderBlocked.includes(to) ||
-    receiverBlocked.includes(from)
-  ) {
-    return ack({
-      ok: false,
-      error: "Friend request unavailable."
-    });
-  }
+  );
 
-  sender.profile.friends ||= [];
-  receiver.profile.friends ||= [];
-  receiver.profile.friendRequests ||= [];
-
-  const alreadyFriends =
-    sender.profile.friends.map(String).includes(to) ||
-    receiver.profile.friends.map(String).includes(from);
-
-  if (alreadyFriends) {
-    return ack({
-      ok: true,
-      status: "friends"
-    });
-  }
-
-  if (
-    receiver.profile.friendRequests
-      .map(String)
-      .includes(from)
-  ) {
-    return ack({
-      ok: true,
-      status: "pending"
-    });
-  }
-
-receiver.profile.friendRequests.push(from);
-
-saveUsers(db);
-
-// REALTIME - FRIEND NOTIFICATION
-emitToUser(String(to), "friend-updated", {});
-emitToUser(String(from), "friend-updated", {});
-
-// REALTIME - FOLLOW LIVE ROOM
-emitLobbyUpdate();
-
-// REALTIME - FOLLOW SOCIAL POSTS
-refreshSocialFeedForUser(from);
-
-  // Reuse the existing realtime friend notification.
-  emitToUser(to, "friend-request", {
-    from,
-    name: sender.profile.name || "Player",
-    avatar: normalizeAvatar(
-      sender.profile.avatar || ""
-    )
-  });
-
-  return ack({
-    ok: true,
-    status: "pending"
-  });
 });
-
-
-
 /* ==========================================
    SFU VOICE REQUEST - SOCKET ACTIONS
 ========================================== */
