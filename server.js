@@ -5913,6 +5913,386 @@ let lspSqlSocialWriter = null;
 let lspSocialRefreshTimer = null;
 
 
+
+/* ==========================================
+   PERSISTENT CONTENT AUTHORITY
+   V21E.6C.1
+========================================== */
+
+const lspContentReader =
+  require("./lsp-content-reader");
+
+const lspPostMutation =
+  require("./lsp-post-mutation");
+
+let lspSqlContentWriter = null;
+
+function lspContentSqlRequested() {
+
+  return (
+    process.env.LSP_CONTENT_SQL_ENABLED
+      === "true"
+  );
+
+}
+
+function lspContentRuntimeReady() {
+
+  return (
+
+    lspContentSqlRequested() &&
+
+    lspSocialRuntimeReady() &&
+
+    Number(
+      process.env.LSP_PG_REQUIRED_MANIFEST
+    ) >= 9
+
+  );
+
+}
+
+function getSqlContentWriter() {
+
+  if (!lspContentRuntimeReady()) {
+    throw new Error(
+      "CONTENT_SQL_RUNTIME_NOT_READY"
+    );
+  }
+
+  if (!lspSqlContentWriter) {
+
+    lspSqlContentWriter = require(
+      "./lsp-content-writer"
+    ).createContentWriter({
+
+      isRuntimeReady:
+        lspContentRuntimeReady
+
+    });
+
+  }
+
+  return lspSqlContentWriter;
+
+}
+
+
+
+/* ==========================================
+   UNIFIED CONTENT SOCKET ROUTER
+========================================== */
+
+async function lspRunSqlPostAction(
+  socket,
+  event,
+  data,
+  ack
+) {
+
+  lspDeletionAsyncInFlight++;
+
+  let committed = false;
+  let result;
+
+  function respond(payload) {
+
+    if (typeof ack === "function") {
+      ack(payload);
+    } else if (!payload.ok) {
+      socket.emit("content-error", payload);
+    }
+
+  }
+
+  try {
+
+    if (!lspContentRuntimeReady()) {
+
+      throw new Error(
+        "CONTENT_SQL_RUNTIME_NOT_READY"
+      );
+
+    }
+
+    const identity =
+      lspVerifiedSocketIdentity(socket);
+
+    if (
+      !identity ||
+      !data ||
+      typeof data.postId !== "string"
+    ) {
+
+      throw new Error(
+        "CONTENT_AUTH_REQUIRED"
+      );
+
+    }
+
+    const actor = {
+
+      uid: identity.uid,
+
+      role: identity.role,
+
+      name:
+        socket.data.profile?.name ||
+        identity.uid,
+
+      avatar:
+        socket.data.profile?.avatar || ""
+
+    };
+
+    const current =
+      await lspContentReader.readPost(
+        data.postId
+      );
+
+    if (!current) {
+      throw new Error(
+        "CONTENT_POST_NOT_FOUND"
+      );
+    }
+
+    await lspRelationshipProvider.refresh();
+
+    function authorized() {
+
+      const latest =
+        lspVerifiedSocketIdentity(socket);
+
+      if (
+
+        !lspContentRuntimeReady() ||
+
+        !socket.connected ||
+
+        !latest ||
+
+        latest.uid !== identity.uid ||
+
+        latest.sessionId !== identity.sessionId ||
+
+        latest.authVersion !== identity.authVersion ||
+
+        !lspGetSqlSocialAccount(actor.uid) ||
+
+        !lspGetSqlSocialAccount(current.post.uid)
+
+      ) {
+        return false;
+      }
+
+      if (event === "lp-delete") {
+
+        return (
+
+          actor.uid === current.post.uid ||
+
+          latest.role === "admin"
+
+        );
+
+      }
+
+      return lspCanViewSqlSocialPost(
+        actor.uid,
+        current.post.uid
+      );
+
+    }
+
+    if (!authorized()) {
+
+      throw new Error(
+        "CONTENT_PERMISSION_DENIED"
+      );
+
+    }
+
+    const mutation =
+      lspPostMutation.buildMutation({
+
+        event,
+
+        current,
+
+        actor,
+
+        data
+
+      });
+
+    result = await getSqlContentWriter()
+      .writePost({
+
+        actorUid: actor.uid,
+
+        authVersion: identity.authVersion,
+
+        postId: current.post.id,
+
+        ...mutation,
+
+        assertAuthorized: authorized
+
+      });
+
+    committed = true;
+
+    lspContentFeedEpoch++;
+
+  } catch (error) {
+
+    const code = error.code || error.message;
+
+    console.warn(
+      "[CONTENT MUTATION]",
+      code
+    );
+
+    respond({
+
+      ok: false,
+
+      error: /^CONTENT_[A-Z0-9_]+$/.test(code)
+
+        ? code
+
+        : "CONTENT_ACTION_FAILED"
+
+    });
+
+    /*
+      Never automatically retry an unknown commit.
+    */
+
+    return;
+
+  } finally {
+
+    lspDeletionAsyncInFlight--;
+
+  }
+
+
+  /* ======================================
+     REFRESH FEED AFTER DURABLE COMMIT
+  ====================================== */
+
+  if (committed) {
+
+    let synchronizationPending = false;
+
+    try {
+
+      await lspSendSqlContentFeeds(
+        io.sockets.sockets.values()
+      );
+
+    } catch (error) {
+
+      synchronizationPending = true;
+
+      console.error(
+        "[CONTENT POST-COMMIT REFRESH]",
+        error.code || error.name
+      );
+
+    }
+
+    respond({
+
+      ok: true,
+
+      postId: result.postId,
+
+      revision: result.revision,
+
+      synchronizationPending
+
+    });
+
+  }
+
+}
+
+
+/* ==========================================
+   LEGACY / SQL EVENT DISPATCHER
+========================================== */
+
+function lspRegisterPostAction(
+  socket,
+  event,
+  legacyHandler
+) {
+
+  socket.on(event, (data, ack) => {
+
+    if (lspContentSqlRequested()) {
+
+      void lspRunSqlPostAction(
+        socket,
+        event,
+        data,
+        ack
+      ).catch(() => {});
+
+      return;
+
+    }
+
+    if (lspSqlAccountReadRequested()) {
+
+      const response = {
+
+        ok: false,
+
+        error: "CONTENT_SQL_RUNTIME_NOT_READY"
+
+      };
+
+      if (typeof ack === "function") {
+        ack(response);
+      } else {
+        socket.emit("content-error", response);
+      }
+
+      return;
+
+    }
+
+    try {
+
+      Promise.resolve(
+        legacyHandler(data)
+      ).catch(error => {
+
+        console.error(
+          "[LEGACY CONTENT]",
+          error.code || error.name
+        );
+
+      });
+
+    } catch (error) {
+
+      console.error(
+        "[LEGACY CONTENT]",
+        error.code || error.name
+      );
+
+    }
+
+  });
+
+}
+
+
+
 function lspSocialRuntimeReady() {
 
   return (
@@ -11107,8 +11487,25 @@ app.post("/api/market/rent", (req,res)=>{
 
 
 
+
+
 // ===== ADMIN DELETE COMMENT / REPLY =====
 app.post("/api/admin/delete-comment", (req, res) => {
+
+  if (
+  lspContentSqlRequested() ||
+  lspSqlAccountReadRequested()
+) {
+
+  return res.status(503).json({
+
+    error: "CONTENT_ADMIN_RUNTIME_NOT_READY"
+
+  });
+
+}
+
+
   const { adminUid, postId, commentId, replyId, reason } = req.body || {};
 
   if (!adminUid || !postId || !commentId) {
@@ -15942,6 +16339,127 @@ function canViewSocialPost(viewerUid, post, db) {
 
 }
 
+
+/* ==========================================
+   AUTHORITATIVE SQL SOCIAL FEED
+========================================== */
+
+let lspContentFeedEpoch = 0;
+
+async function lspSendSqlContentFeeds(sockets) {
+
+  if (!lspContentRuntimeReady()) {
+    throw new Error(
+      "CONTENT_SQL_RUNTIME_NOT_READY"
+    );
+  }
+
+  const epoch = lspContentFeedEpoch;
+
+  const targets = [];
+
+  for (const client of sockets) {
+
+    const identity =
+      lspVerifiedSocketIdentity(client);
+
+    if (!identity) continue;
+
+    const sequence =
+      (client.data.lspContentFeedSequence || 0) + 1;
+
+    client.data.lspContentFeedSequence =
+      sequence;
+
+    targets.push({
+      client,
+      identity,
+      sequence
+    });
+
+  }
+
+  if (!targets.length) return;
+
+  /* One SQL query for this refresh batch */
+
+  const rows =
+    await lspContentReader.readPosts(200);
+
+  if (
+    epoch !== lspContentFeedEpoch ||
+    !lspContentRuntimeReady()
+  ) {
+    return;
+  }
+
+  await lspRelationshipProvider.refresh();
+
+  if (
+    epoch !== lspContentFeedEpoch ||
+    !lspContentRuntimeReady()
+  ) {
+    return;
+  }
+
+  for (const target of targets) {
+
+    const {
+      client,
+      identity,
+      sequence
+    } = target;
+
+    const latest =
+      lspVerifiedSocketIdentity(client);
+
+    if (
+
+      !client.connected ||
+
+      !latest ||
+
+      latest.uid !== identity.uid ||
+
+      latest.sessionId !== identity.sessionId ||
+
+      latest.authVersion !== identity.authVersion ||
+
+      client.data.lspContentFeedSequence !==
+        sequence
+
+    ) {
+      continue;
+    }
+
+    const posts = rows
+
+      .filter(row =>
+
+        lspCanViewSqlSocialPost(
+          latest.uid,
+          row.post.uid
+        )
+
+      )
+
+      .slice(0, 50)
+
+      .map(row => ({
+
+        ...row.post,
+
+        contentRevision: row.revision
+
+      }));
+
+    client.emit("lp-init", posts);
+
+  }
+
+}
+
+
 function getVisibleSocialPosts(uid, db) {
 
   if (!lspSocialSqlRequested()) {
@@ -16006,6 +16524,35 @@ function emitSocialPostToAllowedUsers(
 ========================================== */
 
 function refreshSocialFeedForUser(uid) {
+
+if (lspContentSqlRequested()) {
+
+  const clients = [
+
+    ...io.sockets.sockets.values()
+
+  ].filter(client =>
+
+    client.data.uid === uid
+
+  );
+
+  void lspSendSqlContentFeeds(clients)
+
+    .catch(error => {
+
+      console.error(
+        "[SQL SOCIAL FEED]",
+        error.code || error.name
+      );
+
+    });
+
+  return;
+
+}
+
+
 
   let posts;
 
@@ -26300,6 +26847,24 @@ socket.on("auth-login", () => {
 
 
 socket.on("lp-gift-post", async ({ postId, toUid, fromUid, giftId, coin }) => {
+
+
+  if (
+  lspContentSqlRequested() ||
+  lspSqlAccountReadRequested()
+) {
+
+  socket.emit("gift-failed", {
+
+    reason: "CONTENT_GIFT_RUNTIME_NOT_READY"
+
+  });
+
+  return;
+
+}
+
+
   lspDeletionAsyncInFlight++;
   try {
 
@@ -27483,7 +28048,7 @@ socket.on("friend-remove", (data, ack) => {
 });
 
 
-socket.on("lp-like-reply", async ({ postId, commentIndex, replyId, uid }) => {
+lspRegisterPostAction(socket, "lp-like-reply", async ({ postId, commentIndex, replyId, uid }) => {
   lspDeletionAsyncInFlight++;
   try {
 
@@ -27538,7 +28103,7 @@ emitPrivateSocialEvent(
   } finally { lspDeletionAsyncInFlight--; }
 });
 
-socket.on("lp-reply-child", ({ postId, commentIndex, replyId, uid, name, avatar, text })=>{
+lspRegisterPostAction(socket, "lp-reply-child",({ postId, commentIndex, replyId, uid, name, avatar, text })=>{
   const post = getPost(postId);
   if(!post) return;
 
@@ -27582,7 +28147,7 @@ emitPrivateSocialEvent(
 
 });
 
-socket.on("lp-like-comment", async ({ postId, index, uid }) => {
+lspRegisterPostAction(socket, "lp-like-comment", async ({ postId, index, uid }) => {
   lspDeletionAsyncInFlight++;
   try {
 
@@ -27631,7 +28196,7 @@ emitPrivateSocialEvent(
 });
 
 
-socket.on("lp-delete", ({ postId, uid }) => {
+lspRegisterPostAction(socket, "lp-delete", ({ postId, uid }) => {
   const actorUid = socket.data.uid;
 
   if (!actorUid) return;
@@ -27675,6 +28240,25 @@ socket.on("lp-delete", ({ postId, uid }) => {
 ========================================== */
 
 socket.on("lp-request-feed", () => {
+
+if (lspContentSqlRequested()) {
+
+  void lspSendSqlContentFeeds([socket])
+
+    .catch(error => {
+
+      socket.emit("content-error", {
+        error: "CONTENT_FEED_UNAVAILABLE"
+      });
+
+    });
+
+  return;
+
+}
+
+
+
   const uid = socket.data.uid;
   if (!uid) {
     socket.emit("lp-init", []);
@@ -27692,7 +28276,7 @@ socket.on("lp-request-feed", () => {
 
 
 
-socket.on("lp-edit-post", ({ postId, uid, text, images })=>{
+lspRegisterPostAction(socket, "lp-edit-post", ({ postId, uid, text, images })=>{
   const post = getPost(postId);
   if(!post) return;
 
@@ -27729,6 +28313,24 @@ emitSocialPostToAllowedUsers(
 
 
 socket.on("lp-post", post => {
+
+  if (
+  lspContentSqlRequested() ||
+  lspSqlAccountReadRequested()
+) {
+
+  socket.emit("content-error", {
+
+    error:
+      "CONTENT_POST_REWARD_RUNTIME_NOT_READY"
+
+  });
+
+  return;
+
+}
+
+
   const uid = socket.data.uid;
 
   const db = loadUsers();
@@ -27857,7 +28459,7 @@ try {
 
 
 
-socket.on("lp-like", async ({ postId, uid }) => {
+lspRegisterPostAction(socket, "lp-like", async ({ postId, uid }) => {
   lspDeletionAsyncInFlight++;
   try {
 
@@ -27905,7 +28507,7 @@ emitPrivateSocialEvent(
 });
 
 
-socket.on("lp-comment", async ({ postId, uid, name, avatar, text }) => {
+lspRegisterPostAction(socket, "lp-comment", async ({ postId, uid, name, avatar, text }) => {
   lspDeletionAsyncInFlight++;
   try {
 
@@ -27962,7 +28564,7 @@ emitPrivateSocialEvent(
 
 
 
-socket.on("lp-reply", async ({ postId, commentIndex, uid, name, avatar, text }) => {
+lspRegisterPostAction(socket, "lp-reply", async ({ postId, commentIndex, uid, name, avatar, text }) => {
   lspDeletionAsyncInFlight++;
   try {
 
@@ -28018,7 +28620,7 @@ emitPrivateSocialEvent(
 
 
 
-socket.on("lp-delete-comment", ({ postId, index, uid })=>{
+lspRegisterPostAction(socket, "lp-delete-comment", ({ postId, index, uid })=>{
   const post = getPost(postId);
   if(!post || !post.comments || !post.comments[index]) return;
 
@@ -28048,7 +28650,7 @@ emitPrivateSocialEvent(
 
 
 
-socket.on("lp-delete-reply", ({ postId, commentIndex, replyId, uid })=>{
+lspRegisterPostAction(socket, "lp-delete-reply", ({ postId, commentIndex, replyId, uid })=>{
   const post = getPost(postId);
   if(!post) return;
 
@@ -28085,7 +28687,7 @@ emitPrivateSocialEvent(
 
 
 
-socket.on("lp-delete-reply-child", ({ postId, commentIndex, replyId, childId, uid })=>{
+lspRegisterPostAction(socket, "lp-delete-reply-child", ({ postId, commentIndex, replyId, childId, uid })=>{
   const post = getPost(postId);
   if(!post) return;
 
@@ -28125,7 +28727,7 @@ emitPrivateSocialEvent(
 });
 
 
-socket.on("lp-like-reply-child", async ({ postId, commentIndex, replyId, childId, uid }) => {
+lspRegisterPostAction(socket, "lp-like-reply-child", async ({ postId, commentIndex, replyId, childId, uid }) => {
   lspDeletionAsyncInFlight++;
   try {
 
@@ -37244,7 +37846,8 @@ if (
   lspSqlAuthWriter ||
   lspSqlRegistration ||
   lspSqlLifecycleWriter ||
-  lspSqlSocialWriter
+lspSqlSocialWriter ||
+lspSqlContentWriter
 ) &&
 
   !accountPoolsClosed
@@ -37263,7 +37866,9 @@ void Promise.all([
 
   lspSqlLifecycleWriter?.close(),
 
-  lspSqlSocialWriter?.close()
+ lspSqlSocialWriter?.close(),
+
+lspSqlContentWriter?.close()
 
 ])
 
