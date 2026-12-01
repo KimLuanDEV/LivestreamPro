@@ -700,15 +700,25 @@ function createRegistrationService() {
      ATOMIC ACCOUNT REGISTRATION
   ======================================== */
 
-  async function registerAccount({
+async function registerAccount({
 
-    uid,
+  uid,
 
-    passwordHash,
+  passwordHash,
 
-    securityHash
+  securityHash,
 
-  }) {
+  assertAuthorized
+
+}) {
+
+  ensure(
+
+    typeof assertAuthorized === "function",
+
+    "ACCOUNT_AUTHORIZATION_REQUIRED"
+
+  );
 
     assertAuthority();
 
@@ -738,10 +748,17 @@ function createRegistrationService() {
         "SET LOCAL synchronous_commit = on"
       );
 
-      await verifyConnection(client, ROLE);
+await verifyConnection(client, ROLE);
 
-      assertAuthority();
+assertAuthority();
 
+ensure(
+
+  assertAuthorized() === true,
+
+  "ACCOUNT_AUTHORIZATION_DENIED"
+
+);
 
       /* ====================================
          CALL RESTRICTED SQL FUNCTION
@@ -794,9 +811,17 @@ function createRegistrationService() {
 
       /* Confirm durable commit */
 
-      commitAttempted = true;
+  commitAttempted = true;
 
-      await client.query("COMMIT");
+const committed = await client.query("COMMIT");
+
+ensure(
+
+  committed.command === "COMMIT",
+
+  "ACCOUNT_COMMIT_NOT_CONFIRMED"
+
+);
 
 
       return Object.freeze({

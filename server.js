@@ -5849,13 +5849,148 @@ const SPIRIT_SECRET = process.env.SPIRIT_SESSION_SECRET;
 /* ==========================================
    LIVESTREAM PRO - AUTH SECURITY
 ========================================== */
+/* ==========================================
+   SQL ACCOUNT AUTHORITY V21D.7B
+========================================== */
+
+const LSP_AUTH_SQL_ENABLED =
+  process.env.LSP_AUTH_SQL_ENABLED === "true";
+
+const lspSqlSessionProvider =
+  LSP_AUTH_SQL_ENABLED
+
+    ? require("./lsp-auth-runtime")
+        .createSessionProvider()
+
+    : null;
+
+let lspSqlAuthWriter = null;
+let lspSqlRegistration = null;
+let lspSqlSessionTimer = null;
+
+
+/* ==========================================
+   SQL ACCOUNT AUTHORITY GUARD
+========================================== */
+
+function lspSqlAccountReady() {
+
+  const wallet = lspWalletAuthority.status();
+
+  return (
+
+    lspLoginRuntimeReady() &&
+
+    LSP_AUTH_SQL_ENABLED &&
+
+    process.env.LSP_AUTH_SQL_WRITER_ENABLED
+      === "true" &&
+
+    process.env.LSP_PG_REQUIRED_MANIFEST
+      === "7" &&
+
+    wallet.sqlAuthoritative === true &&
+
+    wallet.runtimeWriterEnabled === true &&
+
+    wallet.cutoverReady === true
+
+  );
+
+}
+
+
+function getSqlAuthWriter() {
+
+  if (!lspSqlAccountReady()) {
+
+    throw new Error("SQL_ACCOUNT_AUTHORITY_NOT_READY");
+
+  }
+
+  if (!lspSqlAuthWriter) {
+
+    lspSqlAuthWriter =
+      require("./lsp-auth-writer")
+        .createAuthWriter();
+
+  }
+
+  return lspSqlAuthWriter;
+
+}
+
+
+/* ==========================================
+   SQL SESSION CACHE REFRESH
+========================================== */
+
+async function startSqlSessionProvider() {
+
+  if (!lspSqlSessionProvider) return;
+
+  if (lspSqlSessionTimer) return;
+
+  await lspSqlSessionProvider.refresh();
+
+  if (lspLife.state === "draining") {
+
+    lspSqlSessionProvider.invalidate();
+
+    return;
+
+  }
+
+  lspSqlSessionTimer = setInterval(() => {
+
+    void lspSqlSessionProvider.refresh()
+
+      .catch(error => {
+
+        console.error(
+          "[SQL SESSION CACHE]",
+          error.code || error.name
+        );
+
+      });
+
+  }, 1500);
+
+  lspSqlSessionTimer.unref();
+
+}
+
+
+function stopSqlSessionProvider() {
+
+  if (lspSqlSessionTimer) {
+
+    clearInterval(lspSqlSessionTimer);
+
+    lspSqlSessionTimer = null;
+
+  }
+
+  lspSqlSessionProvider?.invalidate();
+
+}
+
+
 
 const securityAuth = require("./security-auth")
   .createAuth({
 
     secret: SPIRIT_SECRET,
 
-    loadUsers: () => loadUsers(),
+  loadUsers: () => loadUsers(),
+
+getSessionAccount:
+
+  lspSqlSessionProvider
+
+    ? uid => lspSqlSessionProvider.get(uid)
+
+    : undefined,
 
     allowedOrigins: [
       ...LSP_ALLOWED_ORIGINS
@@ -15881,6 +16016,183 @@ app.post("/api/register", async (req, res) => {
     }
 
 
+    /* ==========================================
+   POSTGRESQL REGISTRATION V21D.7B
+========================================== */
+
+if (
+
+  process.env.LSP_ACCOUNT_SQL_REGISTRATION_ENABLED
+    === "true"
+
+) {
+
+  if (
+
+    !lspSqlAccountReady() ||
+
+    !LSP_PROFILE_SQL_READ_ENABLED ||
+
+    !LSP_PROFILE_SQL_WRITER_ENABLED
+
+  ) {
+
+    return res.status(503).json({
+
+      error: "ACCOUNT_LIFECYCLE_NOT_READY"
+
+    });
+
+  }
+
+
+  function registrationAllowed() {
+
+    return (
+
+      lspSqlAccountReady() &&
+
+      process.env.LSP_ACCOUNT_SQL_REGISTRATION_ENABLED
+        === "true" &&
+
+      !lspDeletionTombstones.has(username) &&
+
+      !readAccountDeleteRequest(username)
+
+    );
+
+  }
+
+
+  if (!registrationAllowed()) {
+
+    return res.json({
+      error: "exists"
+    });
+
+  }
+
+
+  const [passwordHash, securityHash] =
+    await Promise.all([
+
+      bcrypt.hash(password, 10),
+
+      bcrypt.hash(securityCode, 10)
+
+    ]);
+
+
+  if (!registrationAllowed()) {
+
+    return res.status(503).json({
+      error: "SERVER_UNAVAILABLE"
+    });
+
+  }
+
+
+  if (!lspSqlRegistration) {
+
+    lspSqlRegistration =
+      registration.createRegistrationService();
+
+  }
+
+
+  try {
+
+    const created =
+      await lspSqlRegistration.registerAccount({
+
+        uid: username,
+
+        passwordHash,
+
+        securityHash,
+
+        assertAuthorized: registrationAllowed
+
+      });
+
+    if (
+
+      created?.ok !== true ||
+
+      created.created !== true ||
+
+      created.uid !== username
+
+    ) {
+
+      throw new Error("INVALID_REGISTRATION_RESULT");
+
+    }
+
+  } catch (error) {
+
+    if (error.code === "ACCOUNT_ALREADY_EXISTS") {
+
+      return res.json({
+        error: "exists"
+      });
+
+    }
+
+    if (error.code === "ACCOUNT_COMMIT_OUTCOME_UNKNOWN") {
+
+      lspSqlSessionProvider?.invalidate();
+
+      lspProfileProvider.invalidate();
+
+      return res.status(503).json({
+
+        error: "REGISTRATION_OUTCOME_UNKNOWN"
+
+      });
+
+    }
+
+    throw error;
+
+  }
+
+
+  /* Refresh account caches after durable commit */
+
+  lspSqlSessionProvider.invalidate();
+
+  lspProfileProvider.invalidate();
+
+
+  const refresh = await Promise.allSettled([
+
+    lspSqlSessionProvider.refresh(),
+
+    lspProfileProvider.initialize()
+
+  ]);
+
+  if (refresh.some(item => item.status === "rejected")) {
+
+    console.error(
+
+      "[SQL REGISTRATION] CACHE_REFRESH_REQUIRED"
+
+    );
+
+  }
+
+
+  return res.json({
+
+    ok: true
+
+  });
+
+}
+
+
     /* ======================================
        ACCOUNT AUTHORITY GUARD
     ====================================== */
@@ -16652,17 +16964,151 @@ if (!lspLoginRuntimeReady()) {
    PREVENT MIXED AUTHORITY WRITES
 ========================================== */
 
+/* ==========================================
+   POSTGRESQL LOGIN AUTHORITY V21D.7B
+========================================== */
+
 if (
 
-  process.env.LSP_AUTH_SQL_ENABLED === "true" ||
+  LSP_AUTH_SQL_ENABLED ||
 
   process.env.LSP_AUTH_SQL_WRITER_ENABLED === "true"
 
 ) {
 
-  return res.status(503).json({
+  if (!lspSqlAccountReady()) {
 
-    error: "SQL_LOGIN_RUNTIME_NOT_READY"
+    return res.status(503).json({
+      error: "SQL_LOGIN_RUNTIME_NOT_READY"
+    });
+
+  }
+
+  if (lspLoginDeletionBlocked(username)) {
+
+    return res.status(403).json({
+      error: "blocked"
+    });
+
+  }
+
+  const writer = getSqlAuthWriter();
+
+  const result = await writer.loginAndIssueDevice({
+
+    uid: username,
+
+    password,
+
+    securityCode,
+
+    trustedToken,
+
+    assertAuthorized: () =>
+
+      lspSqlAccountReady() &&
+
+      !lspLoginDeletionBlocked(username)
+
+  });
+
+
+  if (result?.ok !== true) {
+
+    lspRecordLoginFailure(req);
+
+    return res.json({
+      error: "invalid"
+    });
+
+  }
+
+
+  /* Load authoritative session snapshot */
+
+  await lspSqlSessionProvider.refresh();
+
+
+  /* Read profile using confirmed auth version */
+
+  const profile = await require(
+    "./lsp-auth-runtime"
+  ).readLoginProfile(
+
+    username,
+
+    result.authVersion
+
+  );
+
+
+  const identity =
+    lspSqlSessionProvider.get(username);
+
+
+  if (
+
+    !profile ||
+
+    !identity ||
+
+    identity.blocked ||
+
+    identity.authVersion !== result.authVersion ||
+
+    identity.role !== profile.role ||
+
+    !lspSqlAccountReady() ||
+
+    lspLoginDeletionBlocked(username)
+
+  ) {
+
+    return res.status(403).json({
+
+      error: "blocked",
+
+      message: "Account unavailable. Sign in again."
+
+    });
+
+  }
+
+
+  /* Issue cookie only after confirmed SQL commit */
+
+  const spiritSession =
+    spiritCreateSessionFromIdentity(identity);
+
+
+  res.setHeader(
+
+    "Set-Cookie",
+
+    `lsp_spirit_sid=${spiritSession}; ` +
+
+    "HttpOnly; Secure; SameSite=Lax; Path=/; " +
+
+    "Max-Age=604800"
+
+  );
+
+
+  return res.json({
+
+    ok: true,
+
+    profile: {
+
+      ...profile,
+
+      avatar: normalizeAvatar(profile.avatar),
+
+      cover: normalizeCover(profile.cover)
+
+    },
+
+    trustedToken: result.trustedToken
 
   });
 
@@ -34451,6 +34897,8 @@ function lspShutdown(signal) {
 
   lspLife.state = "draining";
 
+  stopSqlSessionProvider();
+
 /* Stop accepting new wallet shadow reads */
 
 void lspRuntimeWalletShadow?.close()
@@ -34474,7 +34922,9 @@ void lspRuntimeWalletShadow?.close()
 let writerPoolClosing = false;
 let writerPoolClosed = false;
 
+let accountPoolsClosing = false;
 
+let accountPoolsClosed = false;
   /* MAXIMUM SHUTDOWN DEADLINE */
 
   const deadline = setTimeout(
@@ -34531,6 +34981,51 @@ let writerPoolClosed = false;
 function check() {
 
   if (!lspDrainIdle()) return;
+
+  /* ==========================================
+   CLOSE ACCOUNT SQL CONNECTION POOLS
+========================================== */
+
+if (
+
+  (lspSqlAuthWriter || lspSqlRegistration) &&
+
+  !accountPoolsClosed
+
+) {
+
+  if (!accountPoolsClosing) {
+
+    accountPoolsClosing = true;
+
+    void Promise.all([
+
+      lspSqlAuthWriter?.close(),
+
+      lspSqlRegistration?.close()
+
+    ])
+
+      .then(() => {
+
+        accountPoolsClosed = true;
+
+      })
+
+      .catch(() => {
+
+        finish(
+          1,
+          "ACCOUNT_POOL_CLOSE_FAILED"
+        );
+
+      });
+
+  }
+
+  return;
+
+}
 
   /* ======================================
      WAIT FOR SQL TRANSACTIONS
@@ -34669,13 +35164,55 @@ process.on("SIGINT", () => {
 
 const PORT = process.env.PORT || 3000;
 
-server.listen(PORT, () => {
+server.listen(PORT, async () => {
 
   if (lspLife.state === "draining") {
 
   return;
 
 }
+
+
+/* ==========================================
+   ACCOUNT RUNTIME STARTUP
+========================================== */
+
+try {
+
+  await startSqlSessionProvider();
+
+  if (LSP_PROFILE_SQL_READ_ENABLED) {
+
+    await lspProfileProvider.initialize();
+
+  }
+
+  if (lspLife.state === "draining") {
+
+    stopSqlSessionProvider();
+
+    return;
+
+  }
+
+} catch (error) {
+
+  console.error(
+
+    "[ACCOUNT RUNTIME STARTUP FAILED]",
+
+    error.code || error.name
+
+  );
+
+  stopSqlSessionProvider();
+
+  lspShutdown("ACCOUNT_RUNTIME_STARTUP_FAILED");
+
+  return;
+
+}
+
 
 
 

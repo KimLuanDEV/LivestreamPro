@@ -232,7 +232,7 @@ function getStats() {
 
     : "JSON",
 
-    
+
     cachedAccounts: authCache.size,
 
     cacheTTL: AUTH_CACHE_TTL,
@@ -394,17 +394,19 @@ function verifyAccount(session) {
 
   }
 
-  return {
+return {
 
-    uid: session.uid,
+  uid: session.uid,
 
-    role: account.role,
+  role: account.role,
 
-    expiresAt: session.expiresAt,
+  authVersion: account.authVersion,
 
-    sessionId: session.sessionId
+  expiresAt: session.expiresAt,
 
-  };
+  sessionId: session.sessionId
+
+};
 
 }
 
@@ -559,6 +561,22 @@ function verifyAccount(session) {
   ========================================== */
 
   function revokeAccount(account) {
+
+    if (getSessionAccount) {
+
+  throw Object.assign(
+
+    new Error("SQL_AUTH_REVOCATION_REQUIRED"),
+
+    {
+      code: "SQL_AUTH_REVOCATION_REQUIRED"
+    }
+
+  );
+
+}
+
+
 
     if (!account) {
       throw new Error("Account required");

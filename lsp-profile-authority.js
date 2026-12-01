@@ -118,6 +118,9 @@ function createProfileProvider() {
 
   let snapshot = null;
 
+  let generation = 0;
+
+
   let loading = null;
 
   let loadedAt = 0;
@@ -144,6 +147,8 @@ function createProfileProvider() {
       return loading;
 
     }
+
+    const currentGeneration = generation;
 
     loading = (async () => {
 
@@ -204,6 +209,16 @@ function createProfileProvider() {
         );
 
       }
+
+      ensure(
+
+  currentGeneration === generation,
+
+  "PROFILE_SNAPSHOT_INVALIDATED"
+
+);
+
+
 
       snapshot = next;
 
@@ -323,13 +338,15 @@ function createProfileProvider() {
      FAIL CLOSED
   ======================================== */
 
-  function invalidate() {
+function invalidate() {
 
-    snapshot = null;
+  generation++;
 
-    loadedAt = 0;
+  snapshot = null;
 
-  }
+  loadedAt = 0;
+
+}
 
 
   function stats() {

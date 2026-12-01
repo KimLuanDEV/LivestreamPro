@@ -893,6 +893,167 @@ function createSessionProvider() {
    MODULE EXPORTS
 ========================================== */
 
+
+/* ==========================================
+   SQL LOGIN PROFILE V21D.7B
+   PROFILE + AUTHORIZATION + WALLET
+   NEVER RETURN CREDENTIAL HASHES
+========================================== */
+
+async function readLoginProfile(uid, authVersion) {
+
+  ensure(validUid(uid), "INVALID_AUTH_UID");
+
+  ensure(
+    typeof authVersion === "string" &&
+    authVersion.length > 0 &&
+    authVersion.length <= 256,
+    "INVALID_AUTH_VERSION"
+  );
+
+  const result = await db.query(`
+
+    SELECT
+      p.uid,
+      p.profile_data,
+
+      c.authorization_data->'account'->'role'
+        AS role,
+
+      c.authorization_data->'account'->'roles'
+        AS roles,
+
+      w.coins::text,
+      w.coin_received::text,
+      w.coin_deposit::text,
+      w.coin_sent::text
+
+    FROM lsp_accounts.profiles p
+
+    JOIN lsp_accounts.credentials c
+      ON c.uid = p.uid
+
+    JOIN lsp_runtime.wallets w
+      ON w.uid = p.uid
+
+    WHERE p.uid = $1
+
+      AND COALESCE(
+        NULLIF(c.credential_data->>'authVersion', ''),
+        'legacy'
+      ) = $2
+
+      AND COALESCE(
+        c.authorization_data->'profile'->'accountBlocked',
+        'false'::jsonb
+      ) = 'false'::jsonb
+
+      AND NOT EXISTS (
+        SELECT 1
+        FROM lsp_accounts.closures x
+        WHERE x.uid = p.uid
+      )
+
+      AND NOT EXISTS (
+        SELECT 1
+        FROM lsp_deletion_stage.tombstones t
+
+        WHERE t.uid_hash = encode(
+          sha256(convert_to(p.uid, 'UTF8')),
+          'hex'
+        )
+      )
+
+  `, [uid, authVersion]);
+
+  if (!result.rowCount) return null;
+
+  ensure(
+    result.rowCount === 1,
+    "DUPLICATE_LOGIN_PROFILE"
+  );
+
+  const row = result.rows[0];
+
+  ensure(
+    row.profile_data &&
+    typeof row.profile_data === "object" &&
+    !Array.isArray(row.profile_data) &&
+    row.profile_data.uid === uid,
+    "INVALID_LOGIN_PROFILE"
+  );
+
+  function amount(value) {
+
+    const number = Number(value);
+
+    ensure(
+      typeof value === "string" &&
+      /^[0-9]+$/.test(value) &&
+      Number.isSafeInteger(number) &&
+      number >= 0,
+      "INVALID_LOGIN_WALLET"
+    );
+
+    return number;
+
+  }
+
+  const role = row.role ?? "user";
+  const roles = row.roles ?? [];
+
+  ensure(
+    typeof role === "string" &&
+    Array.isArray(roles) &&
+    roles.every(value => typeof value === "string"),
+    "INVALID_LOGIN_AUTHORIZATION"
+  );
+
+  const profile = { uid };
+
+  for (const field of [
+    "name",
+    "avatar",
+    "cover",
+    "bio",
+    "level",
+    "exp",
+    "verified",
+    "showTopName"
+  ]) {
+
+    if (Object.hasOwn(row.profile_data, field)) {
+
+      profile[field] = row.profile_data[field];
+
+    }
+
+  }
+
+  return Object.freeze({
+
+    ...profile,
+
+    coins: amount(row.coins),
+
+    coinReceived: amount(row.coin_received),
+
+    coinDeposit: amount(row.coin_deposit),
+
+    coinSent: amount(row.coin_sent),
+
+    accountBlocked: false,
+
+    role,
+
+    roles: [...roles]
+
+  });
+
+}
+
+
+
 module.exports = Object.freeze({
 
   VERSION,
@@ -905,8 +1066,10 @@ module.exports = Object.freeze({
 
   checkTrusted,
 
-  loadSessionAccounts,
+loadSessionAccounts,
 
-  createSessionProvider
+readLoginProfile,
+
+createSessionProvider
 
 });
