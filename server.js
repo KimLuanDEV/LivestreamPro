@@ -14752,6 +14752,25 @@ async function authorized() {
 
   const tx = result.receipt;
 
+
+  /* Refresh scores from committed gift receipts */
+
+if (
+  tx.source === "sfu" &&
+  tx.pkRoundId
+) {
+
+  const match = pkMatches.get(tx.roomId);
+
+  if (match?.sqlRoundId === tx.pkRoundId) {
+
+    void lspRefreshSqlPkScores(match);
+
+  }
+
+}
+
+
   /* Receipt already committed */
 
   ack({
@@ -17223,6 +17242,461 @@ async function lspRecoverSqlPkRounds() {
 
 
 
+/* ==========================================
+   SQL PK SOCKET CONTROLLER
+   V21F.7D.2
+========================================== */
+
+const lspPkOpening = new Map();
+
+function lspPkSqlRuntimeReady() {
+
+  return (
+    lspSqlTransferEnabled() &&
+    lspSqlAccountReady() &&
+    lspSqlLifecycleReady() &&
+    process.env.LSP_PK_SQL_RUNTIME_ENABLED === "true"
+  );
+
+}
+
+/* ==========================================
+   OPEN / REMATCH SQL ROUND
+========================================== */
+
+async function lspStartSqlPkRound(
+  from,
+  target,
+  roundId,
+  previousMatch = null
+) {
+
+  if (!lspPkSqlRuntimeReady()) {
+    return false;
+  }
+
+  const participants = previousMatch
+    ? previousMatch.rooms.map(
+        id => [from, target].find(p => p.id === id)
+      )
+    : [from, target];
+
+  if (participants.some(p => !p)) return false;
+
+  const roomIds = participants.map(p => p.id);
+
+  const hosts = participants.map(
+    p => String(p.room.ownerUid)
+  );
+
+  const sessions = participants.map(
+    p => String(p.room.liveStartTs)
+  );
+
+  if (roomIds.some(id => lspPkOpening.has(id))) {
+    return false;
+  }
+
+  const token = {
+    cancelled: false
+  };
+
+  function valid() {
+
+    return (
+
+      !token.cancelled &&
+
+      lspPkSqlRuntimeReady() &&
+
+      participants.every((p, index) => {
+
+        const current = pkHost(p.id, p.host.id);
+
+        return (
+          current?.room === p.room &&
+          String(p.room.liveStartTs) === sessions[index] &&
+          pkMatches.get(p.id) ===
+            (previousMatch || undefined)
+        );
+
+      }) &&
+
+      (
+        !previousMatch ||
+        (
+          previousMatch.phase === "finished" &&
+          !previousMatch.sqlClosing &&
+          !previousMatch.sqlFinishing
+        )
+      )
+
+    );
+
+  }
+
+  if (!valid()) return false;
+
+  for (const id of roomIds) {
+    lspPkOpening.set(id, token);
+  }
+
+  function release() {
+
+    for (const id of roomIds) {
+
+      if (lspPkOpening.get(id) === token) {
+        lspPkOpening.delete(id);
+      }
+
+    }
+
+  }
+
+  let attempted = false;
+
+  try {
+
+    const accounts =
+      await lspReadSqlGiftAccounts(hosts);
+
+    if (accounts.size !== 2 || !valid()) {
+      throw new Error("PK_HOST_UNAVAILABLE");
+    }
+
+    attempted = true;
+
+    const result = await lspOpenSqlPkRound(
+      participants[0],
+      participants[1],
+      roundId
+    );
+
+    const receipt = result.receipt;
+
+    if (
+      receipt.roundId !== roundId ||
+      receipt.status !== "playing" ||
+      !Number.isSafeInteger(receipt.endAt) ||
+      !valid()
+    ) {
+      throw new Error("PK_OPEN_NOT_CONFIRMED");
+    }
+
+    const match = previousMatch || {
+
+      id: roundId,
+
+      rooms: roomIds,
+
+      round: 0,
+
+      peerParticipants: new Map(),
+
+      sharedComments: []
+
+    };
+
+    clearTimeout(match.timer);
+
+    match.names = hosts.map(uid =>
+      String(accounts.get(uid)?.name || "Host")
+        .slice(0, 50)
+    );
+
+    match.avatars = hosts.map(uid =>
+      normalizeAvatar(accounts.get(uid)?.avatar)
+    );
+
+    match.sqlRoundId = roundId;
+    match.sqlClosing = null;
+    match.sqlRemoving = false;
+
+    match.round++;
+    match.phase = "playing";
+    match.scores = [0, 0];
+    match.winnerRoom = null;
+    match.rematchInvite = null;
+
+    match.endAt = receipt.endAt;
+
+    for (const id of roomIds) {
+      pkMatches.set(id, match);
+    }
+
+    match.timer = setTimeout(
+      () => pkCompleteRound(match),
+      Math.max(0, receipt.endAt - Date.now())
+    );
+
+    release();
+
+    pkBroadcast(
+
+      match,
+
+      previousMatch
+        ? "sfu:pk:rematch-started"
+        : "sfu:pk:started",
+
+      pkPublicState(match)
+
+    );
+
+    void lspRefreshSqlPkScores(match);
+
+    return true;
+
+  } catch (error) {
+
+    console.warn(
+      "[SQL PK OPEN]",
+      error.code || error.message
+    );
+
+    if (!attempted) {
+
+      release();
+
+    } else {
+
+      /*
+       * Resolve a possibly committed round before
+       * allowing another PK invitation.
+       */
+
+      async function cancelOpening() {
+
+        try {
+
+          await lspFinishSqlPkRound(
+            roundId,
+            "open_aborted"
+          );
+
+          release();
+
+        } catch (error) {
+
+          if (error.code === "PK_ROUND_NOT_FOUND") {
+            release();
+            return;
+          }
+
+          setTimeout(
+            () => void cancelOpening(),
+            2000
+          ).unref();
+
+        }
+
+      }
+
+      void cancelOpening();
+
+    }
+
+    return false;
+
+  }
+
+}
+
+
+/* ==========================================
+   READ COMMITTED PK SCORES
+========================================== */
+
+async function lspRefreshSqlPkScores(match) {
+
+  if (
+    !match?.sqlRoundId ||
+    match.phase !== "playing" ||
+    match.sqlClosing
+  ) return;
+
+  const roundId = match.sqlRoundId;
+
+  try {
+
+    const state =
+      await lspReadSqlPkRound(roundId);
+
+    if (
+      match.sqlRoundId !== roundId ||
+      pkMatches.get(match.rooms[0]) !== match ||
+      match.phase !== "playing" ||
+      match.sqlClosing
+    ) return;
+
+    if (state.status !== "playing") {
+
+      void lspFinalizeSqlPkMatch(match);
+
+      return;
+
+    }
+
+    // Older asynchronous responses must not
+    // overwrite newer committed scores.
+
+    match.scores = state.scores.map(
+      (score, i) => Math.max(score, match.scores[i])
+    );
+
+    pkBroadcast(
+      match,
+      "sfu:pk:score",
+      pkPublicState(match)
+    );
+
+  } catch (error) {
+
+    console.warn(
+      "[SQL PK SCORE]",
+      error.code || error.message
+    );
+
+  }
+
+}
+
+
+/* ==========================================
+   FINISH / CANCEL SQL PK ROUND
+========================================== */
+
+async function lspFinalizeSqlPkMatch(
+  match,
+  reason = "timeout"
+) {
+
+  if (
+    !match?.sqlRoundId ||
+    pkMatches.get(match.rooms[0]) !== match
+  ) return false;
+
+  if (reason !== "timeout") {
+
+    match.sqlClosing = reason;
+
+    for (const id of match.rooms) {
+
+      const opening = lspPkOpening.get(id);
+
+      if (opening) opening.cancelled = true;
+
+    }
+
+  }
+
+  if (match.sqlFinishing) {
+    return match.sqlFinishing;
+  }
+
+  const roundId = match.sqlRoundId;
+
+  clearTimeout(match.timer);
+
+  match.sqlFinishing = (async () => {
+
+    try {
+
+      const result = await lspFinishSqlPkRound(
+
+        roundId,
+
+        match.sqlClosing || reason
+
+      );
+
+      const receipt = result.receipt;
+
+      const scores = receipt.scores.map(Number);
+
+      if (
+
+        receipt.roundId !== roundId ||
+
+        scores.length !== 2 ||
+
+        scores.some(n =>
+          !Number.isSafeInteger(n) || n < 0
+        ) ||
+
+        !["finished", "cancelled"]
+          .includes(receipt.status)
+
+      ) {
+        throw new Error("INVALID_PK_SETTLEMENT");
+      }
+
+      match.scores = scores;
+      match.winnerRoom = receipt.winnerRoom;
+      match.phase = "finished";
+
+      if (
+        match.sqlClosing ||
+        receipt.status === "cancelled"
+      ) {
+
+        match.sqlRemoving = true;
+
+        pkFinish(
+          match,
+          match.sqlClosing || receipt.reason
+        );
+
+      } else {
+
+        pkBroadcast(
+          match,
+          "sfu:pk:round-ended",
+          pkPublicState(match)
+        );
+
+      }
+
+      return true;
+
+    } catch (error) {
+
+      console.warn(
+        "[SQL PK SETTLEMENT]",
+        error.code || error.message
+      );
+
+      match.timer = setTimeout(
+
+        () => void lspFinalizeSqlPkMatch(
+          match,
+          match.sqlClosing || reason
+        ),
+
+        2000
+
+      ).unref();
+
+      return false;
+
+    }
+
+  })();
+
+  try {
+
+    return await match.sqlFinishing;
+
+  } finally {
+
+    match.sqlFinishing = null;
+
+  }
+
+}
+
+
+
 
 function pkPublicState(match) {
   return {
@@ -17256,6 +17730,14 @@ function pkBroadcast(match, event, data) {
 ========================================== */
 
 function pkCompleteRound(match) {
+
+  if (match?.sqlRoundId) {
+
+  return lspFinalizeSqlPkMatch(match);
+
+}
+
+
 
   if (!match) return;
 
@@ -17339,6 +17821,20 @@ function pkStartNextRound(match) {
 
 
 function pkFinish(match, reason = "timeout") {
+
+  if (
+  match?.sqlRoundId &&
+  !match.sqlRemoving
+) {
+
+  return lspFinalizeSqlPkMatch(
+    match,
+    reason
+  );
+
+}
+
+
   if (!match || pkMatches.get(match.rooms[0]) !== match) {
     return;
   }
@@ -17361,8 +17857,17 @@ pkClearInvitesFor(match.rooms[1]);
 void pkRevokePeerParticipants(match);
 
   const [a, b] = match.scores;
-  const winnerRoom =
-    a === b ? null : match.rooms[a > b ? 0 : 1];
+
+
+ const winnerRoom = match.sqlRoundId
+
+  ? match.winnerRoom
+
+  : (
+      a === b
+        ? null
+        : match.rooms[a > b ? 0 : 1]
+    );
 
   const result = {
     ...pkPublicState(match),
@@ -17379,6 +17884,12 @@ void pkRevokePeerParticipants(match);
 
 
 function pkRecordGift(roomId, amount) {
+
+  if (lspSqlTransferEnabled()) {
+  return;
+}
+
+
 
   const match = pkMatches.get(roomId);
 
@@ -36109,10 +36620,13 @@ return cb({
    SFU PK - SOCKET ACTIONS
 ========================================== */
 
-socket.on("sfu:pk:invite", (data, ack) => {
+socket.on("sfu:pk:invite", async (data, ack) => {
   if (typeof ack !== "function") return;
 
-if (lspSqlTransferEnabled()) {
+if (
+  lspSqlTransferEnabled() &&
+  !lspPkSqlRuntimeReady()
+) {
 
   return ack({
     ok: false,
@@ -36145,6 +36659,70 @@ if (lspSqlTransferEnabled()) {
   message: "This room does not exist or the host is not live."
 });
   }
+
+
+  let name;
+
+if (lspSqlTransferEnabled()) {
+
+  try {
+
+    const accounts = await lspReadSqlGiftAccounts([
+
+      String(from.room.ownerUid),
+
+      String(target.room.ownerUid)
+
+    ]);
+
+    if (
+      accounts.size !== 2 ||
+      pkHost(from.id, socket.id)?.room !== from.room ||
+      pkHost(targetId, target.host.id)?.room !== target.room
+    ) {
+
+      return ack({
+        ok: false,
+        error: "PK_HOST_UNAVAILABLE"
+      });
+
+    }
+
+    name = String(
+      accounts.get(String(from.room.ownerUid))?.name ||
+      "Host"
+    ).slice(0, 50);
+
+  } catch {
+
+    return ack({
+      ok: false,
+      error: "PK_SQL_UNAVAILABLE"
+    });
+
+  }
+
+} else {
+
+  name = String(
+    loadUsers()[from.room.ownerUid]?.profile?.name ||
+    "Host"
+  ).slice(0, 50);
+
+}
+
+if (
+  lspPkOpening.has(from.id) ||
+  lspPkOpening.has(targetId)
+) {
+
+  return ack({
+    ok: false,
+    error: "PK_OPENING"
+  });
+
+}
+
 
 pkPruneInvites();
 
@@ -36180,10 +36758,7 @@ if (
 
   pkInvites.set(targetId, invite);
 
-  const users = loadUsers();
-  const name = String(
-    users[from.room.ownerUid]?.profile?.name || "Host"
-  ).slice(0, 50);
+
 
   io.to(target.host.id).emit("sfu:pk:invite", {
     inviteId: invite.id,
@@ -36205,10 +36780,13 @@ ack({
 
 
 
-socket.on("sfu:pk:respond", (data, ack) => {
+socket.on("sfu:pk:respond", async (data, ack) => {
   if (typeof ack !== "function") return;
 
-  if (lspSqlTransferEnabled()) {
+if (
+  lspSqlTransferEnabled() &&
+  !lspPkSqlRuntimeReady()
+) {
 
   return ack({
     ok: false,
@@ -36261,6 +36839,28 @@ pkPruneInvites();
   }
 
   const users = loadUsers();
+
+
+  if (lspSqlTransferEnabled()) {
+
+  const started = await lspStartSqlPkRound(
+    from,
+    target,
+    invite.id
+  );
+
+  return ack({
+
+    ok: started,
+
+    ...(started
+      ? {}
+      : { error: "PK_OPEN_FAILED" })
+
+  });
+
+}
+
 
   const match = {
     id: crypto.randomUUID(),
@@ -36323,7 +36923,10 @@ socket.on("sfu:pk:rematch-invite", (data, ack) => {
 
   if (typeof ack !== "function") return;
 
-  if (lspSqlTransferEnabled()) {
+ if (
+  lspSqlTransferEnabled() &&
+  !lspPkSqlRuntimeReady()
+) {
 
   return ack({
     ok: false,
@@ -36427,11 +37030,14 @@ socket.on("sfu:pk:rematch-invite", (data, ack) => {
    PK - ACCEPT / DECLINE REMATCH
 ========================================== */
 
-socket.on("sfu:pk:rematch-respond", (data, ack) => {
+socket.on("sfu:pk:rematch-respond", async (data, ack) => {
 
   if (typeof ack !== "function") return;
 
-  if (lspSqlTransferEnabled()) {
+if (
+  lspSqlTransferEnabled() &&
+  !lspPkSqlRuntimeReady()
+) {
 
   return ack({
     ok: false,
@@ -36504,7 +37110,16 @@ socket.on("sfu:pk:rematch-respond", (data, ack) => {
     });
   }
 
-  const started = pkStartNextRound(match);
+const started = lspSqlTransferEnabled()
+
+  ? await lspStartSqlPkRound(
+      inviter,
+      receiver,
+      invite.id,
+      match
+    )
+
+  : pkStartNextRound(match);
 
   if (!started) {
     return ack({
@@ -36538,7 +37153,7 @@ socket.on("sfu:pk:state", (data, ack) => {
   });
 });
 
-socket.on("sfu:pk:stop", (data, ack) => {
+socket.on("sfu:pk:stop", async (data, ack) => {
   if (typeof ack !== "function") return;
 
   const host = pkHost(data?.roomId, socket.id);
@@ -36549,7 +37164,34 @@ socket.on("sfu:pk:stop", (data, ack) => {
 
   const match = pkMatches.get(host.id);
 
-  if (match) pkFinish(match, "host_stopped");
+const opening = lspPkOpening.get(host.id);
+
+if (opening) {
+  opening.cancelled = true;
+}
+
+if (match?.sqlRoundId) {
+
+  const finished = await lspFinalizeSqlPkMatch(
+    match,
+    "host_stopped"
+  );
+
+  if (!finished) {
+
+    return ack({
+      ok: false,
+      error: "PK_SETTLEMENT_PENDING"
+    });
+
+  }
+
+} else if (match) {
+
+  pkFinish(match, "host_stopped");
+
+}
+
 pkClearInvitesFor(host.id);
 
   ack({ ok: true });
@@ -38982,7 +39624,10 @@ if (lspSqlAccountReadRequested()) {
 
         lspVerifiedSocketIdentity(host)?.uid === hostUid &&
 
-        pkMatches.get(access.id)?.phase !== "playing"
+        (
+  lspPkSqlRuntimeReady() ||
+  pkMatches.get(access.id)?.phase !== "playing"
+)
 
       );
 
@@ -39002,12 +39647,14 @@ if (lspSqlAccountReadRequested()) {
         fromUid: access.uid,
         toUid: hostUid,
         requestId,
-        source: "sfu",
-        roomId: access.id,
-        liveSession,
-        giftId,
-        quantity,
-        unitCost: String(gift.cost)
+     source: "sfu",
+roomId: access.id,
+liveSession,
+giftId,
+quantity,
+unitCost: String(gift.cost),
+
+autoPk: true
       },
 
       gift,
