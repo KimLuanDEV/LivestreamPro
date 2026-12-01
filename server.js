@@ -5679,24 +5679,28 @@ function emitToUser(uid, event, data) {
    SECURE SOCKET USER BINDING
 ========================================== */
 
+/* ==========================================
+   UNIFIED SOCKET USER BINDING V21D.7D
+========================================== */
+
 function bindSocketToUser(uid, socket) {
 
-  const verifiedUid = socket.data.uid;
+  const identity =
+    lspVerifiedSocketIdentity(socket);
 
-  // Only authenticated sockets may bind
-  if (
-    !socket.data.authenticated ||
-    !verifiedUid
-  ) {
+  if (!identity) {
+
     socket.emit("auth-error", {
       message: "Authentication required."
     });
 
     return false;
+
   }
 
-  // Prevent binding to another account
-  if (String(uid) !== String(verifiedUid)) {
+  const verifiedUid = identity.uid;
+
+  if (String(uid) !== verifiedUid) {
 
     console.warn(
       "[SECURITY] UID mismatch:",
@@ -5708,62 +5712,47 @@ function bindSocketToUser(uid, socket) {
     });
 
     return false;
-  }
 
-  const db = loadUsers();
-  const account = db[verifiedUid];
-
-  if (
-    !account?.profile ||
-    account.profile.accountBlocked
-  ) {
-    socket.emit("auth-error", {
-      message: "Account unavailable."
-    });
-
-    return false;
   }
 
 
-  
-// Reject invalid identity
-if (!socket.data.sessionId) {
-  socket.emit("auth-error", {
-    message: "Invalid login session."
-  });
-  return false;
-}
+  /* Synchronize verified account role */
 
-// Only apply session policy on first binding
-let set = activeUsers.get(verifiedUid);
-
-if (set?.has(socket.id)) {
-  return true;
-}
-
-// Disconnect older independent sessions first
-kickOldSessions(verifiedUid, socket);
-
-// Create active user entry if necessary
-set = activeUsers.get(verifiedUid);
-
-if (!set) {
-  set = new Set();
-  activeUsers.set(verifiedUid, set);
-}
-
-set.add(socket.id);
+  lspApplySocketAccountRole(
+    socket,
+    identity.role
+  );
 
 
-  socket.data.role =
-    account.role ||
-    account.profile.role ||
-    "user";
+  /* Already bound */
 
+  let set = activeUsers.get(verifiedUid);
+
+  if (set?.has(socket.id)) {
+    return true;
+  }
+
+
+  /* Preserve existing session policy */
+
+  kickOldSessions(verifiedUid, socket);
+
+
+  set = activeUsers.get(verifiedUid);
+
+  if (!set) {
+
+    set = new Set();
+
+    activeUsers.set(verifiedUid, set);
+
+  }
+
+  set.add(socket.id);
 
   return true;
-}
 
+}
 
 
 
@@ -5884,6 +5873,7 @@ function lspSqlMutationRequested() {
 
 
 let lspSqlAuthWriter = null;
+let lspSqlLifecycleWriter = null;
 let lspSqlRegistration = null;
 let lspSqlSessionTimer = null;
 
@@ -5918,6 +5908,42 @@ function lspSqlAccountReady() {
 
 }
 
+
+/* ==========================================
+   SQL LIFECYCLE AUTHORITY V21D.7D
+========================================== */
+
+function lspSqlLifecycleReady() {
+
+  return (
+    lspSqlAccountReady() &&
+
+    process.env.LSP_ACCOUNT_LIFECYCLE_SQL_ENABLED
+      === "true"
+  );
+
+}
+
+
+function getSqlLifecycleWriter() {
+
+  if (!lspSqlLifecycleReady()) {
+    throw new Error(
+      "SQL_ACCOUNT_LIFECYCLE_NOT_READY"
+    );
+  }
+
+  if (!lspSqlLifecycleWriter) {
+
+    lspSqlLifecycleWriter =
+      require("./lsp-account-lifecycle")
+        .createLifecycleWriter();
+
+  }
+
+  return lspSqlLifecycleWriter;
+
+}
 
 function getSqlAuthWriter() {
 
@@ -6292,110 +6318,212 @@ function spiritAuth(req, res, next) {
    VERIFIED TRANSFER IDENTITY
 ========================================== */
 
-function getVerifiedTransferUid(socket) {
+/* ==========================================
+   UNIFIED VERIFIED SOCKET IDENTITY
+   V21D.7D
+========================================== */
+
+function lspVerifiedSocketIdentity(socket) {
 
   try {
 
     const identity =
-      securityAuth.getIdentity(
-        socket.handshake.headers.cookie
-      );
+      securityAuth.getSocketIdentity(socket);
 
-    return identity
-      ? identity.uid
-      : null;
+    if (
+      !identity ||
+      lspDeletionTombstones.has(identity.uid) ||
+      lspSqlAuthMutationPending.has(identity.uid)
+    ) {
+      return null;
+    }
+
+    return identity;
 
   } catch {
-
     return null;
-
   }
 
 }
 
+
+function getVerifiedTransferUid(socket) {
+
+  return lspVerifiedSocketIdentity(socket)?.uid
+    || null;
+
+}
+
+
+/* ==========================================
+   ACCOUNT ROLE / LIVE ROOM ROLE SEPARATION
+========================================== */
+
+function lspApplySocketAccountRole(socket, role) {
+
+  socket.data.accountRole = role;
+
+  const room = rooms.get(socket.data.roomId);
+
+  const isHost =
+    room?.broadcasterId === socket.id;
+
+  const isViewer =
+    room?.viewers?.has(socket.id) === true;
+
+  if (!isHost && !isViewer) {
+
+    socket.data.role = role;
+
+  }
+
+}
 /* ==========================================
    LIVESTREAMPRO - VERIFIED SOCKET IDENTITY
    NEVER TRUST CLIENT-SUPPLIED UID
 ========================================== */
-
-io.use((socket, next) => {
+io.use(async (socket, next) => {
 
   if (
-
     lspLife.state !== "ready" ||
-
     LSP_MAINTENANCE
-
   ) {
 
     return next(
-
       new Error("SERVER_UNAVAILABLE")
-
     );
 
   }
 
+  /* Reset server-controlled identity */
+
+  socket.data.uid = null;
+  socket.data.role = "guest";
+  socket.data.accountRole = "guest";
+  socket.data.profile = null;
+  socket.data.sessionId = null;
+  socket.data.authenticated = false;
+
   try {
-    // Reset identity before authentication
-    socket.data.uid = null;
-    socket.data.role = "guest";
-    socket.data.profile = null;
 
+    const cookie =
+      socket.handshake.headers.cookie;
 
+    const identity =
+      securityAuth.getIdentity(cookie);
 
-    // Signed session identity, never use client deviceId
-const rawCookie = String(
-  socket.handshake.headers.cookie || ""
-);
+    /* Keep anonymous access for public features */
 
-const sessionCookie = rawCookie
-  .split(";")
-  .map(s => s.trim())
-  .find(s => s.startsWith("lsp_spirit_sid="));
-
-const signedToken = sessionCookie
-  ? sessionCookie.slice("lsp_spirit_sid=".length)
-  : "";
-
-socket.data.sessionId = null;
-
-
-    // Identity comes from signed HTTP-only cookie
-    const verifiedUid = getVerifiedTransferUid(socket);
-
-    // Allow anonymous connection for public features
-    if (!verifiedUid) {
-      socket.data.authenticated = false;
+    if (!identity) {
       return next();
     }
 
-    const db = loadUsers();
-    const account = db[verifiedUid];
+    const uid = identity.uid;
 
     if (
-      !account?.profile ||
-      account.profile.accountBlocked
+      lspDeletionTombstones.has(uid) ||
+      lspSqlAuthMutationPending.has(uid)
     ) {
-      socket.data.authenticated = false;
-      return next();
+
+      return next(
+        new Error("ACCOUNT_UNAVAILABLE")
+      );
+
     }
 
-    socket.data.uid = String(verifiedUid);
+    let profile;
 
 
-// Only assign after successful session verification
-socket.data.sessionId = crypto
-  .createHash("sha256")
-  .update(signedToken)
-  .digest("hex");
+    /* ======================================
+       SQL ACCOUNT AUTHORITY
+    ====================================== */
 
-    socket.data.role =
-      account.role ||
-      account.profile.role ||
-      "user";
+    if (LSP_AUTH_SQL_ENABLED) {
 
-    socket.data.profile = account.profile;
+      if (!lspSqlAccountReady()) {
+
+        return next(
+          new Error("SQL_ACCOUNT_AUTHORITY_NOT_READY")
+        );
+
+      }
+
+      profile = await require(
+        "./lsp-auth-runtime"
+      ).readLoginProfile(
+        uid,
+        identity.authVersion
+      );
+
+    } else {
+
+      /* Legacy authority until cutover */
+
+      const users = loadUsers();
+
+      const account =
+        Object.hasOwn(users, uid)
+          ? users[uid]
+          : null;
+
+      if (
+        !account?.profile ||
+        account.profile.accountBlocked
+      ) {
+
+        return next(
+          new Error("ACCOUNT_UNAVAILABLE")
+        );
+
+      }
+
+      profile = {
+        ...account.profile
+      };
+
+    }
+
+
+    /* Revalidate after asynchronous SQL read */
+
+    const latest =
+      securityAuth.getIdentity(cookie);
+
+    if (
+      !profile ||
+      !latest ||
+      latest.uid !== identity.uid ||
+      latest.sessionId !== identity.sessionId ||
+      latest.authVersion !== identity.authVersion ||
+      latest.role !== identity.role ||
+      lspDeletionTombstones.has(uid) ||
+      lspSqlAuthMutationPending.has(uid) ||
+      lspLife.state !== "ready" ||
+      LSP_MAINTENANCE
+    ) {
+
+      return next(
+        new Error("ACCOUNT_SESSION_CHANGED")
+      );
+
+    }
+
+
+    /* Assign verified identity only */
+
+    socket.data.uid = latest.uid;
+
+    socket.data.sessionId = latest.sessionId;
+
+    socket.data.accountRole = latest.role;
+
+    socket.data.role = latest.role;
+
+    socket.data.profile = {
+      ...profile,
+      uid: latest.uid
+    };
+
     socket.data.authenticated = true;
 
     return next();
@@ -6403,18 +6531,24 @@ socket.data.sessionId = crypto
   } catch (error) {
 
     console.error(
-      "[SOCKET AUTH] Verification failed:",
-      error.message
+      "[SOCKET AUTH]",
+      error.code || error.name
     );
 
     socket.data.uid = null;
     socket.data.role = "guest";
+    socket.data.accountRole = "guest";
+    socket.data.profile = null;
+    socket.data.sessionId = null;
     socket.data.authenticated = false;
 
-    return next();
-  }
-});
+    return next(
+      new Error("AUTH_UNAVAILABLE")
+    );
 
+  }
+
+});
 
 /* ==========================================
    SOCKET SESSION LIFECYCLE PROTECTION
@@ -6467,12 +6601,13 @@ io.on("connection", socket => {
 
   });
 
-  socket.use((packet, next) => {
+socket.use((packet, next) => {
 
-    if (
-      lspDeletionTombstones.has(String(socket.data.uid || "")) ||
-      !securityAuth.getSocketIdentity(socket)
-    ) {
+    const identity =
+      lspVerifiedSocketIdentity(socket);
+
+    if (!identity) {
+
 
       securityIDS.record(
 
@@ -6509,6 +6644,10 @@ io.on("connection", socket => {
       return;
 
     }
+
+    /* Refresh account authorization only */
+
+    socket.data.accountRole = identity.role;
 
     next();
 
@@ -6635,8 +6774,39 @@ function lspSweepTransientMemory(now = Date.now()) {
 }
 
 
-
 function getLspAdminActorUid() {
+
+  /* SQL authority: never fallback to JSON */
+
+  if (LSP_AUTH_SQL_ENABLED) {
+
+    const uid = String(
+      process.env.LSP_ADMIN_ACTOR_UID || ""
+    ).trim();
+
+    if (!uid || !lspSqlSessionProvider) {
+      return null;
+    }
+
+    if (lspSqlAuthMutationPending.has(uid)) {
+      return null;
+    }
+
+    const account =
+      lspSqlSessionProvider.get(uid);
+
+    if (
+      !account ||
+      account.blocked ||
+      account.role !== "admin"
+    ) {
+      return null;
+    }
+
+    return uid;
+
+  }
+
   const users = loadUsers();
 
   const selected =
@@ -10449,33 +10619,366 @@ body: reason || "Your livestream room was closed by an admin",
 
 
 
-// ===== ADMIN LOCK / UNLOCK USER =====
-app.post("/api/admin/lock-user", (req, res) => {
 
-  /* ==========================================
-   PREVENT LEGACY ACCOUNT LIFECYCLE WRITES
-   WHEN SQL AUTHORITY IS ENABLED
+
+/* ==========================================
+   DISCONNECT REVOKED ACCOUNT SOCKETS
+
+   Never clear administrator cookies.
 ========================================== */
 
-if (
+function lspDisconnectAccountSockets(uid, message) {
 
-  lspSqlMutationRequested() ||
+  for (const client of io.sockets.sockets.values()) {
 
-  process.env.LSP_ACCOUNT_LIFECYCLE_SQL_ENABLED
-    === "true" ||
+    if (
+      client.data.authenticated !== true ||
+      client.data.uid !== uid
+    ) {
+      continue;
+    }
 
-  process.env.LSP_ACCOUNT_CLOSURE_SQL_ENABLED
-    === "true"
+    try {
 
-) {
+      client.emit("auth-error", {
+        message
+      });
 
-  return res.status(503).json({
-    ok: false,
-    error: "SQL_ACCOUNT_LIFECYCLE_REQUIRED"
-  });
+      client.disconnect(true);
+
+    } catch {
+
+      console.error(
+        "[ACCOUNT LIFECYCLE] SOCKET_DISCONNECT_FAILED"
+      );
+
+    }
+
+  }
 
 }
 
+
+/* ==========================================
+   SQL ADMIN ACCOUNT LIFECYCLE HANDLER
+========================================== */
+
+async function lspHandleSqlAccountBlock(req, res) {
+
+  const actorUid = req.lspAdminActorUid;
+
+  const {
+    targetUid,
+    lock,
+    reason = ""
+  } = req.body || {};
+
+  let reserved = false;
+
+  lspDeletionAsyncInFlight++;
+
+  try {
+
+    if (!lspSqlLifecycleReady()) {
+
+      return res.status(503).json({
+        ok: false,
+        error: "SQL_ACCOUNT_LIFECYCLE_NOT_READY"
+      });
+
+    }
+
+    if (
+      !lspValidLoginUid(actorUid) ||
+      !lspValidLoginUid(targetUid) ||
+      actorUid === targetUid ||
+      typeof lock !== "boolean" ||
+      typeof reason !== "string" ||
+      reason.length > 500
+    ) {
+
+      return res.status(400).json({
+        ok: false,
+        error: "INVALID_LIFECYCLE_REQUEST"
+      });
+
+    }
+
+
+    /* Revalidate the server-assigned admin identity */
+
+    const adminSession = getLspAdminSession(req);
+
+    if (
+      !adminSession ||
+      adminSession.session.actorUid !== actorUid ||
+      getLspAdminActorUid() !== actorUid ||
+      !isLspAllowedOrigin(req.get("origin") || "")
+    ) {
+
+      return res.status(403).json({
+        ok: false,
+        error: "ADMIN_AUTH_REQUIRED"
+      });
+
+    }
+
+    if (lspLoginDeletionBlocked(targetUid)) {
+
+      return res.status(409).json({
+        ok: false,
+        error: "ACCOUNT_DELETION_PENDING"
+      });
+
+    }
+
+
+    /* Read authoritative account states */
+
+    const lifecycle =
+      require("./lsp-account-lifecycle");
+
+    const [actor, target] = await Promise.all([
+      lifecycle.readLifecycleState(actorUid),
+      lifecycle.readLifecycleState(targetUid)
+    ]);
+
+    if (
+      !actor ||
+      actor.blocked ||
+      actor.role !== "admin"
+    ) {
+
+      return res.status(403).json({
+        ok: false,
+        error: "ADMIN_AUTH_REQUIRED"
+      });
+
+    }
+
+    if (!target) {
+
+      return res.status(404).json({
+        ok: false,
+        error: "user_not_found"
+      });
+
+    }
+
+    if (target.role !== "user") {
+
+      return res.status(403).json({
+        ok: false,
+        error: "LIFECYCLE_PROTECTED_ACCOUNT"
+      });
+
+    }
+
+
+    /* Prevent concurrent credential mutations */
+
+    if (
+      lspSqlAuthMutationPending.has(targetUid)
+    ) {
+
+      return res.status(429).json({
+        ok: false,
+        error: "LIFECYCLE_UPDATE_BUSY"
+      });
+
+    }
+
+    lspSqlAuthMutationPending.add(targetUid);
+
+    reserved = true;
+
+
+    /* ======================================
+       EXECUTE RESTRICTED SQL TRANSACTION
+    ====================================== */
+
+    const result =
+      await getSqlLifecycleWriter()
+        .setAccountBlock({
+
+          uid: targetUid,
+
+          actorUid,
+
+          blocked: lock,
+
+          reason,
+
+          expectedVersion: target.authVersion,
+
+          assertAuthorized: () => {
+
+            const session = getLspAdminSession(req);
+
+            const currentActor =
+              lspSqlSessionProvider.get(actorUid);
+
+            return (
+
+              lspSqlLifecycleReady() &&
+
+              session?.key === adminSession.key &&
+
+              session.session.actorUid === actorUid &&
+
+              currentActor?.role === "admin" &&
+
+              currentActor.blocked === false &&
+
+              currentActor.authVersion ===
+                actor.authVersion &&
+
+              !lspSqlAuthMutationPending.has(actorUid) &&
+
+              lspSqlAuthMutationPending.has(targetUid) &&
+
+              !lspLoginDeletionBlocked(targetUid)
+
+            );
+
+          }
+
+        });
+
+
+    /* ======================================
+       REVOKE CONNECTED ACCOUNT SESSIONS
+    ====================================== */
+
+    if (result.changed) {
+
+      const message = lock
+
+        ? "Your account has been locked."
+
+        : "Your account has been unlocked. Please sign in again.";
+
+      emitToUser(
+        targetUid,
+        "system-notify",
+        {
+          type: lock ? "blocked" : "unblocked",
+          text: reason
+            ? message + "\n" + reason
+            : message
+        }
+      );
+
+      lspDisconnectAccountSockets(
+        targetUid,
+        message
+      );
+
+      pushSubs.delete(targetUid);
+
+    }
+
+    return res.json({
+      ok: true,
+      uid: targetUid,
+      blocked: result.blocked,
+      changed: result.changed,
+      operationId: result.operationId
+    });
+
+  } catch (error) {
+
+    const code = error.code || error.name;
+
+    console.error(
+      "[SQL ACCOUNT LIFECYCLE]",
+      code
+    );
+
+    if (code === "LIFECYCLE_COMMIT_OUTCOME_UNKNOWN") {
+
+      lspDisconnectAccountSockets(
+        targetUid,
+        "Account state changed. Please sign in again."
+      );
+
+      pushSubs.delete(targetUid);
+
+      return res.status(503).json({
+        ok: false,
+        error: code,
+        operationId: error.operationId,
+        message:
+          "Account update status is uncertain. Verify before retrying."
+      });
+
+    }
+
+    const status =
+
+      code === "LIFECYCLE_VERSION_CONFLICT"
+        ? 409
+
+        : code === "LIFECYCLE_UPDATE_BUSY"
+          ? 429
+
+          : code === "LIFECYCLE_PROTECTED_ACCOUNT" ||
+            code === "LIFECYCLE_AUTHORIZATION_DENIED"
+            ? 403
+
+            : 503;
+
+    return res.status(status).json({
+      ok: false,
+      error: /^LIFECYCLE_[A-Z0-9_]+$/.test(code)
+        ? code
+        : "ACCOUNT_LIFECYCLE_FAILED"
+    });
+
+  } finally {
+
+    if (reserved) {
+
+      lspSqlSessionProvider.invalidate();
+
+      lspSqlAuthMutationPending.delete(targetUid);
+
+    }
+
+    lspDeletionAsyncInFlight--;
+
+  }
+
+}
+
+
+// ===== ADMIN LOCK / UNLOCK USER =====
+app.post("/api/admin/lock-user", async (req, res) => {
+
+  res.setHeader("Cache-Control", "no-store");
+
+  /* ======================================
+     POSTGRESQL ACCOUNT LIFECYCLE
+  ====================================== */
+
+  if (
+
+    lspSqlMutationRequested() ||
+
+    process.env.LSP_ACCOUNT_LIFECYCLE_SQL_ENABLED
+      === "true" ||
+
+    process.env.LSP_ACCOUNT_CLOSURE_SQL_ENABLED
+      === "true"
+
+  ) {
+
+    return await lspHandleSqlAccountBlock(
+      req,
+      res
+    );
+
+  }
 
 
 const body = req.body || {};
@@ -10607,11 +11110,13 @@ const msg = reason
 
 
 
-  res.json({
-    ok: true,
-    uid: targetUid,
-    blocked: user.profile.blocked
-  });
+res.json({
+  ok: true,
+  uid: targetUid,
+  blocked: user.profile.accountBlocked === true
+});
+
+
 });
 
 
@@ -27177,22 +27682,29 @@ function blockGuest(socket, feature){
 }
 
 
-function blockIfLocked(socket){
+function blockIfLocked(socket) {
+
   const uid = socket.data.uid;
+
   if (!uid) return false;
 
-  const db = loadUsers();
- if (lspDeletionTombstones.has(String(uid)) || db[uid]?.profile?.accountBlocked ||
-     (socket.data.authenticated === true && !db[uid]?.profile)) {
+  const identity =
+    lspVerifiedSocketIdentity(socket);
+
+  if (!identity) {
 
     socket.emit("account-blocked", {
-      message: "Your account has been locked"
+      message:
+        "Your account is unavailable. Please sign in again."
     });
-    return true;
-  }
-  return false;
-}
 
+    return true;
+
+  }
+
+  return false;
+
+}
 
 
 if(socket.data.uid?.startsWith("guest_")){
@@ -27264,44 +27776,36 @@ socket.on("auth-login", () => {
   }
   
 
-  const db = loadUsers();
-  if (db[uid]) {
-    socket.data.profile = {
-      ...db[uid].profile,
-      ...socket.data.profile
-    };
-  }
+const db = loadUsers();
 
+if (!LSP_AUTH_SQL_ENABLED && db[uid]?.profile) {
+
+  socket.data.profile = {
+    ...socket.data.profile,
+    ...db[uid].profile,
+    uid
+  };
+
+}
 /* ==========================================
    CONNECTION ROLE PROTECTION V1.6
 ========================================== */
 
-const liveRoom =
-  rooms.get(socket.data.roomId);
+const identity =
+  lspVerifiedSocketIdentity(socket);
 
+if (!identity) {
 
-const isCurrentHost =
+  socket.disconnect(true);
 
-  socket.data.role === "broadcaster" &&
-
-  liveRoom?.broadcasterId === socket.id;
-
-
-const isCurrentViewer =
-
-  socket.data.role === "viewer" &&
-
-  liveRoom?.viewers.has(socket.id);
-
-
-// Không ghi đè vai trò khi đang ở phòng live
-
-if (!isCurrentHost && !isCurrentViewer) {
-
-  socket.data.role =
-    db[uid]?.role || "user";
+  return;
 
 }
+
+lspApplySocketAccountRole(
+  socket,
+  identity.role
+);
 
 
   // ✅ KHÔNG ĐÁ – CHỈ GHI ĐÈ SOCKET MỚI
@@ -35601,7 +36105,11 @@ function check() {
 
 if (
 
-  (lspSqlAuthWriter || lspSqlRegistration) &&
+(
+  lspSqlAuthWriter ||
+  lspSqlRegistration ||
+  lspSqlLifecycleWriter
+) &&
 
   !accountPoolsClosed
 
@@ -35611,13 +36119,15 @@ if (
 
     accountPoolsClosing = true;
 
-    void Promise.all([
+void Promise.all([
 
-      lspSqlAuthWriter?.close(),
+  lspSqlAuthWriter?.close(),
 
-      lspSqlRegistration?.close()
+  lspSqlRegistration?.close(),
 
-    ])
+  lspSqlLifecycleWriter?.close()
+
+])
 
       .then(() => {
 

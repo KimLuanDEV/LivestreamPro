@@ -13,6 +13,9 @@ const fs = require("node:fs");
 const path = require("node:path");
 const assert = require("node:assert/strict");
 
+const crypto = require("node:crypto");
+const { Pool } = require("pg");
+
 const db = require("./lsp-database");
 
 const VERSION =
@@ -915,14 +918,534 @@ async function install() {
    EXPORT
 ========================================== */
 
+
+/* ==========================================
+   ACCOUNT LIFECYCLE RUNTIME V21D.7D
+========================================== */
+
+function validateLifecycleUid(uid) {
+  ensure(
+    typeof uid === "string" &&
+    uid.length >= 1 &&
+    uid.length <= 128 &&
+    uid.trim() === uid &&
+    !/[\x00-\x1f\x7f]/.test(uid),
+    "LIFECYCLE_INVALID_UID"
+  );
+}
+
+
+/* ==========================================
+   READ CURRENT ACCOUNT LIFECYCLE STATE
+========================================== */
+
+async function readLifecycleState(uid) {
+
+  validateLifecycleUid(uid);
+
+  const result = await db.query(`
+    SELECT
+      c.uid,
+
+      COALESCE(
+        NULLIF(c.credential_data->>'authVersion', ''),
+        'legacy'
+      ) AS auth_version,
+
+      c.authorization_data->'account'->>'role'
+        AS role,
+
+      COALESCE(
+        c.authorization_data->'profile'->'accountBlocked',
+        'false'::jsonb
+      ) AS blocked
+
+    FROM lsp_accounts.credentials c
+
+    JOIN lsp_accounts.profiles p
+      ON p.uid = c.uid
+
+    WHERE c.uid = $1
+
+      AND NOT EXISTS (
+        SELECT 1
+        FROM lsp_accounts.closures x
+        WHERE x.uid = c.uid
+      )
+
+      AND NOT EXISTS (
+        SELECT 1
+        FROM lsp_deletion_stage.tombstones t
+        WHERE t.uid_hash = encode(
+          sha256(convert_to(c.uid, 'UTF8')),
+          'hex'
+        )
+      )
+
+  `, [uid]);
+
+  if (!result.rowCount) return null;
+
+  ensure(
+    result.rowCount === 1,
+    "LIFECYCLE_DUPLICATE_ACCOUNT"
+  );
+
+  const row = result.rows[0];
+
+  ensure(
+    typeof row.blocked === "boolean" &&
+    typeof row.auth_version === "string" &&
+    row.auth_version.length > 0 &&
+    row.auth_version.length <= 256,
+    "LIFECYCLE_INVALID_ACCOUNT_STATE"
+  );
+
+  return Object.freeze({
+    uid: row.uid,
+    role: row.role || "user",
+    blocked: row.blocked,
+    authVersion: row.auth_version
+  });
+
+}
+
+
+/* ==========================================
+   DURABLE ADMIN AUDIT JOURNAL
+
+   Separate from users.json.
+   No credential hashes or trusted tokens.
+========================================== */
+
+const LIFECYCLE_AUDIT_FILE =
+  "/opt/render/project/data/account-lifecycle-audit.jsonl";
+
+function appendLifecycleAudit(event) {
+
+  const fd = fs.openSync(
+    LIFECYCLE_AUDIT_FILE,
+
+    fs.constants.O_WRONLY |
+    fs.constants.O_CREAT |
+    fs.constants.O_APPEND |
+    (fs.constants.O_NOFOLLOW || 0),
+
+    0o600
+  );
+
+  try {
+
+    const stat = fs.fstatSync(fd);
+
+    ensure(
+      stat.isFile() &&
+      (stat.mode & 0o077) === 0,
+      "LIFECYCLE_UNSAFE_AUDIT_FILE"
+    );
+
+    fs.writeFileSync(
+      fd,
+      JSON.stringify({
+        ...event,
+        ts: Date.now()
+      }) + "\n",
+      "utf8"
+    );
+
+    fs.fsyncSync(fd);
+
+  } finally {
+    fs.closeSync(fd);
+  }
+
+  const directory = fs.openSync(
+    path.dirname(LIFECYCLE_AUDIT_FILE),
+    "r"
+  );
+
+  try {
+    fs.fsyncSync(directory);
+  } finally {
+    fs.closeSync(directory);
+  }
+
+}
+
+
+/* ==========================================
+   RESTRICTED LIFECYCLE WRITER
+========================================== */
+
+function createLifecycleWriter() {
+
+  let pool = null;
+
+  const pending = new Set();
+
+  function assertAuthority() {
+
+    const wallet =
+      require("./lsp-wallet-authority").status();
+
+    ensure(
+      process.env.LSP_ACCOUNT_LIFECYCLE_SQL_ENABLED === "true" &&
+      process.env.LSP_AUTH_SQL_ENABLED === "true" &&
+      process.env.LSP_AUTH_SQL_WRITER_ENABLED === "true" &&
+      process.env.LSP_PG_REQUIRED_MANIFEST === "7" &&
+      wallet.sqlAuthoritative === true &&
+      wallet.runtimeWriterEnabled === true &&
+      wallet.cutoverReady === true,
+      "ACCOUNT_LIFECYCLE_SQL_DISABLED"
+    );
+
+  }
+
+
+  function getPool() {
+
+    if (pool) return pool;
+
+    const url = new URL(
+      process.env.LSP_DATABASE_URL
+    );
+
+    ensure(
+      url.hostname === "dpg-dc60omt6e07s73cdusbg-a" &&
+      url.pathname === "/livestreampro" &&
+      (!url.port || url.port === "5432"),
+      "UNSAFE_LIFECYCLE_DATABASE_TARGET"
+    );
+
+    const password =
+      process.env.LSP_ACCOUNT_LIFECYCLE_PASSWORD;
+
+    ensure(
+      typeof password === "string" &&
+      /^[\x21-\x7e]{32,128}$/.test(password),
+      "INVALID_LIFECYCLE_WRITER_PASSWORD"
+    );
+
+    const ssl = {
+      rejectUnauthorized: true
+    };
+
+    if (process.env.LSP_PG_CA_PEM) {
+      ssl.ca = process.env.LSP_PG_CA_PEM
+        .replace(/\\n/g, "\n");
+    }
+
+    pool = new Pool({
+      host: url.hostname,
+      port: 5432,
+      database: "livestreampro",
+      user: ROLE,
+      password,
+      ssl,
+
+      max: 2,
+
+      connectionTimeoutMillis: 3000,
+      idleTimeoutMillis: 10000,
+      statement_timeout: 5000,
+      lock_timeout: 3000,
+      idle_in_transaction_session_timeout: 10000,
+
+      application_name:
+        "LSP-Account-Lifecycle-Writer"
+    });
+
+    pool.on("error", () => {
+      console.error(
+        "[ACCOUNT LIFECYCLE] IDLE_CONNECTION_ERROR"
+      );
+    });
+
+    return pool;
+
+  }
+
+
+  /* ========================================
+     ATOMIC ACCOUNT LOCK / UNLOCK
+  ======================================== */
+
+  async function setAccountBlock({
+    uid,
+    actorUid,
+    blocked,
+    reason = "",
+    expectedVersion,
+    assertAuthorized
+  }) {
+
+    assertAuthority();
+
+    validateLifecycleUid(uid);
+    validateLifecycleUid(actorUid);
+
+    ensure(
+      uid !== actorUid &&
+      typeof blocked === "boolean" &&
+      typeof reason === "string" &&
+      reason.length <= 500 &&
+      typeof expectedVersion === "string" &&
+      expectedVersion.length > 0 &&
+      expectedVersion.length <= 256 &&
+      typeof assertAuthorized === "function",
+      "LIFECYCLE_INVALID_REQUEST"
+    );
+
+    ensure(
+      !pending.has(uid),
+      "LIFECYCLE_UPDATE_BUSY"
+    );
+
+    pending.add(uid);
+
+    const operationId = crypto.randomUUID();
+
+    const newVersion = crypto
+      .randomBytes(32)
+      .toString("hex");
+
+    const audit = {
+      operationId,
+      uid,
+      by: actorUid,
+      action: blocked ? "lock" : "unlock",
+      reason
+    };
+
+    let client;
+    let discard = false;
+    let commitAttempted = false;
+    let intentRecorded = false;
+
+    try {
+
+      client = await getPool().connect();
+
+      await client.query("BEGIN");
+
+      await client.query(
+        "SET LOCAL synchronous_commit = on"
+      );
+
+      const identity = await client.query(`
+        SELECT
+          current_database() AS db,
+          current_user AS username,
+          current_setting('fsync') AS fsync,
+
+          COALESCE((
+            SELECT ssl
+            FROM pg_stat_ssl
+            WHERE pid = pg_backend_pid()
+          ), false) AS tls
+      `);
+
+      const row = identity.rows[0];
+
+      ensure(
+        row.db === "livestreampro" &&
+        row.username === ROLE &&
+        row.fsync === "on" &&
+        row.tls === true,
+        "UNSAFE_LIFECYCLE_CONNECTION"
+      );
+
+      assertAuthority();
+
+      ensure(
+        assertAuthorized() === true,
+        "LIFECYCLE_AUTHORIZATION_DENIED"
+      );
+
+
+      /* Persist admin intent before SQL mutation */
+
+      appendLifecycleAudit({
+        ...audit,
+        status: "pending"
+      });
+
+      intentRecorded = true;
+
+
+      const result = await client.query(`
+        SELECT lsp_accounts.set_account_block_v1(
+          $1::text,
+          $2::boolean,
+          $3::text,
+          $4::text
+        ) AS result
+      `, [
+        uid,
+        blocked,
+        expectedVersion,
+        newVersion
+      ]);
+
+      const outcome = result.rows[0]?.result;
+
+      ensure(
+        result.rowCount === 1 &&
+        outcome?.ok === true &&
+        outcome.uid === uid &&
+        outcome.blocked === blocked &&
+        typeof outcome.changed === "boolean",
+        "INVALID_LIFECYCLE_RESULT"
+      );
+
+      if (outcome.changed) {
+
+        ensure(
+          outcome.authVersion === newVersion &&
+          outcome.sessionsRevoked === true,
+          "LIFECYCLE_REVOCATION_NOT_CONFIRMED"
+        );
+
+      } else {
+
+        ensure(
+          outcome.authVersion === expectedVersion,
+          "LIFECYCLE_VERSION_MISMATCH"
+        );
+
+      }
+
+      commitAttempted = true;
+
+      const committed = await client.query("COMMIT");
+
+      ensure(
+        committed.command === "COMMIT",
+        "LIFECYCLE_COMMIT_NOT_CONFIRMED"
+      );
+
+
+      /* Record confirmed result */
+
+      appendLifecycleAudit({
+        ...audit,
+        status: "committed",
+        changed: outcome.changed,
+        blocked: outcome.blocked
+      });
+
+      return Object.freeze({
+        ...outcome,
+        operationId
+      });
+
+    } catch (error) {
+
+      if (commitAttempted) {
+
+        discard = true;
+
+        try {
+          appendLifecycleAudit({
+            ...audit,
+            status: "unknown"
+          });
+        } catch {}
+
+        throw Object.assign(
+          new Error("LIFECYCLE_COMMIT_OUTCOME_UNKNOWN"),
+          {
+            code: "LIFECYCLE_COMMIT_OUTCOME_UNKNOWN",
+            operationId
+          }
+        );
+
+      }
+
+      if (client) {
+        try {
+          await client.query("ROLLBACK");
+        } catch {
+          discard = true;
+        }
+      }
+
+      if (intentRecorded) {
+        try {
+          appendLifecycleAudit({
+            ...audit,
+            status: "aborted"
+          });
+        } catch {}
+      }
+
+      if (
+        error.code === "P0001" &&
+        /^LIFECYCLE_[A-Z0-9_]+$/.test(
+          error.message || ""
+        )
+      ) {
+
+        throw Object.assign(
+          new Error(error.message),
+          { code: error.message }
+        );
+
+      }
+
+      throw error;
+
+    } finally {
+
+      client?.release(discard);
+
+      pending.delete(uid);
+
+    }
+
+  }
+
+
+  function stats() {
+    return {
+      poolCreated: pool !== null,
+      activeUpdates: pending.size
+    };
+  }
+
+
+  async function close() {
+
+    if (!pool) return;
+
+    await pool.end();
+
+    pool = null;
+
+  }
+
+
+  return Object.freeze({
+    setAccountBlock,
+    stats,
+    close
+  });
+
+}
+
+
+
 module.exports = Object.freeze({
 
   VERSION,
 
-  inspectClosure
+  inspectClosure,
+
+  readLifecycleState,
+
+  createLifecycleWriter
 
 });
-
 
 /* ==========================================
    INSTALL COMMAND
