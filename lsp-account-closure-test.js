@@ -1,0 +1,721 @@
+"use strict";
+
+const assert = require("node:assert/strict");
+const crypto = require("node:crypto");
+const fs = require("node:fs");
+const path = require("node:path");
+const bcrypt = require("bcrypt");
+
+const runtime =
+  require("./lsp-runtime-transaction");
+
+const closure =
+  require("./lsp-account-closure");
+
+const pass = name =>
+  console.log("[CHECK]", name, "PASS");
+
+
+async function main() {
+
+  assert.notEqual(
+
+    process.env.LSP_ACCOUNT_CLOSURE_SQL_ENABLED,
+
+    "true"
+
+  );
+
+  await assert.rejects(
+
+    closure.closeProductionAccount(),
+
+    {
+      code: "PRODUCTION_ACCOUNT_CLOSURE_NOT_READY"
+    }
+
+  );
+
+  pass("PRODUCTION_CLOSURE_DISABLED");
+
+
+  const pool = runtime.createLabPool();
+
+  let client;
+
+  let active = false;
+
+  let discard = false;
+
+
+  const uid =
+
+    "runtime-v6-" +
+
+    crypto.randomBytes(16).toString("hex");
+
+  const authVersion =
+
+    crypto.randomBytes(32).toString("hex");
+
+  const closureId = crypto.randomUUID();
+
+  const hash = await bcrypt.hash(
+
+    crypto.randomBytes(32).toString("hex"),
+
+    10
+
+  );
+
+
+  try {
+
+    client = await pool.connect();
+
+    await client.query("BEGIN");
+
+    active = true;
+
+    await client.query(
+      "SET LOCAL lock_timeout = '5s'"
+    );
+
+    await client.query(
+      "SET LOCAL statement_timeout = '30s'"
+    );
+
+
+    const identity = await client.query(`
+
+      SELECT
+
+        current_database() AS db,
+
+        session_user AS username
+
+    `);
+
+    assert.deepEqual(
+
+      identity.rows[0],
+
+      {
+
+        db: "lsp_recovery_lab_v1",
+
+        username: "lsp_restore_user"
+
+      }
+
+    );
+
+    pass("ISOLATED_LAB_TARGET");
+
+
+    const existing = await client.query(`
+
+      SELECT
+
+        to_regclass('lsp_accounts.closures')
+
+          IS NOT NULL AS present
+
+    `);
+
+    assert.equal(
+
+      existing.rows[0].present,
+
+      false
+
+    );
+
+
+    /* Install candidate DDL inside transaction */
+
+    await client.query(
+
+      fs.readFileSync(
+
+        path.join(
+
+          __dirname,
+
+          "lsp-account-closure-v7.sql"
+
+        ),
+
+        "utf8"
+
+      )
+
+    );
+
+    pass("CLOSURE_REGISTRY_CREATED");
+
+
+    /* ======================================
+       SYNTHETIC ACCOUNT
+    ====================================== */
+
+    await client.query(`
+
+      INSERT INTO lsp_accounts.profiles (
+
+        uid, profile_data
+
+      )
+
+      VALUES ($1, $2::jsonb)
+
+    `, [
+
+      uid,
+
+      JSON.stringify({
+
+        uid,
+
+        name: "Closure Test",
+
+        bio: "Synthetic profile",
+
+        avatar: "/icons/icon-192.png",
+
+        cover: "",
+
+        level: 1,
+
+        exp: 0
+
+      })
+
+    ]);
+
+
+    await client.query(`
+
+      INSERT INTO lsp_accounts.credentials (
+
+        uid,
+
+        credential_data,
+
+        authorization_data
+
+      )
+
+      VALUES ($1, $2::jsonb, $3::jsonb)
+
+    `, [
+
+      uid,
+
+      JSON.stringify({
+
+        password: hash,
+
+        securityCode: hash,
+
+        authVersion
+
+      }),
+
+      JSON.stringify({
+
+        account: {
+
+          role: "user",
+
+          roles: []
+
+        },
+
+        profile: {
+
+          accountBlocked: true
+
+        }
+
+      })
+
+    ]);
+
+
+    await client.query(`
+
+      INSERT INTO lsp_runtime.wallets (
+
+        uid,
+
+        opening_coins,
+
+        opening_received,
+
+        opening_deposit,
+
+        opening_sent,
+
+        coins,
+
+        coin_received,
+
+        coin_deposit,
+
+        coin_sent,
+
+        revision
+
+      )
+
+      VALUES ($1,0,0,0,0,0,0,0,0,0)
+
+    `, [uid]);
+
+
+    await client.query(`
+
+      INSERT INTO lsp_accounts.trusted_devices (
+
+        uid,
+
+        token_digest,
+
+        expires_at_ms,
+
+        revoked_at_ms
+
+      )
+
+      VALUES ($1,$2,$3,NULL)
+
+    `, [
+
+      uid,
+
+      crypto.randomBytes(32).toString("hex"),
+
+      Date.now() + 86400000
+
+    ]);
+
+    pass("SYNTHETIC_ACCOUNT_CREATED");
+
+
+    /* Capture wallet before closure */
+
+    const before = await client.query(`
+
+      SELECT *
+
+      FROM lsp_runtime.wallets
+
+      WHERE uid = $1
+
+    `, [uid]);
+
+
+    /* ======================================
+       EXECUTE ACTUAL CLOSURE FUNCTION
+    ====================================== */
+
+    const result = await closure.closeLabAccount(
+
+      client,
+
+      {
+
+        uid,
+
+        closureId,
+
+        expectedVersion: authVersion
+
+      }
+
+    );
+
+    assert.equal(result.closed, true);
+
+    assert.equal(result.reused, false);
+
+    pass("ATOMIC_ACCOUNT_CLOSURE");
+
+
+    /* ======================================
+       VERIFY SANITIZED PROFILE
+    ====================================== */
+
+    const profile = await client.query(`
+
+      SELECT profile_data
+
+      FROM lsp_accounts.profiles
+
+      WHERE uid = $1
+
+    `, [uid]);
+
+    assert.deepEqual(
+
+      profile.rows[0].profile_data,
+
+      {
+
+        uid,
+
+        name: "Deleted account",
+
+        avatar: "/icons/icon-192.png",
+
+        cover: "",
+
+        bio: ""
+
+      }
+
+    );
+
+    pass("PERSONAL_PROFILE_SANITIZED");
+
+
+    /* ======================================
+       VERIFY CREDENTIAL REPLACEMENT
+    ====================================== */
+
+    const credentials = await client.query(`
+
+      SELECT
+
+        credential_data,
+
+        authorization_data
+
+      FROM lsp_accounts.credentials
+
+      WHERE uid = $1
+
+    `, [uid]);
+
+    const account = credentials.rows[0];
+
+    assert.notEqual(
+
+      account.credential_data.password,
+
+      hash
+
+    );
+
+    assert.notEqual(
+
+      account.credential_data.securityCode,
+
+      hash
+
+    );
+
+    assert.notEqual(
+
+      account.credential_data.authVersion,
+
+      authVersion
+
+    );
+
+    assert.equal(
+
+      account.authorization_data.profile
+        .accountBlocked,
+
+      true
+
+    );
+
+    pass("CREDENTIALS_AND_SESSIONS_REVOKED");
+
+
+    const devices = await client.query(`
+
+      SELECT COUNT(*)::integer AS total
+
+      FROM lsp_accounts.trusted_devices
+
+      WHERE uid = $1
+
+    `, [uid]);
+
+    assert.equal(devices.rows[0].total, 0);
+
+    pass("TRUSTED_DEVICES_REMOVED");
+
+
+    /* ======================================
+       WALLET MUST REMAIN IDENTICAL
+    ====================================== */
+
+    const after = await client.query(`
+
+      SELECT *
+
+      FROM lsp_runtime.wallets
+
+      WHERE uid = $1
+
+    `, [uid]);
+
+    assert.deepEqual(after.rows, before.rows);
+
+    pass("WALLET_UNCHANGED");
+
+
+    /* ======================================
+       CLOSURE REPLAY
+    ====================================== */
+
+    const replay = await closure.closeLabAccount(
+
+      client,
+
+      {
+
+        uid,
+
+        closureId,
+
+        expectedVersion: authVersion
+
+      }
+
+    );
+
+    assert.equal(replay.reused, true);
+
+    pass("CLOSURE_IDEMPOTENCY");
+
+
+    /* ======================================
+       CLOSED ACCOUNT WRITE GUARDS
+    ====================================== */
+
+    async function rejectWrite(sql, code) {
+
+      await client.query("SAVEPOINT guard_test");
+
+      let failure;
+
+      try {
+
+        await client.query(sql, [uid]);
+
+      } catch (error) {
+
+        failure = error;
+
+      }
+
+      await client.query(
+
+        "ROLLBACK TO SAVEPOINT guard_test"
+
+      );
+
+      await client.query(
+
+        "RELEASE SAVEPOINT guard_test"
+
+      );
+
+      assert.equal(failure?.message, code);
+
+    }
+
+
+    await rejectWrite(`
+
+      UPDATE lsp_runtime.wallets
+
+      SET coins = coins
+
+      WHERE uid = $1
+
+    `, "ACCOUNT_PERMANENTLY_CLOSED");
+
+    pass("CLOSED_WALLET_WRITE_DENIED");
+
+
+    await rejectWrite(`
+
+      UPDATE lsp_accounts.credentials
+
+      SET authorization_data = jsonb_set(
+
+        authorization_data,
+
+        '{profile,accountBlocked}',
+
+        'false'::jsonb
+
+      )
+
+      WHERE uid = $1
+
+    `, "ACCOUNT_PERMANENTLY_CLOSED");
+
+    pass("CLOSED_ACCOUNT_UNLOCK_DENIED");
+
+
+    await rejectWrite(`
+
+      UPDATE lsp_accounts.profiles
+
+      SET profile_data = profile_data
+
+      WHERE uid = $1
+
+    `, "ACCOUNT_PERMANENTLY_CLOSED");
+
+    pass("CLOSED_PROFILE_WRITE_DENIED");
+
+
+    await rejectWrite(`
+
+      DELETE FROM lsp_accounts.closures
+
+      WHERE uid = $1
+
+    `, "CLOSURE_REGISTRY_IMMUTABLE");
+
+    pass("CLOSURE_REGISTRY_DELETE_DENIED");
+
+
+    /* ======================================
+       ROLLBACK ALL LAB DATA AND DDL
+    ====================================== */
+
+    const rolledBack = await client.query(
+
+      "ROLLBACK"
+
+    );
+
+    assert.equal(rolledBack.command, "ROLLBACK");
+
+    active = false;
+
+
+    const final = await client.query(`
+
+      SELECT
+
+        to_regclass('lsp_accounts.closures')
+
+          IS NULL AS registry_removed,
+
+        NOT EXISTS (
+
+          SELECT 1
+
+          FROM lsp_accounts.profiles
+
+          WHERE uid = $1
+
+        ) AS synthetic_removed
+
+    `, [uid]);
+
+    assert.deepEqual(
+
+      final.rows[0],
+
+      {
+
+        registry_removed: true,
+
+        synthetic_removed: true
+
+      }
+
+    );
+
+    pass("LAB_TRANSACTION_ROLLED_BACK");
+
+
+    console.log(JSON.stringify({
+
+      version: closure.VERSION,
+
+      proposedManifestVersion: 7,
+
+      proposedTableCount: 23,
+
+      closureTransactionVerified: true,
+
+      syntheticAccountsClosed: 1,
+
+      walletPreserved: true,
+
+      permanentWriteProtectionVerified: true,
+
+      closureIdempotencyVerified: true,
+
+      laboratoryRollbackVerified: true,
+
+      productionDataModified: false,
+
+      productionSchemaModified: false,
+
+      productionManifestChanged: false,
+
+      productionClosureEnabled: false,
+
+      status:
+
+        "PASS_ATOMIC_ACCOUNT_CLOSURE_LAB"
+
+    }, null, 2));
+
+
+  } finally {
+
+    if (client) {
+
+      if (active) {
+
+        try {
+
+          await client.query("ROLLBACK");
+
+        } catch {
+
+          discard = true;
+
+        }
+
+      }
+
+      client.release(discard);
+
+    }
+
+    await pool.end();
+
+  }
+
+}
+
+
+main().catch(error => {
+
+  process.exitCode = 1;
+
+  console.error(
+
+    "[CLOSURE LAB] FAILED",
+
+    error.code || error.name
+
+  );
+
+});
