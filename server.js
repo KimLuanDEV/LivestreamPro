@@ -16919,6 +16919,311 @@ if (lspSqlAccountReadRequested()) {
 
 
 
+/* ==========================================
+   PERSISTENT PK PRODUCTION BRIDGE
+   V21F.7D.1
+========================================== */
+
+async function lspOpenSqlPkRound(
+  from,
+  target,
+  roundId
+) {
+
+  if (
+    !lspSqlTransferEnabled() ||
+    !lspSqlAccountReady()
+  ) {
+    throw new Error("PK_SQL_NOT_READY");
+  }
+
+  const participants = [from, target];
+
+  const hosts = participants.map(
+    item => String(item.room.ownerUid)
+  );
+
+  const roomIds = participants.map(
+    item => item.id
+  );
+
+  const sessions = participants.map(
+    item => String(item.room.liveStartTs)
+  );
+
+  const identities = participants.map(
+    item => lspVerifiedSocketIdentity(item.host)
+  );
+
+  function sessionsValid() {
+
+    return (
+
+      lspSqlTransferEnabled() &&
+
+      lspSqlAccountReady() &&
+
+      lspLife.state === "ready" &&
+
+      !lspDeletionRunning &&
+
+      participants.every((item, index) => {
+
+        const current = pkHost(
+          item.id,
+          item.host.id
+        );
+
+        const identity =
+          lspVerifiedSocketIdentity(item.host);
+
+        const original = identities[index];
+
+        return Boolean(
+
+          current &&
+
+          current.room === item.room &&
+
+          identity &&
+
+          original &&
+
+          typeof original.authVersion === "string" &&
+
+          identity.uid === hosts[index] &&
+
+          identity.sessionId === original.sessionId &&
+
+          identity.authVersion === original.authVersion &&
+
+          String(item.room.liveStartTs) ===
+            sessions[index] &&
+
+          !lspLoginDeletionBlocked(hosts[index]) &&
+
+          !lspSqlAuthMutationPending.has(hosts[index])
+
+        );
+
+      })
+
+    );
+
+  }
+
+  async function authorized() {
+
+    if (!sessionsValid()) return false;
+
+    const accounts =
+      await lspReadSqlGiftAccounts(hosts);
+
+    return (
+
+      accounts.size === 2 &&
+
+      hosts.every((uid, index) =>
+
+        accounts.get(uid)?.auth_version ===
+          identities[index]?.authVersion
+
+      ) &&
+
+      sessionsValid()
+
+    );
+
+  }
+
+  if (!sessionsValid()) {
+    throw new Error("PK_AUTHORIZATION_DENIED");
+  }
+
+  return lspRunSqlTransfer(
+
+    service => service.repository.openPkRound({
+
+      roundId,
+
+      hosts,
+
+      rooms: roomIds,
+
+      sessions,
+
+      durationMs: PK_DURATION,
+
+      assertAuthorized: authorized
+
+    })
+
+  );
+
+}
+
+
+/* ==========================================
+   SQL PK SCORE PROJECTION
+========================================== */
+
+async function lspReadSqlPkRound(roundId) {
+
+  const state = await lspRunSqlTransfer(
+
+    service =>
+      service.repository.getPkRound(roundId)
+
+  );
+
+  if (
+    state.roundId !== roundId ||
+    !Array.isArray(state.scores) ||
+    state.scores.length !== 2
+  ) {
+    throw new Error("INVALID_PK_STATE");
+  }
+
+  const scores = state.scores.map(Number);
+
+  if (
+    scores.some(value =>
+      !Number.isSafeInteger(value) || value < 0
+    )
+  ) {
+    throw new Error("PK_SCORE_OVERFLOW");
+  }
+
+  return {
+
+    ...state,
+
+    scores
+
+  };
+
+}
+
+
+/* ==========================================
+   SQL PK SETTLEMENT BRIDGE
+========================================== */
+
+async function lspFinishSqlPkRound(
+  roundId,
+  reason = "timeout"
+) {
+
+  return lspRunSqlTransfer(service => {
+
+    if (reason === "timeout") {
+
+      return service.repository
+        .settlePkRound(roundId);
+
+    }
+
+    return service.repository
+      .cancelPkRound(roundId, reason);
+
+  });
+
+}
+
+
+/* ==========================================
+   PK STARTUP RECOVERY
+   V21F.7D.1
+========================================== */
+
+async function lspRecoverSqlPkRounds() {
+
+  if (!lspSqlTransferEnabled()) {
+    return {
+      skipped: true,
+      recovered: 0
+    };
+  }
+
+  /*
+   * Startup recovery runs before READY.
+   * Do not use lspRunSqlTransfer here.
+   */
+
+  const repository =
+    getRuntimeTransferService().repository;
+
+  let recovered = 0;
+  let finished = 0;
+  let cancelled = 0;
+
+  while (true) {
+
+    const rounds =
+      await repository.listUnsettledPkRounds(100);
+
+    if (!rounds.length) break;
+
+    if (recovered + rounds.length > 5000) {
+      throw new Error("PK_RECOVERY_LIMIT_EXCEEDED");
+    }
+
+    for (const round of rounds) {
+
+      const result =
+        await repository.cancelPkRound(
+          round.roundId,
+          "server_restart"
+        );
+
+      const receipt = result?.receipt;
+
+      if (
+        receipt?.roundId !== round.roundId ||
+        !["finished", "cancelled"]
+          .includes(receipt?.status)
+      ) {
+        throw new Error(
+          "PK_RECOVERY_NOT_CONFIRMED"
+        );
+      }
+
+      recovered++;
+
+      if (receipt.status === "finished") {
+        finished++;
+      } else {
+        cancelled++;
+      }
+
+    }
+
+  }
+
+  const report = {
+
+    version: "V21F.7D.1",
+
+    recovered,
+
+    finished,
+
+    cancelled
+
+  };
+
+  console.log(
+    "[SQL PK RECOVERY]",
+    JSON.stringify(report)
+  );
+
+  return report;
+
+}
+
+
+
+
 function pkPublicState(match) {
   return {
     id: match.id,
@@ -42027,6 +42332,31 @@ console.log(
   /* ==========================================
      LSP LIFECYCLE READY V1.7
   ========================================== */
+
+  /* ==========================================
+   SQL PK RECOVERY BEFORE SERVER READY
+========================================== */
+
+if (lspSqlTransferEnabled()) {
+
+  try {
+
+    await lspRecoverSqlPkRounds();
+
+  } catch (error) {
+
+    lspLifeLog("PK_RECOVERY_FAILED", {
+
+      code: error.code || error.name
+
+    });
+
+    process.exit(1);
+
+  }
+
+}
+
 
   lspLife.state = "ready";
 

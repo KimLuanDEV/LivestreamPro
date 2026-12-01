@@ -778,10 +778,20 @@ const gameRuntime =
 ========================================== */
 
 function assertPkLabEnabled() {
+
   ensure(
-    policy.labPkEnabled === true,
+
+    policy.labPkEnabled === true ||
+
+    (
+      policy.productionPkEnabled === true &&
+      policy.requireLiveGiftAuthorization === true
+    ),
+
     "PK_RUNTIME_NOT_ACTIVATED"
+
   );
+
 }
 
 function validatePkRoundId(id) {
@@ -917,13 +927,28 @@ async function openPkRound(input) {
 
   assertPkLabEnabled();
 
-  const {
-    roundId,
-    hosts,
-    rooms,
-    sessions,
-    durationMs
-  } = input;
+const {
+
+  roundId,
+  hosts,
+  rooms,
+  sessions,
+  durationMs,
+  assertAuthorized
+
+} = input;
+
+const production =
+  policy.productionPkEnabled === true;
+
+if (production) {
+
+  ensure(
+    typeof assertAuthorized === "function",
+    "PK_AUTHORIZATION_REQUIRED"
+  );
+
+}
 
   validatePkRoundId(roundId);
 
@@ -980,6 +1005,40 @@ async function openPkRound(input) {
 
   return transaction(pool, async client => {
 
+    /* ==========================================
+   PK PRODUCTION LIFECYCLE GUARD
+   V21F.7D.1
+========================================== */
+
+if (production) {
+
+  const accounts = [...hosts].sort(
+    (a, b) => Buffer.compare(
+      Buffer.from(a),
+      Buffer.from(b)
+    )
+  );
+
+  for (const uid of accounts) {
+
+    await client.query(`
+
+      SELECT pg_advisory_xact_lock(
+        hashtextextended($1, 0)
+      )
+
+    `, ["lsp-account-lifecycle:" + uid]);
+
+  }
+
+  ensure(
+    await assertAuthorized() === true,
+    "PK_AUTHORIZATION_DENIED"
+  );
+
+}
+
+
 await lockPkParticipants(
   client,
   hosts,
@@ -1033,6 +1092,16 @@ await lockPkParticipants(
       payloadHash,
       receipt
     );
+
+    if (production) {
+
+  ensure(
+    await assertAuthorized() === true,
+    "PK_AUTHORIZATION_DENIED"
+  );
+
+}
+
 
     return {
       reused: false,
@@ -2777,6 +2846,44 @@ if (effectivePkRoundId !== null) {
       toUid,
       liveSession
     }
+  );
+
+}
+
+
+
+/* ==========================================
+   PK SCORE OVERFLOW PROTECTION
+========================================== */
+
+if (effectivePkRoundId !== null) {
+
+  const state = await readPkRound(
+    client,
+    effectivePkRoundId
+  );
+
+  const scores = await calculatePkScores(
+    client,
+    state.opened
+  );
+
+  const index =
+    state.opened.rooms.indexOf(roomId);
+
+  ensure(
+    index >= 0,
+    "PK_SCORE_INTEGRITY_ERROR"
+  );
+
+  ensure(
+
+    scores[index] >= 0n &&
+
+    scores[index] + value <= MAX,
+
+    "PK_SCORE_OVERFLOW"
+
   );
 
 }
@@ -5046,6 +5153,10 @@ requireTransferAuthorization: true,
 requireAdminAuthorization: true,
 
 requireLiveGiftAuthorization: true,
+
+productionPkEnabled: true,
+
+
 
   validateUid: validateProductionUid,
 
