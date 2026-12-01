@@ -94,6 +94,400 @@ let giftSendPending = false;
 let composeImages = []; // 🔥 danh sách ảnh đang preview
 let isPosting = false;
 
+/* ==========================================
+   LIVESTREAM PRO CONTENT PROTOCOL V2
+   V21E.6C.2A
+
+   JSON + POSTGRESQL COMPATIBILITY
+========================================== */
+
+let lspContentMode = null;
+
+let lspContentConnectionEpoch = 0;
+
+const lspContentPending = new Set();
+
+
+socket.on("disconnect", () => {
+
+  lspContentMode = null;
+
+  lspContentConnectionEpoch++;
+
+});
+
+
+function lspContentError(code) {
+
+  const messages = {
+
+    CONTENT_REVISION_CONFLICT:
+      "Content has changed. Please try again.",
+
+    CONTENT_COMMIT_OUTCOME_UNKNOWN:
+      "Result unknown. Check the feed before retrying.",
+
+    CONTENT_PERMISSION_DENIED:
+      "Permission denied.",
+
+    CONTENT_ITEM_NOT_FOUND_OR_AMBIGUOUS:
+      "This content is no longer available.",
+
+    CONTENT_POST_NOT_FOUND:
+      "Post is no longer available.",
+
+    CONTENT_MEDIA_EDIT_NOT_READY:
+      "Media editing is temporarily unavailable.",
+
+    CONTENT_POST_REWARD_RUNTIME_NOT_READY:
+      "Posting is temporarily unavailable.",
+
+    CONTENT_TIMEOUT:
+      "No confirmation received. Check the feed before retrying.",
+
+    CONTENT_WRITER_BUSY:
+      "Please try again.",
+
+    CONTENT_FEED_UNAVAILABLE:
+      "Unable to load the feed."
+
+  };
+
+  showToast(
+
+    messages[code] ||
+      "Unable to complete this action.",
+
+    "error"
+
+  );
+
+}
+
+
+socket.on("content-error", data => {
+
+  lspContentError(data?.error);
+
+});
+
+
+function lspPreparePostAction(event, data) {
+
+  if (!socket.connected || !auth.uid) {
+
+    showToast("Connection unavailable.", "error");
+
+    return null;
+
+  }
+
+  if (lspContentMode === null) {
+
+    showToast("Please refresh the feed.", "info");
+
+    return null;
+
+  }
+
+  const payload = {
+
+    ...data,
+
+    uid: auth.uid
+
+  };
+
+  const prepared = {
+
+    event,
+
+    payload,
+
+    mode: lspContentMode,
+
+    epoch: lspContentConnectionEpoch
+
+  };
+
+
+  /* Preserve original JSON protocol */
+
+  if (lspContentMode === "JSON") {
+
+    return prepared;
+
+  }
+
+
+  /* ======================================
+     SQL POST CONTEXT
+  ====================================== */
+
+  const post =
+    window.lpPostMap?.[payload.postId];
+
+  if (
+
+    !post ||
+
+    !Number.isSafeInteger(post.contentRevision) ||
+
+    post.contentRevision < 0
+
+  ) {
+
+    requestSocialFeed();
+
+    return null;
+
+  }
+
+  payload.expectedRevision =
+    post.contentRevision;
+
+
+  /* Stable comment ID */
+
+  const index =
+    payload.commentIndex ?? payload.index;
+
+  let comment = null;
+  let reply = null;
+  let child = null;
+
+
+  if (index !== undefined) {
+
+    comment = post.comments?.[index];
+
+    if (!comment?.id) {
+
+      requestSocialFeed();
+
+      return null;
+
+    }
+
+    payload.commentId = comment.id;
+
+  }
+
+
+  if (payload.replyId !== undefined) {
+
+    reply = comment?.replies?.find(
+
+      item => item.id === payload.replyId
+
+    );
+
+    if (!reply) {
+
+      requestSocialFeed();
+
+      return null;
+
+    }
+
+  }
+
+
+  if (payload.childId !== undefined) {
+
+    child = reply?.replies?.find(
+
+      item => item.id === payload.childId
+
+    );
+
+    if (!child) {
+
+      requestSocialFeed();
+
+      return null;
+
+    }
+
+  }
+
+
+  /* ======================================
+     EXPLICIT LIKE STATE
+
+     Never send a blind toggle to SQL.
+  ====================================== */
+
+  if (event.startsWith("lp-like")) {
+
+    const target =
+      child || reply || comment || post;
+
+    payload.liked = !(
+      target.likes || []
+    ).includes(auth.uid);
+
+  }
+
+
+  /* ======================================
+     COMMENT REQUEST ID
+  ====================================== */
+
+  if ([
+
+    "lp-comment",
+
+    "lp-reply",
+
+    "lp-reply-child"
+
+  ].includes(event)) {
+
+    payload.requestId = crypto.randomUUID();
+
+  }
+
+  return prepared;
+
+}
+
+
+/* ==========================================
+   CONTENT ACKNOWLEDGEMENT
+========================================== */
+
+async function lspSendPreparedAction(prepared) {
+
+  if (!prepared) return false;
+
+  if (
+
+    !socket.connected ||
+
+    prepared.epoch !==
+      lspContentConnectionEpoch ||
+
+    prepared.mode !== lspContentMode
+
+  ) {
+
+    showToast(
+      "Connection changed. Please try again.",
+      "error"
+    );
+
+    return false;
+
+  }
+
+  const {
+    event,
+    payload,
+    mode
+  } = prepared;
+
+
+  /* JSON: unchanged legacy behavior */
+
+  if (mode === "JSON") {
+
+    socket.emit(event, payload);
+
+    return true;
+
+  }
+
+
+  /* SQL: prevent overlapping actions on one post */
+
+  const key = payload.postId;
+
+  if (lspContentPending.has(key)) {
+
+    return false;
+
+  }
+
+  lspContentPending.add(key);
+
+  try {
+
+    const result = await new Promise(resolve => {
+
+      socket.timeout(10000).emit(
+
+        event,
+
+        payload,
+
+        (error, response) => {
+
+          if (error) {
+
+            return resolve({
+
+              ok: false,
+
+              error: "CONTENT_TIMEOUT"
+
+            });
+
+          }
+
+          resolve(response || {
+
+            ok: false,
+
+            error: "CONTENT_ACTION_FAILED"
+
+          });
+
+        }
+
+      );
+
+    });
+
+    if (result.ok !== true) {
+
+      lspContentError(result.error);
+
+      requestSocialFeed();
+
+      return false;
+
+    }
+
+    if (result.synchronizationPending) {
+
+      requestSocialFeed();
+
+    }
+
+    return true;
+
+  } finally {
+
+    lspContentPending.delete(key);
+
+  }
+
+}
+
+
+function lspPostAction(event, data) {
+
+  return lspSendPreparedAction(
+
+    lspPreparePostAction(event, data)
+
+  );
+
+}
+
+
+
 window.allUsers = {};
 
 function isAdminUser(uid){
@@ -392,40 +786,69 @@ function openReplyChild(postId, cIndex, replyId){
 
 
 
-function sendReplyChild(postId, cIndex, replyId){
-  const input = document.getElementById(`ri2_${replyId}`);
-  if(!input || !input.value.trim()) return;
+async function sendReplyChild(
+  postId,
+  cIndex,
+  replyId
+) {
 
-  socket.emit("lp-reply-child",{
-    postId,
-    commentIndex: cIndex,
-    replyId,
-    uid: auth.uid,
-    name: auth.name,
-    avatar: fixAvatar(auth.avatar),
-    text: input.value
-  });
+  const input = document.getElementById(
+    `ri2_${replyId}`
+  );
 
-  // clear text
-  input.value = "";
+  const original = input?.value || "";
 
-  // 🔥 đóng box trả lời cấp 2
-  const box = document.getElementById(`rp2_${replyId}`);
-  if(box){
-    const inputBox = box.querySelector(".lp-reply-box");
-    if(inputBox) inputBox.remove();
+  const text = original.trim();
+
+  if (!text) return;
+
+  const success = await lspPostAction(
+
+    "lp-reply-child",
+
+    {
+
+      postId,
+
+      commentIndex: cIndex,
+
+      replyId,
+
+      name: auth.name,
+
+      avatar: fixAvatar(auth.avatar),
+
+      text
+
+    }
+
+  );
+
+  if (!success) return;
+
+  if (
+    input.isConnected &&
+    input.value === original
+  ) {
+
+    input.closest(".lp-reply-box")?.remove();
+
   }
+
 }
 
+function likeReply(postId, cIndex, replyId) {
 
+  void lspPostAction("lp-like-reply", {
 
-function likeReply(postId, cIndex, replyId){
-  socket.emit("lp-like-reply",{
     postId,
-    commentIndex:cIndex,
-    replyId,
-    uid:auth.uid
+
+    commentIndex: cIndex,
+
+    replyId
+
   });
+
 }
 
 socket.on("lp-like-reply", ({ postId, commentIndex, replyId, likes })=>{
@@ -441,12 +864,16 @@ function isPostOwner(postId){
 }
 
 
-function likePost(id){
-  socket.emit("lp-like", {
-    postId:id,
-    uid: auth.uid
+function likePost(id) {
+
+  void lspPostAction("lp-like", {
+
+    postId: id
+
   });
+
 }
+
 
 socket.on("lp-like", ({ postId, likes })=>{
   const el = document.getElementById("like_"+postId);
@@ -457,22 +884,47 @@ function toggleComments(id){
   document.getElementById("cm_"+id).classList.toggle("hidden");
 }
 
-function sendComment(id){
-  const input = document.getElementById("ci_"+id);
-  const text = input.value.trim();
-  if(!text) return;
+async function sendComment(id) {
 
-  socket.emit("lp-comment", {
-    postId:id,
-    uid:auth.uid,
-    name:auth.name,
-    avatar:auth.avatar,
-    text
-  });
+  const input =
+    document.getElementById("ci_" + id);
 
-  input.value="";
+  const original = input?.value || "";
+
+  const text = original.trim();
+
+  if (!text) return;
+
+  const success = await lspPostAction(
+
+    "lp-comment",
+
+    {
+
+      postId: id,
+
+      name: auth.name,
+
+      avatar: auth.avatar,
+
+      text
+
+    }
+
+  );
+
+  if (!success) return;
+
+  const latest =
+    document.getElementById("ci_" + id);
+
+  if (latest?.value === original) {
+
+    latest.value = "";
+
+  }
+
 }
-
 
 function openReply(postId, index){
   const box = document.getElementById(`rp_${postId}_${index}`);
@@ -497,103 +949,158 @@ function openReply(postId, index){
 }
 
 
-function sendReply(postId, index){
-  const input = document.getElementById(`ri_${postId}_${index}`);
-  const text = input.value.trim();
-  if(!text) return;
+async function sendReply(postId, index) {
 
-  socket.emit("lp-reply",{
+  const input = document.getElementById(
+    `ri_${postId}_${index}`
+  );
+
+  const original = input?.value || "";
+
+  const text = original.trim();
+
+  if (!text) return;
+
+  const success = await lspPostAction(
+
+    "lp-reply",
+
+    {
+
+      postId,
+
+      commentIndex: index,
+
+      name: auth.name,
+
+      avatar: auth.avatar,
+
+      text
+
+    }
+
+  );
+
+  if (!success) return;
+
+  if (
+    input.isConnected &&
+    input.value === original
+  ) {
+
+    input.closest(".lp-reply-box")?.remove();
+
+  }
+
+}
+
+
+function deleteComment(postId, index) {
+
+  return lspConfirmDelete(
+
+    "lp-delete-comment",
+
+    {
+
+      postId,
+
+      index
+
+    },
+
+    "Delete Comment"
+
+  );
+
+}
+
+
+function likeComment(postId, index) {
+
+  void lspPostAction("lp-like-comment", {
+
     postId,
-    commentIndex:index,
-    uid:auth.uid,
-    name:auth.name,
-    avatar:auth.avatar,
-    text
+
+    index
+
   });
 
-  // clear input
-input.value="";
+}
+function deleteReply(postId, cIndex, replyId) {
 
-// 🔥 chỉ xóa input box, không xóa replies
-const box = document.getElementById(`rp_${postId}_${index}`);
-if(box){
-  const inputBox = box.querySelector(".lp-reply-box");
-  if(inputBox) inputBox.remove();
+  return lspConfirmDelete(
+
+    "lp-delete-reply",
+
+    {
+
+      postId,
+
+      commentIndex: cIndex,
+
+      replyId
+
+    },
+
+    "Delete Reply"
+
+  );
+
 }
 
 
+
+function deleteReplyChild(
+  postId,
+  cIndex,
+  replyId,
+  childId
+) {
+
+  return lspConfirmDelete(
+
+    "lp-delete-reply-child",
+
+    {
+
+      postId,
+
+      commentIndex: cIndex,
+
+      replyId,
+
+      childId
+
+    },
+
+    "Delete Reply"
+
+  );
+
 }
 
 
-async function deleteComment(postId, index){
-const ok = await showConfirmModal({
-  title: "Delete Comment",
-  body: "Are you sure you want to delete this comment?"
-});
-  if(!ok) return;
+function likeReplyChild(
+  postId,
+  cIndex,
+  replyId,
+  childId
+) {
 
-  socket.emit("lp-delete-comment", {
+  void lspPostAction("lp-like-reply-child", {
+
     postId,
-    index,
-    uid: auth.uid
-  });
-}
 
-
-function likeComment(postId, index){
-  socket.emit("lp-like-comment",{
-    postId,
-    index,
-    uid: auth.uid
-  });
-}
-
-
-async function deleteReply(postId, cIndex, replyId){
-const ok = await showConfirmModal({
-  title: "Delete Reply",
-  body: "Are you sure you want to delete this reply?"
-});
-  if(!ok) return;
-
-  socket.emit("lp-delete-reply",{
-    postId,
-    commentIndex:cIndex,
-    replyId,
-    uid:auth.uid
-  });
-}
-
-
-
-async function deleteReplyChild(postId, cIndex, replyId, childId){
-const ok = await showConfirmModal({
-  title: "Delete Reply",
-  body: "Are you sure you want to delete this reply?"
-});
-  if(!ok) return;
-
-  socket.emit("lp-delete-reply-child",{
-    postId,
-    commentIndex:cIndex,
-    replyId,
-    childId,
-    uid: auth.uid
-  });
-}
-
-
-
-function likeReplyChild(postId, cIndex, replyId, childId){
-  socket.emit("lp-like-reply-child",{
-    postId,
     commentIndex: cIndex,
-    replyId,
-    childId,
-    uid: auth.uid
-  });
-}
 
+    replyId,
+
+    childId
+
+  });
+
+}
 
 socket.on("social-name-sync", ({ uid, name }) => {
   document.querySelectorAll(".lp-post").forEach(post => {
@@ -927,19 +1434,87 @@ function requestSocialFeed() {
   socket.emit("lp-request-feed");
 }
 
-socket.on("lp-init", list => {
+socket.on("lp-init", (list, metadata) => {
   if (!Array.isArray(list)) return;
+
+  lspContentMode =
+
+  metadata?.authority === "POSTGRESQL"
+
+    ? "POSTGRESQL"
+
+    : "JSON";
+
+
+/* Preserve open comment panels and drafts */
+
+const openPanels = new Set();
+
+const drafts = new Map();
+
+for (const post of Object.values(
+  window.lpPostMap || {}
+)) {
+
+  const panel = document.getElementById(
+    "cm_" + post.id
+  );
+
+  if (
+    panel &&
+    !panel.classList.contains("hidden")
+  ) {
+
+    openPanels.add(post.id);
+
+  }
+
+  const input = document.getElementById(
+    "ci_" + post.id
+  );
+
+  if (input?.value) {
+
+    drafts.set(post.id, input.value);
+
+  }
+
+}
 
   // Xóa feed cũ
   feed.replaceChildren();
 
   // Reset dữ liệu cache
-  window.lpPostMap = {};
+  window.lpPostMap = Object.create(null);
 
   // Hiển thị bài được phép xem
-  list.forEach(post => {
-    renderPost(post, false);
-  });
+list.forEach(post => {
+
+  renderPost(post, false);
+
+  if (openPanels.has(post.id)) {
+
+    document.getElementById(
+      "cm_" + post.id
+    )?.classList.remove("hidden");
+
+  }
+
+  if (drafts.has(post.id)) {
+
+    const input = document.getElementById(
+      "ci_" + post.id
+    );
+
+    if (input) {
+
+      input.value = drafts.get(post.id);
+
+    }
+
+  }
+
+});
 
   refreshPostBadges();
   refreshCommentBadges();
@@ -1239,19 +1814,48 @@ async function adminDeletePost(postId) {
 
 }
 
-async function deletePost(id){
-const ok = await showConfirmModal({
-  title: "Delete Post",
-  body: "Are you sure you want to delete this post?"
-});
-  if(!ok) return;
 
-  socket.emit("lp-delete", {
-    postId: id,
-    uid: auth.uid
+async function lspConfirmDelete(event, data, title) {
+
+  /*
+    Capture ID and revision BEFORE opening
+    the asynchronous confirmation modal.
+  */
+
+  const prepared =
+    lspPreparePostAction(event, data);
+
+  if (!prepared) return;
+
+  const ok = await showConfirmModal({
+
+    title,
+
+    body: "Are you sure you want to delete this content?"
+
   });
+
+  if (!ok) return;
+
+  await lspSendPreparedAction(prepared);
+
 }
 
+
+
+function deletePost(id) {
+
+  return lspConfirmDelete(
+
+    "lp-delete",
+
+    { postId: id },
+
+    "Delete Post"
+
+  );
+
+}
 
 socket.on("lp-delete", ({ postId })=>{
   const el = document.querySelector(`.lp-post[data-id="${postId}"]`);
@@ -2475,6 +3079,21 @@ function showToast(text, timeout = 2000){
 
 
 function editPost(postId){
+
+  const prepared = lspPreparePostAction(
+
+  "lp-edit-post",
+
+  { postId }
+
+);
+
+if (!prepared) return;
+
+const sqlEdit =
+  prepared.mode === "POSTGRESQL";
+
+
   const postEl = document.querySelector(`.lp-post[data-id="${postId}"]`);
   if(!postEl) return;
 
@@ -2484,7 +3103,13 @@ function editPost(postId){
 
 
   const textEl = postEl.querySelector(".lp-post-text");
-  const oldText = textEl?.innerText || "";
+ const oldText = sqlEdit
+
+  ? String(
+      window.lpPostMap?.[postId]?.text || ""
+    )
+
+  : textEl?.innerText || "";
 
   const modal = document.createElement("div");
   modal.className = "lp-compose-modal";
@@ -2511,7 +3136,7 @@ function editPost(postId){
 
       <div class="lp-compose-body">
         <textarea id="editText"
-          style="width:100%;height:100%;background:transparent;color:#fff;font-size:16px;">${oldText}</textarea>
+          style="width:100%;height:100%;background:transparent;color:#fff;font-size:16px;"></textarea>
 
             <!-- preview ảnh cũ -->
   <div id="editImagePreview" class="lp-preview-grid"></div>
@@ -2552,6 +3177,11 @@ function renderEditImages(){
       <button class="lp-preview-remove">✕</button>
     `;
 
+
+wrap.querySelector("button").disabled = sqlEdit;
+
+wrap.querySelector("button").hidden = sqlEdit;
+
     wrap.querySelector("button").onclick = () => {
       editImages.splice(index, 1);
       renderEditImages();
@@ -2563,6 +3193,17 @@ function renderEditImages(){
 }
 
 renderEditImages();
+
+
+input.disabled = sqlEdit;
+
+if (sqlEdit) {
+
+  modal.querySelector(
+    ".lp-compose-footer"
+  )?.classList.add("hidden");
+
+}
 
 input.onchange = () => {
   [...input.files].forEach(file => {
@@ -2582,6 +3223,10 @@ input.onchange = () => {
 
 
   const textarea = modal.querySelector("#editText");
+
+  textarea.value = oldText;
+
+
 const saveBtn  = modal.querySelector("#saveEdit");
 
 const originalText = oldText.trim();
@@ -2611,6 +3256,42 @@ saveBtn.onclick = async () => {
   if (saveBtn.disabled) return;
 
   const newText = textarea.value.trim();
+
+
+  /* SQL TEXT EDIT — NO MEDIA UPLOAD */
+
+if (sqlEdit) {
+
+  saveBtn.disabled = true;
+
+  const success = await lspSendPreparedAction({
+
+    ...prepared,
+
+    payload: {
+
+      ...prepared.payload,
+
+      text: newText
+
+    }
+
+  });
+
+  if (success) {
+
+    modal.remove();
+
+  } else {
+
+    saveBtn.disabled = false;
+
+  }
+
+  return;
+
+}
+
 
   let imageUrls = [];
 

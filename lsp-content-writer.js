@@ -377,6 +377,221 @@ function createContentWriter({
 
   }
 
+
+
+  /* ==========================================
+   ATOMIC MARK OWN INBOX SEEN
+   V21E.6C.2A
+========================================== */
+
+async function markOwnInboxSeen({
+
+  actorUid,
+
+  authVersion,
+
+  rows,
+
+  assertAuthorized
+
+}) {
+
+  assertAuthority();
+
+  ensure(
+
+    validId(actorUid) &&
+
+    typeof authVersion === "string" &&
+
+    authVersion.length >= 1 &&
+
+    authVersion.length <= 256 &&
+
+    Array.isArray(rows) &&
+
+    rows.length <= 500,
+
+    "INBOX_INVALID_BATCH"
+
+  );
+
+  const items = [];
+
+  const keys = new Set();
+
+  for (const row of rows) {
+
+    ensure(
+
+      typeof row.itemKey === "string" &&
+
+      /^-?\d{1,19}$/.test(row.itemKey) &&
+
+      typeof row.revision === "string" &&
+
+      /^\d{1,16}$/.test(row.revision) &&
+
+      validRevision(Number(row.revision)) &&
+
+      row.item &&
+
+      typeof row.item === "object" &&
+
+      !Array.isArray(row.item) &&
+
+      !keys.has(row.itemKey),
+
+      "INBOX_INVALID_ITEM"
+
+    );
+
+    const key = BigInt(row.itemKey);
+
+    ensure(
+
+      key >= -9223372036854775808n &&
+
+      key <= 9223372036854775807n &&
+
+      key.toString() === row.itemKey,
+
+      "INBOX_INVALID_ITEM_KEY"
+
+    );
+
+    keys.add(row.itemKey);
+
+    if (row.item.seen === true) continue;
+
+    items.push({
+
+      item_key: row.itemKey,
+
+      revision: row.revision,
+
+      payload: {
+
+        ...row.item,
+
+        seen: true
+
+      }
+
+    });
+
+  }
+
+  if (!items.length) {
+
+    return {
+
+      ok: true,
+
+      changed: 0
+
+    };
+
+  }
+
+  const serialized = JSON.stringify(items);
+
+  ensure(
+
+    Buffer.byteLength(serialized) <=
+      4 * 1024 * 1024,
+
+    "INBOX_BATCH_TOO_LARGE"
+
+  );
+
+
+  return transaction(
+
+    assertAuthorized,
+
+    async client => {
+
+      const result = await client.query(`
+
+        SELECT
+
+          x.item_key,
+
+          lsp_runtime.write_inbox_item_v1(
+
+            $1::text,
+
+            $2::text,
+
+            $1::text,
+
+            'update_flags'::text,
+
+            x.item_key::bigint,
+
+            x.revision::bigint,
+
+            NULL::text,
+
+            x.payload
+
+          ) AS result
+
+        FROM jsonb_to_recordset($3::jsonb)
+
+        AS x(
+
+          item_key text,
+
+          revision text,
+
+          payload jsonb
+
+        )
+
+      `, [
+
+        actorUid,
+
+        authVersion,
+
+        serialized
+
+      ]);
+
+      ensure(
+
+        result.rowCount === items.length &&
+
+        result.rows.every(row =>
+
+          row.result?.ok === true &&
+
+          row.result.itemKey === row.item_key
+
+        ),
+
+        "INBOX_BATCH_RESULT_INVALID"
+
+      );
+
+      return {
+
+        ok: true,
+
+        changed: result.rowCount
+
+      };
+
+    }
+
+  );
+
+}
+
+
+
   function stats() {
     return {
       version: VERSION,
@@ -398,11 +613,17 @@ function createContentWriter({
 
   }
 
-  return Object.freeze({
-    writePost,
-    stats,
-    close
-  });
+return Object.freeze({
+
+  writePost,
+
+  markOwnInboxSeen,
+
+  stats,
+
+  close
+
+});
 
 }
 

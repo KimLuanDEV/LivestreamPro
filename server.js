@@ -9771,17 +9771,143 @@ if (!/^[A-Za-z0-9_-]{1,128}$/.test(uid)) {
 
 
 // ===== GET INBOX (SYNC KHI MỞ MESSAGES) =====
-app.get("/api/inbox", (req, res) => {
-  const uid = req.headers["x-uid"];
-  if (!uid) return res.status(403).json({ error: "no_auth" });
+/* ==========================================
+   UNIFIED INBOX READ AUTHORITY
+========================================== */
 
-  const list = userInbox.get(uid) || [];
+async function lspReadOwnInboxRuntime(identity) {
 
-  res.json({
-    ok: true,
-    list
-  });
-});
+  if (
+
+    !identity?.uid ||
+
+    lspLoginDeletionBlocked(identity.uid)
+
+  ) {
+
+    throw new Error("INBOX_AUTH_REQUIRED");
+
+  }
+
+
+  if (lspContentSqlRequested()) {
+
+    if (!lspContentRuntimeReady()) {
+
+      throw new Error(
+        "CONTENT_SQL_RUNTIME_NOT_READY"
+      );
+
+    }
+
+    const rows = await lspContentReader.readOwnInbox(
+
+      identity.uid,
+
+      identity.authVersion
+
+    );
+
+    return rows.map(row => ({
+
+      ...row.item,
+
+      inboxItemKey: row.itemKey,
+
+      inboxRevision: row.revision
+
+    }));
+
+  }
+
+
+  /* Prevent stale JSON fallback */
+
+  if (lspSqlAccountReadRequested()) {
+
+    throw new Error(
+      "INBOX_SQL_RUNTIME_NOT_READY"
+    );
+
+  }
+
+  return userInbox.get(identity.uid) || [];
+
+}
+
+
+app.get(
+
+  "/api/inbox",
+
+  securityAuth.requireAuth,
+
+  async (req, res) => {
+
+    res.setHeader(
+      "Cache-Control",
+      "no-store"
+    );
+
+    const identity = req.auth;
+
+    try {
+
+      const list =
+        await lspReadOwnInboxRuntime(identity);
+
+      const latest =
+        securityAuth.getIdentity(
+          req.headers.cookie
+        );
+
+      if (
+
+        !latest ||
+
+        latest.uid !== identity.uid ||
+
+        latest.sessionId !== identity.sessionId ||
+
+        latest.authVersion !== identity.authVersion ||
+
+        lspLoginDeletionBlocked(identity.uid)
+
+      ) {
+
+        return res.status(401).json({
+
+          ok: false,
+
+          error: "INBOX_AUTH_REQUIRED"
+
+        });
+
+      }
+
+      return res.json({
+
+        ok: true,
+
+        list
+
+      });
+
+    } catch {
+
+      return res.status(503).json({
+
+        ok: false,
+
+        error: "INBOX_RUNTIME_UNAVAILABLE"
+
+      });
+
+    }
+
+  }
+
+);
 
 
 
@@ -16360,6 +16486,13 @@ async function lspSendSqlContentFeeds(sockets) {
 
   for (const client of sockets) {
 
+if (
+  client.data.lspContentFeedSubscribed !== true
+) {
+  continue;
+}
+
+
     const identity =
       lspVerifiedSocketIdentity(client);
 
@@ -16453,7 +16586,13 @@ async function lspSendSqlContentFeeds(sockets) {
 
       }));
 
-    client.emit("lp-init", posts);
+    client.emit("lp-init", posts, {
+
+  authority: "POSTGRESQL",
+
+  protocolVersion: 2
+
+});
 
   }
 
@@ -28241,6 +28380,8 @@ lspRegisterPostAction(socket, "lp-delete", ({ postId, uid }) => {
 
 socket.on("lp-request-feed", () => {
 
+  socket.data.lspContentFeedSubscribed = true;
+
 if (lspContentSqlRequested()) {
 
   void lspSendSqlContentFeeds([socket])
@@ -29471,35 +29612,276 @@ if(socket.data.uid?.startsWith("guest_")){
 }
 
 
-  socket.on("get-inbox", ()=>{
-  const uid = socket.data.uid;
-  if(!uid){
+socket.on("get-inbox", async () => {
+
+  const identity =
+    lspVerifiedSocketIdentity(socket);
+
+  if (!identity) {
+
     socket.emit("inbox-data", []);
+
     return;
+
   }
-  socket.emit("inbox-data", userInbox.get(uid) || []);
+
+  try {
+
+    const list =
+      await lspReadOwnInboxRuntime(identity);
+
+    const latest =
+      lspVerifiedSocketIdentity(socket);
+
+    if (
+
+      !socket.connected ||
+
+      !latest ||
+
+      latest.uid !== identity.uid ||
+
+      latest.sessionId !== identity.sessionId ||
+
+      latest.authVersion !== identity.authVersion
+
+    ) {
+
+      return;
+
+    }
+
+    socket.emit("inbox-data", list);
+
+  } catch {
+
+    socket.emit("inbox-error", {
+
+      error: "INBOX_RUNTIME_UNAVAILABLE"
+
+    });
+
+  }
+
 });
 
 
-socket.on("msg-seen-all", ()=>{
-  const uid = socket.data.uid;
-  if(!uid) return;
+
+socket.on("msg-seen-all", async () => {
+
+  const identity =
+    lspVerifiedSocketIdentity(socket);
+
+  if (!identity) return;
+
+  const uid = identity.uid;
+
+
+  /* ======================================
+     SQL INBOX SEEN AUTHORITY
+  ====================================== */
+
+  if (lspContentSqlRequested()) {
+
+    lspDeletionAsyncInFlight++;
+
+    try {
+
+      if (!lspContentRuntimeReady()) {
+
+        throw new Error(
+          "CONTENT_SQL_RUNTIME_NOT_READY"
+        );
+
+      }
+
+      const rows =
+        await lspContentReader.readOwnInbox(
+
+          uid,
+
+          identity.authVersion
+
+        );
+
+      const unread = rows.filter(
+
+        row => row.item.seen !== true
+
+      );
+
+
+      if (unread.length) {
+
+        await getSqlContentWriter()
+          .markOwnInboxSeen({
+
+            actorUid: uid,
+
+            authVersion: identity.authVersion,
+
+            rows: unread,
+
+            assertAuthorized: () => {
+
+              const latest =
+                lspVerifiedSocketIdentity(socket);
+
+              return (
+
+                lspContentRuntimeReady() &&
+
+                socket.connected === true &&
+
+                latest?.uid === uid &&
+
+                latest.sessionId ===
+                  identity.sessionId &&
+
+                latest.authVersion ===
+                  identity.authVersion &&
+
+                !lspLoginDeletionBlocked(uid)
+
+              );
+
+            }
+
+          });
+
+      }
+
+
+      /* Recheck unread items after COMMIT */
+
+      const latestRows =
+        await lspContentReader.readOwnInbox(
+
+          uid,
+
+          identity.authVersion
+
+        );
+
+      const latest =
+        lspVerifiedSocketIdentity(socket);
+
+      if (
+
+        latest?.uid === uid &&
+
+        latest.sessionId === identity.sessionId &&
+
+        latest.authVersion === identity.authVersion &&
+
+        latestRows.every(
+          row => row.item.seen === true
+        )
+
+      ) {
+
+        emitToUser(
+          uid,
+          "inbox-clear",
+          {}
+        );
+
+      }
+
+    } catch (error) {
+
+      console.error(
+
+        "[INBOX SEEN]",
+
+        error.code || error.name
+
+      );
+
+      socket.emit("inbox-error", {
+
+        error:
+          error.code ===
+            "CONTENT_COMMIT_OUTCOME_UNKNOWN"
+
+            ? error.code
+
+            : "INBOX_SEEN_FAILED"
+
+      });
+
+    } finally {
+
+      lspDeletionAsyncInFlight--;
+
+    }
+
+    return;
+
+  }
+
+
+  /* Never write stale JSON under SQL authority */
+
+  if (lspSqlAccountReadRequested()) {
+
+    return;
+
+  }
+
+
+  /* ======================================
+     LEGACY JSON COMPATIBILITY
+  ====================================== */
 
   const inbox = userInbox.get(uid);
-  if(!inbox) return;
 
-  let changed = false;
+  if (!inbox) return;
 
-  for(const m of inbox){
-    if(!m.seen){
-      m.seen = true;
-      changed = true;
-    }
+  const changed = inbox.some(
+
+    item => item.seen !== true
+
+  );
+
+  if (!changed) return;
+
+  const updated = inbox.map(item => ({
+
+    ...item,
+
+    seen: true
+
+  }));
+
+  userInbox.set(uid, updated);
+
+  try {
+
+    saveInbox(
+      Object.fromEntries(userInbox)
+    );
+
+  } catch {
+
+    userInbox.set(uid, inbox);
+
+    socket.emit("inbox-error", {
+
+      error: "INBOX_SAVE_FAILED"
+
+    });
+
+    return;
+
   }
 
-  if(changed){
-    socket.emit("inbox-clear"); // 🔴 tắt badge
-  }
+  emitToUser(
+    uid,
+    "inbox-clear",
+    {}
+  );
+
 });
 
 
