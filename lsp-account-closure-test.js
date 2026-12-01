@@ -113,6 +113,316 @@ async function main() {
     pass("ISOLATED_LAB_TARGET");
 
 
+/* ==========================================
+   LAB AUTHENTICATION SCHEMA FIX
+   V21D.6A.1
+
+   CREATE MISSING TABLES INSIDE TRANSACTION
+   AUTOMATIC ROLLBACK AFTER TEST
+========================================== */
+
+await client.query(`
+
+  CREATE SCHEMA IF NOT EXISTS lsp_deletion_stage;
+
+
+  /* ======================================
+     CREDENTIALS TABLE
+  ====================================== */
+
+  CREATE TABLE lsp_accounts.credentials (
+
+    uid text COLLATE "C" PRIMARY KEY,
+
+    credential_data jsonb NOT NULL,
+
+    authorization_data jsonb NOT NULL,
+
+
+    CONSTRAINT credentials_profile_fk
+
+      FOREIGN KEY (uid)
+
+      REFERENCES lsp_accounts.profiles(uid)
+
+      ON DELETE RESTRICT,
+
+
+    CONSTRAINT valid_credential_uid
+
+      CHECK (
+
+        char_length(uid) BETWEEN 1 AND 256
+
+      ),
+
+
+    CONSTRAINT credential_object
+
+      CHECK (
+
+        jsonb_typeof(credential_data) = 'object'
+
+      ),
+
+
+    CONSTRAINT credential_allowlist
+
+      CHECK (
+
+        (
+
+          credential_data -
+
+          ARRAY[
+
+            'password',
+
+            'securityCode',
+
+            'authVersion',
+
+            'securityCodeChangedAt'
+
+          ]::text[]
+
+        ) = '{}'::jsonb
+
+      ),
+
+
+    CONSTRAINT password_hash_format
+
+      CHECK (
+
+        (
+
+          jsonb_typeof(
+            credential_data->'password'
+          ) = 'string'
+
+          AND
+
+          credential_data->>'password'
+
+          ~ '^[$]2[aby][$](0[4-9]|[12][0-9]|3[01])[$][./A-Za-z0-9]{53}$'
+
+        ) IS TRUE
+
+      ),
+
+
+    CONSTRAINT security_hash_format
+
+      CHECK (
+
+        (
+
+          jsonb_typeof(
+            credential_data->'securityCode'
+          ) = 'string'
+
+          AND
+
+          credential_data->>'securityCode'
+
+          ~ '^[$]2[aby][$](0[4-9]|[12][0-9]|3[01])[$][./A-Za-z0-9]{53}$'
+
+        ) IS TRUE
+
+      ),
+
+
+    CONSTRAINT authorization_object
+
+      CHECK (
+
+        (
+
+          jsonb_typeof(authorization_data)
+            = 'object'
+
+          AND
+
+          jsonb_typeof(
+            authorization_data->'account'
+          ) = 'object'
+
+          AND
+
+          jsonb_typeof(
+            authorization_data->'profile'
+          ) = 'object'
+
+        ) IS TRUE
+
+      ),
+
+
+    CONSTRAINT authorization_allowlist
+
+      CHECK (
+
+        (
+
+          authorization_data -
+
+          ARRAY['account','profile']::text[]
+
+        ) = '{}'::jsonb
+
+        AND
+
+        (
+
+          (authorization_data->'account') -
+
+          ARRAY['role','roles']::text[]
+
+        ) = '{}'::jsonb
+
+        AND
+
+        (
+
+          (authorization_data->'profile') -
+
+          ARRAY[
+
+            'role',
+
+            'roles',
+
+            'accountBlocked',
+
+            'blockedAt'
+
+          ]::text[]
+
+        ) = '{}'::jsonb
+
+      )
+
+  );
+
+
+  /* ======================================
+     TRUSTED DEVICES TABLE
+  ====================================== */
+
+  CREATE TABLE lsp_accounts.trusted_devices (
+
+    uid text COLLATE "C" NOT NULL,
+
+    token_digest text COLLATE "C" NOT NULL,
+
+    expires_at_ms bigint NOT NULL,
+
+    revoked_at_ms bigint,
+
+
+    PRIMARY KEY (
+
+      uid,
+
+      token_digest
+
+    ),
+
+
+    CONSTRAINT trusted_credentials_fk
+
+      FOREIGN KEY (uid)
+
+      REFERENCES lsp_accounts.credentials(uid)
+
+      ON DELETE RESTRICT,
+
+
+    CONSTRAINT trusted_digest_valid
+
+      CHECK (
+
+        token_digest ~ '^[a-f0-9]{64}$'
+
+      ),
+
+
+    CONSTRAINT trusted_uid_valid
+
+      CHECK (
+
+        char_length(uid) BETWEEN 1 AND 256
+
+      ),
+
+
+    CONSTRAINT trusted_expiration_valid
+
+      CHECK (
+
+        expires_at_ms BETWEEN
+
+          1 AND 9007199254740991
+
+      ),
+
+
+    CONSTRAINT trusted_revocation_valid
+
+      CHECK (
+
+        revoked_at_ms IS NULL
+
+        OR
+
+        revoked_at_ms BETWEEN
+
+          1 AND 9007199254740991
+
+      )
+
+  );
+
+
+  /* ======================================
+     TOMBSTONE REGISTRY
+  ====================================== */
+
+  CREATE TABLE lsp_deletion_stage.tombstones (
+
+    uid_hash text COLLATE "C" PRIMARY KEY,
+
+    imported_at timestamptz NOT NULL
+
+      DEFAULT now(),
+
+
+    CONSTRAINT tombstones_uid_hash_check
+
+      CHECK (
+
+        uid_hash ~ '^[a-f0-9]{64}$'
+
+      )
+
+  );
+
+
+  REVOKE ALL ON TABLE
+
+    lsp_accounts.credentials,
+
+    lsp_accounts.trusted_devices,
+
+    lsp_deletion_stage.tombstones
+
+  FROM PUBLIC;
+
+`);
+
+pass("LAB_AUTHENTICATION_SCHEMA_READY");
+
     const existing = await client.query(`
 
       SELECT
@@ -641,6 +951,60 @@ async function main() {
 
     pass("LAB_TRANSACTION_ROLLED_BACK");
 
+
+/* ==========================================
+   VERIFY AUTHENTICATION SCHEMA CLEANUP
+========================================== */
+
+const schemaCleanup = await client.query(`
+
+  SELECT
+
+    to_regclass(
+      'lsp_accounts.credentials'
+    ) IS NULL AS credentials_removed,
+
+    to_regclass(
+      'lsp_accounts.trusted_devices'
+    ) IS NULL AS trusted_devices_removed,
+
+    to_regclass(
+      'lsp_deletion_stage.tombstones'
+    ) IS NULL AS tombstones_removed,
+
+    (
+
+      SELECT COUNT(*)::integer
+
+      FROM pg_tables
+
+      WHERE left(schemaname, 4) = 'lsp_'
+
+    ) AS remaining_tables
+
+`);
+
+assert.deepEqual(
+
+  schemaCleanup.rows[0],
+
+  {
+
+    credentials_removed: true,
+
+    trusted_devices_removed: true,
+
+    tombstones_removed: true,
+
+    remaining_tables: 5
+
+  }
+
+);
+
+pass("LAB_AUTHENTICATION_SCHEMA_ROLLED_BACK");
+
+pass("ORIGINAL_LAB_INVENTORY_PRESERVED");
 
     console.log(JSON.stringify({
 
