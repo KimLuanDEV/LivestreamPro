@@ -5864,6 +5864,25 @@ const lspSqlSessionProvider =
 
     : null;
 
+
+    /* ==========================================
+   ACCOUNT SESSION MUTATION GUARD
+   V21D.7C
+========================================== */
+
+const lspSqlAuthMutationPending = new Set();
+
+function lspSqlMutationRequested() {
+
+  return (
+    LSP_AUTH_SQL_ENABLED ||
+    process.env.LSP_AUTH_SQL_WRITER_ENABLED === "true"
+  );
+
+}
+
+
+
 let lspSqlAuthWriter = null;
 let lspSqlRegistration = null;
 let lspSqlSessionTimer = null;
@@ -5984,13 +6003,23 @@ const securityAuth = require("./security-auth")
 
   loadUsers: () => loadUsers(),
 
+
 getSessionAccount:
 
   lspSqlSessionProvider
 
-    ? uid => lspSqlSessionProvider.get(uid)
+    ? uid => {
+
+        if (lspSqlAuthMutationPending.has(uid)) {
+          return null;
+        }
+
+        return lspSqlSessionProvider.get(uid);
+
+      }
 
     : undefined,
+
 
     allowedOrigins: [
       ...LSP_ALLOWED_ORIGINS
@@ -6012,9 +6041,35 @@ app.post(
 
   securityAuth.requireAuth,
 
-  (req, res) => {
+  async (req, res) => {
+
+
+    
 
     const uid = req.auth.uid;
+
+    /* ==========================================
+   POSTGRESQL SESSION REVOCATION
+   V21D.7C
+========================================== */
+
+if (lspSqlMutationRequested()) {
+
+  return await lspHandleSqlCredentialMutation(
+    req,
+    res,
+    {
+
+      uid,
+
+      action: "revoke_sessions",
+
+      requireSession: true
+
+    }
+  );
+
+}
 
     try {
 
@@ -10396,6 +10451,32 @@ body: reason || "Your livestream room was closed by an admin",
 
 // ===== ADMIN LOCK / UNLOCK USER =====
 app.post("/api/admin/lock-user", (req, res) => {
+
+  /* ==========================================
+   PREVENT LEGACY ACCOUNT LIFECYCLE WRITES
+   WHEN SQL AUTHORITY IS ENABLED
+========================================== */
+
+if (
+
+  lspSqlMutationRequested() ||
+
+  process.env.LSP_ACCOUNT_LIFECYCLE_SQL_ENABLED
+    === "true" ||
+
+  process.env.LSP_ACCOUNT_CLOSURE_SQL_ENABLED
+    === "true"
+
+) {
+
+  return res.status(503).json({
+    ok: false,
+    error: "SQL_ACCOUNT_LIFECYCLE_REQUIRED"
+  });
+
+}
+
+
 
 const body = req.body || {};
 const { adminUid, targetUid, lock, reason } = body;
@@ -16399,6 +16480,470 @@ if (
    V21D.7A
 ========================================== */
 
+
+/* ==========================================
+   SQL ACCOUNT SESSION REVOCATION
+   V21D.7C
+========================================== */
+
+function lspFinishSqlRevocation(uid, res) {
+
+  pushSubs.delete(String(uid));
+
+  for (const client of io.sockets.sockets.values()) {
+
+    if (
+      client.data.authenticated === true &&
+      client.data.uid === uid
+    ) {
+
+      try {
+
+        client.emit("auth-error", {
+          message:
+            "Account security updated. Please sign in again."
+        });
+
+        client.disconnect(true);
+
+      } catch {
+
+        console.error("[SQL AUTH] SOCKET_DISCONNECT_FAILED");
+
+      }
+
+    }
+
+  }
+
+  for (const cookie of [
+    "lsp_spirit_sid",
+    "mh_session"
+  ]) {
+
+    res.clearCookie(cookie, {
+      httpOnly: true,
+      secure: true,
+      sameSite: "lax",
+      path: "/"
+    });
+
+  }
+
+}
+
+
+/* ==========================================
+   SQL CREDENTIAL MUTATION ERROR RESPONSE
+========================================== */
+
+function lspSqlCredentialDenied(req, res, result) {
+
+  const code =
+    result.error || "AUTH_UNAVAILABLE";
+
+  if (code === "INVALID_SECURITY_CODE") {
+
+    securityIDS.record(
+      "TRANSACTION_AUTH_FAILED",
+      lspIDSClientIp(req)
+    );
+
+  }
+
+  if (
+    Number.isSafeInteger(result.retryAfter) &&
+    result.retryAfter > 0
+  ) {
+
+    res.setHeader(
+      "Retry-After",
+      String(result.retryAfter)
+    );
+
+  }
+
+  const busy = [
+    "SECURITY_CODE_LOCKED",
+    "TRANSACTION_BUSY",
+    "SECURITY_BUSY",
+    "AUTH_UPDATE_BUSY"
+  ].includes(code);
+
+  return res.status(busy ? 429 : 403).json({
+    ok: false,
+    error: code,
+    message: busy
+      ? "Too many attempts. Please try again later."
+      : "Account verification failed."
+  });
+
+}
+
+
+/* ==========================================
+   UNIFIED SQL CREDENTIAL MUTATION HANDLER
+========================================== */
+
+async function lspHandleSqlCredentialMutation(
+  req,
+  res,
+  options
+) {
+
+  const {
+    uid,
+    action,
+    securityCode = null,
+    newSecret = null,
+    requireSession = true
+  } = options;
+
+  let reserved = false;
+
+  lspDeletionAsyncInFlight++;
+
+  res.setHeader("Cache-Control", "no-store");
+
+  try {
+
+    if (
+      !lspSqlAccountReady() ||
+      !lspSqlSessionProvider
+    ) {
+
+      return res.status(503).json({
+        ok: false,
+        error: "SQL_ACCOUNT_AUTHORITY_NOT_READY"
+      });
+
+    }
+
+    if (
+      !isLspAllowedOrigin(req.get("origin") || "")
+    ) {
+
+      return res.status(403).json({
+        ok: false,
+        error: "INVALID_ORIGIN"
+      });
+
+    }
+
+    if (
+      !lspValidLoginUid(uid) ||
+      lspLoginDeletionBlocked(uid)
+    ) {
+
+      return res.status(403).json({
+        ok: false,
+        error: "ACCOUNT_UNAVAILABLE"
+      });
+
+    }
+
+    if (
+      lspSqlAuthMutationPending.has(uid)
+    ) {
+
+      return res.status(429).json({
+        ok: false,
+        error: "AUTH_UPDATE_BUSY"
+      });
+
+    }
+
+    let identity = null;
+
+    if (requireSession) {
+
+      identity = securityAuth.getIdentity(
+        req.headers.cookie
+      );
+
+      if (
+        !identity ||
+        identity.uid !== uid ||
+        identity.sessionId !== req.auth?.sessionId
+      ) {
+
+        return res.status(401).json({
+          ok: false,
+          error: "AUTH_REQUIRED"
+        });
+
+      }
+
+    }
+
+    let expectedVersion =
+      identity?.authVersion || null;
+
+    let newHash = null;
+
+    /* ======================================
+       VERIFY CURRENT SECURITY CODE
+    ====================================== */
+
+    if (action !== "revoke_sessions") {
+
+      if (
+        !lspValidLoginSecret(securityCode) ||
+        !lspValidLoginSecret(newSecret)
+      ) {
+
+        return res.status(400).json({
+          ok: false,
+          error: "INVALID_CREDENTIAL_FORMAT"
+        });
+
+      }
+
+      const runtime = require("./lsp-auth-runtime");
+
+      const proof =
+        await runtime.verifySecurityCodeForMutation({
+
+          uid,
+
+          securityCode,
+
+          expectedVersion,
+
+          verifyCode: (accountUid, code, hash) =>
+
+            securityTransaction.verifySecurityCode(
+              accountUid,
+              code,
+              hash,
+              (value, storedHash) =>
+                bcrypt.compare(value, storedHash)
+            )
+
+        });
+
+      if (proof?.ok !== true) {
+
+        return lspSqlCredentialDenied(
+          req,
+          res,
+          proof
+        );
+
+      }
+
+      expectedVersion = proof.authVersion;
+
+      newHash = await bcrypt.hash(newSecret, 10);
+
+    }
+
+    /* ======================================
+       FINAL AUTHORIZATION
+    ====================================== */
+
+    if (
+      !lspSqlAccountReady() ||
+      lspLoginDeletionBlocked(uid) ||
+      !expectedVersion
+    ) {
+
+      return res.status(409).json({
+        ok: false,
+        error: "ACCOUNT_STATE_CHANGED"
+      });
+
+    }
+
+    if (requireSession) {
+
+      const latestIdentity =
+        securityAuth.getIdentity(req.headers.cookie);
+
+      if (
+        !latestIdentity ||
+        latestIdentity.uid !== uid ||
+        latestIdentity.sessionId !== identity.sessionId ||
+        latestIdentity.authVersion !== expectedVersion
+      ) {
+
+        return res.status(401).json({
+          ok: false,
+          error: "AUTH_REQUIRED"
+        });
+
+      }
+
+    }
+
+    /* Reserve mutation without awaiting */
+
+    if (lspSqlAuthMutationPending.has(uid)) {
+
+      return res.status(429).json({
+        ok: false,
+        error: "AUTH_UPDATE_BUSY"
+      });
+
+    }
+
+    lspSqlAuthMutationPending.add(uid);
+
+    reserved = true;
+
+    lspSqlSessionProvider.invalidate();
+
+    const writer = getSqlAuthWriter();
+
+    /* ======================================
+       TRANSACTIONAL CREDENTIAL MUTATION
+    ====================================== */
+
+    const outcome =
+      await writer.mutateVerifiedCredential({
+
+        uid,
+
+        action,
+
+        expectedVersion,
+
+        newHash,
+
+        assertAuthorized: () => {
+
+          if (
+            !lspSqlAccountReady() ||
+            lspLoginDeletionBlocked(uid) ||
+            !lspSqlAuthMutationPending.has(uid)
+          ) {
+            return false;
+          }
+
+          if (!requireSession) {
+            return true;
+          }
+
+          /*
+           * Cache is intentionally blocked during
+           * mutation. Verify signed cookie instead.
+           * SQL function verifies current authVersion.
+           */
+
+          const signed = securityAuth.verifySession(
+            req.headers.cookie
+          );
+
+          return (
+            signed?.uid === uid &&
+            signed.sessionId === identity.sessionId &&
+            (signed.sessionVersion || "legacy")
+              === expectedVersion &&
+            signed.expiresAt > Date.now()
+          );
+
+        }
+
+      });
+
+    if (
+      outcome?.ok !== true ||
+      outcome.uid !== uid ||
+      outcome.sessionsRevoked !== true ||
+      typeof outcome.authVersion !== "string" ||
+      outcome.authVersion === expectedVersion
+    ) {
+
+      throw Object.assign(
+        new Error("AUTH_COMMIT_OUTCOME_UNKNOWN"),
+        { code: "AUTH_COMMIT_OUTCOME_UNKNOWN" }
+      );
+
+    }
+
+    /* ======================================
+       CONFIRMED SQL COMMIT
+    ====================================== */
+
+    lspFinishSqlRevocation(uid, res);
+
+    return res.json({
+
+      ok: true,
+
+      sessionsRevoked: true,
+
+      requiresLogin: true,
+
+      message:
+        action === "change_password"
+          ? "Password updated successfully."
+          : action === "change_security_code"
+            ? "Security code updated successfully."
+            : "Signed out successfully."
+
+    });
+
+  } catch (error) {
+
+    const code = error.code || error.name;
+
+    console.error("[SQL CREDENTIAL MUTATION]", code);
+
+    if (code === "AUTH_COMMIT_OUTCOME_UNKNOWN") {
+
+      /*
+       * Never retry automatically.
+       * The transaction may already be committed.
+       */
+
+      lspFinishSqlRevocation(uid, res);
+
+      return res.status(503).json({
+        ok: false,
+        error: code,
+        requiresLogin: true,
+        message:
+          "Update status is uncertain. Please sign in again."
+      });
+
+    }
+
+    return res.status(
+      code === "AUTH_VERSION_CONFLICT" ? 409 : 503
+    ).json({
+
+      ok: false,
+
+      error:
+        code === "AUTH_VERSION_CONFLICT"
+          ? code
+          : "AUTH_UPDATE_FAILED"
+
+    });
+
+  } finally {
+
+    if (reserved) {
+
+      /*
+       * Reject any snapshot started during mutation.
+       * The refresh timer loads authoritative state.
+       */
+
+      lspSqlSessionProvider.invalidate();
+
+      lspSqlAuthMutationPending.delete(uid);
+
+    }
+
+    lspDeletionAsyncInFlight--;
+
+  }
+
+}
+
+
 function lspValidLoginUid(uid) {
 
   return (
@@ -16992,6 +17537,15 @@ if (
 
   }
 
+
+if (lspSqlAuthMutationPending.has(username)) {
+
+  return res.status(429).json({
+    error: "AUTH_UPDATE_BUSY"
+  });
+
+}
+
   const writer = getSqlAuthWriter();
 
   const result = await writer.loginAndIssueDevice({
@@ -17004,11 +17558,13 @@ if (
 
     trustedToken,
 
-    assertAuthorized: () =>
+assertAuthorized: () =>
 
-      lspSqlAccountReady() &&
+  lspSqlAccountReady() &&
 
-      !lspLoginDeletionBlocked(username)
+  !lspLoginDeletionBlocked(username) &&
+
+  !lspSqlAuthMutationPending.has(username)
 
   });
 
@@ -17042,27 +17598,29 @@ if (
   );
 
 
-  const identity =
-    lspSqlSessionProvider.get(username);
+const identity =
+  lspSqlSessionProvider.get(username);
 
 
-  if (
+if (
 
-    !profile ||
+  !profile ||
 
-    !identity ||
+  !identity ||
 
-    identity.blocked ||
+  identity.blocked ||
 
-    identity.authVersion !== result.authVersion ||
+  lspSqlAuthMutationPending.has(username) ||
 
-    identity.role !== profile.role ||
+  identity.authVersion !== result.authVersion ||
 
-    !lspSqlAccountReady() ||
+  identity.role !== profile.role ||
 
-    lspLoginDeletionBlocked(username)
+  !lspSqlAccountReady() ||
 
-  ) {
+  lspLoginDeletionBlocked(username)
+
+) {
 
     return res.status(403).json({
 
@@ -19018,6 +19576,34 @@ app.post(
       /* ====================================
          LOAD ACCOUNT
       ==================================== */
+
+      /* ==========================================
+   POSTGRESQL SECURITY CODE UPDATE
+   V21D.7C
+========================================== */
+
+if (lspSqlMutationRequested()) {
+
+  return await lspHandleSqlCredentialMutation(
+    req,
+    res,
+    {
+
+      uid,
+
+      action: "change_security_code",
+
+      securityCode: currentCode,
+
+      newSecret: newCode,
+
+      requireSession: true
+
+    }
+  );
+
+}
+
 
       let db = loadUsers();
 
@@ -21882,6 +22468,33 @@ if (
 /* ==========================================
    INITIAL ACCOUNT SNAPSHOT
 ========================================== */
+
+
+/* ==========================================
+   POSTGRESQL PASSWORD RECOVERY V21D.7C
+========================================== */
+
+if (lspSqlMutationRequested()) {
+
+  return await lspHandleSqlCredentialMutation(
+    req,
+    res,
+    {
+      uid: username,
+
+      action: "change_password",
+
+      securityCode,
+
+      newSecret: newPassword,
+
+      requireSession: false
+    }
+  );
+
+}
+
+
 
 const initialDb = loadUsers();
 

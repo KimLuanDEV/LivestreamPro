@@ -1053,6 +1053,93 @@ async function readLoginProfile(uid, authVersion) {
 }
 
 
+/* ==========================================
+   SQL CREDENTIAL MUTATION VERIFICATION
+   V21D.7C
+========================================== */
+
+async function verifySecurityCodeForMutation({
+  uid,
+  securityCode,
+  expectedVersion = null,
+  verifyCode
+}) {
+
+  ensure(validUid(uid), "INVALID_AUTH_UID");
+
+  ensure(
+    validSecret(securityCode),
+    "INVALID_SECURITY_CODE"
+  );
+
+  ensure(
+    typeof verifyCode === "function",
+    "SECURITY_VERIFIER_REQUIRED"
+  );
+
+  const initial = await readLoginState(uid);
+
+  if (!initial || initial.account.blocked) {
+    return {
+      ok: false,
+      error: "ACCOUNT_UNAVAILABLE"
+    };
+  }
+
+  if (
+    expectedVersion !== null &&
+    initial.account.authVersion !== expectedVersion
+  ) {
+    return {
+      ok: false,
+      error: "AUTH_VERSION_CONFLICT"
+    };
+  }
+
+  /* Preserve existing rate-limit protection */
+
+  const verification = await verifyCode(
+    uid,
+    securityCode,
+    initial.securityHash
+  );
+
+  if (verification?.ok !== true) {
+
+    return {
+      ok: false,
+      error:
+        verification?.error ||
+        "INVALID_SECURITY_CODE",
+
+      retryAfter:
+        verification?.retryAfter || null
+    };
+
+  }
+
+  /* Recheck credentials after asynchronous bcrypt */
+
+  const latest = await readLoginState(uid);
+
+  if (
+    !latest ||
+    latest.account.blocked ||
+    !isDeepStrictEqual(initial, latest)
+  ) {
+    return {
+      ok: false,
+      error: "AUTH_VERSION_CONFLICT"
+    };
+  }
+
+  return Object.freeze({
+    ok: true,
+    uid,
+    authVersion: latest.account.authVersion
+  });
+
+}
 
 module.exports = Object.freeze({
 
@@ -1069,6 +1156,8 @@ module.exports = Object.freeze({
 loadSessionAccounts,
 
 readLoginProfile,
+
+verifySecurityCodeForMutation,
 
 createSessionProvider
 
