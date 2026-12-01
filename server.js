@@ -669,6 +669,36 @@ const r2MediaCleanup =
 const R2_PUBLIC_URL = process.env.R2_PUBLIC_URL || "";
 
 /* ==========================================
+   DATABASE ENGINE V3.0
+   V21C.2 - PROFILE SQL PROVIDER
+========================================== */
+
+const lspProfileRuntime =
+  require("./lsp-profile-runtime");
+
+const LSP_PROFILE_SQL_READ_ENABLED =
+
+  process.env.LSP_PROFILE_SQL_READ_ENABLED
+    === "true";
+
+console.log(
+
+  "[LSP PROFILE SQL]",
+
+  {
+
+    readEnabled:
+      LSP_PROFILE_SQL_READ_ENABLED,
+
+    productionWriterEnabled: false
+
+  }
+
+);
+
+
+
+/* ==========================================
    LIVESTREAM PRO
    GLOBAL DEFAULT AVATAR
 ========================================== */
@@ -16163,7 +16193,7 @@ const lspRuntimeWalletShadow = (() => {
    SECURE PUBLIC / PRIVATE PROFILE
 ========================================== */
 
-app.get("/api/me/:uid", (req, res) => {
+app.get("/api/me/:uid", async (req, res) => {
 
   res.setHeader("Cache-Control", "no-store");
 
@@ -16177,10 +16207,48 @@ app.get("/api/me/:uid", (req, res) => {
     const targetUid =
       String(req.params.uid || "");
 
-    const viewerUid =
-      identity?.uid || null;
+const viewerUid =
+  identity?.uid || null;
 
-    const db = loadUsers();
+
+/* ======================================
+   SQL DISPLAY PROFILE PROVIDER
+====================================== */
+
+if (
+
+  !targetUid ||
+
+  targetUid.length > 256
+
+) {
+
+  return res.status(400).json({
+
+    error: "INVALID_PROFILE_UID"
+
+  });
+
+}
+
+const sqlProfile =
+
+  LSP_PROFILE_SQL_READ_ENABLED
+
+    ? await lspProfileRuntime
+        .getSqlDisplayProfile(targetUid)
+
+    : null;
+
+
+/*
+  Load legacy account state AFTER SQL read.
+
+  Do not use a stale JSON snapshot for
+  wallet or authorization fields.
+*/
+
+const db = loadUsers();
 
     if (!Object.hasOwn(db, targetUid)) {
 
@@ -16200,7 +16268,60 @@ app.get("/api/me/:uid", (req, res) => {
 
     }
 
-    const profile = target.profile;
+    /* ======================================
+   PROTECT DELETED ACCOUNTS
+====================================== */
+
+if (lspDeletionTombstones.has(targetUid)) {
+
+  return res.status(404).json({
+
+    error: "User not found"
+
+  });
+
+}
+
+
+/* ======================================
+   PROFILE SQL READ AUTHORITY
+====================================== */
+
+if (
+
+  LSP_PROFILE_SQL_READ_ENABLED &&
+
+  !sqlProfile
+
+) {
+
+  return res.status(503).json({
+
+    error: "SQL_PROFILE_UNAVAILABLE"
+
+  });
+
+}
+
+const profile =
+
+  LSP_PROFILE_SQL_READ_ENABLED
+
+    ? {
+
+        ...target.profile,
+
+        name: sqlProfile.name,
+
+        bio: sqlProfile.bio,
+
+        avatar: sqlProfile.avatar,
+
+        cover: sqlProfile.cover
+
+      }
+
+    : target.profile;
 
     /* ======================================
        BLOCK CHECK
@@ -16249,10 +16370,10 @@ if (
 
 try {
 
-  lspRuntimeShadow?.observe(
-    targetUid,
-    profile
-  );
+lspRuntimeShadow?.observe(
+  targetUid,
+  target.profile
+);
 
 } catch {}
 
@@ -19631,31 +19752,81 @@ async function lspRunR2Cleanup() {
 
     /* PROCESS R2 MEDIA */
 
-    const result = await r2MediaCleanup.cleanup(
+/* ==========================================
+   R2 CLEANUP - SQL REFERENCE PROTECTION
+   V21C.2
+========================================== */
 
-      job.uid,
+const result = await r2MediaCleanup.cleanup(
 
-      key => {
+  job.uid,
 
-        if (
+  async key => {
 
-          lspDeletionRunning ||
+    /* Prevent concurrent deletion work */
 
-          lspDeletionAsyncInFlight
+    if (
 
-        ) {
+      lspDeletionRunning ||
 
-          throw new Error(
-            "R2_REFERENCE_CHECK_BUSY"
-          );
+      lspDeletionAsyncInFlight
 
-        }
+    ) {
 
-        return lspR2MediaReferenced(key);
+      throw new Error(
+        "R2_REFERENCE_CHECK_BUSY"
+      );
 
-      }
+    }
 
-    );
+
+    /* ======================================
+       POSTGRESQL PROFILE REFERENCE
+    ====================================== */
+
+    const sqlReferenced =
+
+      await lspProfileRuntime
+        .hasSqlProfileMediaReference(key);
+
+
+    /* Recheck after asynchronous SQL read */
+
+    if (
+
+      lspDeletionRunning ||
+
+      lspDeletionAsyncInFlight
+
+    ) {
+
+      throw new Error(
+
+        "R2_REFERENCE_CHECK_BUSY"
+
+      );
+
+    }
+
+
+    /* Preserve SQL referenced media */
+
+    if (sqlReferenced) {
+
+      return true;
+
+    }
+
+
+    /* ======================================
+       LEGACY RAM AND JSON REFERENCES
+    ====================================== */
+
+    return lspR2MediaReferenced(key);
+
+  }
+
+);
 
 
     /* RELOAD CURRENT REQUEST */
@@ -24863,169 +25034,462 @@ socket.on("host-profile-update", ({ roomId, level }) => {
 });
 
 
-socket.on("profile-update", (data) => {
+socket.on("profile-update", async (data) => {
 
-  /* ========================================
-     PROFILE SECURITY V2.0
-  ======================================== */
+  lspDeletionAsyncInFlight++;
 
-  const identity =
-    securityAuth.getSocketIdentity(socket);
+  try {
 
-  const uid = identity?.uid;
+    /* ========================================
+       VERIFIED SESSION
+    ======================================== */
 
-  if (
+    const identity =
+      securityAuth.getSocketIdentity(socket);
 
-    !uid ||
+    const uid = identity?.uid;
 
-    socket.data.authenticated !== true ||
+    if (
 
-    socket.data.uid !== uid ||
+      !uid ||
 
-    lspDeletionTombstones.has(uid)
+      socket.data.authenticated !== true ||
 
-  ) {
+      socket.data.uid !== uid ||
 
-    return;
+      lspDeletionTombstones.has(uid)
 
-  }
+    ) {
 
+      return;
 
-  /* ========================================
-     AUTHORITY GUARD
+    }
 
-     Prevent legacy writes after SQL cutover.
-  ======================================== */
 
-  if (
-    !lspWalletAuthority.status().jsonAuthoritative
-  ) {
+    /* ========================================
+       PROFILE AUTHORITY GUARD
+    ======================================== */
 
-    return socket.emit("profile-update-fail", {
+    if (
 
-      code: "PROFILE_SQL_RUNTIME_NOT_READY"
+      LSP_PROFILE_SQL_READ_ENABLED ||
 
-    });
+      !lspWalletAuthority.status()
+        .jsonAuthoritative
 
-  }
+    ) {
 
+      return socket.emit(
+        "profile-update-fail",
+        {
 
-  /* ========================================
-     DIRECT ACCOUNT LOOKUP
-  ======================================== */
+          code: "PROFILE_SQL_RUNTIME_NOT_READY"
 
-  const db = loadUsers();
+        }
+      );
 
-  const account = Object.hasOwn(db, uid)
-    ? db[uid]
-    : null;
+    }
 
-  if (
 
-    !account?.profile ||
+    /* ========================================
+       INPUT VALIDATION
+    ======================================== */
 
-    account.profile.accountBlocked
+    if (
 
-  ) {
+      !data ||
 
-    return;
+      typeof data !== "object" ||
 
-  }
+      Array.isArray(data)
 
-  if (
-    !data ||
-    typeof data !== "object" ||
-    Array.isArray(data)
-  ) {
+    ) {
 
-    return;
+      return;
 
-  }
+    }
 
-  const profile = account.profile;
 
+    /* ========================================
+       INITIAL PROFILE SNAPSHOT
+    ======================================== */
 
-  /* ========================================
-     SERVER CONTROLLED PROFILE FIELDS
-  ======================================== */
+    const initialDb = loadUsers();
 
-  const { normalizeTextPatch } =
-    require("./lsp-profile-runtime");
+    const initialAccount =
 
-  const textPatch = {};
+      Object.hasOwn(initialDb, uid)
 
-  if (
+        ? initialDb[uid]
 
-    typeof data.name === "string" &&
+        : null;
 
-    data.name.trim()
+    if (
 
-  ) {
+      !initialAccount?.profile ||
 
-    textPatch.name = data.name;
+      initialAccount.profile.accountBlocked
 
-  }
+    ) {
 
-  if (typeof data.bio === "string") {
+      return;
 
-    textPatch.bio = data.bio;
+    }
 
-  }
+    const initialProfile =
+      initialAccount.profile;
 
-  const changes =
-    normalizeTextPatch(textPatch);
 
+    /* ========================================
+       NORMALIZE EDITABLE TEXT FIELDS
+    ======================================== */
 
-  /* Preserve existing media update behavior */
+    const textPatch = {};
 
-  const avatar =
+    if (
 
-    typeof data.avatar === "string" &&
-    data.avatar.length > 0
+      typeof data.name === "string" &&
 
-      ? data.avatar
+      data.name.trim()
 
-      : null;
+    ) {
 
-  const cover =
+      textPatch.name = data.name;
 
-    typeof data.cover === "string" &&
-    data.cover.length > 0
+    }
 
-      ? data.cover
+    if (typeof data.bio === "string") {
 
-      : null;
+      textPatch.bio = data.bio;
 
-  const name = changes.name;
+    }
 
-  // IMPORTANT: Never trust client level.
+    const normalized =
 
-  const level = profile.level || 1;
+      lspProfileRuntime.normalizeTextPatch(
+        textPatch
+      );
 
-  if (avatar) changes.avatar = avatar;
+    const changes = {};
 
-  if (cover) changes.cover = cover;
 
+    /* Only process genuinely changed fields */
 
-  /* ========================================
-     COMMIT ONLY IF PROFILE CHANGED
-  ======================================== */
+    for (const [key, value] of
 
-  const changed = Object.entries(changes)
-    .some(([key, value]) =>
+      Object.entries(normalized)
 
-      profile[key] !== value
+    ) {
 
-    );
+      if (initialProfile[key] !== value) {
 
-  if (changed) {
+        changes[key] = value;
 
-    Object.assign(profile, changes);
+      }
 
-    saveUsers(db);
+    }
 
-  }
 
+    /* ========================================
+       SECURE AVATAR / COVER PATCH
+    ======================================== */
+
+    for (const kind of [
+
+      "avatar",
+
+      "cover"
+
+    ]) {
+
+      if (!Object.hasOwn(data, kind)) {
+
+        continue;
+
+      }
+
+      const value = data[kind];
+
+      if (
+
+        typeof value !== "string" ||
+
+        !value.length ||
+
+        value.length > 2048
+
+      ) {
+
+        continue;
+
+      }
+
+      const current = initialProfile[kind];
+
+      const normalizedCurrent =
+
+        kind === "avatar"
+
+          ? normalizeAvatar(current)
+
+          : normalizeCover(current);
+
+
+      /*
+        Preserve existing and legacy media.
+        Do not verify unchanged references.
+      */
+
+      if (
+
+        value === current ||
+
+        value === normalizedCurrent
+
+      ) {
+
+        continue;
+
+      }
+
+      changes[kind] = value;
+
+    }
+
+
+    /* ========================================
+       EXPECTED FIELD SNAPSHOT
+    ======================================== */
+
+    const expected = {};
+
+    for (const key of Object.keys(changes)) {
+
+      expected[key] =
+
+        initialProfile[key] ?? null;
+
+    }
+
+
+    /* ========================================
+       R2 MEDIA OWNERSHIP VALIDATION
+    ======================================== */
+
+    for (const kind of [
+
+      "avatar",
+
+      "cover"
+
+    ]) {
+
+      if (!Object.hasOwn(changes, kind)) {
+
+        continue;
+
+      }
+
+      const value = changes[kind];
+
+      const defaultValue =
+
+        kind === "avatar"
+
+          ? DEFAULT_AVATAR
+
+          : DEFAULT_COVER;
+
+
+      /* Server-approved local default */
+
+      if (value === defaultValue) {
+
+        continue;
+
+      }
+
+
+      /* Physical object and owner verification */
+
+      await r2MediaCleanup.verifyProfileMedia(
+
+        uid,
+
+        kind,
+
+        value
+
+      );
+
+    }
+
+
+    /* ========================================
+       REVALIDATE SESSION AFTER ASYNC WORK
+    ======================================== */
+
+    const latestIdentity =
+
+      securityAuth.getSocketIdentity(socket);
+
+    if (
+
+      !socket.connected ||
+
+      latestIdentity?.uid !== uid ||
+
+      socket.data.uid !== uid ||
+
+      socket.data.authenticated !== true ||
+
+      lspDeletionTombstones.has(uid) ||
+
+      lspLife.state !== "ready" ||
+
+      LSP_MAINTENANCE
+
+    ) {
+
+      return;
+
+    }
+
+    if (
+
+      LSP_PROFILE_SQL_READ_ENABLED ||
+
+      !lspWalletAuthority.status()
+        .jsonAuthoritative
+
+    ) {
+
+      throw new Error(
+
+        "PROFILE_SQL_RUNTIME_NOT_READY"
+
+      );
+
+    }
+
+
+    /* ========================================
+       FRESH ACCOUNT SNAPSHOT
+
+       IMPORTANT:
+       NEVER SAVE initialDb AFTER AWAIT.
+    ======================================== */
+
+    const db = loadUsers();
+
+    const account =
+
+      Object.hasOwn(db, uid)
+
+        ? db[uid]
+
+        : null;
+
+    if (
+
+      !account?.profile ||
+
+      account.profile.accountBlocked
+
+    ) {
+
+      return;
+
+    }
+
+    const deletion =
+      readAccountDeleteRequest(uid);
+
+    if (
+
+      deletion?.stage === "ready" ||
+
+      deletion?.status === "completed"
+
+    ) {
+
+      throw new Error(
+        "PROFILE_ACCOUNT_UNAVAILABLE"
+      );
+
+    }
+
+    const profile = account.profile;
+
+
+    /* ========================================
+       CONCURRENT UPDATE PROTECTION
+    ======================================== */
+
+    for (const key of Object.keys(changes)) {
+
+      const current = profile[key] ?? null;
+
+
+      /* Desired value already committed */
+
+      if (current === changes[key]) {
+
+        continue;
+
+      }
+
+
+      /* Reject conflicting field updates */
+
+      if (current !== expected[key]) {
+
+        throw new Error(
+
+          "PROFILE_UPDATE_CONFLICT"
+
+        );
+
+      }
+
+    }
+
+
+    /* ========================================
+       ATOMIC LEGACY COMMIT
+
+       No await from fresh read through save.
+       Preserve latest wallet and metadata.
+    ======================================== */
+
+    const changed = Object.entries(changes)
+
+      .some(([key, value]) =>
+
+        profile[key] !== value
+
+      );
+
+    if (changed) {
+
+      Object.assign(profile, changes);
+
+      saveUsers(db);
+
+    }
+
+
+    /* ========================================
+       TRUSTED SYNC VALUES
+    ======================================== */
+
+    const name = changes.name;
+
+    const avatar = changes.avatar;
+
+    const cover = changes.cover;
+
+    const level = profile.level || 1;
 
   /* ========================================
      SYNC SOCKET AFTER SUCCESSFUL SAVE
@@ -25046,6 +25510,67 @@ socket.on("profile-update", (data) => {
     socket.data.profile.bio = changes.bio;
 
   }
+
+
+  /* ========================================
+   MULTI-DEVICE PROFILE SYNC
+======================================== */
+
+const profileSockets =
+  activeUsers.get(uid);
+
+if (profileSockets) {
+
+  for (const sid of profileSockets) {
+
+    const peer =
+      io.sockets.sockets.get(sid);
+
+    if (
+
+      !peer ||
+
+      peer.data.authenticated !== true ||
+
+      peer.data.uid !== uid
+
+    ) {
+
+      continue;
+
+    }
+
+    peer.data.profile ||= {};
+
+    Object.assign(
+
+      peer.data.profile,
+
+      {
+
+        name: profile.name,
+
+        bio: profile.bio,
+
+        avatar: normalizeAvatar(
+          profile.avatar
+        ),
+
+        cover: normalizeCover(
+          profile.cover
+        ),
+
+        level
+
+      }
+
+    );
+
+  }
+
+}
+
+
 
     // ===== SYNC AVATAR VÀO TOÀN BỘ SOCIAL POSTS =====
   if (uid && avatar) {
@@ -25158,11 +25683,84 @@ emitFullViewerList(room);
     }
   }
 
-  // ===== 4. Luôn refresh Sảnh người chơi =====
-  emitActiveUsers();
-  emitAllUsers();   // 🔥 THÊM DÒNG NÀY
-});
+    /* ========================================
+       REFRESH PLAYER LOBBY
+    ======================================== */
 
+    emitActiveUsers();
+
+    emitAllUsers();
+
+
+    /* ========================================
+       PROFILE UPDATE CONFIRMATION
+    ======================================== */
+
+    socket.emit("profile-update-ok", {
+
+      ok: true,
+
+      changed,
+
+      profile: {
+
+        uid,
+
+        name: profile.name,
+
+        bio: profile.bio,
+
+        avatar: normalizeAvatar(profile.avatar),
+
+        cover: normalizeCover(profile.cover)
+
+      }
+
+    });
+
+  } catch (error) {
+
+    const raw = String(
+
+      error?.code ||
+
+      error?.message ||
+
+      ""
+
+    );
+
+    const code =
+
+      /^PROFILE_[A-Z0-9_]{1,64}$/.test(raw)
+
+        ? raw
+
+        : "PROFILE_UPDATE_FAILED";
+
+    console.warn(
+
+      "[LSP PROFILE UPDATE]",
+
+      code
+
+    );
+
+    socket.emit("profile-update-fail", {
+
+      ok: false,
+
+      code
+
+    });
+
+  } finally {
+
+    lspDeletionAsyncInFlight--;
+
+  }
+
+});
 
 
 

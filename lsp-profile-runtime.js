@@ -386,12 +386,225 @@ function createLabProfileRepository(pool) {
 
 }
 
+/* ==========================================
+   V21C.2 - SQL PROFILE READ PROVIDER
+
+   PRODUCTION READ ONLY
+   NO WALLET ACCESS
+   NO PROFILE WRITES
+========================================== */
+
+function validateProfileUid(uid) {
+
+  ensure(
+
+    typeof uid === "string" &&
+    uid.length > 0 &&
+    uid.length <= 256,
+
+    "INVALID_PROFILE_UID"
+
+  );
+
+}
+
+
+/* ==========================================
+   PRODUCTION DISPLAY PROFILE
+========================================== */
+
+async function getSqlDisplayProfile(uid) {
+
+  validateProfileUid(uid);
+
+  const database = require("./lsp-database");
+
+  const result = await database.query(`
+
+    SELECT
+
+      uid,
+
+      jsonb_typeof(profile_data) AS data_type,
+
+      profile_data->'name' AS name,
+
+      profile_data->'bio' AS bio,
+
+      profile_data->'avatar' AS avatar,
+
+      profile_data->'cover' AS cover
+
+    FROM lsp_accounts.profiles
+
+    WHERE uid = $1
+
+  `, [uid]);
+
+  if (!result.rowCount) return null;
+
+  const row = result.rows[0];
+
+  ensure(
+
+    result.rowCount === 1 &&
+    row.data_type === "object",
+
+    "INVALID_PROFILE_DATA"
+
+  );
+
+  const profile = { uid };
+
+  for (const field of [
+
+    "name",
+
+    "bio",
+
+    "avatar",
+
+    "cover"
+
+  ]) {
+
+    const value = row[field];
+
+    ensure(
+
+      value === null ||
+      typeof value === "string",
+
+      "INVALID_PROFILE_DATA"
+
+    );
+
+    profile[field] = value;
+
+  }
+
+  return profile;
+
+}
+
+
+/* ==========================================
+   SQL MEDIA REFERENCE PROTECTION
+========================================== */
+
+async function hasSqlProfileMediaReference(key) {
+
+  ensure(
+
+    typeof key === "string" &&
+
+    key.startsWith("lsp-user-media-v31/") &&
+
+    key.length <= 512,
+
+    "INVALID_MEDIA_REFERENCE_KEY"
+
+  );
+
+  const database = require("./lsp-database");
+
+  const result = await database.query(`
+
+    SELECT
+
+      jsonb_typeof(profile_data) AS data_type,
+
+      profile_data->'avatar' AS avatar,
+
+      profile_data->'cover' AS cover
+
+    FROM lsp_accounts.profiles
+
+  `);
+
+  function contains(value) {
+
+    if (value === null) return false;
+
+    ensure(
+
+      typeof value === "string",
+
+      "INVALID_PROFILE_MEDIA_DATA"
+
+    );
+
+    let text = value;
+
+    for (let i = 0; i < 3; i++) {
+
+      if (text.includes(key)) {
+
+        return true;
+
+      }
+
+      text = text.replace(
+
+        /%([a-f0-9]{2})/gi,
+
+        (_, hex) =>
+
+          String.fromCharCode(
+            parseInt(hex, 16)
+          )
+
+      );
+
+    }
+
+    return false;
+
+  }
+
+  for (const row of result.rows) {
+
+    ensure(
+
+      row.data_type === "object",
+
+      "INVALID_PROFILE_DATA"
+
+    );
+
+    if (
+
+      contains(row.avatar) ||
+
+      contains(row.cover)
+
+    ) {
+
+      return true;
+
+    }
+
+  }
+
+  return false;
+
+}
+
+
+/* ==========================================
+   MODULE EXPORT
+========================================== */
+
 module.exports = Object.freeze({
 
   VERSION,
 
   normalizeTextPatch,
 
-  createLabProfileRepository
+  createLabProfileRepository,
+
+  getSqlDisplayProfile,
+
+  hasSqlProfileMediaReference
 
 });

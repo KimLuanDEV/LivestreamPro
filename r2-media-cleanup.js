@@ -394,7 +394,7 @@ async function cleanup(uid, isReferenced) {
 
       head.Metadata?.["lsp-schema"] !== "v31" ||
 
-      isReferenced(key)
+      await isReferenced(key)
 
     ) {
 
