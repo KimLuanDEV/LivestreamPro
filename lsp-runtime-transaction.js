@@ -241,11 +241,16 @@ row.username === target.username &&
 
     const result = await work(client);
 
-    commitAttempted = true;
+commitAttempted = true;
 
-    await client.query("COMMIT");
+const commit = await client.query("COMMIT");
 
-    return result;
+ensure(
+  commit.command === "COMMIT",
+  "TRANSACTION_COMMIT_NOT_CONFIRMED"
+);
+
+return result;
 
   } catch (error) {
 
@@ -3742,13 +3747,23 @@ async function decideWithdrawal(input) {
 
 async function debitAdminWallet(input) {
 
-  const {
-    actorUid,
-    targetUid,
-    requestId,
-    amount,
-    note = ""
-  } = input;
+const {
+  actorUid,
+  targetUid,
+  requestId,
+  amount,
+  note = "",
+  assertAuthorized
+} = input;
+
+if (policy.requireAdminAuthorization === true) {
+
+  ensure(
+    typeof assertAuthorized === "function",
+    "ADMIN_AUTHORIZATION_REQUIRED"
+  );
+
+}
 
   policy.validateActor(actorUid);
 
@@ -3796,6 +3811,48 @@ async function debitAdminWallet(input) {
   );
 
   return transaction(pool, async client => {
+
+    /* ==========================================
+   ACCOUNT LIFECYCLE PROTECTION
+========================================== */
+
+if (policy.requireAdminAuthorization === true) {
+
+  const orderedUids = [
+    ...new Set([actorUid, targetUid])
+  ].sort((a, b) =>
+
+    Buffer.compare(
+      Buffer.from(a),
+      Buffer.from(b)
+    )
+
+  );
+
+  for (const uid of orderedUids) {
+
+    await client.query(`
+
+      SELECT pg_advisory_xact_lock(
+
+        hashtextextended(
+          'lsp-account-lifecycle:' || $1::text,
+          0
+        )
+
+      )
+
+    `, [uid]);
+
+  }
+
+  ensure(
+    await assertAuthorized() === true,
+    "ADMIN_AUTHORIZATION_CHANGED"
+  );
+
+}
+
 
     /* ======================================
        REQUEST IDEMPOTENCY
@@ -3887,14 +3944,24 @@ async function debitAdminWallet(input) {
     /* ======================================
        APPLY WALLET + LEDGER MUTATION
     ====================================== */
+await applyMutation(
+  client,
+  operationId,
+  entry
+);
 
-    await applyMutation(
-      client,
-      operationId,
-      entry
-    );
+/* Verify authorization again before COMMIT */
 
-    return {
+if (policy.requireAdminAuthorization === true) {
+
+  ensure(
+    await assertAuthorized() === true,
+    "ADMIN_AUTHORIZATION_CHANGED"
+  );
+
+}
+
+return {
 
       reused: false,
 
@@ -4581,9 +4648,11 @@ function createProductionRepository() {
 
   });
 
-  const repo = createRepositoryCore(pool, {
+const repo = createRepositoryCore(pool, {
 
-    validateUid: validateProductionUid,
+  requireAdminAuthorization: true,
+
+  validateUid: validateProductionUid,
 
     validateActor(actorUid) {
 

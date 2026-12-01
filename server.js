@@ -18206,11 +18206,102 @@ function lspEmitSqlCoinUpdate(uid) {
           throw new Error("WALLET_NOT_FOUND");
         }
 
-        const users = loadUsers();
+    /* ==========================================
+   SQL PROFILE PROGRESSION READER
 
-        const profile = users[uid]?.profile;
+   No users.json dependency.
+========================================== */
 
-        if (!profile) return;
+if (
+  !lspSqlAccountReady() ||
+  lspLoginDeletionBlocked(uid)
+) {
+
+  return;
+
+}
+
+const account =
+  lspSqlSessionProvider.get(uid);
+
+if (
+  !account ||
+  account.blocked !== false
+) {
+
+  return;
+
+}
+
+const profileResult =
+  await require("./lsp-database").query(`
+
+    SELECT
+
+      profile_data->'level' AS level,
+
+      profile_data->'exp' AS exp
+
+    FROM lsp_accounts.profiles
+
+    WHERE uid = $1
+
+      AND NOT EXISTS (
+
+        SELECT 1
+
+        FROM lsp_accounts.closures c
+
+        WHERE c.uid =
+          lsp_accounts.profiles.uid
+
+      )
+
+  `, [uid]);
+
+if (profileResult.rowCount !== 1) {
+
+  throw new Error(
+    "SQL_PROFILE_NOT_FOUND"
+  );
+
+}
+
+const profile = {
+
+  level:
+    Number(profileResult.rows[0].level ?? 1),
+
+  exp:
+    Number(profileResult.rows[0].exp ?? 0)
+
+};
+
+if (
+  !Number.isSafeInteger(profile.level) ||
+  profile.level < 1 ||
+  !Number.isSafeInteger(profile.exp) ||
+  profile.exp < 0
+) {
+
+  throw new Error(
+    "INVALID_SQL_PROFILE_PROGRESSION"
+  );
+
+}
+
+const latestAccount =
+  lspSqlSessionProvider.get(uid);
+
+if (
+  latestAccount?.blocked !== false ||
+  latestAccount.authVersion !== account.authVersion ||
+  lspLoginDeletionBlocked(uid)
+) {
+
+  return;
+
+}
 
         // A newer refresh was requested.
         // Do not publish the older snapshot.
@@ -18274,13 +18365,14 @@ function lspEmitSqlCoinUpdate(uid) {
           const socket =
             io.sockets.sockets.get(sid);
 
-          if (
-            !socket ||
-            securityAuth.getSocketIdentity(socket)
-              ?.uid !== uid
-          ) {
-            continue;
-          }
+     if (
+  !socket ||
+  lspVerifiedSocketIdentity(socket)?.uid !== uid
+) {
+
+  continue;
+
+}
 
           socket.emit("coin-update", payload);
 
@@ -18417,13 +18509,369 @@ app.post("/api/admin/topup", async (req, res) => {
   );
 
 });
+
+
+/* ==========================================
+   SQL ADMIN DEDUCTION HANDLER
+   V21F.2
+========================================== */
+
+async function lspHandleSqlAdminDeduction(
+  req,
+  res
+) {
+
+  const actorUid = req.lspAdminActorUid;
+
+  const {
+    targetUid,
+    amount,
+    requestId,
+    expectedAdminUid,
+    note = ""
+  } = req.body || {};
+
+  const fail = (status, error) =>
+    res.status(status).json({
+
+      ok: false,
+
+      success: false,
+
+      error,
+
+      retryWithSameRequestId: true
+
+    });
+
+  if (
+    !lspSqlAccountReady() ||
+    !lspSqlTransferEnabled()
+  ) {
+
+    return fail(
+      503,
+      "ADMIN_DEDUCTION_SQL_NOT_READY"
+    );
+
+  }
+
+  if (
+    !actorUid ||
+    expectedAdminUid !== actorUid ||
+    !lspValidLoginUid(targetUid)
+  ) {
+
+    return fail(
+      403,
+      "ADMIN_IDENTITY_CHANGED"
+    );
+
+  }
+
+  if (
+    typeof requestId !== "string" ||
+    !/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i
+      .test(requestId) ||
+    typeof note !== "string" ||
+    note.length > 1000
+  ) {
+
+    return fail(
+      400,
+      "INVALID_DEDUCTION_REQUEST"
+    );
+
+  }
+
+  const sub =
+    securityTransaction.parseAmount(
+      amount,
+      targetUid
+    );
+
+  if (
+    !Number.isSafeInteger(sub) ||
+    sub <= 0
+  ) {
+
+    return fail(
+      400,
+      "INVALID_AMOUNT"
+    );
+
+  }
+
+  const session =
+    getLspAdminSession(req);
+
+  if (
+    !session ||
+    session.session.actorUid !== actorUid ||
+    getLspAdminActorUid() !== actorUid ||
+    !isLspAllowedOrigin(req.get("origin") || "")
+  ) {
+
+    return fail(
+      403,
+      "ADMIN_AUTH_REQUIRED"
+    );
+
+  }
+
+  let result;
+  let wallet = null;
+
+  try {
+
+    await lspRunSqlTransfer(async service => {
+
+      await lspSqlSessionProvider.refresh();
+
+      const actor =
+        lspSqlSessionProvider.get(actorUid);
+
+      const target =
+        lspSqlSessionProvider.get(targetUid);
+
+      if (
+        !actor ||
+        actor.role !== "admin" ||
+        actor.blocked !== false
+      ) {
+
+        throw Object.assign(
+          new Error("ADMIN_AUTH_REQUIRED"),
+          { code: "ADMIN_AUTH_REQUIRED" }
+        );
+
+      }
+
+      if (
+        !target ||
+        target.blocked !== false ||
+        lspLoginDeletionBlocked(targetUid)
+      ) {
+
+        throw Object.assign(
+          new Error("ACCOUNT_UNAVAILABLE"),
+          { code: "ACCOUNT_UNAVAILABLE" }
+        );
+
+      }
+
+
+      /* ======================================
+         ATOMIC WALLET DEDUCTION
+      ====================================== */
+
+      result =
+        await service.repository.debitAdminWallet({
+
+          actorUid,
+
+          targetUid,
+
+          requestId,
+
+          amount: String(sub),
+
+          note,
+
+          assertAuthorized: async () => {
+
+            await lspSqlSessionProvider.refresh();
+
+            const latestSession =
+              getLspAdminSession(req);
+
+            const currentActor =
+              lspSqlSessionProvider.get(actorUid);
+
+            const currentTarget =
+              lspSqlSessionProvider.get(targetUid);
+
+            return (
+
+              lspSqlAccountReady() &&
+
+              latestSession?.key === session.key &&
+
+              latestSession.session.actorUid ===
+                actorUid &&
+
+              currentActor?.role === "admin" &&
+
+              currentActor.blocked === false &&
+
+              currentActor.authVersion ===
+                actor.authVersion &&
+
+              currentTarget?.blocked === false &&
+
+              currentTarget.authVersion ===
+                target.authVersion &&
+
+              !lspSqlAuthMutationPending.has(actorUid) &&
+
+              !lspSqlAuthMutationPending.has(targetUid) &&
+
+              !lspLoginDeletionBlocked(actorUid) &&
+
+              !lspLoginDeletionBlocked(targetUid)
+
+            );
+
+          }
+
+        });
+
+
+      /* Balance refresh is post-commit.
+         Failure here must not cancel the receipt. */
+
+      try {
+
+        wallet =
+          await service.repository.getWallet(
+            targetUid
+          );
+
+      } catch {
+
+        console.warn(
+          "[SQL DEDUCTION] Wallet refresh pending"
+        );
+
+      }
+
+    });
+
+  } catch (error) {
+
+    const code =
+      error.code || "DEDUCTION_UNAVAILABLE";
+
+    if ([
+      "ADMIN_AUTH_REQUIRED",
+      "ADMIN_AUTHORIZATION_CHANGED"
+    ].includes(code)) {
+
+      return fail(403, code);
+
+    }
+
+    if ([
+      "ACCOUNT_UNAVAILABLE",
+      "WALLET_NOT_FOUND"
+    ].includes(code)) {
+
+      return fail(404, code);
+
+    }
+
+    if ([
+      "INSUFFICIENT_BALANCE",
+      "REQUEST_PAYLOAD_CONFLICT",
+      "WALLET_OVERFLOW"
+    ].includes(code)) {
+
+      return fail(409, code);
+
+    }
+
+    return fail(
+      503,
+      "DEDUCTION_STATUS_UNCONFIRMED"
+    );
+
+  }
+
+
+  /* ==========================================
+     POST-COMMIT REALTIME
+  ========================================== */
+
+  try {
+
+    emitCoinUpdate(targetUid);
+
+    if (!result.reused) {
+
+      securityTransaction.record(
+        "successfulTransactions",
+        targetUid
+      );
+
+      emitToUser(
+        targetUid,
+        "system-notify",
+        {
+
+          type: "withdraw",
+
+          text:
+            `➖ ${sub.toLocaleString()} coins have been deducted` +
+            (note ? `\nReason: ${note}` : ""),
+
+          amount: sub
+
+        }
+      );
+
+    }
+
+  } catch {
+
+    console.warn(
+      "[SQL DEDUCTION] Realtime synchronization pending"
+    );
+
+  }
+
+
+  return res.json({
+
+    ok: true,
+
+    success: true,
+
+    uid: targetUid,
+
+    coins: wallet
+      ? Number(wallet.coins)
+      : null,
+
+    synchronizationPending: !wallet,
+
+    operationId:
+      result.receipt.operationId,
+
+    requestId:
+      result.receipt.requestId,
+
+    reused: result.reused
+
+  });
+
+}
+
 // ===== ADMIN WITHDRAW COIN =====
-app.post("/api/admin/withdraw", (req, res) => {
+app.post("/api/admin/withdraw", async (req, res) => {
 
   /* ======================================
-     ADMIN DEDUCTION AUTHORITY GUARD
-     V21F.1
+     UNIFIED DEDUCTION AUTHORITY
+     V21F.2
   ====================================== */
+
+  if (lspSqlTransferEnabled()) {
+
+    return lspHandleSqlAdminDeduction(
+      req,
+      res
+    );
+
+  }
 
   if (lspSqlAccountReadRequested()) {
 
@@ -18437,9 +18885,11 @@ app.post("/api/admin/withdraw", (req, res) => {
 
   }
 
+  /* LEGACY JSON COMPATIBILITY */
+
   const adminUid = req.lspAdminActorUid;
 
-  
+
 const {
   targetUid,
   amount,
