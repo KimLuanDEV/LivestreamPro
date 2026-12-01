@@ -24681,59 +24681,6 @@ io.to(roomId).emit("viewer-count", {
 
 
 
-/* ==========================================
-   LIVESTREAM PRO
-   FRIENDS ONLY LIVE SECURITY V1.0
-========================================== */
-/* ==========================================
-   LIVE ROOM ACCESS SECURITY V2.0
-   FRIENDS + EXACT ROOM ID
-========================================== */
-
-function canAccessLiveRoomById(room, uid, db) {
-
-  if (!room || !uid) return false;
-
-  uid = String(uid);
-
-  const hostUid = String(room.ownerUid || "");
-
-  if (!hostUid) return false;
-
-  const users = db || loadUsers();
-
-  const viewer = users[uid]?.profile;
-  const host = users[hostUid]?.profile;
-
-  if (!viewer || !host) return false;
-
-  // Reject blocked accounts
-  if (
-    viewer.accountBlocked ||
-    host.accountBlocked
-  ) {
-    return false;
-  }
-
-  // Host can access own room
-  if (uid === hostUid) return true;
-
-  const viewerBlocked =
-    (viewer.blockedUsers || []).map(String);
-
-  const hostBlocked =
-    (host.blockedUsers || []).map(String);
-
-  // Reject mutual blocking
-  if (
-    viewerBlocked.includes(hostUid) ||
-    hostBlocked.includes(uid)
-  ) {
-    return false;
-  }
-
-  return true;
-}
 
 
 /* ==========================================
@@ -26750,14 +26697,63 @@ refreshSocialFeedForUser(from);
   }
 });
 
-socket.on("friend-respond", ({ from, accept }) => {
-  const to = socket.data.uid;
-  if (!from || !to) return;
+socket.on("friend-respond", ({ from, accept } = {}) => {
+
+  const identity =
+    lspVerifiedSocketIdentity(socket);
+
+  const to = identity?.uid;
+
+  if (
+    !to ||
+    typeof from !== "string" ||
+    !from ||
+    from === to ||
+    typeof accept !== "boolean"
+  ) {
+    return;
+  }
 
   const db = loadUsers();
-  const uFrom = db[from];
-  const uTo = db[to];
-  if (!uFrom || !uTo) return;
+const uFrom = Object.hasOwn(db, from)
+  ? db[from]
+  : null;
+
+const uTo = Object.hasOwn(db, to)
+  ? db[to]
+  : null;
+
+if (
+  !uFrom?.profile ||
+  !uTo?.profile ||
+  uFrom.profile.accountBlocked ||
+  uTo.profile.accountBlocked ||
+  lspDeletionTombstones.has(from) ||
+  lspDeletionTombstones.has(to)
+) {
+  return;
+}
+
+/* Require an actual incoming request */
+
+if (
+  !Array.isArray(uTo.profile.friendRequests) ||
+  !uTo.profile.friendRequests.includes(from)
+) {
+  return;
+}
+
+/* Deny acceptance when either user is blocked */
+
+if (
+  accept &&
+  (
+    (uFrom.profile.blockedUsers || []).includes(to) ||
+    (uTo.profile.blockedUsers || []).includes(from)
+  )
+) {
+  return;
+}
 
   uFrom.profile.friends ||= [];
   uTo.profile.friends ||= [];
@@ -26767,13 +26763,23 @@ socket.on("friend-respond", ({ from, accept }) => {
   uTo.profile.friendRequests =
     uTo.profile.friendRequests.filter(x => x !== from);
 
-  if (accept) {
-    if (!uFrom.profile.friends.includes(to))
-      uFrom.profile.friends.push(to);
+if (accept) {
 
-    if (!uTo.profile.friends.includes(from))
-      uTo.profile.friends.push(from);
+  if (!uFrom.profile.friends.includes(to)) {
+    uFrom.profile.friends.push(to);
   }
+
+  if (!uTo.profile.friends.includes(from)) {
+    uTo.profile.friends.push(from);
+  }
+
+  // Remove the reverse request if present.
+
+  uFrom.profile.friendRequests =
+    (uFrom.profile.friendRequests || [])
+      .filter(uid => uid !== to);
+
+}
 
 saveUsers(db);
 // REALTIME - UPDATE FRIEND BADGES
