@@ -721,6 +721,46 @@ function createRepositoryCore(pool, policy) {
   const transaction = (_pool, work) =>
     policy.run(work);
 
+
+  /* ==========================================
+   PERSISTENT GAME RUNTIME V1.0
+========================================== */
+
+const gameRuntime =
+
+  policy.labGameEnabled === true
+
+    ? require("./lsp-game-runtime")
+        .createGameRuntime({
+
+          run: work => policy.run(work),
+
+          sha,
+
+          validateUid,
+
+          parseAmount,
+
+          lockRequest,
+
+          lockWallets: (client, uids) =>
+
+            lockWallets(
+              client,
+              uids,
+              validateUid
+            ),
+
+          planMutation,
+
+          insertOperation,
+
+          applyMutation
+
+        })
+
+    : null;
+
   /* ======================================
      READ CURRENT WALLET
   ====================================== */
@@ -4148,6 +4188,8 @@ listUnsettledPkRounds,
 
   getWallet,
 
+  gameRuntime,
+
   requestTransfer,
 
   decideTransfer,
@@ -4193,6 +4235,8 @@ function createRepository(pool) {
   return createRepositoryCore(pool, {
 
     labPkEnabled: true,
+
+    labGameEnabled: true,
 
     validateUid,
 
