@@ -28345,133 +28345,305 @@ socket.emit("coin-transfer-history-result", {
 
 
 
+/* ==========================================
+   LOCAL HISTORY CLEAR POLICY
+========================================== */
 
-socket.on("clear-my-messages", ({ peer }) => {
+socket.on("clear-my-messages", (_data, ack) => {
 
-if (
+  // History clear is local to the device.
+  // Never delete messages from another inbox.
 
-  lspContentSqlRequested() ||
+  if (typeof ack === "function") {
 
-  lspSqlAccountReadRequested()
+    ack({
 
-) {
+      ok: false,
 
-  socket.emit("inbox-error", {
+      error: "LOCAL_HISTORY_ONLY"
 
-    error: "INBOX_ACTION_RUNTIME_NOT_READY"
+    });
 
-  });
-
-  return;
-
-}
-
-
-
-  const me = socket.data.uid;
-  if(!me || !peer) return;
-
-  console.log("🧹 Clear my messages:", me, "→", peer);
-
-  // 1️⃣ XÓA OFFLINE INBOX (CẢ 2 USER)
-  [me, peer].forEach(uid => {
-    const inbox = userInbox.get(uid);
-    if(!inbox) return;
-
-    const filtered = inbox.filter(
-      m => !(m.from === me && m.to === peer)
-    );
-
-    userInbox.set(uid, filtered);
-  });
-
-  saveInbox(Object.fromEntries(userInbox));
-
-  // 2️⃣ REALTIME: báo B để xóa local
-  const sockets = activeUsers.get(peer);
-  if (sockets) {
-    for (const sid of sockets) {
-      io.to(sid).emit("peer-cleared-my-messages", {
-        by: me
-      });
-    }
   }
+
 });
-
-
-
 
 
   // 🚫 THU HỒI TIN NHẮN
-socket.on("revoke-message", ({ msgId }) => {
+/* ==========================================
+   VERIFIED MESSAGE REVOCATION
+   V21E.6C.2D
+========================================== */
 
+socket.on("revoke-message", async (data, ack) => {
+
+  const identity =
+    lspVerifiedSocketIdentity(socket);
+
+  const msgId = data?.msgId;
+
+  const peer = data?.peer;
+
+  function respond(payload) {
+
+    if (typeof ack === "function") {
+
+      ack(payload);
+
+    } else if (!payload.ok) {
+
+      socket.emit("inbox-error", payload);
+
+    }
+
+  }
 
   if (
 
-  lspContentSqlRequested() ||
+    !identity ||
 
-  lspSqlAccountReadRequested()
+    !lspValidLoginUid(peer) ||
 
-) {
+    identity.uid === peer ||
 
-  socket.emit("inbox-error", {
+    typeof msgId !== "string" ||
 
-    error: "INBOX_ACTION_RUNTIME_NOT_READY"
+    msgId.length < 1 ||
 
-  });
+    msgId.length > 128
 
-  return;
+  ) {
 
-}
+    return respond({
 
+      ok: false,
 
-  if (!msgId) return;
+      error: "INBOX_INVALID_REVOKE_REQUEST"
 
-const fromUid =
-  lspVerifiedSocketIdentity(socket)?.uid;
+    });
 
-if (!fromUid) return;
-
-const affectedUids = new Set();
-
-  // 1️⃣ CẬP NHẬT INBOX SERVER (offline messages)
-  for (const [uid, inbox] of userInbox.entries()) {
-    let changed = false;
-
-    for (const m of inbox) {
-      if (m.id === msgId && m.from === fromUid) {
-
-        affectedUids.add(uid);
-
-        m.text = "__REVOKED__";
-        m.revoked = true;
-        changed = true;
-      }
-    }
-
-    if (changed) {
-      userInbox.set(uid, inbox);
-    }
   }
 
-  saveInbox(Object.fromEntries(userInbox));
+  const uid = identity.uid;
 
-  // 2️⃣ BẮN REALTIME CHO TẤT CẢ SOCKET KHÁC
- for (const uid of affectedUids) {
+  function authorized() {
 
-  emitToUser(
+    const latest =
+      lspVerifiedSocketIdentity(socket);
 
-    uid,
+    return (
 
-    "revoke-message",
+      socket.connected === true &&
 
-    { msgId }
+      latest?.uid === uid &&
 
-  );
+      latest.sessionId === identity.sessionId &&
 
-}
+      latest.authVersion === identity.authVersion &&
+
+      !lspLoginDeletionBlocked(uid)
+
+    );
+
+  }
+
+  lspDeletionAsyncInFlight++;
+
+  try {
+
+    /* SQL AUTHORITY */
+
+    if (lspContentSqlRequested()) {
+
+      await getSqlContentWriter()
+        .controlMessage({
+
+          actorUid: uid,
+
+          authVersion: identity.authVersion,
+
+          peer,
+
+          msgId,
+
+          action: "revoke_message",
+
+          assertAuthorized: () =>
+
+            lspContentRuntimeReady() &&
+
+            authorized()
+
+        });
+
+    } else {
+
+      /* JSON COMPATIBILITY */
+
+      if (lspSqlAccountReadRequested()) {
+
+        throw new Error(
+          "INBOX_SQL_RUNTIME_NOT_READY"
+        );
+
+      }
+
+      const ownInbox =
+        userInbox.get(uid) || [];
+
+      const ownMatches = ownInbox.filter(m =>
+
+        m.id === msgId &&
+
+        m.from === uid &&
+
+        m.to === peer
+
+      );
+
+      if (
+
+        ownMatches.length !== 1 ||
+
+        !authorized()
+
+      ) {
+
+        throw new Error(
+          "INBOX_MESSAGE_ACCESS_DENIED"
+        );
+
+      }
+
+      const original = new Map();
+
+      for (const ownerUid of [uid, peer]) {
+
+        const inbox = userInbox.get(ownerUid);
+
+        if (!Array.isArray(inbox)) continue;
+
+        original.set(ownerUid, inbox);
+
+        const updated = inbox.map(m =>
+
+          m.id === msgId &&
+          m.from === uid &&
+          m.to === peer
+
+            ? {
+
+                ...m,
+
+                text: "__REVOKED__",
+
+                revoked: true
+
+              }
+
+            : m
+
+        );
+
+        userInbox.set(ownerUid, updated);
+
+      }
+
+      try {
+
+        saveInbox(
+          Object.fromEntries(userInbox)
+        );
+
+      } catch (error) {
+
+        for (const [ownerUid, inbox] of original) {
+
+          userInbox.set(ownerUid, inbox);
+
+        }
+
+        throw error;
+
+      }
+
+    }
+
+
+    /* Realtime only after successful storage */
+
+    const payload = {
+
+      msgId,
+
+      fromUid: uid,
+
+      toUid: peer
+
+    };
+
+    respond({
+
+      ok: true,
+
+      ...payload
+
+    });
+
+    for (const ownerUid of [uid, peer]) {
+
+      const targets = activeUsers.get(ownerUid);
+
+      if (!targets) continue;
+
+      for (const sid of targets) {
+
+        const client =
+          io.sockets.sockets.get(sid);
+
+        if (
+
+          client &&
+
+          lspVerifiedSocketIdentity(client)?.uid
+            === ownerUid
+
+        ) {
+
+          client.emit(
+            "revoke-message",
+            payload
+          );
+
+        }
+
+      }
+
+    }
+
+  } catch (error) {
+
+    respond({
+
+      ok: false,
+
+      error:
+
+        error.code === "CONTENT_COMMIT_OUTCOME_UNKNOWN"
+
+          ? error.code
+
+          : "INBOX_REVOKE_FAILED"
+
+    });
+
+  } finally {
+
+    lspDeletionAsyncInFlight--;
+
+  }
+
 });
-
 
 /* ==========================================
    SOCIAL RELATIONSHIP SOCKET ROUTER
@@ -30126,40 +30298,27 @@ socket.on("msg-seen", async (data, ack) => {
         );
       }
 
-      const row =
-        await lspContentReader.readIncomingMessage({
+await getSqlContentWriter()
+  .controlMessage({
 
-          uid,
-          authVersion: identity.authVersion,
-          peer,
-          msgId
+    actorUid: uid,
 
-        });
+    authVersion: identity.authVersion,
 
-      if (!row || !authorized()) {
-        throw new Error(
-          "INBOX_MESSAGE_ACCESS_DENIED"
-        );
-      }
+    peer,
 
-      if (row.item.seen !== true) {
+    msgId,
 
-        await getSqlContentWriter()
-          .markOwnInboxSeen({
+    action: "seen_message",
 
-            actorUid: uid,
+    assertAuthorized: () =>
 
-            authVersion: identity.authVersion,
+      lspContentRuntimeReady() &&
 
-            rows: [row],
+      authorized()
 
-            assertAuthorized: () =>
-              lspContentRuntimeReady() &&
-              authorized()
+  });
 
-          });
-
-      }
 
     } else {
 
@@ -30255,13 +30414,15 @@ socket.on("msg-seen", async (data, ack) => {
 
         if (verified?.uid !== peer) continue;
 
-        client.emit("msg-status", {
+client.emit("msg-status", {
 
-          msgId,
+  msgId,
 
-          status: "seen"
+  peer: uid,
 
-        });
+  status: "seen"
+
+});
 
       }
 

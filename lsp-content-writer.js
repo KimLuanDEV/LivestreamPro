@@ -390,6 +390,131 @@ function createContentWriter({
    V21E.6C.2B
 ========================================== */
 
+
+/* ==========================================
+   ATOMIC MESSAGE CONTROL
+   V21E.6C.2D
+========================================== */
+
+async function controlMessage({
+
+  actorUid,
+  authVersion,
+  peer,
+  msgId,
+  action,
+  assertAuthorized
+
+}) {
+
+  assertAuthority();
+
+  ensure(
+
+    validId(actorUid) &&
+    validId(peer) &&
+    validId(msgId) &&
+    actorUid !== peer &&
+
+    typeof authVersion === "string" &&
+    authVersion.length >= 1 &&
+    authVersion.length <= 256 &&
+
+    ["revoke_message", "seen_message"]
+      .includes(action),
+
+    "INBOX_INVALID_CONTROL_REQUEST"
+
+  );
+
+  return transaction(
+
+    assertAuthorized,
+
+    async client => {
+
+      const result = await client.query(`
+
+        SELECT lsp_runtime.write_inbox_item_v1(
+
+          $1::text,
+
+          $2::text,
+
+          $3::text,
+
+          $4::text,
+
+          NULL::bigint,
+
+          NULL::bigint,
+
+          $5::text,
+
+          NULL::jsonb
+
+        ) AS result
+
+      `, [
+
+        actorUid,
+
+        authVersion,
+
+        peer,
+
+        action,
+
+        msgId
+
+      ]);
+
+      const outcome = result.rows[0]?.result;
+
+      const sender = action === "revoke_message"
+        ? actorUid
+        : peer;
+
+      const receiver = action === "revoke_message"
+        ? peer
+        : actorUid;
+
+      ensure(
+
+        result.rowCount === 1 &&
+
+        outcome?.ok === true &&
+
+        outcome.msgId === msgId &&
+
+        outcome.action === action &&
+
+        outcome.from === sender &&
+
+        outcome.to === receiver &&
+
+        [1, 2].includes(outcome.copiesFound) &&
+
+        Number.isInteger(outcome.changed) &&
+
+        outcome.changed >= 0 &&
+
+        outcome.changed <= outcome.copiesFound,
+
+        "INBOX_INVALID_CONTROL_RESULT"
+
+      );
+
+      return outcome;
+
+    }
+
+  );
+
+}
+
+
+
 async function sendPrivateMessage({
 
   actorUid,
@@ -1078,6 +1203,8 @@ return Object.freeze({
   markOwnInboxSeen,
 
   sendPrivateMessage,
+
+controlMessage,
 
   stats,
 

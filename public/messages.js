@@ -369,6 +369,15 @@ if (exist) {
 
   }
 
+  if (msg.read === true) {
+
+  exist.read = true;
+
+  exist.delivered = true;
+
+}
+
+
   if (
 
     msg.revoked ||
@@ -503,6 +512,8 @@ async function syncInboxFromServer() {
           m.seen === true,
 
         delivered: m.delivered === true,
+
+read: m.read === true,
 
         revoked:
 
@@ -997,7 +1008,7 @@ if (chatModal.classList.contains("hidden")) {
    V21E.6C.2C
 ========================================== */
 
-socket.on("msg-status", ({ msgId, status }) => {
+socket.on("msg-status", ({ msgId, status, peer }) => {
 
   if (
     typeof msgId !== "string" ||
@@ -1006,13 +1017,16 @@ socket.on("msg-status", ({ msgId, status }) => {
     return;
   }
 
-  for (const line of chatBox.children) {
+for (const line of chatBox.children) {
 
-    if (line.dataset.msgId !== msgId) {
-      continue;
-    }
+  // Chỉ cập nhật giao diện của cuộc trò chuyện đang mở
+  if (peer && peer !== currentTargetUID) break;
 
-    const el = line.querySelector(".msg-status");
+  if (line.dataset.msgId !== msgId) {
+    continue;
+  }
+
+  const el = line.querySelector(".msg-status");
 
     if (!el) continue;
 
@@ -1030,7 +1044,11 @@ socket.on("msg-status", ({ msgId, status }) => {
 
   // Save status in the current conversation.
 
-  const key = chatKey();
+ const key = peer
+
+  ? getChatKeyByUID(peer)
+
+  : chatKey();
 
   if (!key) return;
 
@@ -1864,97 +1882,251 @@ function closeImgZoom() {
 }
 
 
+/* ==========================================
+   CONFIRMED MESSAGE REVOCATION
+   V21E.6C.2D
+========================================== */
+
+const lspRevokePending = new Set();
+
 async function confirmRevoke(msgId) {
 
+  const peer = currentTargetUID;
+
+  if (!peer || !msgId) return;
+
   const ok = await showModal(
+
     "Unsend this message?",
+
     "Unsend",
+
     "Cancel"
+
   );
 
   if (!ok) return;
 
-  revokeMessage(msgId);
+  await revokeMessage(msgId, peer);
+
 }
 
 
-function revokeMessage(msgId) {
+async function revokeMessage(msgId, peer) {
 
-  if (!lspLegacyChatActionAllowed()) return;
+  if (
 
-  // 1️⃣ cập nhật localStorage
-  Object.keys(localStorage)
-    .filter(k => k.startsWith("chat_"))
-    .forEach(key => {
-      const arr = JSON.parse(localStorage.getItem(key) || "[]");
-      let changed = false;
+    !socket.connected ||
 
-      arr.forEach(m => {
-        if (m.id === msgId && m.from === auth.uid) {
-          m.text = "__REVOKED__";
-          m.revoked = true;
-          changed = true;
+    lspMessagingMode === null ||
+
+    !peer ||
+
+    lspRevokePending.has(msgId)
+
+  ) {
+
+    return;
+
+  }
+
+  lspRevokePending.add(msgId);
+
+  try {
+
+    const result = await new Promise(resolve => {
+
+      socket.timeout(15000).emit(
+
+        "revoke-message",
+
+        {
+
+          msgId,
+
+          peer
+
+        },
+
+        (error, response) => {
+
+          resolve(
+
+            error
+
+              ? {
+
+                  ok: false,
+
+                  error: "CONTENT_COMMIT_OUTCOME_UNKNOWN"
+
+                }
+
+              : response || { ok: false }
+
+          );
+
         }
-      });
 
-      if (changed) {
-        localStorage.setItem(key, JSON.stringify(arr));
-      }
+      );
+
     });
 
-  // 2️⃣ update UI ngay
-  const el = document.querySelector(
-    `[data-msg-id="${msgId}"]`
+    if (!result.ok) {
+
+      await syncInboxFromServer();
+
+      if (
+
+        currentTargetUID === peer &&
+
+        !chatModal.classList.contains("hidden")
+
+      ) {
+
+        loadChat();
+
+      }
+
+      await showModal(
+
+        result.error === "CONTENT_COMMIT_OUTCOME_UNKNOWN"
+
+          ? "Result unknown. Please check the conversation."
+
+          : "Unable to unsend this message."
+
+      );
+
+      return;
+
+    }
+
+    lspApplyRevokedMessage(result);
+
+  } finally {
+
+    lspRevokePending.delete(msgId);
+
+  }
+
+}
+
+
+/* ==========================================
+   APPLY VERIFIED REVOCATION
+========================================== */
+
+function lspApplyRevokedMessage(data) {
+
+  const {
+
+    msgId,
+
+    fromUid,
+
+    toUid
+
+  } = data || {};
+
+  if (
+
+    !msgId ||
+
+    !fromUid ||
+
+    !toUid ||
+
+    (
+
+      fromUid !== auth.uid &&
+
+      toUid !== auth.uid
+
+    )
+
+  ) {
+
+    return;
+
+  }
+
+  const peer = fromUid === auth.uid
+
+    ? toUid
+
+    : fromUid;
+
+  const key = getChatKeyByUID(peer);
+
+  if (!key) return;
+
+  const messages = JSON.parse(
+
+    localStorage.getItem(key) || "[]"
+
   );
-  if (el) {
-    el.innerHTML = `
-      <div class="msg-revoked">
-        🚫 This message was unsent
-      </div>
-    `;
+
+  let changed = false;
+
+  for (const message of messages) {
+
+    if (
+
+      message.id === msgId &&
+
+      message.from === fromUid &&
+
+      message.to === toUid
+
+    ) {
+
+      message.text = "__REVOKED__";
+
+      message.revoked = true;
+
+      changed = true;
+
+    }
+
   }
 
-  // 3️⃣ báo cho người kia
-  socket.emit("revoke-message", { msgId });
+  if (!changed) return;
+
+  localStorage.setItem(
+
+    key,
+
+    JSON.stringify(messages)
+
+  );
+
+  if (currentTargetUID === peer) {
+
+    for (const line of chatBox.children) {
+
+      if (line.dataset.msgId !== msgId) continue;
+
+      line.innerHTML = `
+        <div class="msg-revoked">
+          🚫 This message was unsent
+        </div>
+      `;
+
+    }
+
+  }
+
 }
 
 
-// 🔥 NHẬN TIN THU HỒI TỪ NGƯỜI KHÁC
-socket.on("revoke-message", ({ msgId }) => {
+socket.on(
 
-  
-  if (!msgId) return;
+  "revoke-message",
 
-  // 1️⃣ update UI nếu đang hiển thị
-  const el = document.querySelector(`[data-msg-id="${msgId}"]`);
-  if (el) {
-    el.innerHTML = `
-      <div class="msg-revoked">
-        🚫 This message was unsent
-      </div>
-    `;
-  }
+  lspApplyRevokedMessage
 
-  // 2️⃣ update localStorage (KHÔNG CHECK auth.uid)
-  Object.keys(localStorage)
-    .filter(k => k.startsWith("chat_"))
-    .forEach(key => {
-      const arr = JSON.parse(localStorage.getItem(key) || "[]");
-      let changed = false;
-
-      arr.forEach(m => {
-        if (m.id === msgId) {
-          m.text = "__REVOKED__";
-          m.revoked = true;
-          changed = true;
-        }
-      });
-
-      if (changed) {
-        localStorage.setItem(key, JSON.stringify(arr));
-      }
-    });
-});
+);
 
 
 
@@ -2037,44 +2209,6 @@ function clearMyMessages(peer) {
 
 }
 
-
-socket.on("peer-cleared-my-messages", ({ by }) => {
-  // 🔥 NẾU CHÍNH MÌNH LÀ NGƯỜI BẤM CLEAR → BỎ QUA
-  if (by === auth.uid) return;
-
-  const me = auth.uid;
-  if(!me || !by) return;
-
-  const key =
-    me < by ? `chat_${me}_${by}` : `chat_${by}_${me}`;
-
-  let arr = JSON.parse(localStorage.getItem(key) || "[]");
-
-  // ❌ xóa tin của người kia
-  arr = arr.filter(m => m.from !== by);
-  localStorage.setItem(key, JSON.stringify(arr));
-
-  // ❌ chỉ render nếu đang mở chat
-  if (currentTargetUID === by) {
-    renderedMsgIds.clear();
-    chatBox.innerHTML = "";
-
-    arr.forEach(m => {
-      const isMe = m.from === me;
-pushMsg(
-  isMe ? "You" : currentTarget.name,
-  m.revoked ? "__REVOKED__" : m.text,
-  isMe,
-  m.id,
-  "",
-  isMe ? auth.avatar : currentTarget.avatar,
-  m.time
-);
-    });
-  }
-
-  renderUserList();
-});
 
 
 
