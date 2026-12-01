@@ -24863,32 +24863,188 @@ socket.on("host-profile-update", ({ roomId, level }) => {
 });
 
 
-socket.on("profile-update", ({ name, avatar, level, cover, bio }) => {
+socket.on("profile-update", (data) => {
+
+  /* ========================================
+     PROFILE SECURITY V2.0
+  ======================================== */
+
+  const identity =
+    securityAuth.getSocketIdentity(socket);
+
+  const uid = identity?.uid;
+
+  if (
+
+    !uid ||
+
+    socket.data.authenticated !== true ||
+
+    socket.data.uid !== uid ||
+
+    lspDeletionTombstones.has(uid)
+
+  ) {
+
+    return;
+
+  }
 
 
-  // ===== 1. Cập nhật profile realtime cho lobby =====
-  if (!socket.data.profile) socket.data.profile = {};
-  if (name)   socket.data.profile.name   = safeName(name);
+  /* ========================================
+     AUTHORITY GUARD
+
+     Prevent legacy writes after SQL cutover.
+  ======================================== */
+
+  if (
+    !lspWalletAuthority.status().jsonAuthoritative
+  ) {
+
+    return socket.emit("profile-update-fail", {
+
+      code: "PROFILE_SQL_RUNTIME_NOT_READY"
+
+    });
+
+  }
+
+
+  /* ========================================
+     DIRECT ACCOUNT LOOKUP
+  ======================================== */
+
+  const db = loadUsers();
+
+  const account = Object.hasOwn(db, uid)
+    ? db[uid]
+    : null;
+
+  if (
+
+    !account?.profile ||
+
+    account.profile.accountBlocked
+
+  ) {
+
+    return;
+
+  }
+
+  if (
+    !data ||
+    typeof data !== "object" ||
+    Array.isArray(data)
+  ) {
+
+    return;
+
+  }
+
+  const profile = account.profile;
+
+
+  /* ========================================
+     SERVER CONTROLLED PROFILE FIELDS
+  ======================================== */
+
+  const { normalizeTextPatch } =
+    require("./lsp-profile-runtime");
+
+  const textPatch = {};
+
+  if (
+
+    typeof data.name === "string" &&
+
+    data.name.trim()
+
+  ) {
+
+    textPatch.name = data.name;
+
+  }
+
+  if (typeof data.bio === "string") {
+
+    textPatch.bio = data.bio;
+
+  }
+
+  const changes =
+    normalizeTextPatch(textPatch);
+
+
+  /* Preserve existing media update behavior */
+
+  const avatar =
+
+    typeof data.avatar === "string" &&
+    data.avatar.length > 0
+
+      ? data.avatar
+
+      : null;
+
+  const cover =
+
+    typeof data.cover === "string" &&
+    data.cover.length > 0
+
+      ? data.cover
+
+      : null;
+
+  const name = changes.name;
+
+  // IMPORTANT: Never trust client level.
+
+  const level = profile.level || 1;
+
+  if (avatar) changes.avatar = avatar;
+
+  if (cover) changes.cover = cover;
+
+
+  /* ========================================
+     COMMIT ONLY IF PROFILE CHANGED
+  ======================================== */
+
+  const changed = Object.entries(changes)
+    .some(([key, value]) =>
+
+      profile[key] !== value
+
+    );
+
+  if (changed) {
+
+    Object.assign(profile, changes);
+
+    saveUsers(db);
+
+  }
+
+
+  /* ========================================
+     SYNC SOCKET AFTER SUCCESSFUL SAVE
+  ======================================== */
+
+  socket.data.profile ||= {};
+
+  if (name) socket.data.profile.name = name;
+
   if (avatar) socket.data.profile.avatar = avatar;
-  if (level)  socket.data.profile.level  = Number(level) || socket.data.profile.level;
+
   if (cover) socket.data.profile.cover = cover;
 
-  // ===== 2. Lưu vĩnh viễn vào users.json =====
-  const uid = socket.data.uid;
-  if (uid) {
-    const db = loadUsers();
-    for (const k in db) {
-      if (db[k].profile?.uid === uid) {
-        if (name)   db[k].profile.name   = safeName(name);
-        if (avatar) db[k].profile.avatar = avatar;
-        if (level)  db[k].profile.level  = Number(level) || db[k].profile.level;
-        if (cover) db[k].profile.cover = cover;
-        if (bio !== undefined) {db[k].profile.bio = String(bio).slice(0, 500);}
+  socket.data.profile.level = level;
 
-        saveUsers(db);
-        break;
-      }
-    }
+  if (Object.hasOwn(changes, "bio")) {
+
+    socket.data.profile.bio = changes.bio;
+
   }
 
     // ===== SYNC AVATAR VÀO TOÀN BỘ SOCIAL POSTS =====
