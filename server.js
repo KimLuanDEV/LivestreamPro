@@ -19,26 +19,33 @@ lspWalletAuthority.assertStartup();
 ========================================== */
 
 /* ==========================================
-   ACCOUNT AND PROFILE CUTOVER GUARD
-   V21D.2
+   ACCOUNT AUTHORITY CUTOVER GUARD
+   V21D.3
 ========================================== */
 
 if (
 
-  process.env.LSP_PROFILE_SQL_READ_ENABLED
-    === "true" ||
+  [
 
-  process.env.LSP_PROFILE_SQL_WRITER_ENABLED
-    === "true" ||
+    "LSP_PROFILE_SQL_READ_ENABLED",
 
-  process.env.LSP_ACCOUNT_SQL_REGISTRATION_ENABLED
-    === "true"
+    "LSP_PROFILE_SQL_WRITER_ENABLED",
+
+    "LSP_ACCOUNT_SQL_REGISTRATION_ENABLED",
+
+    "LSP_AUTH_SQL_ENABLED"
+
+  ].some(
+
+    key => process.env[key] === "true"
+
+  )
 
 ) {
 
   throw new Error(
 
-    "ACCOUNT_LIFECYCLE_CUTOVER_NOT_READY"
+    "ACCOUNT_AUTHORITY_CUTOVER_NOT_READY"
 
   );
 
@@ -16448,25 +16455,175 @@ profile: {
   } finally { lspDeletionAsyncInFlight--; }
 });
 
-app.post("/api/check-trusted", (req,res)=>{
-  const { username, trustedToken } = req.body;
-  const db = loadUsers();
-  const acc = db[username];
+/* ==========================================
+   TRUSTED DEVICE AUTHORITY V21D.3
+
+   READ ONLY
+   ACCOUNT STATUS PROTECTION
+   SQL READY
+========================================== */
+
+app.post("/api/check-trusted", async (req, res) => {
+
+  res.setHeader(
+    "Cache-Control",
+    "no-store"
+  );
+
+  try {
+
+    const {
+
+      username,
+
+      trustedToken
+
+    } = req.body || {};
 
 
+    if (
 
-  if(!acc || !acc.trusted) return res.json({ ok:false });
+      typeof username !== "string" ||
 
-  const exp = acc.trusted[trustedToken];
-  if(!exp || exp < Date.now()){
-    delete acc.trusted[trustedToken];
-    saveUsers(db);
-    return res.json({ ok:false });
+      !username ||
+
+      username.length > 128 ||
+
+      typeof trustedToken !== "string" ||
+
+      !/^[a-f0-9]{48}$/.test(trustedToken)
+
+    ) {
+
+      return res.json({
+        ok: false
+      });
+
+    }
+
+
+    /* ======================================
+       ACCOUNT DELETION GUARD
+    ====================================== */
+
+    const deletion =
+      readAccountDeleteRequest(username);
+
+    if (
+
+      lspDeletionTombstones.has(username) ||
+
+      deletion?.stage === "ready" ||
+
+      deletion?.status === "completed"
+
+    ) {
+
+      return res.json({
+        ok: false
+      });
+
+    }
+
+
+    /* ======================================
+       SQL AUTHORITY PATH
+
+       Protected by startup cutover guard.
+    ====================================== */
+
+    if (
+
+      process.env.LSP_AUTH_SQL_ENABLED
+
+        === "true"
+
+    ) {
+
+      const runtime =
+
+        require("./lsp-auth-runtime");
+
+      const ok = await runtime.checkTrusted(
+
+        username,
+
+        trustedToken
+
+      );
+
+      return res.json({ ok });
+
+    }
+
+
+    /* ======================================
+       LEGACY AUTHORITY
+    ====================================== */
+
+    const users = loadUsers();
+
+    const account =
+
+      Object.hasOwn(users, username)
+
+        ? users[username]
+
+        : null;
+
+    if (
+
+      !account?.profile ||
+
+      account.profile.accountBlocked ||
+
+      !account.trusted ||
+
+      !Object.hasOwn(
+
+        account.trusted,
+
+        trustedToken
+
+      )
+
+    ) {
+
+      return res.json({
+        ok: false
+      });
+
+    }
+
+    const expiresAt = Number(
+
+      account.trusted[trustedToken]
+
+    );
+
+    return res.json({
+
+      ok:
+
+        Number.isSafeInteger(expiresAt) &&
+
+        expiresAt > Date.now()
+
+    });
+
+  } catch {
+
+    return res.status(503).json({
+
+      ok: false,
+
+      error: "AUTH_UNAVAILABLE"
+
+    });
+
   }
 
-  res.json({ ok:true });
 });
-
 
 
 
