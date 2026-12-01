@@ -14531,16 +14531,152 @@ async function lspReplayLegacyGift(
 }
 
 
+/* ==========================================
+   SQL LIVE GIFT ACCOUNT PROVIDER
+   V21F.7B
+========================================== */
+
+async function lspReadSqlGiftAccounts(uids) {
+
+  if (!lspSqlAccountReady()) {
+    throw new Error("GIFT_SQL_NOT_READY");
+  }
+
+  const ids = [...new Set(uids)];
+
+  if (
+    ids.length > 5000 ||
+    ids.some(uid => !lspValidLoginUid(uid))
+  ) {
+    throw new Error("INVALID_GIFT_ACCOUNTS");
+  }
+
+  const result = await require("./lsp-database").query(`
+
+    SELECT
+
+      p.uid,
+
+      p.profile_data->>'name' AS name,
+
+      p.profile_data->>'avatar' AS avatar,
+
+      p.profile_data->'verified' AS verified,
+
+      COALESCE(
+        NULLIF(c.credential_data->>'authVersion', ''),
+        'legacy'
+      ) AS auth_version
+
+    FROM lsp_accounts.profiles p
+
+    JOIN lsp_accounts.credentials c
+      ON c.uid = p.uid
+
+    WHERE p.uid = ANY($1::text[])
+
+      AND COALESCE(
+        c.authorization_data->'profile'->'accountBlocked',
+        'false'::jsonb
+      ) = 'false'::jsonb
+
+      AND NOT EXISTS (
+        SELECT 1
+        FROM lsp_accounts.closures x
+        WHERE x.uid = p.uid
+      )
+
+      AND NOT EXISTS (
+        SELECT 1
+        FROM lsp_deletion_stage.tombstones t
+        WHERE t.uid_hash = encode(
+          sha256(convert_to(p.uid, 'UTF8')),
+          'hex'
+        )
+      )
+
+  `, [ids]);
+
+  return new Map(
+    result.rows.map(row => [row.uid, row])
+  );
+
+}
+
+
+
 async function lspSendSqlGift(
   socket,
   ack,
   input,
   gift,
   senderName,
-  sfuRoom = null
+sfuRoom = null,
+authorizeRoom = () => false
 ) {
 
   const uid = input.fromUid;
+  
+
+  const identity =
+  lspVerifiedSocketIdentity(socket);
+
+async function authorized() {
+
+  function sessionValid() {
+
+    const latest =
+      lspVerifiedSocketIdentity(socket);
+
+    return Boolean(
+
+      identity &&
+
+      typeof identity.authVersion === "string" &&
+
+      lspSqlAccountReady() &&
+
+      socket.connected &&
+
+      latest?.uid === uid &&
+
+      latest.sessionId === identity.sessionId &&
+
+      latest.authVersion === identity.authVersion &&
+
+      !lspDeletionRunning &&
+
+      !lspLoginDeletionBlocked(uid) &&
+
+      !lspLoginDeletionBlocked(input.toUid) &&
+
+      !lspSqlAuthMutationPending.has(input.toUid) &&
+
+      authorizeRoom() === true
+
+    );
+
+  }
+
+  if (!sessionValid()) return false;
+
+  const accounts = await lspReadSqlGiftAccounts([
+    uid,
+    input.toUid
+  ]);
+
+  return (
+
+    accounts.size === 2 &&
+
+    accounts.get(uid)?.auth_version ===
+      identity.authVersion &&
+
+    sessionValid()
+
+  );
+
+}
 
   const fail = error => ack({
     ok: false,
@@ -14570,9 +14706,14 @@ async function lspSendSqlGift(
 
     await lspRunSqlTransfer(async service => {
 
-      result = await service.repository
-        .sendLiveGift(input);
+ result = await service.repository
+  .sendLiveGift({
 
+    ...input,
+
+    assertAuthorized: authorized
+
+  });
       wallet = await service.repository
         .getWallet(uid);
 
@@ -14634,13 +14775,10 @@ async function lspSendSqlGift(
           input.liveSession
       ) return;
 
-      const profile =
-        loadUsers()[tx.toUid]?.profile;
-
-      const stats = await lspGetSfuGiftStats(
-        sfuRoom,
-        profile
-      );
+const stats = await lspGetSfuGiftStats(
+  sfuRoom,
+  null
+);
 
       if (
         rooms.get(input.roomId) !== sfuRoom ||
@@ -27127,7 +27265,26 @@ async function lspGetSfuGiftStats(room, profile) {
   // Preserve the historical JSON baseline
   // if cutover occurs during the same day.
 
-  const legacy = profile?.sfuDailySupporters;
+/* ==========================================
+   HISTORICAL DAILY SUPPORTER ARCHIVE
+========================================== */
+
+const archived = await require("./lsp-database").query(`
+
+  SELECT receipt->'sfuDailySupporters' AS daily
+
+  FROM lsp_runtime.operations
+
+  WHERE actor_scope = $1
+
+    AND request_id = 'live-gift-history-v1'
+
+    AND operation_type = 'legacy.live.gift.archive'
+
+`, ["archive:live-gift:" + String(room.ownerUid)]);
+
+const legacy =
+  archived.rows[0]?.daily ?? null;
 
   const entries = new Map();
 
@@ -27146,13 +27303,23 @@ async function lspGetSfuGiftStats(room, profile) {
 
   }
 
-  const users = loadUsers();
+const users = await lspReadSqlGiftAccounts(
+  summary.daily.map(row => row.uid)
+);
 
-  for (const row of summary.daily) {
+if (
+  rooms.get(roomId) !== room ||
+  String(room.liveStartTs) !== session ||
+  getTodayStartTsVN() !== dayTs
+) {
+  throw new Error("LIVE_SESSION_CHANGED");
+}
+
+for (const row of summary.daily) {
 
     const old = entries.get(row.uid);
 
-    const donor = users[row.uid]?.profile;
+    const donor = users.get(row.uid);
 
     const amount =
       Number(old?.amount || 0) + row.amount;
@@ -27177,7 +27344,7 @@ async function lspGetSfuGiftStats(room, profile) {
         entries: [...entries.values()]
       }
     }),
-    latest
+latest: room.lspGiftStatsSeq === seq
   };
 
 }
@@ -27238,7 +27405,9 @@ setInterval(async () => {
 
   try {
 
-    const db = loadUsers();
+   const db = lspSqlAccountReadRequested()
+  ? null
+  : loadUsers();
 
     for (const [id, room] of rooms) {
 
@@ -27247,8 +27416,8 @@ setInterval(async () => {
         !room.broadcasterId
       ) continue;
 
-      const profile =
-        db[room.ownerUid]?.profile;
+    const profile =
+  db?.[room.ownerUid]?.profile;
 
 const stats = await lspGetSfuGiftStats(
   room,
@@ -37666,6 +37835,100 @@ if (data?.expectedSenderUid !== uid) {
     }
 
 
+    /* ==========================================
+   SQL LINKED LIVE GIFT ROUTER
+========================================== */
+
+if (lspSqlAccountReadRequested()) {
+
+  if (!lspSqlAccountReady()) {
+    return fail("Gift service unavailable.");
+  }
+
+  const hostUid = String(
+    VIRTUAL_LIVE_ROOMS[roomId]?.ownerUid || ""
+  ).trim();
+
+  if (
+    !hostUid ||
+    hostUid === uid ||
+    data.expectedOwnerUid !== hostUid ||
+    data.expectedCost !== cost ||
+    !isLinkedLiveActive(roomId)
+  ) {
+    return fail("Gift details changed.");
+  }
+
+  const videoId =
+    getLinkedLiveState(roomId)?.videoId;
+
+  const accounts = await lspReadSqlGiftAccounts([
+    uid,
+    hostUid
+  ]);
+
+  if (accounts.size !== 2) {
+    return fail("Account unavailable.");
+  }
+
+  function authorizeRoom() {
+
+    return Boolean(
+
+      socket.rooms.has(
+        virtualLiveChannel(roomId)
+      ) &&
+
+      String(
+        VIRTUAL_LIVE_ROOMS[roomId]?.ownerUid || ""
+      ).trim() === hostUid &&
+
+      isLinkedLiveActive(roomId) &&
+
+      getLinkedLiveState(roomId)?.videoId === videoId
+
+    );
+
+  }
+
+  if (!authorizeRoom()) {
+    return fail("Livestream session changed.");
+  }
+
+  return await lspSendSqlGift(
+
+    socket,
+
+    ack,
+
+    {
+      fromUid: uid,
+      toUid: hostUid,
+      requestId,
+      source: "linked-live",
+      roomId,
+      giftId,
+      quantity,
+      unitCost: String(gift.cost)
+    },
+
+    gift,
+
+    String(
+      accounts.get(uid)?.name || "Viewer"
+    ).slice(0, 50),
+
+    null,
+
+    authorizeRoom
+
+  );
+
+}
+
+/* LEGACY JSON AUTHORITY */
+
+
     /* LOAD ACCOUNTS */
 
     const db = loadUsers();
@@ -37748,30 +38011,6 @@ if (previous) {
       return fail("The livestream is offline.");
     }
 
-/* ==========================================
-   SQL LINKED LIVE GIFT AUTHORITY
-========================================== */
-
-if (lspSqlTransferEnabled()) {
-
-  return lspSendSqlGift(
-    socket,
-    ack,
-    {
-      fromUid: uid,
-      toUid: hostUid,
-      requestId,
-      source: "linked-live",
-      roomId,
-      giftId,
-      quantity,
-      unitCost: String(gift.cost)
-    },
-    gift,
-    String(sp.name || "Viewer").slice(0, 50)
-  );
-
-}
 
 
     /* RATE LIMIT */
@@ -37996,12 +38235,30 @@ socket.on("sfu:gift:balance", async (data, ack) => {
 
   }
 
-  const account = loadUsers()[access.uid];
+const sqlMode =
+  lspSqlAccountReadRequested();
 
-  if (
-    !account?.profile ||
-    account.profile.accountBlocked
-  ) {
+const account = sqlMode
+
+  ? null
+
+  : loadUsers()[access.uid];
+
+if (
+
+  sqlMode
+
+    ? (
+        !lspSqlAccountReady() ||
+        !lspGetSqlSocialAccount(access.uid)
+      )
+
+    : (
+        !account?.profile ||
+        account.profile.accountBlocked
+      )
+
+) {
 
     return ack({
       ok: false,
@@ -38091,10 +38348,12 @@ socket.on("sfu:supporters:get", async (data, ack) => {
 
   try {
 
-    const db = loadUsers();
+const db = lspSqlAccountReadRequested()
+  ? null
+  : loadUsers();
 
-    const profile =
-      db[access.room.ownerUid]?.profile;
+const profile =
+  db?.[access.room.ownerUid]?.profile;
 
 const stats = await lspGetSfuGiftStats(
   access.room,
@@ -38253,6 +38512,110 @@ if (
     return reply("Invalid transaction ID.");
   }
 
+
+  /* ==========================================
+   AUTHORITATIVE SFU GIFT ROUTER
+========================================== */
+
+if (lspSqlAccountReadRequested()) {
+
+  try {
+
+    if (!lspSqlAccountReady()) {
+      return reply("Gift service unavailable.");
+    }
+
+    const liveSession = String(room.liveStartTs);
+
+    const accounts = await lspReadSqlGiftAccounts([
+      access.uid,
+      hostUid
+    ]);
+
+    if (accounts.size !== 2) {
+      return reply("Account unavailable.");
+    }
+
+    function authorizeRoom() {
+
+      const current =
+        getAuthorizedSfuChatRoom(access.id);
+
+      const host = io.sockets.sockets.get(
+        room.broadcasterId
+      );
+
+      return Boolean(
+
+        current &&
+
+        !current.isHost &&
+
+        current.uid === access.uid &&
+
+        current.room === room &&
+
+        rooms.get(access.id) === room &&
+
+        String(room.liveStartTs) === liveSession &&
+
+        String(room.ownerUid) === hostUid &&
+
+        host?.connected &&
+
+        lspVerifiedSocketIdentity(host)?.uid === hostUid &&
+
+        pkMatches.get(access.id)?.phase !== "playing"
+
+      );
+
+    }
+
+    if (!authorizeRoom()) {
+      return reply("Room or gift session changed.");
+    }
+
+    return await lspSendSqlGift(
+
+      socket,
+
+      ack,
+
+      {
+        fromUid: access.uid,
+        toUid: hostUid,
+        requestId,
+        source: "sfu",
+        roomId: access.id,
+        liveSession,
+        giftId,
+        quantity,
+        unitCost: String(gift.cost)
+      },
+
+      gift,
+
+      String(
+        accounts.get(access.uid)?.name || "Viewer"
+      ).slice(0, 50),
+
+      room,
+
+      authorizeRoom
+
+    );
+
+  } catch {
+
+    return reply("Gift service unavailable.");
+
+  }
+
+}
+
+/* LEGACY JSON AUTHORITY */
+
+
   const db = loadUsers();
 
   const sender = db[access.uid];
@@ -38309,31 +38672,6 @@ if (previous) {
 }
 
 
-/* ==========================================
-   POSTGRESQL GIFT AUTHORITY
-========================================== */
-
-if (lspSqlTransferEnabled()) {
-
-  if (pkMatches.get(access.id)?.phase === "playing") {
-
-    return reply(
-      "PK gift settlement is temporarily unavailable."
-    );
-
-  }
-
-  return lspSendSqlGift(
-    socket,
-    ack,
-    input,
-    gift,
-    String(senderProfile.name || "Viewer")
-      .slice(0, 50),
-    room
-  );
-
-}
 
   const now = Date.now();
 

@@ -2599,6 +2599,133 @@ if (production) {
 
 if (existing) return existing;
 
+/* ==========================================
+   HISTORICAL LIVE GIFT REPLAY PROTECTION
+   V21F.7B
+========================================== */
+
+if (production) {
+
+  const archived = await client.query(`
+
+    SELECT receipt
+
+    FROM lsp_runtime.operations
+
+    WHERE actor_scope = $1
+
+      AND request_id = 'live-gift-history-v1'
+
+      AND operation_type = 'legacy.live.gift.archive'
+
+  `, ["archive:live-gift:" + fromUid]);
+
+  ensure(
+    archived.rowCount <= 1,
+    "INVALID_GIFT_ARCHIVE"
+  );
+
+  if (archived.rowCount === 1) {
+
+    const record = archived.rows[0].receipt;
+
+    ensure(
+      record.ownerUid === fromUid &&
+      record.legacyImported === true &&
+      record.openingBalanceIncluded === true &&
+      Array.isArray(record.liveGiftHistory),
+      "INVALID_GIFT_ARCHIVE"
+    );
+
+    const previous = [
+
+      ...Object.values(
+        record.lspSfuGiftReceipts || {}
+      ),
+
+      ...Object.values(
+        record.linkedGiftReceipts || {}
+      ),
+
+      ...record.liveGiftHistory.filter(
+        row => row.direction === "sent"
+      )
+
+    ].filter(row => row.id === id);
+
+    if (previous.length) {
+
+      for (const row of previous) {
+
+        ensure(
+
+          row.fromUid === fromUid &&
+
+          row.toUid === toUid &&
+
+          (row.source || "sfu") === source &&
+
+          row.roomId === roomId &&
+
+          row.giftId === giftId &&
+
+          Number(row.quantity) === quantity &&
+
+          String(row.amount) === value.toString() &&
+
+          (
+            row.liveSession == null ||
+            row.liveSession === liveSession
+          ),
+
+          "REQUEST_PAYLOAD_CONFLICT"
+
+        );
+
+      }
+
+      return {
+
+        reused: true,
+
+        historical: true,
+
+        receipt: {
+
+          requestId: id,
+
+          fromUid,
+
+          toUid,
+
+          source,
+
+          roomId,
+
+          liveSession,
+
+          giftId,
+
+          quantity,
+
+          unitCost,
+
+          amount: value.toString(),
+
+          status: "completed",
+
+          createdAt: previous[0].ts
+
+        }
+
+      };
+
+    }
+
+  }
+
+}
+
 /* Resolve round only for a new transaction */
 
 let effectivePkRoundId = pkRoundId;
