@@ -18419,8 +18419,27 @@ app.post("/api/admin/topup", async (req, res) => {
 });
 // ===== ADMIN WITHDRAW COIN =====
 app.post("/api/admin/withdraw", (req, res) => {
+
+  /* ======================================
+     ADMIN DEDUCTION AUTHORITY GUARD
+     V21F.1
+  ====================================== */
+
+  if (lspSqlAccountReadRequested()) {
+
+    return res.status(503).json({
+
+      ok: false,
+
+      error: "ADMIN_DEDUCTION_SQL_NOT_READY"
+
+    });
+
+  }
+
   const adminUid = req.lspAdminActorUid;
 
+  
 const {
   targetUid,
   amount,

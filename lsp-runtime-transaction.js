@@ -3734,6 +3734,180 @@ async function decideWithdrawal(input) {
    ATOMIC ADMIN TOP-UP TRANSACTION V1.0
 ========================================== */
 
+
+/* ==========================================
+   ATOMIC ADMIN WALLET DEDUCTION
+   V21F.1
+========================================== */
+
+async function debitAdminWallet(input) {
+
+  const {
+    actorUid,
+    targetUid,
+    requestId,
+    amount,
+    note = ""
+  } = input;
+
+  policy.validateActor(actorUid);
+
+  validateUid(targetUid);
+
+  ensure(
+    typeof requestId === "string" &&
+    /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i
+      .test(requestId),
+
+    "INVALID_DEDUCTION_REQUEST_ID"
+  );
+
+  ensure(
+    typeof note === "string" &&
+    note.length <= 1000,
+
+    "INVALID_DEDUCTION_NOTE"
+  );
+
+  const value = parseAmount(amount);
+
+  ensure(
+    value > 0n,
+    "INVALID_DEDUCTION_AMOUNT"
+  );
+
+  const id = requestId.toLowerCase();
+
+  const scope = "deduction:admin";
+
+  const type = "wallet.admin.deduction";
+
+  const payloadHash = sha(
+
+    JSON.stringify([
+      type,
+      actorUid,
+      targetUid,
+      id,
+      value.toString(),
+      note
+    ])
+
+  );
+
+  return transaction(pool, async client => {
+
+    /* ======================================
+       REQUEST IDEMPOTENCY
+    ====================================== */
+
+    const existing = await lockRequest(
+      client,
+      scope,
+      id,
+      payloadHash
+    );
+
+    if (existing) {
+      return existing;
+    }
+
+    /* ======================================
+       LOCK TARGET WALLET
+    ====================================== */
+
+    const wallets = await lockWallets(
+      client,
+      [targetUid],
+      validateUid
+    );
+
+    const wallet = wallets.get(targetUid);
+
+    ensure(
+      wallet,
+      "WALLET_NOT_FOUND"
+    );
+
+    const operationId = crypto.randomUUID();
+
+    /* ======================================
+       DEDUCT SPENDABLE BALANCE ONLY
+
+       Do not modify:
+       coin_received
+       coin_deposit
+       coin_sent
+    ====================================== */
+
+    const entry = planMutation(
+      wallet,
+      "coins",
+      -value
+    );
+
+    const receipt = {
+
+      operationId,
+
+      requestId: id,
+
+      operationType: type,
+
+      actorUid,
+
+      targetUid,
+
+      amount: value.toString(),
+
+      note,
+
+      status: "debited",
+
+      createdAt: Date.now(),
+
+      entries: [entry]
+
+    };
+
+    /* ======================================
+       PERSIST OPERATION RECEIPT
+    ====================================== */
+
+    await insertOperation(
+      client,
+      operationId,
+      scope,
+      id,
+      type,
+      payloadHash,
+      receipt
+    );
+
+    /* ======================================
+       APPLY WALLET + LEDGER MUTATION
+    ====================================== */
+
+    await applyMutation(
+      client,
+      operationId,
+      entry
+    );
+
+    return {
+
+      reused: false,
+
+      receipt
+
+    };
+
+  });
+
+}
+
+
+
 async function creditAdminTopup(input) {
 
   const {
@@ -4191,10 +4365,9 @@ listUnsettledPkRounds,
   gameRuntime,
 
   requestTransfer,
-
   decideTransfer,
-
   creditAdminTopup,
+  debitAdminWallet,
 
   createPaymentOrder,
 
