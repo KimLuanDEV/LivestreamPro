@@ -709,9 +709,67 @@ async function auditRuntime(client) {
     blockers.push("HOLD_INTEGRITY_ERROR");
   }
 
+
+  /* ==========================================
+   MANIFEST V7 CLOSED ACCOUNT INTEGRITY
+========================================== */
+
+let closure = null;
+
+const registry = await client.query(`
+
+  SELECT
+
+    to_regclass(
+      'lsp_accounts.closures'
+    ) IS NOT NULL AS present,
+
+    current_database() AS db
+
+`);
+
+
+if (registry.rows[0].present) {
+
+  closure = await require(
+
+    "./lsp-pg-manifest-v7"
+
+  ).verifyClosureIntegrity(client);
+
+
+  if (!closure.valid) {
+
+    blockers.push(
+
+      "CLOSED_ACCOUNT_INTEGRITY_FAILED"
+
+    );
+
+  }
+
+} else if (
+
+  registry.rows[0].db === "livestreampro" &&
+
+  process.env.LSP_PG_REQUIRED_MANIFEST === "7"
+
+) {
+
+  blockers.push(
+
+    "REQUIRED_CLOSURE_REGISTRY_MISSING"
+
+  );
+
+}
+
+
   return {
 
     inventory: inventory.rows[0],
+
+closure,
 
     wallet,
 

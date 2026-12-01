@@ -21,7 +21,13 @@ const { promisify } = require("node:util");
 const db = require("./lsp-database");
 const execFileAsync = promisify(execFile);
 
-const VERSION = "V3.0I.4C.3G.4D.10B.4B";
+const V6_VERSION = "V3.0I.4C.3G.4D.10B.4B";
+
+const VERSION =
+  "V3.0I.4C.3G.4D.10B.21D.6B";
+
+const manifestV7 =
+  require("./lsp-pg-manifest-v7");
 
 const V5_VERSION = "V3.0I.4C.3G.3B.2";
 
@@ -40,7 +46,7 @@ const V2_VERSION = "V3.0I.3C.2";
 const V3_VERSION = "V3.0I.4B.2";
 
 const CURRENT_MANIFEST =
-  manifestV6.MANIFEST_VERSION;
+  manifestV7.CURRENT_MANIFEST;
 
 const DATA_DIR = "/opt/render/project/data";
 const BACKUP_DIR = path.join(DATA_DIR, "postgresql-backups");
@@ -173,6 +179,17 @@ const TABLES_V6 = Object.freeze(
 
 );
 
+
+/* ==========================================
+   BACKUP MANIFEST V7
+   PERMANENT ACCOUNT CLOSURE REGISTRY
+========================================== */
+
+const TABLES_V7 =
+  manifestV7.extendV6Tables(TABLES_V6);
+
+
+
 function manifestTables(version) {
 
   switch (version) {
@@ -194,6 +211,9 @@ case 5:
 
 case 6:
   return TABLES_V6;
+
+case 7:
+  return TABLES_V7;
 
     default:
       throw new Error(
@@ -276,13 +296,28 @@ if (
 
 if (
 
-  metadata?.version === VERSION &&
+  metadata?.version === V6_VERSION &&
 
   metadata.manifestVersion === 6
 
 ) {
 
   return 6;
+
+}
+
+
+/* MANIFEST V7 — ACCOUNT CLOSURE FORMAT */
+
+if (
+
+  metadata?.version === VERSION &&
+
+  metadata.manifestVersion === 7
+
+) {
+
+  return 7;
 
 }
 
@@ -307,12 +342,16 @@ if (
 
 function validManifestPair(version, count) {
 
-  return manifestV6.validManifestPair(
+  return manifestV7.validManifestPair(
+
     version,
+
     count
+
   );
 
 }
+
 
 function minimumManifest() {
 
@@ -321,7 +360,7 @@ function minimumManifest() {
 
   ensure(
 
-    /^[23456]$/.test(raw),
+    /^[234567]$/.test(raw),
 
     "INVALID_REQUIRED_BACKUP_MANIFEST"
 
@@ -439,16 +478,15 @@ async function selectBackupManifest(client) {
 
     if (
 
-      matchesInventory(
+matchesInventory(
 
-        rows,
+  rows,
 
-        tables,
+  tables,
 
-        version === 6
+  version >= 6
 
-      )
-
+)
     ) {
 
       ensure(
@@ -496,7 +534,7 @@ async function assertProjectInventory(client, tables) {
 
       tables,
 
-      tables.length === 22
+      tables.length >= 22
 
     ),
 
@@ -686,6 +724,31 @@ async function fingerprint(
     );
 
   }
+
+  /* ==========================================
+   MANIFEST V7 SECURITY INTEGRITY
+========================================== */
+
+if (manifestVersion === 7) {
+
+  await manifestV7.assertClosureIntegrity(
+
+    client
+
+  );
+
+  pass("CLOSED_ACCOUNT_INTEGRITY");
+
+
+  await manifestV7.assertRecoveryProtection(
+
+    client
+
+  );
+
+  pass("ACCOUNT_RECOVERY_PROTECTION");
+
+}
 
   const tables = [];
 
@@ -1011,11 +1074,15 @@ version:
 
           ? V4_VERSION
 
-          : manifestVersion === 5
+: manifestVersion === 5
 
-            ? V5_VERSION
+  ? V5_VERSION
 
-            : VERSION,
+  : manifestVersion === 6
+
+    ? V6_VERSION
+
+    : VERSION,
 
   manifestVersion,
 
@@ -1437,6 +1504,22 @@ verifyToc(
   toc,
   manifestVersion
 );
+
+
+/* ==========================================
+   ACCOUNT RECOVERY ARCHIVE COVERAGE
+========================================== */
+
+if (manifestVersion === 7) {
+
+  manifestV7.verifyRecoveryToc(toc);
+
+  pass("ACCOUNT_FUNCTION_ARCHIVE_COVERAGE");
+
+  pass("CLOSURE_TRIGGER_ARCHIVE_COVERAGE");
+
+}
+
 
 pass(
 

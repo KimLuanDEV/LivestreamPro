@@ -1879,6 +1879,29 @@ manifestV6Receipts:
     ).length,
 
 
+/* ==========================================
+   MANIFEST V7 COVERAGE
+========================================== */
+
+manifestV7Receipts:
+
+  Object.values(state.receipts)
+
+    .filter(r =>
+
+      r.manifestVersion === 7 &&
+
+      backup.validManifestPair(
+
+        r.manifestVersion,
+
+        r.tablesVerified
+
+      )
+
+    ).length,
+
+
 lastSuccessAgeMinutes:
 
         ageMs === null
