@@ -728,6 +728,44 @@ function createRepositoryCore(pool, policy) {
 
 
   /* ==========================================
+   MARKET TRANSACTION ENGINE V21F.8B
+========================================== */
+
+const marketRuntime =
+
+  policy.marketRuntimeEnabled === true
+
+    ? require("./lsp-market-runtime")
+        .createMarketRuntime({
+
+          run: work => policy.run(work),
+
+          sha,
+
+          validateUid,
+
+          lockRequest,
+
+          lockWallets: (client, uids) =>
+
+            lockWallets(
+              client,
+              uids,
+              validateUid
+            ),
+
+          planMutation,
+
+          insertOperation,
+
+          applyMutation
+
+        })
+
+    : null;
+
+
+  /* ==========================================
    PERSISTENT GAME RUNTIME V1.0
 ========================================== */
 
@@ -4915,6 +4953,8 @@ async function findTransfer(holdId) {
 
 return Object.freeze({
 
+  marketRuntime,
+
   openPkRound,
 
 getPkRound,
@@ -5156,7 +5196,7 @@ requireLiveGiftAuthorization: true,
 
 productionPkEnabled: true,
 
-
+marketRuntimeEnabled: true,
 
   validateUid: validateProductionUid,
 

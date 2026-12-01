@@ -10379,6 +10379,97 @@ app.get("/lsp-admin-128995.html", (req, res) => {
 
 
 
+
+/* ==========================================
+   MARKET SQL RUNTIME BRIDGE V21F.8B
+========================================== */
+
+function lspMarketRuntimeReady() {
+
+  return (
+
+    lspSqlAccountReady() &&
+
+    lspSqlLifecycleReady() &&
+
+    lspSqlTransferEnabled() &&
+
+    process.env.LSP_MARKET_SQL_ENABLED === "true" &&
+
+    lspLife.state === "ready" &&
+
+    !lspDeletionRunning
+
+  );
+
+}
+
+async function lspReadSqlMarket() {
+
+  if (!lspMarketRuntimeReady()) {
+
+    throw new Error(
+      "MARKET_SQL_NOT_READY"
+    );
+
+  }
+
+  return lspRunSqlTransfer(
+
+    service => {
+
+      const runtime =
+        service.repository.marketRuntime;
+
+      if (!runtime) {
+
+        throw new Error(
+          "MARKET_RUNTIME_UNAVAILABLE"
+        );
+
+      }
+
+      return runtime.readMarket();
+
+    }
+
+  );
+
+}
+
+async function lspRunSqlMarketMutation(input) {
+
+  if (!lspMarketRuntimeReady()) {
+
+    throw new Error(
+      "MARKET_SQL_NOT_READY"
+    );
+
+  }
+
+  return lspRunSqlTransfer(
+
+    service => {
+
+      const runtime =
+        service.repository.marketRuntime;
+
+      if (!runtime) {
+
+        throw new Error(
+          "MARKET_RUNTIME_UNAVAILABLE"
+        );
+
+      }
+
+      return runtime.execute(input);
+
+    }
+
+  );
+
+}
+
 /* ==========================================
    MARKET SQL CUTOVER GUARD
 ========================================== */
