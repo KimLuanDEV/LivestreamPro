@@ -17374,6 +17374,39 @@ function pushNotify(uid, payload) {
    1 POST / DAY = 100 DIAMONDS
 ========================================== */
 
+/* ==========================================
+   SOCIAL FINANCIAL POLICY
+   V21F.5
+========================================== */
+
+const LSP_POST_GIFT_PRICES = Object.freeze({
+  rose: 10,
+  beer: 20,
+  cake: 50,
+  diamond: 100,
+  rocket: 200,
+  crown: 500,
+  car: 1000,
+  castle: 2000,
+  sword: 5000,
+  phoenix: 10000,
+  dragon: 20000
+});
+
+function lspGetPostGiftCost(giftId) {
+
+  if (
+    typeof giftId !== "string" ||
+    !Object.hasOwn(LSP_POST_GIFT_PRICES, giftId)
+  ) {
+    return null;
+  }
+
+  return LSP_POST_GIFT_PRICES[giftId];
+
+}
+
+
 const DAILY_SOCIAL_REWARD = 100;
 
 function getSocialMissionDay() {
@@ -27991,15 +28024,14 @@ socket.on("auth-login", () => {
 socket.on("lp-gift-post", async ({ postId, toUid, fromUid, giftId, coin }) => {
 
 
-  if (
+if (
   lspContentSqlRequested() ||
-  lspSqlAccountReadRequested()
+  lspSqlAccountReadRequested() ||
+  lspWalletAuthority.status().sqlAuthoritative
 ) {
 
   socket.emit("gift-failed", {
-
     reason: "CONTENT_GIFT_RUNTIME_NOT_READY"
-
   });
 
   return;
@@ -28020,14 +28052,43 @@ socket.on("lp-gift-post", async ({ postId, toUid, fromUid, giftId, coin }) => {
     return;
   }
 
-  if (!postId || !toUid || !fromUid || !coin) return;
+const identity =
+  lspVerifiedSocketIdentity(socket);
 
-  const db = loadUsers();
-  const from = db[fromUid];
-  const to   = db[toUid];
-  const post = getPost(postId);
+if (
+  !identity ||
+  identity.uid !== fromUid ||
+  !lspValidLoginUid(toUid) ||
+  !postId ||
+  fromUid === toUid ||
+  lspLoginDeletionBlocked(fromUid) ||
+  lspLoginDeletionBlocked(toUid)
+) {
+  return;
+}
 
-  if (!from || !to || !post) return;
+const db = loadUsers();
+
+if (
+  !Object.hasOwn(db, fromUid) ||
+  !Object.hasOwn(db, toUid)
+) {
+  return;
+}
+
+const from = db[fromUid];
+const to = db[toUid];
+const post = getPost(postId);
+
+if (
+  !from?.profile ||
+  !to?.profile ||
+  !post ||
+  from.profile.accountBlocked ||
+  to.profile.accountBlocked
+) {
+  return;
+}
 
 
 if (!socket.data.uid) return;
@@ -28048,8 +28109,21 @@ if (!canInteractSocialPost(socket, post)) {
   // 🚫 không cho tự tặng chính mình
   if (fromUid === toUid) return;
 
-  const cost = Number(coin);
-  if (!Number.isFinite(cost) || cost <= 0) return;
+const cost = lspGetPostGiftCost(giftId);
+
+if (
+  cost === null ||
+  !Number.isSafeInteger(coin) ||
+  coin !== cost
+) {
+
+  socket.emit("gift-failed", {
+    reason: "INVALID_GIFT_PRICE"
+  });
+
+  return;
+
+}
 
   // 🚫 không đủ kim cương
   if ((from.profile.coins || 0) < cost) {
@@ -29687,16 +29761,14 @@ emitSocialPostToAllowedUsers(
 
 socket.on("lp-post", post => {
 
-  if (
+if (
   lspContentSqlRequested() ||
-  lspSqlAccountReadRequested()
+  lspSqlAccountReadRequested() ||
+  lspWalletAuthority.status().sqlAuthoritative
 ) {
 
   socket.emit("content-error", {
-
-    error:
-      "CONTENT_POST_REWARD_RUNTIME_NOT_READY"
-
+    error: "CONTENT_POST_REWARD_RUNTIME_NOT_READY"
   });
 
   return;
@@ -29704,12 +29776,35 @@ socket.on("lp-post", post => {
 }
 
 
-  const uid = socket.data.uid;
+const identity =
+  lspVerifiedSocketIdentity(socket);
 
-  const db = loadUsers();
-  const user = db[uid];
+const uid = identity?.uid;
 
-  if (!uid || !user || !post) return;
+if (
+  !uid ||
+  lspLoginDeletionBlocked(uid) ||
+  !post ||
+  typeof post !== "object" ||
+  Array.isArray(post)
+) {
+  return;
+}
+
+const db = loadUsers();
+
+if (!Object.hasOwn(db, uid)) return;
+
+const user = db[uid];
+
+if (
+  !user?.profile ||
+  user.profile.accountBlocked
+) {
+  return;
+}
+
+
 
   const text = String(post.text || "").trim();
 
