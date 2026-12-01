@@ -64,13 +64,16 @@ function getRuntimeTransferService() {
 
     ).createAdapter(repository);
 
-    lspRuntimeTransferService = Object.freeze({
+lspRuntimeTransferService = Object.freeze({
 
-      repository,
+  repository,
 
-      adapter
+  adapter,
 
-    });
+  pk: require("./lsp-pk-runtime")
+    .createPkRuntime(repository)
+
+});
 
   }
 

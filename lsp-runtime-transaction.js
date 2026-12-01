@@ -805,6 +805,69 @@ async function readPkRound(client, id) {
    OPEN PERSISTENT PK ROUND
 ========================================== */
 
+/* ==========================================
+   PK PARTICIPANT LOCK V2.0
+========================================== */
+
+async function lockPkParticipants(client, hosts, rooms) {
+
+  const keys = [...new Set([
+    ...hosts.map(uid =>
+      JSON.stringify(["pk-host-v2", uid])
+    ),
+    ...rooms.map(id =>
+      JSON.stringify(["pk-room-v2", id])
+    )
+  ])].sort();
+
+  for (const key of keys) {
+
+    await client.query(`
+      SELECT pg_advisory_xact_lock(
+        hashtextextended($1, 0)
+      )
+    `, [key]);
+
+  }
+
+}
+
+async function assertPkParticipantsFree(
+  client, hosts, rooms
+) {
+
+  const found = await client.query(`
+
+    SELECT o.operation_id
+    FROM lsp_runtime.operations o
+
+    WHERE o.operation_type = 'pk.round.open'
+
+      AND (
+        o.receipt->'hosts' ?| $1::text[]
+        OR
+        o.receipt->'rooms' ?| $2::text[]
+      )
+
+      AND NOT EXISTS (
+        SELECT 1
+        FROM lsp_runtime.operations t
+        WHERE t.actor_scope = o.actor_scope
+          AND t.request_id = 'settle'
+      )
+
+    LIMIT 1
+
+  `, [hosts, rooms]);
+
+  ensure(
+    found.rowCount === 0,
+    "PK_PARTICIPANT_BUSY"
+  );
+
+}
+
+
 async function openPkRound(input) {
 
   assertPkLabEnabled();
@@ -872,6 +935,12 @@ async function openPkRound(input) {
 
   return transaction(pool, async client => {
 
+await lockPkParticipants(
+  client,
+  hosts,
+  rooms
+);
+
     const previous = await lockRequest(
       client,
       scope,
@@ -880,6 +949,13 @@ async function openPkRound(input) {
     );
 
     if (previous) return previous;
+
+
+    await assertPkParticipantsFree(
+  client,
+  hosts,
+  rooms
+);
 
     await lockWallets(
       client,
@@ -1057,6 +1133,35 @@ async function getPkRound(roundId) {
 
 async function settlePkRound(roundId) {
 
+  return finishPkRound(
+    roundId,
+    "timeout"
+  );
+
+}
+
+async function cancelPkRound(roundId, reason) {
+
+  ensure(
+    [
+      "host_stopped",
+      "host_disconnected",
+      "server_restart",
+      "open_aborted"
+    ].includes(reason),
+
+    "INVALID_PK_CANCEL_REASON"
+  );
+
+  return finishPkRound(
+    roundId,
+    reason
+  );
+
+}
+
+async function finishPkRound(roundId, reason) {
+
   assertPkLabEnabled();
 
   validatePkRoundId(roundId);
@@ -1083,10 +1188,18 @@ async function settlePkRound(roundId) {
 
     const now = await pkDatabaseNow(client);
 
-    ensure(
-      now >= round.endAt,
-      "PK_ROUND_STILL_PLAYING"
-    );
+ensure(
+  reason !== "timeout" ||
+  now >= round.endAt,
+
+  "PK_ROUND_STILL_PLAYING"
+);
+
+const cancelled = now < round.endAt;
+
+const finalReason = cancelled
+  ? reason
+  : "timeout";
 
     const scores = await calculatePkScores(
       client,
@@ -1095,10 +1208,10 @@ async function settlePkRound(roundId) {
 
     const [a, b] = scores;
 
-    const winnerRoom =
-      a === b
-        ? null
-        : round.rooms[a > b ? 0 : 1];
+const winnerRoom =
+  cancelled || a === b
+    ? null
+    : round.rooms[a > b ? 0 : 1];
 
     const operationId = crypto.randomUUID();
 
@@ -1111,7 +1224,11 @@ async function settlePkRound(roundId) {
       startAt: round.startAt,
       endAt: round.endAt,
       settledAt: now,
-      status: "finished",
+      status: cancelled
+  ? "cancelled"
+  : "finished",
+
+reason: finalReason,
       scores: scores.map(String),
       winnerRoom,
       entries: []
@@ -1138,6 +1255,100 @@ async function settlePkRound(roundId) {
   });
 
 }
+
+
+/* ==========================================
+   PK SESSION RECOVERY REPOSITORY
+========================================== */
+
+async function listUnsettledPkRounds(
+  limit = 100
+) {
+
+  assertPkLabEnabled();
+
+  ensure(
+    Number.isSafeInteger(limit) &&
+    limit >= 1 &&
+    limit <= 500,
+
+    "INVALID_PK_RECOVERY_LIMIT"
+  );
+
+  return transaction(pool, async client => {
+
+    const result = await client.query(`
+
+      SELECT o.receipt
+
+      FROM lsp_runtime.operations o
+
+      WHERE o.operation_type = 'pk.round.open'
+
+        AND NOT EXISTS (
+          SELECT 1
+          FROM lsp_runtime.operations t
+          WHERE t.actor_scope = o.actor_scope
+            AND t.request_id = 'settle'
+        )
+
+      ORDER BY o.created_at, o.operation_id
+
+      LIMIT $1
+
+    `, [limit]);
+
+    return result.rows.map(
+      row => row.receipt
+    );
+
+  });
+
+}
+
+
+
+async function findActivePkForGift(
+  client,
+  roomId
+) {
+
+  const result = await client.query(`
+
+    SELECT
+      o.receipt->>'roundId' AS id
+
+    FROM lsp_runtime.operations o
+
+    WHERE o.operation_type = 'pk.round.open'
+
+      AND o.receipt->'rooms' ? $1::text
+
+      AND (o.receipt->>'endAt')::bigint >
+        FLOOR(
+          EXTRACT(EPOCH FROM clock_timestamp()) * 1000
+        )::bigint
+
+      AND NOT EXISTS (
+        SELECT 1
+        FROM lsp_runtime.operations t
+        WHERE t.actor_scope = o.actor_scope
+          AND t.request_id = 'settle'
+      )
+
+    LIMIT 2
+
+  `, [roomId]);
+
+  ensure(
+    result.rowCount <= 1,
+    "AMBIGUOUS_PK_ROUND"
+  );
+
+  return result.rows[0]?.id || null;
+
+}
+
 
 
   async function getWallet(uid) {
@@ -1952,7 +2163,9 @@ unitCost,
 
 liveSession = null,
 
-pkRoundId = null
+pkRoundId = null,
+
+autoPk = false
 
 } = input;
 
@@ -2031,6 +2244,25 @@ pkRoundId = null
 
 
 
+ensure(
+  typeof autoPk === "boolean",
+  "INVALID_PK_AUTO_MODE"
+);
+
+if (autoPk) {
+
+  assertPkLabEnabled();
+
+  ensure(
+    source === "sfu" &&
+    liveSession !== null &&
+    pkRoundId === null,
+
+    "INVALID_PK_AUTO_MODE"
+  );
+
+}
+
 /* Optional PK round participation */
 
 if (pkRoundId !== null) {
@@ -2089,7 +2321,9 @@ unitCost,
 
 ...(pkRoundId === null
   ? []
-  : [{ pkRoundId }])
+  : [{ pkRoundId }]),
+
+...(autoPk ? [{ autoPk: true }] : [])
 
 
     ])
@@ -2110,17 +2344,36 @@ unitCost,
 
     );
 
-    if (existing) return existing;
+if (existing) return existing;
 
-    if (pkRoundId !== null) {
+/* Resolve round only for a new transaction */
 
-  await lockPkRound(
+let effectivePkRoundId = pkRoundId;
+
+if (autoPk) {
+
+  await lockPkParticipants(
     client,
-    pkRoundId
+    [],
+    [roomId]
   );
+
+  effectivePkRoundId =
+    await findActivePkForGift(
+      client,
+      roomId
+    );
 
 }
 
+if (effectivePkRoundId !== null) {
+
+  await lockPkRound(
+    client,
+    effectivePkRoundId
+  );
+
+}
 
     const wallets = await lockWallets(
 
@@ -2132,15 +2385,14 @@ unitCost,
 
     );
 
+let pkAcceptedAt = null;
 
-    let pkAcceptedAt = null;
-
-if (pkRoundId !== null) {
+if (effectivePkRoundId !== null) {
 
   pkAcceptedAt = await verifyPkGift(
     client,
     {
-      pkRoundId,
+      pkRoundId: effectivePkRoundId,
       roomId,
       toUid,
       liveSession
@@ -2205,7 +2457,8 @@ if (pkRoundId !== null) {
       roomId,
 
       liveSession,
-      pkRoundId,
+
+pkRoundId: effectivePkRoundId,
 
 pkAcceptedAt,
 
@@ -3889,6 +4142,9 @@ getPkRound,
 
 settlePkRound,
 
+cancelPkRound,
+
+listUnsettledPkRounds,
 
   getWallet,
 
