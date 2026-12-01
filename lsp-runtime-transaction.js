@@ -2373,9 +2373,23 @@ liveSession = null,
 
 pkRoundId = null,
 
-autoPk = false
+autoPk = false,
+
+assertAuthorized
 
 } = input;
+
+const production =
+  policy.requireLiveGiftAuthorization === true;
+
+if (production) {
+
+  ensure(
+    typeof assertAuthorized === "function",
+    "GIFT_AUTHORIZATION_REQUIRED"
+  );
+
+}
 
   validateUid(fromUid);
   validateUid(toUid);
@@ -2539,6 +2553,37 @@ unitCost,
   );
 
   return transaction(pool, async client => {
+
+
+/* ==========================================
+   LIVE GIFT ACCOUNT LIFECYCLE GUARD
+========================================== */
+
+if (production) {
+
+  const accounts = [fromUid, toUid].sort(
+    (a, b) => Buffer.compare(
+      Buffer.from(a),
+      Buffer.from(b)
+    )
+  );
+
+  for (const uid of accounts) {
+
+    await client.query(`
+      SELECT pg_advisory_xact_lock(
+        hashtextextended($1, 0)
+      )
+    `, ["lsp-account-lifecycle:" + uid]);
+
+  }
+
+  ensure(
+    await assertAuthorized() === true,
+    "GIFT_AUTHORIZATION_DENIED"
+  );
+
+}
 
     const existing = await lockRequest(
 
@@ -2722,6 +2767,17 @@ pkAcceptedAt,
       );
 
     }
+
+
+    if (production) {
+
+  ensure(
+    await assertAuthorized() === true,
+    "GIFT_AUTHORIZATION_DENIED"
+  );
+
+}
+
 
     return {
 
@@ -4857,9 +4913,12 @@ function createProductionRepository() {
   });
 
 const repo = createRepositoryCore(pool, {
-  
+
 requireTransferAuthorization: true,
-  requireAdminAuthorization: true,
+
+requireAdminAuthorization: true,
+
+requireLiveGiftAuthorization: true,
 
   validateUid: validateProductionUid,
 
