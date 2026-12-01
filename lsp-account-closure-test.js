@@ -710,12 +710,24 @@ main().catch(error => {
 
   process.exitCode = 1;
 
-  console.error(
+console.error(
 
-    "[CLOSURE LAB] FAILED",
+  "[CLOSURE LAB] FAILED",
 
-    error.code || error.name
+  {
 
-  );
+    code: error.code || error.name,
+
+    message: error.message,
+
+    schema: error.schema || null,
+
+    table: error.table || null,
+
+    constraint: error.constraint || null
+
+  }
+
+);
 
 });
