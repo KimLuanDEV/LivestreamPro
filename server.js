@@ -9194,252 +9194,37 @@ app.use(express.static(path.join(__dirname, "public")));
    SHARED SQL ADMIN TOPUP HANDLER
 ========================================== */
 
+/* ==========================================
+   UNIFIED SQL ADMIN TOPUP
+   V21F.3
+========================================== */
+
 async function lspHandleSqlAdminTopup(
-
   req,
-
   res,
-
   targetUid,
-
   amount,
-
   note = ""
-
 ) {
 
-  const actorUid = req.lspAdminActorUid;
+  return lspHandleSqlAdminFinancial(
 
-  if (!actorUid) {
+    req,
 
-    return res.status(403).json({
+    res,
 
-      ok: false,
+    "topup",
 
-      success: false,
-
-      error: "NOT_ADMIN"
-
-    });
-
-  }
-
-  const users = loadUsers();
-
-  const admin = users[actorUid];
-
-  const recipient = users[targetUid];
-
-  if (
-
-    admin?.role !== "admin" ||
-
-    admin?.profile?.accountBlocked
-
-  ) {
-
-    return res.status(403).json({
-
-      ok: false,
-
-      success: false,
-
-      error: "NOT_ADMIN"
-
-    });
-
-  }
-
-  if (
-
-    !recipient?.profile ||
-
-    recipient.profile.accountBlocked
-
-  ) {
-
-    return res.status(404).json({
-
-      ok: false,
-
-      success: false,
-
-      error: "RECIPIENT_UNAVAILABLE"
-
-    });
-
-  }
-
-  const add = securityTransaction.parseAmount(
-
-    amount,
-
-    targetUid
+    {
+      ...req.body,
+      targetUid,
+      amount,
+      note
+    }
 
   );
 
-  if (
-
-    !Number.isSafeInteger(add) ||
-
-    add <= 0
-
-  ) {
-
-    return res.status(400).json({
-
-      ok: false,
-
-      success: false,
-
-      error: "INVALID_AMOUNT"
-
-    });
-
-  }
-
-  let result;
-
-  let wallet;
-
-  try {
-
-    await lspRunSqlTransfer(async service => {
-
-      result =
-
-        await service.repository.creditAdminTopup({
-
-          actorUid,
-
-          targetUid,
-
-          requestId: req.body?.requestId,
-
-          amount: String(add),
-
-          note
-
-        });
-
-      wallet =
-
-        await service.repository.getWallet(
-
-          targetUid
-
-        );
-
-    });
-
-  } catch (error) {
-
-    const code = error.code || "TOPUP_UNAVAILABLE";
-
-    const invalid = [
-
-      "INVALID_TOPUP_REQUEST_ID",
-
-      "INVALID_TOPUP_NOTE"
-
-    ].includes(code);
-
-    const conflict = [
-
-      "REQUEST_PAYLOAD_CONFLICT",
-
-      "WALLET_OVERFLOW"
-
-    ].includes(code);
-
-    return res.status(
-
-      invalid ? 400 :
-
-      conflict ? 409 : 503
-
-    ).json({
-
-      ok: false,
-
-      success: false,
-
-      error: invalid || conflict
-
-        ? code
-
-        : "TOPUP_STATUS_UNCONFIRMED",
-
-      retryWithSameRequestId: true
-
-    });
-
-  }
-
-  /* Post-commit side effects must not
-     turn a successful credit into failure. */
-
-  try {
-
-    emitCoinUpdate(targetUid);
-
-    if (!result.reused) {
-
-      securityTransaction.record(
-
-        "successfulTransactions",
-
-        targetUid
-
-      );
-
-      emitToUser(targetUid, "system-notify", {
-
-        type: "topup",
-
-        text:
-          `You have received ${add.toLocaleString()} coins`,
-
-        amount: add
-
-      });
-
-    }
-
-  } catch {
-
-    console.warn(
-      "[SQL TOPUP] Postcommit notification failed"
-    );
-
-  }
-
-  return res.json({
-
-    ok: true,
-
-    success: true,
-
-    uid: targetUid,
-
-    coins: Number(wallet.coins),
-
-    operationId:
-
-      result.receipt.operationId,
-
-    requestId:
-
-      result.receipt.requestId,
-
-    reused: result.reused,
-
-    message: "Top-up recorded successfully."
-
-  });
-
 }
-
 
 /* ==========================================
    ADMIN TOPUP AUTHORITY CONTROLLER V1.0
@@ -9502,9 +9287,36 @@ async function lspAdminTopupRequest(
     return fail(400, "INVALID_AMOUNT");
   }
 
-  const db = loadUsers();
+/* ==========================================
+   SQL AUTHORITY FIRST
+========================================== */
 
-  const actor = db[actorUid];
+if (lspSqlTransferEnabled()) {
+
+  return lspHandleSqlAdminTopup(
+    req,
+    res,
+    targetUid,
+    amount,
+    note
+  );
+
+}
+
+if (lspSqlAccountReadRequested()) {
+
+  return fail(
+    503,
+    "ADMIN_TOPUP_SQL_NOT_READY"
+  );
+
+}
+
+/* LEGACY JSON AUTHORITY */
+
+const db = loadUsers();
+
+const actor = db[actorUid];
 
   if (
     actor?.role !== "admin" ||
@@ -9562,19 +9374,6 @@ async function lspAdminTopupRequest(
 
   }
 
-  /* PostgreSQL authority */
-
-  if (lspSqlTransferEnabled()) {
-
-    return lspHandleSqlAdminTopup(
-      req,
-      res,
-      targetUid,
-      amount,
-      note
-    );
-
-  }
 
   /* ======================================
      LEGACY JSON AUTHORITY
@@ -10591,9 +10390,228 @@ app.get("/api/admin/market/disputes", (req,res)=>{
 
 
 
+/* ==========================================
+   SQL ADMIN USER DIRECTORY
+   V21F.3
+========================================== */
+
+async function lspReadAdminFinancialAccounts(uids = null) {
+
+  if (!lspSqlAccountReady()) {
+    throw new Error("SQL_ACCOUNT_NOT_READY");
+  }
+
+  const result = await require("./lsp-database").query(`
+
+    SELECT
+      c.uid,
+
+      COALESCE(
+        c.authorization_data->'account'->>'role',
+        'user'
+      ) AS role,
+
+      COALESCE(
+        c.authorization_data->'profile'->'accountBlocked',
+        'false'::jsonb
+      ) AS blocked,
+
+      COALESCE(
+        NULLIF(c.credential_data->>'authVersion', ''),
+        'legacy'
+      ) AS auth_version,
+
+      p.profile_data->>'name' AS name,
+      p.profile_data->>'avatar' AS avatar,
+      p.profile_data->'level' AS level,
+      p.profile_data->'exp' AS exp,
+
+      w.coins::text,
+      w.coin_sent::text,
+      w.coin_received::text
+
+    FROM lsp_accounts.credentials c
+
+    JOIN lsp_accounts.profiles p
+      ON p.uid = c.uid
+
+    LEFT JOIN lsp_runtime.wallets w
+      ON w.uid = c.uid
+
+    WHERE (
+      $1::text[] IS NULL
+      OR c.uid = ANY($1::text[])
+    )
+
+    AND NOT EXISTS (
+      SELECT 1
+      FROM lsp_accounts.closures x
+      WHERE x.uid = c.uid
+    )
+
+    AND NOT EXISTS (
+      SELECT 1
+      FROM lsp_deletion_stage.tombstones t
+      WHERE t.uid_hash = encode(
+        sha256(convert_to(c.uid, 'UTF8')),
+        'hex'
+      )
+    )
+
+    ORDER BY c.uid COLLATE "C"
+
+    LIMIT 5001
+
+  `, [uids]);
+
+  if (result.rowCount > 5000) {
+
+    throw new Error(
+      "ADMIN_DIRECTORY_LIMIT_EXCEEDED"
+    );
+
+  }
+
+  const accounts = new Map();
+
+  for (const row of result.rows) {
+
+    if (
+      accounts.has(row.uid) ||
+      typeof row.blocked !== "boolean"
+    ) {
+
+      throw new Error(
+        "INVALID_ADMIN_ACCOUNT"
+      );
+
+    }
+
+    accounts.set(row.uid, row);
+
+  }
+
+  return accounts;
+
+}
+
+
 // ===== ADMIN LIST USERS =====
-app.get("/api/admin/users", (req, res) => {
-  const adminUid = req.headers["x-uid"];
+app.get("/api/admin/users", async (req, res) => {
+
+  res.set("Cache-Control", "no-store");
+
+  const adminUid = req.lspAdminActorUid;
+
+  if (lspSqlAccountReadRequested()) {
+
+    try {
+
+      const session = getLspAdminSession(req);
+
+      if (
+        !adminUid ||
+        session?.session.actorUid !== adminUid ||
+        !lspSqlAccountReady()
+      ) {
+
+        return res.status(403).json({
+          ok: false,
+          error: "ADMIN_AUTH_REQUIRED"
+        });
+
+      }
+
+      const accounts =
+        await lspReadAdminFinancialAccounts();
+
+      const actor = accounts.get(adminUid);
+
+      const latest = getLspAdminSession(req);
+
+      if (
+        actor?.role !== "admin" ||
+        actor.blocked !== false ||
+        latest?.key !== session.key ||
+        getLspAdminActorUid() !== adminUid ||
+        lspLoginDeletionBlocked(adminUid)
+      ) {
+
+        return res.status(403).json({
+          ok: false,
+          error: "NOT_ADMIN"
+        });
+
+      }
+
+      const users = [];
+
+      for (const row of accounts.values()) {
+
+        const values = [
+          row.coins,
+          row.coin_sent,
+          row.coin_received
+        ];
+
+        if (
+          values.some(value =>
+            typeof value !== "string" ||
+            !/^\d+$/.test(value) ||
+            !Number.isSafeInteger(Number(value))
+          )
+        ) {
+
+          throw new Error(
+            "INVALID_SQL_WALLET_BALANCE"
+          );
+
+        }
+
+        users.push({
+
+          uid: row.uid,
+
+          name: row.name || row.uid,
+
+          avatar: normalizeAvatar(row.avatar),
+
+          coins: Number(row.coins),
+
+          coinSent: Number(row.coin_sent),
+
+          coinReceived: Number(row.coin_received),
+
+          level: Number(row.level ?? 1),
+
+          exp: Number(row.exp ?? 0),
+
+          role: row.role,
+
+          blocked: row.blocked
+
+        });
+
+      }
+
+      return res.json({
+        ok: true,
+        authority: "POSTGRESQL",
+        users
+      });
+
+    } catch {
+
+      return res.status(503).json({
+        ok: false,
+        error: "ADMIN_DIRECTORY_UNAVAILABLE"
+      });
+
+    }
+
+  }
+
+  /* LEGACY JSON AUTHORITY */
   if (!adminUid) return res.status(403).json({ error: "no_auth" });
 
   const db = loadUsers();
@@ -18516,20 +18534,33 @@ app.post("/api/admin/topup", async (req, res) => {
    V21F.2
 ========================================== */
 
-async function lspHandleSqlAdminDeduction(
+async function lspHandleSqlAdminFinancial(
   req,
-  res
+  res,
+  action,
+  input = req.body || {}
 ) {
+
+  if (!["topup", "deduction"].includes(action)) {
+
+    return res.status(400).json({
+      ok: false,
+      error: "INVALID_FINANCIAL_ACTION"
+    });
+
+  }
+
+  const isTopup = action === "topup";
 
   const actorUid = req.lspAdminActorUid;
 
-  const {
-    targetUid,
-    amount,
-    requestId,
-    expectedAdminUid,
-    note = ""
-  } = req.body || {};
+const {
+  targetUid,
+  amount,
+  requestId,
+  expectedAdminUid,
+  note = ""
+} = input;
 
   const fail = (status, error) =>
     res.status(status).json({
@@ -18544,10 +18575,11 @@ async function lspHandleSqlAdminDeduction(
 
     });
 
-  if (
-    !lspSqlAccountReady() ||
-    !lspSqlTransferEnabled()
-  ) {
+if (
+  !lspSqlAccountReady() ||
+  !lspSqlTransferEnabled() ||
+  process.env.LSP_ADMIN_RECEIPTS_SQL_READY !== "true"
+) {
 
     return fail(
       503,
@@ -18626,13 +18658,15 @@ async function lspHandleSqlAdminDeduction(
 
     await lspRunSqlTransfer(async service => {
 
-      await lspSqlSessionProvider.refresh();
+const accounts =
+  await lspReadAdminFinancialAccounts([
+    actorUid,
+    targetUid
+  ]);
 
-      const actor =
-        lspSqlSessionProvider.get(actorUid);
+const actor = accounts.get(actorUid);
 
-      const target =
-        lspSqlSessionProvider.get(targetUid);
+const target = accounts.get(targetUid);
 
       if (
         !actor ||
@@ -18665,8 +18699,13 @@ async function lspHandleSqlAdminDeduction(
          ATOMIC WALLET DEDUCTION
       ====================================== */
 
-      result =
-        await service.repository.debitAdminWallet({
+  const execute = isTopup
+
+  ? service.repository.creditAdminTopup
+
+  : service.repository.debitAdminWallet;
+
+result = await execute({
 
           actorUid,
 
@@ -18680,16 +18719,20 @@ async function lspHandleSqlAdminDeduction(
 
           assertAuthorized: async () => {
 
-            await lspSqlSessionProvider.refresh();
+const accounts =
+  await lspReadAdminFinancialAccounts([
+    actorUid,
+    targetUid
+  ]);
 
-            const latestSession =
-              getLspAdminSession(req);
+const latestSession =
+  getLspAdminSession(req);
 
-            const currentActor =
-              lspSqlSessionProvider.get(actorUid);
+const currentActor =
+  accounts.get(actorUid);
 
-            const currentTarget =
-              lspSqlSessionProvider.get(targetUid);
+const currentTarget =
+  accounts.get(targetUid);
 
             return (
 
@@ -18704,13 +18747,13 @@ async function lspHandleSqlAdminDeduction(
 
               currentActor.blocked === false &&
 
-              currentActor.authVersion ===
-                actor.authVersion &&
+              currentActor.auth_version ===
+  actor.auth_version &&
 
               currentTarget?.blocked === false &&
 
-              currentTarget.authVersion ===
-                target.authVersion &&
+              currentTarget.auth_version ===
+  target.auth_version &&
 
               !lspSqlAuthMutationPending.has(actorUid) &&
 
@@ -18808,13 +18851,17 @@ async function lspHandleSqlAdminDeduction(
         "system-notify",
         {
 
-          type: "withdraw",
+type: isTopup ? "topup" : "withdraw",
 
-          text:
-            `➖ ${sub.toLocaleString()} coins have been deducted` +
-            (note ? `\nReason: ${note}` : ""),
+text: isTopup
 
-          amount: sub
+  ? `You have received ${sub.toLocaleString()} coins` +
+    (note ? `\nNote: ${note}` : "")
+
+  : `➖ ${sub.toLocaleString()} coins have been deducted` +
+    (note ? `\nReason: ${note}` : ""),
+
+amount: sub
 
         }
       );
@@ -18866,10 +18913,11 @@ app.post("/api/admin/withdraw", async (req, res) => {
 
   if (lspSqlTransferEnabled()) {
 
-    return lspHandleSqlAdminDeduction(
-      req,
-      res
-    );
+return lspHandleSqlAdminFinancial(
+  req,
+  res,
+  "deduction"
+);
 
   }
 
@@ -18893,8 +18941,27 @@ app.post("/api/admin/withdraw", async (req, res) => {
 const {
   targetUid,
   amount,
-  note
+  note = "",
+  requestId,
+  expectedAdminUid
 } = req.body || {};
+
+if (
+  expectedAdminUid !== adminUid ||
+  !lspValidLoginUid(targetUid) ||
+  typeof requestId !== "string" ||
+  !/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i
+    .test(requestId) ||
+  typeof note !== "string" ||
+  note.length > 1000
+) {
+
+  return res.status(400).json({
+    ok: false,
+    error: "INVALID_DEDUCTION_REQUEST"
+  });
+
+}
 
   if (!adminUid || !targetUid || !amount) {
     return res.status(400).json({ error: "missing" });
@@ -18905,7 +18972,12 @@ const {
   const user  = db[targetUid];
 
   // 🔐 chỉ admin
-  if (!admin || admin.role !== "admin") {
+if (
+  !admin ||
+  admin.role !== "admin" ||
+  admin.profile?.accountBlocked ||
+  lspLoginDeletionBlocked(adminUid)
+) {
     return res.status(403).json({ error: "not_admin" });
   }
 
@@ -18941,6 +19013,66 @@ if (sub <= 0) {
   return res.status(400).json({ error: "invalid_amount" });
 }
 
+/* ==========================================
+   PERSISTENT DEDUCTION RECEIPT
+========================================== */
+
+const id = requestId.toLowerCase();
+
+const payloadHash = crypto
+  .createHash("sha256")
+  .update(JSON.stringify([
+    "wallet.admin.deduction",
+    adminUid,
+    targetUid,
+    id,
+    String(sub),
+    note
+  ]))
+  .digest("hex");
+
+const receipts =
+  admin.lspAdminDeductionReceipts ?? {};
+
+if (
+  !receipts ||
+  typeof receipts !== "object" ||
+  Array.isArray(receipts)
+) {
+
+  return res.status(503).json({
+    ok: false,
+    error: "INVALID_DEDUCTION_RECEIPTS"
+  });
+
+}
+
+const previous = Object.hasOwn(receipts, id)
+  ? receipts[id]
+  : null;
+
+if (previous) {
+
+  if (previous.payloadHash !== payloadHash) {
+
+    return res.status(409).json({
+      ok: false,
+      error: "REQUEST_PAYLOAD_CONFLICT"
+    });
+
+  }
+
+  return res.json({
+    ok: true,
+    success: true,
+    requestId: id,
+    uid: targetUid,
+    coins: cur,
+    reused: true
+  });
+
+}
+
 if (cur < sub) {
   return res.status(400).json({ error: "not_enough_coin" });
 }
@@ -18951,6 +19083,7 @@ user.profile.coins = cur - sub;
 // 🧾 LOG ADMIN
 user.profile.adminLogs ||= [];
 user.profile.adminLogs.unshift({
+  requestId: id,
   type: "withdraw",
   by: adminUid,
   amount: sub,
@@ -18959,6 +19092,30 @@ user.profile.adminLogs.unshift({
   after: user.profile.coins,
   ts: Date.now()
 });
+
+
+/* Balance and receipt in the same write */
+
+admin.lspAdminDeductionReceipts = receipts;
+
+receipts[id] = {
+
+  requestId: id,
+
+  targetUid,
+
+  amount: sub,
+
+  payloadHash,
+
+  coinsBefore: cur,
+
+  coinsAfter: user.profile.coins,
+
+  createdAt: Date.now()
+
+};
+
 
   saveUsers(db);
 
@@ -19003,11 +19160,14 @@ sendPushToUser(targetUid, {
   tag: "admin-withdraw"
 });
 
-  res.json({
-    ok: true,
-    uid: targetUid,
-    coins: user.profile.coins
-  });
+res.json({
+  ok: true,
+  success: true,
+  uid: targetUid,
+  requestId: id,
+  coins: user.profile.coins,
+  reused: false
+});
 });
 
 

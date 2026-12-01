@@ -3977,19 +3977,14 @@ return {
 
 async function creditAdminTopup(input) {
 
-  const {
-
-    actorUid,
-
-    targetUid,
-
-    requestId,
-
-    amount,
-
-    note = ""
-
-  } = input;
+const {
+  actorUid,
+  targetUid,
+  requestId,
+  amount,
+  note = "",
+  assertAuthorized
+} = input;
 
   policy.validateActor(actorUid);
 
@@ -4045,6 +4040,45 @@ async function creditAdminTopup(input) {
   );
 
   return transaction(pool, async client => {
+
+    /* ==========================================
+   ADMIN TOPUP AUTHORIZATION V21F.3
+========================================== */
+
+if (policy.requireAdminAuthorization === true) {
+
+  ensure(
+    typeof assertAuthorized === "function",
+    "ADMIN_AUTHORIZATION_REQUIRED"
+  );
+
+  const orderedUids = [
+    ...new Set([actorUid, targetUid])
+  ].sort((a, b) =>
+    Buffer.compare(Buffer.from(a), Buffer.from(b))
+  );
+
+  for (const uid of orderedUids) {
+
+    await client.query(`
+      SELECT pg_advisory_xact_lock(
+        hashtextextended(
+          'lsp-account-lifecycle:' || $1::text,
+          0
+        )
+      )
+    `, [uid]);
+
+  }
+
+  ensure(
+    await assertAuthorized() === true,
+    "ADMIN_AUTHORIZATION_CHANGED"
+  );
+
+}
+
+
 
     const existing = await lockRequest(
 
@@ -4151,6 +4185,17 @@ async function creditAdminTopup(input) {
       );
 
     }
+
+    if (policy.requireAdminAuthorization === true) {
+
+  ensure(
+    await assertAuthorized() === true,
+    "ADMIN_AUTHORIZATION_CHANGED"
+  );
+
+}
+
+
 
     return {
 

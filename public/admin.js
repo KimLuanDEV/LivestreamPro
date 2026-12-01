@@ -223,6 +223,30 @@ async function submitAdminTopup(
   amount,
   note = ""
 ) {
+
+  return submitAdminFinancial(
+    "topup",
+    targetUid,
+    amount,
+    note
+  );
+
+}
+
+async function submitAdminFinancial(
+  action,
+  targetUid,
+  amount,
+  note = ""
+) {
+
+  if (!["topup", "deduction"].includes(action)) {
+    return null;
+  }
+
+  const isTopup = action === "topup";
+
+
   if (adminTopupBusy) return null;
 
   const actorUid = String(admin.uid || "");
@@ -244,10 +268,15 @@ async function submitAdminTopup(
 
   adminTopupBusy = true;
 
-  const key =
-    "lsp-admin-topup-pending-v1:" +
-    encodeURIComponent(actorUid);
+const key = (
 
+  isTopup
+
+    ? "lsp-admin-topup-pending-v1:"
+
+    : "lsp-admin-deduction-pending-v1:"
+
+) + encodeURIComponent(actorUid);
   try {
 
     let pending = JSON.parse(
@@ -282,9 +311,9 @@ async function submitAdminTopup(
     } else {
 
       if (!confirm(
-        "Xác nhận nạp " +
-        amount.toLocaleString("vi-VN") +
-        " kim cương cho " + targetUid + "?"
+(isTopup ? "Xác nhận cộng " : "Xác nhận trừ ") +
+amount.toLocaleString("vi-VN") +
+" kim cương cho tài khoản " + targetUid + "?"
       )) {
         return null;
       }
@@ -303,8 +332,11 @@ async function submitAdminTopup(
 
     }
 
-    const response = await fetch(
-      "/api/admin/topup",
+const response = await fetch(
+
+  isTopup
+    ? "/api/admin/topup"
+    : "/api/admin/withdraw",
       {
         method: "POST",
         credentials: "same-origin",
@@ -335,9 +367,17 @@ async function submitAdminTopup(
 
     }
 
-    if (data.requestId !== pending.requestId) {
-      throw new Error("Biên nhận không khớp.");
-    }
+
+if (
+  data.requestId !== pending.requestId ||
+  data.uid !== pending.targetUid
+) {
+
+  throw new Error(
+    "Biên nhận giao dịch không khớp."
+  );
+
+}
 
     /* Only clear a confirmed request */
 
@@ -793,38 +833,71 @@ async function closeLiveRoom(){
       : `Lỗi: ${data.error || "fail"}`;
 }
 
+/* ==========================================
+   ADMIN DEDUCTION REQUEST V21F.3
+========================================== */
 
-async function quickWithdraw(uid){
+async function quickWithdraw(uid) {
+
+  if (adminTopupBusy) return;
+
   const amount = await showModal({
+
     title: "Trừ Coin",
-    body: "Nhập số coin cần rút:",
+
+    body: "Nhập số coin cần trừ:",
+
     input: true,
+
     confirm: true
+
   });
+
   if (!amount) return;
 
   const note = await showModal({
+
     title: "Ghi chú",
-    body: "Nhập lý do rút coin:",
+
+    body: "Nhập lý do trừ coin:",
+
     input: true,
+
     confirm: true
+
   });
+
   if (note === false) return;
 
-  await fetch("/api/admin/withdraw", {
-    method:"POST",
-    headers:{ "Content-Type":"application/json" },
-    body: JSON.stringify({
-      adminUid: admin.uid,
-      targetUid: uid,
-      amount: Number(amount),
-      note
-    })
+  const result = await submitAdminFinancial(
+
+    "deduction",
+
+    uid,
+
+    Number(amount),
+
+    note || ""
+
+  );
+
+  if (!result) return;
+
+  await loadUsers();
+
+  await showModal({
+
+    title: "Thành công",
+
+    body: result.reused
+
+      ? "Giao dịch đã được ghi nhận trước đó."
+
+      : `Đã trừ ${Number(amount).toLocaleString("vi-VN")} Coin của ${uid}.`
+
   });
 
-  loadUsers();
 }
-
 
 
 
