@@ -18,6 +18,13 @@ $guard$;
    RESTRICTED SOCIAL RUNTIME WRITER
 ========================================== */
 
+/* ==========================================
+   SOCIAL WRITER ROLE PROTECTION
+   POSTGRESQL 18 COMPATIBILITY
+========================================== */
+
+SET LOCAL createrole_self_grant = '';
+
 CREATE ROLE lsp_social_writer_v1
   NOLOGIN
   NOSUPERUSER
@@ -563,4 +570,3 @@ FOR EACH ROW
 
 EXECUTE FUNCTION
   lsp_runtime.initialize_relationship_v1();
-  

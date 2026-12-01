@@ -751,42 +751,105 @@ async function main() {
 
     /* Require the new writer to remain NOLOGIN */
 
-    const role = await client.query(`
+/* ==========================================
+   POSTGRESQL 18 ROLE MEMBERSHIP GUARD
+   V21E.3A
+========================================== */
 
-      SELECT
+const role = await client.query(`
 
-        rolcanlogin,
+  SELECT
 
-        NOT EXISTS (
+    r.rolcanlogin,
 
-          SELECT 1
+    NOT (
 
-          FROM pg_auth_members m
+      r.rolsuper OR
+      r.rolcreatedb OR
+      r.rolcreaterole OR
+      r.rolinherit OR
+      r.rolreplication OR
+      r.rolbypassrls
 
-          WHERE m.roleid = r.oid
+    ) AS restricted,
 
-        ) AS no_grantees
+    NOT EXISTS (
 
-      FROM pg_roles r
+      SELECT 1
 
-      WHERE rolname = 'lsp_social_writer_v1'
+      FROM pg_auth_members m
 
-    `);
+      WHERE m.member = r.oid
 
-    ensure(
+    ) AS no_parent_roles,
 
-      role.rowCount === 1 &&
+    NOT EXISTS (
 
-      role.rows[0].rolcanlogin === false &&
+      SELECT 1
 
-      role.rows[0].no_grantees === true,
+      FROM pg_auth_members m
 
-      "SOCIAL_WRITER_ACTIVATED_UNEXPECTEDLY"
+      WHERE m.roleid = r.oid
 
-    );
+        AND (
 
-    pass("SOCIAL_WRITER_NOLOGIN");
+          m.member = (
 
+            SELECT oid
+
+            FROM pg_roles
+
+            WHERE rolname = current_user
+
+          )
+
+          AND m.grantor = 10::oid
+
+          AND m.admin_option = true
+
+          AND m.inherit_option = false
+
+          AND m.set_option = false
+
+        ) IS NOT TRUE
+
+    ) AS no_unexpected_grantees
+
+  FROM pg_roles r
+
+  WHERE r.rolname = 'lsp_social_writer_v1'
+
+`);
+
+const writerRole = role.rows[0];
+
+console.log(
+
+  "[SOCIAL WRITER ROLE]",
+
+  JSON.stringify(writerRole || {})
+
+);
+
+ensure(
+
+  role.rowCount === 1 &&
+
+  writerRole.rolcanlogin === false &&
+
+  writerRole.restricted === true &&
+
+  writerRole.no_parent_roles === true &&
+
+  writerRole.no_unexpected_grantees === true,
+
+  "SOCIAL_WRITER_ACTIVATED_UNEXPECTEDLY"
+
+);
+
+pass("SOCIAL_WRITER_NOLOGIN");
+
+pass("SOCIAL_WRITER_MEMBERSHIP_VERIFIED");
 
     /* Exact reconciliation against current JSON */
 

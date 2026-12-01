@@ -374,20 +374,63 @@ async function assertSocialProtection(client) {
 
         WHERE m.member = r.oid
 
-      ) AS no_membership
+) AS no_membership,
 
-    FROM pg_roles r
+NOT EXISTS (
+
+  SELECT 1
+
+  FROM pg_auth_members m
+
+  WHERE m.roleid = r.oid
+
+    AND (
+
+      m.member = (
+
+        SELECT p.proowner
+
+        FROM pg_proc p
+
+        WHERE p.oid = to_regprocedure(
+
+          'lsp_runtime.mutate_relationship_v1(text,text,text,text)'
+
+        )
+
+      )
+
+      AND m.grantor = 10::oid
+
+      AND m.admin_option = true
+
+      AND m.inherit_option = false
+
+      AND m.set_option = false
+
+    ) IS NOT TRUE
+
+) AS no_unexpected_grantees
+
+FROM pg_roles r
 
     WHERE rolname = $1
 
   `, [ROLE]);
 
-  ensure(
-    roles.rowCount === 1 &&
-    roles.rows[0].restricted &&
-    roles.rows[0].no_membership,
-    "SOCIAL_WRITER_ROLE_INVALID"
-  );
+ensure(
+
+  roles.rowCount === 1 &&
+
+  roles.rows[0].restricted === true &&
+
+  roles.rows[0].no_membership === true &&
+
+  roles.rows[0].no_unexpected_grantees === true,
+
+  "SOCIAL_WRITER_ROLE_INVALID"
+
+);
 
 
   for (const signature of [
