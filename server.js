@@ -14,6 +14,29 @@ lspWalletAuthority.assertStartup();
 
 
 /* ==========================================
+   PROFILE AUTHORITY CUTOVER GUARD
+   V21C.4
+========================================== */
+
+if (
+
+  process.env.LSP_PROFILE_SQL_READ_ENABLED
+    === "true" ||
+
+  process.env.LSP_PROFILE_SQL_WRITER_ENABLED
+    === "true"
+
+) {
+
+  throw new Error(
+
+    "PROFILE_ACCOUNT_LIFECYCLE_NOT_READY"
+
+  );
+
+}
+
+/* ==========================================
    PRODUCTION DIAMOND TRANSFER PROVIDER
    LAZY INITIALIZATION
 ========================================== */
@@ -675,6 +698,32 @@ const R2_PUBLIC_URL = process.env.R2_PUBLIC_URL || "";
 
 const lspProfileRuntime =
   require("./lsp-profile-runtime");
+
+  /* ==========================================
+   UNIFIED PROFILE AUTHORITY V21C.4
+========================================== */
+
+const lspProfileAuthority =
+  require("./lsp-profile-authority");
+
+const lspProfileProvider =
+
+  lspProfileAuthority.createProfileProvider();
+
+const lspProfileWriter =
+
+  lspProfileAuthority.createProfileWriter(
+
+    lspProfileProvider
+
+  );
+
+const LSP_PROFILE_SQL_WRITER_ENABLED =
+
+  process.env.LSP_PROFILE_SQL_WRITER_ENABLED
+    === "true";
+
+
 
 const LSP_PROFILE_SQL_READ_ENABLED =
 
@@ -14611,34 +14660,77 @@ function loadUsers() {
 
 }
 
+/* ==========================================
+   UNIFIED ACCOUNT READ PROVIDER
+   V21C.4
+========================================== */
 
 function loadUsersRaw() {
 
   const db = lspReadUsersFile();
 
 
-  // Đồng bộ avatar mặc định của tài khoản cũ
-  for (const user of Object.values(db)) {
+  for (const [uid, user] of
+
+    Object.entries(db)
+
+  ) {
 
     if (!user?.profile) continue;
+
+
+    /* ======================================
+       SQL DISPLAY PROFILE OVERLAY
+    ====================================== */
+
+    if (LSP_PROFILE_SQL_READ_ENABLED) {
+
+      user.profile =
+
+        lspProfileProvider.overlay(
+
+          uid,
+
+          user.profile
+
+        );
+
+    }
+
+
+    /* ======================================
+       LEGACY DEFAULT AVATAR
+    ====================================== */
 
     const avatar = user.profile.avatar;
 
     if (
+
       !avatar ||
+
       (
+
         typeof avatar === "string" &&
-        avatar.startsWith(LEGACY_DEFAULT_AVATAR)
+
+        avatar.startsWith(
+
+          LEGACY_DEFAULT_AVATAR
+
+        )
+
       )
+
     ) {
+
       user.profile.avatar = DEFAULT_AVATAR;
+
     }
 
   }
 
   return db;
-}
 
+}
 
 
 
@@ -14683,6 +14775,97 @@ function saveUsers(db) {
 
 function saveUsersRaw(db) {
 
+  /* ==========================================
+   SQL PROFILE FIELD ISOLATION
+========================================== */
+
+let diskDb = db;
+
+if (LSP_PROFILE_SQL_READ_ENABLED) {
+
+  const original = lspReadUsersFile();
+
+  diskDb = structuredClone(db);
+
+  const originalUids = Object.keys(original);
+
+  const nextUids = Object.keys(diskDb);
+
+
+  /* ========================================
+     ACCOUNT LIFECYCLE PROTECTION
+  ======================================== */
+
+  if (
+
+    originalUids.length !== nextUids.length ||
+
+    !nextUids.every(uid =>
+
+      Object.hasOwn(original, uid)
+
+    )
+
+  ) {
+
+    throw new Error(
+
+      "SQL_PROFILE_ACCOUNT_LIFECYCLE_REQUIRED"
+
+    );
+
+  }
+
+
+  /* ========================================
+     PRESERVE LEGACY DISPLAY SNAPSHOT
+
+     Never persist SQL cache values through
+     an unrelated JSON wallet save.
+  ======================================== */
+
+  for (const uid of nextUids) {
+
+    const oldProfile =
+      original[uid]?.profile;
+
+    const nextProfile =
+      diskDb[uid]?.profile;
+
+    if (!oldProfile || !nextProfile) {
+
+      throw new Error(
+
+        "INVALID_LEGACY_PROFILE"
+
+      );
+
+    }
+
+    for (const field of
+
+      lspProfileAuthority.FIELDS
+
+    ) {
+
+      if (Object.hasOwn(oldProfile, field)) {
+
+        nextProfile[field] =
+          oldProfile[field];
+
+      } else {
+
+        delete nextProfile[field];
+
+      }
+
+    }
+
+  }
+
+}
+
+
   // Never silently recreate a missing database.
 
   if (!fs.statSync(USERS_FILE).isFile()) {
@@ -14702,11 +14885,15 @@ function saveUsersRaw(db) {
 
     fd = fs.openSync(tempFile, "wx", 0o600);
 
-    fs.writeFileSync(
-      fd,
-      JSON.stringify(db, null, 2),
-      "utf8"
-    );
+fs.writeFileSync(
+
+  fd,
+
+  JSON.stringify(diskDb, null, 2),
+
+  "utf8"
+
+);
 
     fs.fsyncSync(fd);
     fs.closeSync(fd);
