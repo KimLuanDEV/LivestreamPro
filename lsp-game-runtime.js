@@ -331,7 +331,7 @@ roundMs,
             SELECT 1
             FROM lsp_runtime.operations t
             WHERE t.actor_scope = o.actor_scope
-              const VERSION = "V3.0I.4C.AND t.request_id IN ('cancel', 'settle')3G.4D.10B.19";
+              AND t.request_id IN ('cancel', 'settle')
           )
 
         LIMIT 1
@@ -1103,7 +1103,7 @@ cancellation: state.cancelled
             SELECT 1
             FROM lsp_runtime.operations t
             WHERE t.actor_scope = o.actor_scope
-              const VERSION = "V3.0I.4C.AND t.request_id IN ('cancel', 'settle')3G.4D.10B.19";
+              AND t.request_id IN ('cancel', 'settle')
           )
 
         ORDER BY
