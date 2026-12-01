@@ -6014,39 +6014,59 @@ function spiritSign(value) {
 }
 
 
+/* ==========================================
+   LIVESTREAM PRO SESSION ISSUER
+   V21D.7A
 
-function spiritCreateSession(uid) {
+   AUTHORITY INDEPENDENT
+   NO USERS.JSON READ
+========================================== */
+
+function spiritCreateSessionFromIdentity(identity) {
 
   if (
-    !SPIRIT_SECRET ||
+
+    typeof SPIRIT_SECRET !== "string" ||
+
     SPIRIT_SECRET.length < 32
+
   ) {
 
-    throw new Error(
-      "SPIRIT_SESSION_SECRET is missing"
-    );
+    throw new Error("SESSION_SECRET_INVALID");
 
   }
 
-  const users = loadUsers();
-
-  if (!Object.hasOwn(users, uid)) {
-    throw new Error("Invalid account");
-  }
-
-  const account = users[uid];
 
   if (
-    !account?.profile ||
-    account.profile.accountBlocked
+
+    !identity ||
+
+    typeof identity.uid !== "string" ||
+
+    !identity.uid ||
+
+    identity.uid.length > 128 ||
+
+    identity.blocked !== false ||
+
+    typeof identity.authVersion !== "string" ||
+
+    !identity.authVersion ||
+
+    identity.authVersion.length > 256
+
   ) {
-    throw new Error("Account unavailable");
+
+    throw new Error("SESSION_IDENTITY_INVALID");
+
   }
+
 
   const payload = Buffer.from(
+
     JSON.stringify({
 
-      uid: String(uid),
+      uid: identity.uid,
 
       exp: Date.now() + 7 * 86400000,
 
@@ -6054,15 +6074,16 @@ function spiritCreateSession(uid) {
         .randomBytes(16)
         .toString("hex"),
 
-      ver: account.authVersion || "legacy"
+      ver: identity.authVersion
 
     })
+
   ).toString("base64url");
+
 
   return payload + "." + spiritSign(payload);
 
 }
-
 
 
 function spiritAuth(req, res, next) {
@@ -16060,66 +16081,411 @@ app.post("/api/register", async (req, res) => {
 
 });
 
-app.post("/api/prelogin", async (req,res)=>{
+
+/* ==========================================
+   ACCOUNT LOGIN RUNTIME HELPERS
+   V21D.7A
+========================================== */
+
+function lspValidLoginUid(uid) {
+
+  return (
+
+    typeof uid === "string" &&
+
+    uid.length >= 1 &&
+
+    uid.length <= 128 &&
+
+    !/[\x00-\x1f\x7f]/.test(uid)
+
+  );
+
+}
+
+
+function lspValidLoginSecret(value) {
+
+  return (
+
+    typeof value === "string" &&
+
+    value.length > 0 &&
+
+    Buffer.byteLength(value, "utf8") <= 72
+
+  );
+
+}
+
+
+function lspLoginRuntimeReady() {
+
+  return (
+
+    lspLife.state === "ready" &&
+
+    !LSP_MAINTENANCE
+
+  );
+
+}
+
+
+function lspLoginDeletionBlocked(uid) {
+
+  if (lspDeletionTombstones.has(uid)) {
+
+    return true;
+
+  }
+
+  const deletion =
+    readAccountDeleteRequest(uid);
+
+  return (
+
+    deletion?.stage === "ready" ||
+
+    deletion?.status === "completed"
+
+  );
+
+}
+
+
+function lspRecordLoginFailure(req) {
+
+  securityIDS.record(
+
+    "LOGIN_FAILED",
+
+    lspIDSClientIp(req)
+
+  );
+
+}
+
+/* ==========================================
+   ACCOUNT PRELOGIN V21D.7A
+
+   SQL AUTHORITY READY
+   NO SILENT JSON FALLBACK
+========================================== */
+
+app.post("/api/prelogin", async (req, res) => {
+
   lspDeletionAsyncInFlight++;
+
+  res.setHeader("Cache-Control", "no-store");
+
   try {
 
-  const { username, password } = req.body;
-  const db = loadUsers();
-
-  const acc = db[username];
-
- if (!acc) {
-
-  securityIDS.record(
-
-    "LOGIN_FAILED",
-
-    lspIDSClientIp(req)
-
-  );
-
-  return res.json({
-    ok: false
-  });
-
-}
+    const {
+      username,
+      password
+    } = req.body || {};
 
 
+    if (
 
-if (acc.profile?.accountBlocked) {
-  return res.status(403).json({
-    error: "blocked",
-    message: "Your account has been locked"
-  });
-}
+      !lspValidLoginUid(username) ||
+
+      !lspValidLoginSecret(password)
+
+    ) {
+
+      lspRecordLoginFailure(req);
+
+      return res.json({
+
+        ok: false
+
+      });
+
+    }
 
 
-  const ok = await bcrypt.compare(String(password), acc.password);
+    if (!lspLoginRuntimeReady()) {
 
-  if (!ok) {
+      return res.status(503).json({
 
-  securityIDS.record(
+        ok: false,
 
-    "LOGIN_FAILED",
+        error: "SERVER_UNAVAILABLE"
 
-    lspIDSClientIp(req)
+      });
 
-  );
+    }
 
-  return res.json({
-    ok: false
-  });
 
-}
+    if (lspLoginDeletionBlocked(username)) {
 
-  // Đúng user + pass → cho phép nhập mã bảo mật
-  res.json({ ok:true });
+      return res.status(403).json({
 
-  } finally { lspDeletionAsyncInFlight--; }
+        ok: false,
+
+        error: "blocked"
+
+      });
+
+    }
+
+
+    /* ======================================
+       POSTGRESQL AUTHORITY
+
+       Startup guard currently prevents
+       production activation.
+    ====================================== */
+
+    if (
+
+      process.env.LSP_AUTH_SQL_ENABLED
+
+        === "true"
+
+    ) {
+
+      const runtime =
+        require("./lsp-auth-runtime");
+
+      const result = await runtime.verifyPassword(
+
+        username,
+
+        password
+
+      );
+
+
+      if (result?.ok !== true) {
+
+        lspRecordLoginFailure(req);
+
+        return res.json({
+
+          ok: false
+
+        });
+
+      }
+
+
+      if (
+
+        !lspLoginRuntimeReady() ||
+
+        lspLoginDeletionBlocked(username)
+
+      ) {
+
+        return res.status(403).json({
+
+          ok: false,
+
+          error: "blocked"
+
+        });
+
+      }
+
+      return res.json({
+
+        ok: true
+
+      });
+
+    }
+
+
+    /* ======================================
+       LEGACY JSON AUTHORITY
+    ====================================== */
+
+    const users = loadUsers();
+
+    const account =
+
+      Object.hasOwn(users, username)
+
+        ? users[username]
+
+        : null;
+
+
+    if (!account?.profile) {
+
+      lspRecordLoginFailure(req);
+
+      return res.json({
+
+        ok: false
+
+      });
+
+    }
+
+
+    if (account.profile.accountBlocked) {
+
+      return res.status(403).json({
+
+        ok: false,
+
+        error: "blocked",
+
+        message: "Your account has been locked"
+
+      });
+
+    }
+
+
+    /* ======================================
+       CAPTURE AUTHORIZATION SNAPSHOT
+    ====================================== */
+
+    const originalPassword =
+      account.password;
+
+    const originalSecurityCode =
+      account.securityCode;
+
+    const originalVersion =
+      account.authVersion;
+
+
+    if (typeof originalPassword !== "string") {
+
+      return res.status(503).json({
+
+        ok: false,
+
+        error: "AUTH_UNAVAILABLE"
+
+      });
+
+    }
+
+
+    const verified = await bcrypt.compare(
+
+      password,
+
+      originalPassword
+
+    );
+
+
+    if (!verified) {
+
+      lspRecordLoginFailure(req);
+
+      return res.json({
+
+        ok: false
+
+      });
+
+    }
+
+
+    /* ======================================
+       REVALIDATE AFTER ASYNC PASSWORD CHECK
+    ====================================== */
+
+    if (
+
+      !lspLoginRuntimeReady() ||
+
+      lspLoginDeletionBlocked(username) ||
+
+      process.env.LSP_AUTH_SQL_ENABLED === "true"
+
+    ) {
+
+      return res.status(403).json({
+
+        ok: false,
+
+        error: "blocked"
+
+      });
+
+    }
+
+
+    const latestUsers = loadUsers();
+
+    const latest =
+
+      Object.hasOwn(latestUsers, username)
+
+        ? latestUsers[username]
+
+        : null;
+
+
+    if (
+
+      !latest?.profile ||
+
+      latest.profile.accountBlocked ||
+
+      latest.password !== originalPassword ||
+
+      latest.securityCode !== originalSecurityCode ||
+
+      latest.authVersion !== originalVersion
+
+    ) {
+
+      return res.status(403).json({
+
+        ok: false,
+
+        error: "blocked",
+
+        message: "Account unavailable. Sign in again."
+
+      });
+
+    }
+
+
+    return res.json({
+
+      ok: true
+
+    });
+
+
+  } catch (error) {
+
+    console.error(
+
+      "[ACCOUNT PRELOGIN]",
+
+      error.code || error.name
+
+    );
+
+    return res.status(503).json({
+
+      ok: false,
+
+      error: "AUTH_UNAVAILABLE"
+
+    });
+
+  } finally {
+
+    lspDeletionAsyncInFlight--;
+
+  }
+
 });
-
-
 
 
 
@@ -16215,16 +16581,116 @@ app.post("/api/login", async (req,res)=>{
   lspDeletionAsyncInFlight++;
   try {
 
-  const {
-    username,
-    password,
-    securityCode,
-    trustedToken
-  } = req.body;
 
-  const db = loadUsers();
+res.setHeader("Cache-Control", "no-store");
 
-  const acc = db[username];
+const {
+
+  username,
+
+  password,
+
+  securityCode,
+
+  trustedToken
+
+} = req.body || {};
+
+
+/* ==========================================
+   LOGIN INPUT VALIDATION
+========================================== */
+
+if (
+
+  !lspValidLoginUid(username) ||
+
+  !lspValidLoginSecret(password)
+
+) {
+
+  lspRecordLoginFailure(req);
+
+  return res.json({
+
+    error: "invalid"
+
+  });
+
+}
+
+
+if (
+
+  typeof securityCode === "string" &&
+
+  Buffer.byteLength(securityCode, "utf8") > 72
+
+) {
+
+  return res.json({
+
+    error: "invalid"
+
+  });
+
+}
+
+
+if (!lspLoginRuntimeReady()) {
+
+  return res.status(503).json({
+
+    error: "SERVER_UNAVAILABLE"
+
+  });
+
+}
+
+
+/* ==========================================
+   PREVENT MIXED AUTHORITY WRITES
+========================================== */
+
+if (
+
+  process.env.LSP_AUTH_SQL_ENABLED === "true" ||
+
+  process.env.LSP_AUTH_SQL_WRITER_ENABLED === "true"
+
+) {
+
+  return res.status(503).json({
+
+    error: "SQL_LOGIN_RUNTIME_NOT_READY"
+
+  });
+
+}
+
+
+if (lspLoginDeletionBlocked(username)) {
+
+  return res.status(403).json({
+
+    error: "blocked",
+
+    message: "Account unavailable"
+
+  });
+
+}
+
+
+const db = loadUsers();
+
+const acc =
+
+  Object.hasOwn(db, username)
+
+    ? db[username]
+
+    : null;
 
 
 
@@ -16256,7 +16722,37 @@ if (acc.profile?.accountBlocked) {
 
 
 
- const okPass = await bcrypt.compare(String(password), acc.password);
+if (typeof acc.password !== "string") {
+
+  return res.status(503).json({
+
+    error: "AUTH_UNAVAILABLE"
+
+  });
+
+}
+
+
+const okPass = await bcrypt.compare(
+
+  password,
+
+  acc.password
+
+);
+
+
+if (!okPass) {
+
+  lspRecordLoginFailure(req);
+
+  return res.json({
+
+    error: "invalid"
+
+  });
+
+}
 
 
 // ==========================================
@@ -16323,9 +16819,42 @@ if (!okPass || !okSec) {
    REVALIDATE ACCOUNT BEFORE LOGIN
 ========================================== */
 
+/* ==========================================
+   REVALIDATE RUNTIME AUTHORITY
+========================================== */
+
+if (
+
+  !lspLoginRuntimeReady() ||
+
+  lspLoginDeletionBlocked(username) ||
+
+  process.env.LSP_AUTH_SQL_ENABLED === "true" ||
+
+  process.env.LSP_AUTH_SQL_WRITER_ENABLED === "true"
+
+) {
+
+  return res.status(403).json({
+
+    error: "blocked",
+
+    message: "Account unavailable. Sign in again."
+
+  });
+
+}
+
+
 const latestDb = loadUsers();
 
-const latest = latestDb[username];
+const latest =
+
+  Object.hasOwn(latestDb, username)
+
+    ? latestDb[username]
+
+    : null;
 
 
 if (
@@ -16391,9 +16920,31 @@ if (
   !verifiedBySecurityCode &&
 
   !(
-    Number(
-      latest.trusted?.[trustedToken]
-    ) > Date.now()
+
+    typeof trustedToken === "string" &&
+
+    /^[a-f0-9]{48}$/.test(trustedToken) &&
+
+    latest.trusted &&
+
+    Object.hasOwn(
+
+      latest.trusted,
+
+      trustedToken
+
+    ) &&
+
+    Number.isSafeInteger(
+
+      Number(latest.trusted[trustedToken])
+
+    ) &&
+
+    Number(latest.trusted[trustedToken]) >
+
+      Date.now()
+
   )
 
 ) {
@@ -16424,19 +16975,49 @@ latest.trusted[trusted] =
   30 * 24 * 60 * 60 * 1000;
 
 
+/* ==========================================
+   PREPARE VERIFIED SESSION
+
+   NO ADDITIONAL USERS.JSON READ
+========================================== */
+
+const spiritSession =
+
+  spiritCreateSessionFromIdentity({
+
+    uid: username,
+
+    blocked: false,
+
+    authVersion:
+
+      latest.authVersion || "legacy"
+
+  });
+
+
+/* ==========================================
+   PERSIST TRUSTED DEVICE BEFORE ISSUANCE
+========================================== */
+
 saveUsers(latestDb);
 
 
+/* ==========================================
+   ISSUE SESSION AFTER DURABLE SAVE
+========================================== */
 
-if (SPIRIT_SECRET && SPIRIT_SECRET.length >= 32) {
-  const spiritSession = spiritCreateSession(username);
+res.setHeader(
 
-  res.setHeader("Set-Cookie",
-    `lsp_spirit_sid=${spiritSession}; ` +
-    "HttpOnly; Secure; SameSite=Lax; Path=/; " +
-    "Max-Age=604800"
-  );
-}
+  "Set-Cookie",
+
+  `lsp_spirit_sid=${spiritSession}; ` +
+
+  "HttpOnly; Secure; SameSite=Lax; Path=/; " +
+
+  "Max-Age=604800"
+
+);
 
 
 
@@ -16461,7 +17042,32 @@ profile: {
 });
 
 
-  } finally { lspDeletionAsyncInFlight--; }
+  } catch (error) {
+
+    console.error(
+
+      "[ACCOUNT LOGIN]",
+
+      error.code || error.name
+
+    );
+
+    if (!res.headersSent) {
+
+      return res.status(503).json({
+
+        error: "AUTH_UNAVAILABLE"
+
+      });
+
+    }
+
+  } finally {
+
+    lspDeletionAsyncInFlight--;
+
+  }
+
 });
 
 /* ==========================================
