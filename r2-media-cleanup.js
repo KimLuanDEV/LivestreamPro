@@ -450,10 +450,210 @@ async function cleanup(uid, isReferenced) {
 
 
 /* ==========================================
+   DATABASE ENGINE V3.0
+   V21C.2 - PROFILE MEDIA OWNERSHIP
+========================================== */
+
+function profileMediaKey(uid, kind, value) {
+
+  const owner = ownerHash(uid);
+
+  if (kind !== "avatar" && kind !== "cover") {
+
+    throw new Error("PROFILE_MEDIA_KIND_DENIED");
+
+  }
+
+  if (
+    typeof value !== "string" ||
+    !value ||
+    value.length > 2048 ||
+    value !== value.trim()
+  ) {
+
+    throw new Error("PROFILE_MEDIA_URL_INVALID");
+
+  }
+
+  const { publicUrl } = getConfig();
+
+  let parsed;
+
+  try {
+
+    parsed = new URL(value);
+
+  } catch {
+
+    throw new Error("PROFILE_MEDIA_URL_INVALID");
+
+  }
+
+  if (
+    parsed.protocol !== "https:" ||
+    parsed.origin !== publicUrl ||
+    parsed.username ||
+    parsed.password ||
+    parsed.search ||
+    parsed.hash
+  ) {
+
+    throw new Error("PROFILE_MEDIA_ORIGIN_DENIED");
+
+  }
+
+  const prefix = `${PREFIX}${owner}/${kind}/`;
+
+  const key = parsed.pathname.slice(1);
+
+  if (!key.startsWith(prefix)) {
+
+    throw new Error("PROFILE_MEDIA_OWNER_DENIED");
+
+  }
+
+  const filename = key.slice(prefix.length);
+
+  const validFilename =
+    /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}\.(jpg|png|webp|gif)$/;
+
+  if (!validFilename.test(filename)) {
+
+    throw new Error("PROFILE_MEDIA_KEY_INVALID");
+
+  }
+
+  if (value !== `${publicUrl}/${key}`) {
+
+    throw new Error("PROFILE_MEDIA_URL_INVALID");
+
+  }
+
+  return {
+    owner,
+    key,
+    url: value,
+    kind
+  };
+
+}
+
+
+/* ==========================================
+   VERIFY PHYSICAL R2 OBJECT
+========================================== */
+
+async function verifyProfileMedia(uid, kind, value) {
+
+  const media = profileMediaKey(
+    uid,
+    kind,
+    value
+  );
+
+  const { bucket } = getConfig();
+
+  let head;
+
+  try {
+
+    head = await send(
+
+      new HeadObjectCommand({
+
+        Bucket: bucket,
+
+        Key: media.key
+
+      }),
+
+      10000
+
+    );
+
+  } catch (error) {
+
+    if (
+      error?.$metadata?.httpStatusCode === 404 ||
+      error?.name === "NotFound" ||
+      error?.name === "NoSuchKey"
+    ) {
+
+      throw new Error("PROFILE_MEDIA_NOT_FOUND");
+
+    }
+
+    throw new Error("PROFILE_MEDIA_VERIFY_UNAVAILABLE");
+
+  }
+
+  if (
+    head.Metadata?.["lsp-owner"] !== media.owner ||
+    head.Metadata?.["lsp-schema"] !== "v31"
+  ) {
+
+    throw new Error("PROFILE_MEDIA_METADATA_DENIED");
+
+  }
+
+  const expectedTypes = {
+
+    jpg: "image/jpeg",
+
+    png: "image/png",
+
+    webp: "image/webp",
+
+    gif: "image/gif"
+
+  };
+
+  const extension =
+    media.key.split(".").pop();
+
+  if (
+
+    head.ContentType !== expectedTypes[extension] ||
+
+    !Number.isSafeInteger(head.ContentLength) ||
+
+    head.ContentLength <= 0
+
+  ) {
+
+    throw new Error("PROFILE_MEDIA_CONTENT_DENIED");
+
+  }
+
+  return Object.freeze({
+
+    verified: true,
+
+    uid,
+
+    kind: media.kind,
+
+    key: media.key,
+
+    url: media.url
+
+  });
+
+}
+
+
+/* ==========================================
    EXPORT MODULE
 ========================================== */
 
 module.exports = {
+
   upload,
-  cleanup
+
+  cleanup,
+
+  profileMediaKey,
+
+  verifyProfileMedia
+
 };
