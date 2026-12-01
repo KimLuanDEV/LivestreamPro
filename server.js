@@ -5882,6 +5882,41 @@ let lspSqlSessionTimer = null;
    SQL ACCOUNT AUTHORITY GUARD
 ========================================== */
 
+/* ==========================================
+   UNIFIED ACCOUNT READER V21D.7E
+========================================== */
+
+function lspSqlAccountReadRequested() {
+
+  const wallet = lspWalletAuthority.status();
+
+  return (
+    LSP_AUTH_SQL_ENABLED ||
+    LSP_PROFILE_SQL_READ_ENABLED ||
+    wallet.sqlAuthoritative === true
+  );
+
+}
+
+function getSqlAccountReader() {
+
+  if (
+    !lspSqlAccountReady() ||
+    !LSP_PROFILE_SQL_READ_ENABLED
+  ) {
+
+    throw Object.assign(
+      new Error("SQL_ACCOUNT_READER_NOT_READY"),
+      { code: "SQL_ACCOUNT_READER_NOT_READY" }
+    );
+
+  }
+
+  return require("./lsp-account-reader");
+
+}
+
+
 function lspSqlAccountReady() {
 
   const wallet = lspWalletAuthority.status();
@@ -9946,23 +9981,129 @@ sendPushToUser(booth.ownerUid, {
 
 
 
+/* ==========================================
+   VERIFIED WALLET BALANCE API
+   V21D.7E
+========================================== */
 
-app.get("/api/me/coin", (req, res) => {
-  const uid = req.headers["x-uid"];
-  if (!uid) return res.json({ ok:false });
+app.get("/api/me/coin", async (req, res) => {
 
-  const users = loadUsers();
-  const me = users[uid];
-  if (!me || !me.profile) return res.json({ ok:false });
+  res.setHeader("Cache-Control", "no-store");
 
-  res.json({
-    ok: true,
-    coins: Number(me.profile.coins) || 0
-  });
+  try {
+
+    const identity =
+      securityAuth.getIdentity(req.headers.cookie);
+
+    if (
+      !identity ||
+      identity.uid !== req.auth?.uid
+    ) {
+
+      return res.status(401).json({
+        ok: false,
+        error: "AUTH_REQUIRED"
+      });
+
+    }
+
+    const uid = identity.uid;
+
+    if (lspLoginDeletionBlocked(uid)) {
+
+      return res.status(403).json({
+        ok: false,
+        error: "ACCOUNT_UNAVAILABLE"
+      });
+
+    }
+
+
+    /* ======================================
+       POSTGRESQL WALLET AUTHORITY
+    ====================================== */
+
+    if (lspSqlAccountReadRequested()) {
+
+      const reader = getSqlAccountReader();
+
+      const wallet = await reader.readOwnWallet(
+        uid,
+        identity.authVersion
+      );
+
+      /* Revalidate after asynchronous query */
+
+      const latest = securityAuth.getIdentity(
+        req.headers.cookie
+      );
+
+      if (
+        !wallet ||
+        !latest ||
+        latest.uid !== uid ||
+        latest.sessionId !== identity.sessionId ||
+        latest.authVersion !== identity.authVersion ||
+        lspLoginDeletionBlocked(uid) ||
+        !lspSqlAccountReady()
+      ) {
+
+        return res.status(401).json({
+          ok: false,
+          error: "ACCOUNT_SESSION_CHANGED"
+        });
+
+      }
+
+      return res.json({
+        ok: true,
+        coins: wallet.coins
+      });
+
+    }
+
+
+    /* ======================================
+       LEGACY WALLET AUTHORITY
+    ====================================== */
+
+    const users = loadUsers();
+
+    const me = Object.hasOwn(users, uid)
+      ? users[uid]
+      : null;
+
+    if (
+      !me?.profile ||
+      me.profile.accountBlocked
+    ) {
+
+      return res.json({
+        ok: false
+      });
+
+    }
+
+    return res.json({
+      ok: true,
+      coins: Number(me.profile.coins) || 0
+    });
+
+  } catch (error) {
+
+    console.error(
+      "[ACCOUNT WALLET READ]",
+      error.code || error.name
+    );
+
+    return res.status(503).json({
+      ok: false,
+      error: "WALLET_UNAVAILABLE"
+    });
+
+  }
+
 });
-
-
-
 
 // ===== DELETE PRODUCT =====
 app.post("/api/market/product/delete", (req, res) => {
@@ -15276,30 +15417,157 @@ function emitActiveUsers(){
   });
 }
 
+/* ==========================================
+   UNIFIED ACCOUNT DIRECTORY V21D.7E
+========================================== */
 
-function emitAllUsers(){
+function lspReadLegacyDirectory() {
+
   const db = loadUsers();
   const list = [];
 
-  for(const uid in db){
-    const acc = db[uid];
-    const p = acc.profile || {};
+  for (const [uid, account] of Object.entries(db)) {
+
+    if (
+      !account?.profile ||
+      lspDeletionTombstones.has(uid)
+    ) {
+      continue;
+    }
+
+    const p = account.profile;
 
     list.push({
+
       uid,
+
       name: p.name || uid,
-      avatar: normalizeAvatar(p.avatar) || "",
-      cover: normalizeCover(p.cover),
+
+      avatar: p.avatar || "",
+
+      cover: p.cover || "",
+
+      bio: p.bio || "",
+
       level: p.level || 1,
-      role: acc.role || "user" ,  // 🔥 QUAN TRỌNG
-      roles: acc.roles || []   // 🔥 THÊM DÒNG NÀY
+
+      verified: Boolean(p.verified),
+
+      role: account.role || "user",
+
+      roles: account.roles || []
+
     });
+
   }
 
-  io.emit("all-users", list);
+  return list;
+
 }
 
 
+/* ==========================================
+   DIRECTORY RESPONSE PROJECTION
+========================================== */
+
+function lspProjectDirectory(list, includeRoles) {
+
+  return list.map(account => {
+
+    const item = {
+
+      uid: account.uid,
+
+      name: account.name,
+
+      avatar: normalizeAvatar(account.avatar),
+
+      cover: normalizeCover(account.cover),
+
+      level: account.level,
+
+      role: account.role
+
+    };
+
+    if (includeRoles) {
+
+      item.roles = [...account.roles];
+
+    } else {
+
+      item.bio = account.bio;
+
+      item.verified = account.verified;
+
+    }
+
+    return item;
+
+  });
+
+}
+
+
+/* ==========================================
+   REALTIME ACCOUNT DIRECTORY
+========================================== */
+
+let lspDirectoryGeneration = 0;
+
+function emitAllUsers() {
+
+  const generation = ++lspDirectoryGeneration;
+
+  /* Existing JSON authority */
+
+  if (!lspSqlAccountReadRequested()) {
+
+    const list = lspReadLegacyDirectory();
+
+    io.emit(
+      "all-users",
+      lspProjectDirectory(list, true)
+    );
+
+    return;
+
+  }
+
+  /* PostgreSQL authority */
+
+  void (async () => {
+
+    try {
+
+      const list = await getSqlAccountReader()
+        .readDirectory();
+
+      if (
+        generation !== lspDirectoryGeneration ||
+        !lspSqlAccountReady() ||
+        !LSP_PROFILE_SQL_READ_ENABLED
+      ) {
+        return;
+      }
+
+      io.emit(
+        "all-users",
+        lspProjectDirectory(list, true)
+      );
+
+    } catch (error) {
+
+      console.error(
+        "[ACCOUNT DIRECTORY]",
+        error.code || error.name
+      );
+
+    }
+
+  })();
+
+}
 
 
 function pushNotify(uid, payload){
@@ -18892,16 +19160,19 @@ if (
   });
 
 }
+/* ==========================================
+   USE UNIFIED PROFILE RAM PROVIDER
+
+   Avoid duplicate SQL profile query.
+========================================== */
 
 const sqlProfile =
 
   LSP_PROFILE_SQL_READ_ENABLED
 
-    ? await lspProfileRuntime
-        .getSqlDisplayProfile(targetUid)
+    ? lspProfileProvider.get(targetUid)
 
     : null;
-
 
 /*
   Load legacy account state AFTER SQL read.
@@ -19930,28 +20201,57 @@ if (
 
 
 
+/* ==========================================
+   PUBLIC ACCOUNT DIRECTORY API
+   V21D.7E
+========================================== */
 
-app.get("/api/all-users", (req,res)=>{
-  const db = loadUsers();
-  const list = [];
+app.get("/api/all-users", async (req, res) => {
 
-  for(const uid in db){
-    const p = db[uid].profile || {};
-    list.push({
-      uid,
-      name: p.name || uid,
-      avatar: normalizeAvatar(p.avatar),
-      cover: normalizeCover(p.cover),
-      bio: p.bio || "",
-      level: p.level || 1,
-      role: db[uid].role || "user",
-      verified: !!p.verified   // ⭐ thêm
+  res.setHeader("Cache-Control", "no-store");
+
+  try {
+
+    let list;
+
+    if (lspSqlAccountReadRequested()) {
+
+      list = await getSqlAccountReader()
+        .readDirectory();
+
+      if (
+        !lspSqlAccountReady() ||
+        !LSP_PROFILE_SQL_READ_ENABLED
+      ) {
+        return res.status(503).json({
+          error: "ACCOUNT_DIRECTORY_UNAVAILABLE"
+        });
+      }
+
+    } else {
+
+      list = lspReadLegacyDirectory();
+
+    }
+
+    return res.json(
+      lspProjectDirectory(list, false)
+    );
+
+  } catch (error) {
+
+    console.error(
+      "[API ALL USERS]",
+      error.code || error.name
+    );
+
+    return res.status(503).json({
+      error: "ACCOUNT_DIRECTORY_UNAVAILABLE"
     });
+
   }
 
-  res.json(list);
 });
-
 
 
  // ===== RESET / CHANGE PASSWORD =====
