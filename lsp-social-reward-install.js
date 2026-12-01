@@ -41,7 +41,10 @@ function replaceOnce(text, anchor, replacement) {
     "UNEXPECTED_POST_FUNCTION_SOURCE"
   );
 
-  return text.replace(anchor, replacement);
+  return text.replace(
+    anchor,
+    () => replacement
+  );
 
 }
 
@@ -688,11 +691,18 @@ main()
 
   .catch(error => {
 
-    console.error(
-      "[SOCIAL REWARD INSTALL]",
-      error.code || error.message
-    );
-
+console.error(
+  "[SOCIAL REWARD INSTALL]",
+  JSON.stringify({
+    code: error.code || null,
+    message: error.message,
+    detail: error.detail || null,
+    hint: error.hint || null,
+    position: error.position || null,
+    internalPosition: error.internalPosition || null,
+    where: error.where || null
+  }, null, 2)
+);
     process.exitCode = 1;
 
   })
