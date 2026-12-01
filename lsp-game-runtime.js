@@ -14,7 +14,7 @@
 
 const crypto = require("node:crypto");
 
-const VERSION = "V3.0I.4C.3G.4D.10B.18";
+const VERSION = "V3.0I.4C.3G.4D.10B.19";
 
 const GAMES = new Set([
   "wheel8",
@@ -110,39 +110,87 @@ function createGameRuntime(deps) {
   /* ========================================
      READ PERSISTENT ROUND
   ======================================== */
+async function readRound(client, roundId) {
 
-  async function readRound(client, roundId) {
+  const result = await client.query(`
+    SELECT
+      request_id,
+      operation_type,
+      receipt
 
-    const result = await client.query(`
-      SELECT request_id, operation_type, receipt
-      FROM lsp_runtime.operations
-      WHERE actor_scope = $1
-        AND request_id IN ('open', 'cancel')
-    `, [roundScope(roundId)]);
+    FROM lsp_runtime.operations
 
-    const opened = result.rows.find(row =>
-      row.request_id === "open" &&
-      row.operation_type === "game.round.open"
-    )?.receipt;
+    WHERE actor_scope = $1
 
-    const cancelled = result.rows.find(row =>
-      row.request_id === "cancel" &&
-      row.operation_type === "game.round.cancel"
-    )?.receipt;
+      AND request_id IN (
+        'open',
+        'result',
+        'settle',
+        'cancel'
+      )
 
-    ensure(
-      opened && opened.roundId === roundId,
-      "GAME_ROUND_NOT_FOUND"
+  `, [roundScope(roundId)]);
+
+  function find(id, type) {
+
+    const row = result.rows.find(
+      item => item.request_id === id
     );
 
-    return {
-      opened,
-      cancelled: cancelled || null
-    };
+    if (!row) return null;
+
+    ensure(
+      row.operation_type === type &&
+      row.receipt.roundId === roundId,
+      "GAME_ROUND_INTEGRITY_ERROR"
+    );
+
+    return row.receipt;
 
   }
 
+  const opened = find(
+    "open",
+    "game.round.open"
+  );
 
+  const recorded = find(
+    "result",
+    "game.round.result"
+  );
+
+  const settled = find(
+    "settle",
+    "game.round.settle"
+  );
+
+  const cancelled = find(
+    "cancel",
+    "game.round.cancel"
+  );
+
+  ensure(opened, "GAME_ROUND_NOT_FOUND");
+
+  ensure(
+    !(settled && cancelled) &&
+    !(recorded && cancelled) &&
+    (!settled || recorded),
+    "GAME_TERMINAL_STATE_CONFLICT"
+  );
+
+  return {
+
+    opened,
+
+    recorded,
+
+    settled,
+
+    cancelled
+
+  };
+
+}
   /* ========================================
      READ ROUND HOLDS
   ======================================== */
@@ -205,12 +253,22 @@ function createGameRuntime(deps) {
 
   async function openRound(input) {
 
-    const {
-      roundId,
-      game,
-      bettingMs,
-      roundMs
-    } = input;
+const {
+  roundId,
+  game,
+  bettingMs,
+  roundMs,
+  settlementCommitment = null
+} = input;
+
+ensure(
+  settlementCommitment === null ||
+  (
+    typeof settlementCommitment === "string" &&
+    /^[a-f0-9]{64}$/.test(settlementCommitment)
+  ),
+  "INVALID_GAME_RESULT_COMMITMENT"
+);
 
     validateUuid(roundId);
 
@@ -235,8 +293,12 @@ function createGameRuntime(deps) {
       type,
       roundId,
       game,
-      bettingMs,
-      roundMs
+     bettingMs,
+roundMs,
+
+...(settlementCommitment === null
+  ? []
+  : [settlementCommitment])
     ]));
 
     return run(async client => {
@@ -269,7 +331,7 @@ function createGameRuntime(deps) {
             SELECT 1
             FROM lsp_runtime.operations t
             WHERE t.actor_scope = o.actor_scope
-              AND t.request_id = 'cancel'
+              const VERSION = "V3.0I.4C.AND t.request_id IN ('cancel', 'settle')3G.4D.10B.19";
           )
 
         LIMIT 1
@@ -292,8 +354,11 @@ function createGameRuntime(deps) {
         startAt,
         betEndAt: startAt + bettingMs,
         endAt: startAt + roundMs,
-        status: "open",
-        entries: []
+    status: "open",
+
+settlementCommitment,
+
+entries: []
       };
 
       await insertOperation(
@@ -379,6 +444,24 @@ function createGameRuntime(deps) {
         !state.cancelled,
         "GAME_ROUND_CANCELLED"
       );
+
+
+      ensure(
+  !state.recorded && !state.settled,
+  "GAME_ROUND_ALREADY_RESOLVED"
+);
+
+/* Fixed synthetic selections for settlement lab */
+
+if (state.opened.settlementCommitment) {
+
+  ensure(
+    ["lab-a", "lab-b"].includes(selection),
+    "INVALID_LAB_SELECTION"
+  );
+
+}
+
 
       const holds = await readHolds(
         client,
@@ -481,6 +564,452 @@ function createGameRuntime(deps) {
      GET AUTHORITATIVE ROUND STATE
   ======================================== */
 
+
+  /* ==========================================
+   IMMUTABLE GAME RESULT V1.0
+
+   SYNTHETIC RECOVERY LAB ONLY
+========================================== */
+
+async function recordRoundResult(input) {
+
+  const {
+    roundId,
+    winningSelection,
+    nonce
+  } = input;
+
+  validateUuid(roundId);
+
+  ensure(
+    ["lab-a", "lab-b"].includes(winningSelection),
+    "INVALID_LAB_RESULT"
+  );
+
+  ensure(
+    typeof nonce === "string" &&
+    /^[a-f0-9]{64}$/.test(nonce),
+    "INVALID_GAME_RESULT_NONCE"
+  );
+
+  const commitment = sha(JSON.stringify([
+    "game.lab.result.v1",
+    roundId,
+    winningSelection,
+    nonce
+  ]));
+
+  return run(async client => {
+
+    await lockRound(client, roundId);
+
+    const state = await readRound(
+      client,
+      roundId
+    );
+
+    ensure(
+      !state.cancelled,
+      "GAME_ROUND_CANCELLED"
+    );
+
+    ensure(
+      typeof state.opened.settlementCommitment
+        === "string",
+      "GAME_RESULT_COMMITMENT_MISSING"
+    );
+
+    ensure(
+      commitment ===
+        state.opened.settlementCommitment,
+      "GAME_RESULT_COMMITMENT_MISMATCH"
+    );
+
+    if (state.recorded) {
+
+      ensure(
+        state.recorded.winningSelection ===
+          winningSelection &&
+        state.recorded.nonce === nonce,
+        "GAME_RESULT_CONFLICT"
+      );
+
+      return {
+        reused: true,
+        receipt: state.recorded
+      };
+
+    }
+
+    const now = await databaseNow(client);
+
+    ensure(
+      now >= state.opened.endAt,
+      "GAME_ROUND_STILL_RUNNING"
+    );
+
+    const operationId = crypto.randomUUID();
+
+    const receipt = {
+
+      operationId,
+
+      roundId,
+
+      game: state.opened.game,
+
+      winningSelection,
+
+      nonce,
+
+      commitment,
+
+      rule: "synthetic-fixed-v1",
+
+      recordedAt: now,
+
+      status: "result_recorded",
+
+      entries: []
+
+    };
+
+    await insertOperation(
+      client,
+      operationId,
+      roundScope(roundId),
+      "result",
+      "game.round.result",
+      commitment,
+      receipt
+    );
+
+    return {
+      reused: false,
+      receipt
+    };
+
+  });
+
+}
+
+/* ==========================================
+   ATOMIC GAME SETTLEMENT V1.0
+
+   FIXED SYNTHETIC TEST RULE ONLY
+========================================== */
+
+async function settleRound(roundId) {
+
+  validateUuid(roundId);
+
+  return run(async client => {
+
+    await lockRound(client, roundId);
+
+    const state = await readRound(
+      client,
+      roundId
+    );
+
+    ensure(
+      !state.cancelled,
+      "GAME_ROUND_CANCELLED"
+    );
+
+    ensure(
+      state.recorded,
+      "GAME_RESULT_NOT_RECORDED"
+    );
+
+    if (state.settled) {
+
+      return {
+        reused: true,
+        receipt: state.settled
+      };
+
+    }
+
+    const recorded = state.recorded;
+
+    ensure(
+      recorded.rule === "synthetic-fixed-v1" &&
+      ["lab-a", "lab-b"]
+        .includes(recorded.winningSelection),
+      "INVALID_LAB_SETTLEMENT_RULE"
+    );
+
+    const commitment = sha(JSON.stringify([
+      "game.lab.result.v1",
+      roundId,
+      recorded.winningSelection,
+      recorded.nonce
+    ]));
+
+    ensure(
+      commitment === recorded.commitment &&
+      commitment ===
+        state.opened.settlementCommitment,
+      "GAME_RESULT_INTEGRITY_ERROR"
+    );
+
+
+    /* ======================================
+       VERIFY ALL RESERVED HOLDS
+    ====================================== */
+
+    const holds = await readHolds(
+      client,
+      roundId
+    );
+
+    ensure(
+      holds.every(hold =>
+        hold.status === "reserved" &&
+        ["lab-a", "lab-b"]
+          .includes(hold.receipt.selection)
+      ),
+      "GAME_ROUND_RECONCILIATION_REQUIRED"
+    );
+
+
+    /* Verify each reservation has a debit */
+
+    const audit = await client.query(`
+
+      SELECT
+
+        COUNT(*)::integer AS total,
+
+        COUNT(*) FILTER (
+          WHERE EXISTS (
+
+            SELECT 1
+
+            FROM lsp_runtime.ledger l
+
+            WHERE l.operation_id =
+              o.operation_id
+
+              AND l.uid = o.receipt->>'uid'
+
+              AND l.asset = 'coins'
+
+              AND l.delta::text =
+                ('-' || (o.receipt->>'amount'))
+
+          )
+        )::integer AS backed
+
+      FROM lsp_runtime.operations o
+
+      WHERE o.operation_type =
+        'game.bet.reserve'
+
+        AND o.receipt->>'roundId' = $1
+
+    `, [roundId]);
+
+    ensure(
+      audit.rows[0].total === holds.length &&
+      audit.rows[0].backed === holds.length,
+      "GAME_RESERVATION_LEDGER_MISMATCH"
+    );
+
+
+    /* ======================================
+       CALCULATE SYNTHETIC SETTLEMENT
+    ====================================== */
+
+    const payouts = new Map();
+
+    const settlements = [];
+
+    let totalReserved = 0n;
+    let totalPayout = 0n;
+
+    for (const hold of holds) {
+
+      validateUid(hold.uid);
+
+      const amount = parseAmount(hold.amount);
+
+      const matched =
+        hold.receipt.selection ===
+          recorded.winningSelection;
+
+      const payout = matched
+        ? amount * 2n
+        : 0n;
+
+      totalReserved += amount;
+      totalPayout += payout;
+
+      if (payout > 0n) {
+
+        payouts.set(
+          hold.uid,
+          (payouts.get(hold.uid) || 0n) +
+            payout
+        );
+
+      }
+
+      settlements.push({
+
+        uid: hold.uid,
+
+        holdId: hold.hold_id,
+
+        amount: amount.toString(),
+
+        payout: payout.toString()
+
+      });
+
+    }
+
+
+    /* ======================================
+       LOCK WALLETS IN DETERMINISTIC ORDER
+    ====================================== */
+
+    const uids = [...payouts.keys()].sort();
+
+    const wallets = uids.length
+
+      ? await lockWallets(client, uids)
+
+      : new Map();
+
+    const entries = uids.map(uid =>
+
+      planMutation(
+        wallets.get(uid),
+        "coins",
+        payouts.get(uid)
+      )
+
+    );
+
+
+    /* ======================================
+       WRITE SINGLE SETTLEMENT RECEIPT
+    ====================================== */
+
+    const operationId = crypto.randomUUID();
+
+    const receipt = {
+
+      operationId,
+
+      roundId,
+
+      game: state.opened.game,
+
+      resultOperationId:
+        recorded.operationId,
+
+      status: "settled",
+
+      rule: recorded.rule,
+
+      totalReserved:
+        totalReserved.toString(),
+
+      totalPayout:
+        totalPayout.toString(),
+
+      finalizedHolds: holds.length,
+
+      settlements,
+
+      settledAt: await databaseNow(client),
+
+      entries
+
+    };
+
+    await insertOperation(
+      client,
+      operationId,
+      roundScope(roundId),
+      "settle",
+      "game.round.settle",
+      sha(JSON.stringify([
+        "game.round.settle",
+        roundId,
+        recorded.operationId
+      ])),
+      receipt
+    );
+
+
+    /* Wallet and ledger mutations */
+
+    for (const entry of entries) {
+
+      await applyMutation(
+        client,
+        operationId,
+        entry
+      );
+
+    }
+
+
+    /* ======================================
+       FINALIZE ALL RESERVED HOLDS
+    ====================================== */
+
+    for (const hold of holds) {
+
+      const update = await client.query(`
+
+        UPDATE lsp_runtime.holds
+
+        SET
+
+          status = 'finalized',
+
+          terminal_operation_id = $3,
+
+          updated_at = clock_timestamp()
+
+        WHERE uid = $1
+
+          AND hold_id = $2
+
+          AND status = 'reserved'
+
+      `, [
+        hold.uid,
+        hold.hold_id,
+        operationId
+      ]);
+
+      ensure(
+        update.rowCount === 1,
+        "GAME_HOLD_FINALIZATION_FAILED"
+      );
+
+    }
+
+    return {
+
+      reused: false,
+
+      receipt
+
+    };
+
+  });
+
+}
+
+
+
   async function getRound(roundId) {
 
     validateUuid(roundId);
@@ -501,12 +1030,23 @@ function createGameRuntime(deps) {
 
       const now = await databaseNow(client);
 
-      const status = state.cancelled
-        ? "cancelled"
+const status =
+
+  state.settled
+    ? "settled"
+
+    : state.cancelled
+      ? "cancelled"
+
+      : state.recorded
+        ? "result_recorded"
+
         : now >= state.opened.endAt
           ? "expired"
+
           : now >= state.opened.betEndAt
             ? "locked"
+
             : "open";
 
       const reserved = holds.filter(
@@ -525,7 +1065,11 @@ function createGameRuntime(deps) {
         betCount: holds.length,
         reservedCount: reserved.length,
         reservedCoins: reservedCoins.toString(),
-        cancellation: state.cancelled
+        result: state.recorded,
+
+settlement: state.settled,
+
+cancellation: state.cancelled
       };
 
     });
@@ -559,7 +1103,7 @@ function createGameRuntime(deps) {
             SELECT 1
             FROM lsp_runtime.operations t
             WHERE t.actor_scope = o.actor_scope
-              AND t.request_id = 'cancel'
+              const VERSION = "V3.0I.4C.AND t.request_id IN ('cancel', 'settle')3G.4D.10B.19";
           )
 
         ORDER BY
@@ -615,6 +1159,20 @@ function createGameRuntime(deps) {
         };
 
       }
+
+
+      /* Never refund a resolved round */
+
+ensure(
+
+  !state.recorded &&
+  !state.settled,
+
+  "GAME_RESULT_ALREADY_RECORDED"
+
+);
+
+
 
       const holds = await readHolds(
         client,
@@ -749,19 +1307,23 @@ function createGameRuntime(deps) {
   }
 
 
-  return Object.freeze({
+return Object.freeze({
 
-    openRound,
+  openRound,
 
-    reserveBet,
+  reserveBet,
 
-    getRound,
+  recordRoundResult,
 
-    listUnfinished,
+  settleRound,
 
-    cancelRound
+  getRound,
 
-  });
+  listUnfinished,
+
+  cancelRound
+
+});
 
 }
 
