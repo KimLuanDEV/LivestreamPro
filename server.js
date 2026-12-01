@@ -20415,24 +20415,235 @@ app.post("/api/change-password", async (req,res)=>{
   lspDeletionAsyncInFlight++;
   try {
 
-  const { username, securityCode, newPassword } = req.body;
-  if(!username || !securityCode || !newPassword)
-    return res.json({ error:"missing" });
+/* ==========================================
+   SECURE PASSWORD UPDATE V21D.1
 
-  const db = loadUsers();
+   FRESH ACCOUNT SNAPSHOT
+   CONCURRENT UPDATE PROTECTION
+   SESSION REVOCATION
+========================================== */
 
-  const acc = db[username];
-if(!acc) return res.json({ error:"notfound" });
+const {
 
-const ok = await bcrypt.compare(String(securityCode), acc.securityCode);
-if(!ok) return res.json({ error:"invalid" });
+  username,
 
-acc.password = await bcrypt.hash(String(newPassword), 10);
+  securityCode,
 
-// Revoke all previous account sessions
+  newPassword
+
+} = req.body || {};
+
+
+/* ==========================================
+   VALIDATE INPUT
+========================================== */
+
+if (
+
+  typeof username !== "string" ||
+
+  !username ||
+
+  username.length > 256 ||
+
+  typeof securityCode !== "string" ||
+
+  !securityCode ||
+
+  typeof newPassword !== "string" ||
+
+  !newPassword ||
+
+  Buffer.byteLength(newPassword, "utf8") > 72
+
+) {
+
+  return res.status(400).json({
+
+    error: "invalid"
+
+  });
+
+}
+
+
+/* ==========================================
+   INITIAL ACCOUNT SNAPSHOT
+========================================== */
+
+const initialDb = loadUsers();
+
+const initial =
+
+  Object.hasOwn(initialDb, username)
+
+    ? initialDb[username]
+
+    : null;
+
+
+if (
+
+  !initial?.profile ||
+
+  initial.profile.accountBlocked ||
+
+  lspDeletionTombstones.has(username)
+
+) {
+
+  return res.json({
+
+    error: "invalid"
+
+  });
+
+}
+
+
+const originalPassword = initial.password;
+
+const originalSecurityCode = initial.securityCode;
+
+const originalAuthVersion = initial.authVersion;
+
+
+if (
+
+  typeof originalPassword !== "string" ||
+
+  typeof originalSecurityCode !== "string"
+
+) {
+
+  return res.json({
+
+    error: "invalid"
+
+  });
+
+}
+
+
+/* ==========================================
+   VERIFY SECURITY CODE
+========================================== */
+
+const ok = await bcrypt.compare(
+
+  securityCode,
+
+  originalSecurityCode
+
+);
+
+if (!ok) {
+
+  return res.json({
+
+    error: "invalid"
+
+  });
+
+}
+
+
+/* ==========================================
+   HASH NEW PASSWORD
+========================================== */
+
+const newHash = await bcrypt.hash(
+
+  newPassword,
+
+  10
+
+);
+
+
+/* ==========================================
+   REVALIDATE SERVER STATE
+========================================== */
+
+if (
+
+  lspLife.state !== "ready" ||
+
+  LSP_MAINTENANCE
+
+) {
+
+  return res.status(503).json({
+
+    error: "SERVER_UNAVAILABLE"
+
+  });
+
+}
+
+
+/* ==========================================
+   RELOAD LATEST DATABASE
+
+   Never save initialDb after await.
+========================================== */
+
+const db = loadUsers();
+
+const acc =
+
+  Object.hasOwn(db, username)
+
+    ? db[username]
+
+    : null;
+
+
+const deletion =
+
+  readAccountDeleteRequest(username);
+
+
+if (
+
+  !acc?.profile ||
+
+  acc.profile.accountBlocked ||
+
+  lspDeletionTombstones.has(username) ||
+
+  deletion?.stage === "ready" ||
+
+  deletion?.status === "completed" ||
+
+  acc.password !== originalPassword ||
+
+  acc.securityCode !== originalSecurityCode ||
+
+  acc.authVersion !== originalAuthVersion
+
+) {
+
+  return res.status(409).json({
+
+    error: "ACCOUNT_STATE_CHANGED"
+
+  });
+
+}
+
+
+/* ==========================================
+   COMMIT PASSWORD AND SESSION REVOCATION
+
+   No await between latest read and save.
+========================================== */
+
+acc.password = newHash;
+
 securityAuth.revokeAccount(acc);
 
-  saveUsers(db);
+saveUsers(db);
 
   // Disconnect existing authenticated sockets
 for (const client of io.sockets.sockets.values()) {
@@ -20464,6 +20675,8 @@ res.clearCookie("lsp_spirit_sid", {
 
   } finally { lspDeletionAsyncInFlight--; }
 });
+
+
 
 
 /* ==========================================
