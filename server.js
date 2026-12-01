@@ -14772,6 +14772,126 @@ async function lspRunSqlTransfer(work) {
 
 /* Restore names for frontend compatibility */
 
+
+/* ==========================================
+   SQL TRANSFER HISTORY PROVIDER
+   V21F.6A
+========================================== */
+
+async function lspReadSqlTransferProjection(
+  ownerUid = null
+) {
+
+  if (
+    !lspSqlAccountReady() ||
+    !lspSqlTransferEnabled()
+  ) {
+    throw new Error("TRANSFER_SQL_NOT_READY");
+  }
+
+  const result = await require("./lsp-database").query(`
+
+    SELECT
+
+      p.uid,
+
+      p.profile_data->>'name' AS name,
+
+      p.profile_data->>'avatar' AS avatar,
+
+      CASE
+
+        WHEN $1::text IS NULL OR p.uid = $1
+
+        THEN a.extra_data->'transferHistory'
+
+        ELSE NULL
+
+      END AS transfer_history,
+
+      CASE
+
+        WHEN $1::text IS NULL OR p.uid = $1
+
+        THEN a.extra_data->'transferRequests'
+
+        ELSE NULL
+
+      END AS transfer_requests
+
+    FROM lsp_accounts.profiles p
+
+    LEFT JOIN lsp_migration.accounts a
+      ON a.uid = p.uid
+
+    WHERE NOT EXISTS (
+
+      SELECT 1
+      FROM lsp_accounts.closures c
+      WHERE c.uid = p.uid
+
+    )
+
+    AND NOT EXISTS (
+
+      SELECT 1
+      FROM lsp_deletion_stage.tombstones t
+
+      WHERE t.uid_hash = encode(
+        sha256(convert_to(p.uid, 'UTF8')),
+        'hex'
+      )
+
+    )
+
+    ORDER BY p.uid COLLATE "C"
+
+    LIMIT 5001
+
+  `, [ownerUid]);
+
+  if (result.rowCount > 5000) {
+    throw new Error("TRANSFER_DIRECTORY_LIMIT");
+  }
+
+  const accounts = Object.create(null);
+
+  for (const row of result.rows) {
+
+    const history = row.transfer_history ?? [];
+    const requests = row.transfer_requests ?? [];
+
+    if (
+      Object.hasOwn(accounts, row.uid) ||
+      !Array.isArray(history) ||
+      !Array.isArray(requests)
+    ) {
+      throw new Error("INVALID_TRANSFER_ARCHIVE");
+    }
+
+    accounts[row.uid] = {
+
+      profile: {
+        name: row.name || row.uid,
+        avatar: normalizeAvatar(row.avatar)
+      },
+
+      transferHistory: history,
+
+      transferRequests: requests
+
+    };
+
+  }
+
+  lspAssertNoLegacyPendingTransfers(accounts);
+
+  return accounts;
+
+}
+
+
+
 function lspTransferDisplayRow(row, users) {
 
   return {
@@ -14878,8 +14998,46 @@ app.get("/api/admin/transfer-requests", async (req, res) => {
     });
   }
 
-  const users = loadUsers();
-  const list = [];
+const sqlMode = lspSqlAccountReadRequested();
+
+const initialSession = getLspAdminSession(req);
+
+let users;
+
+try {
+
+  users = sqlMode
+
+    ? await lspReadSqlTransferProjection()
+
+    : loadUsers();
+
+} catch (error) {
+
+  return lspTransferHttpError(res, error);
+
+}
+
+if (sqlMode) {
+
+  const latestSession = getLspAdminSession(req);
+
+  if (
+    !initialSession ||
+    latestSession?.key !== initialSession.key ||
+    getLspAdminActorUid() !== req.lspAdminActorUid
+  ) {
+
+    return res.status(403).json({
+      ok: false,
+      error: "ADMIN_SESSION_CHANGED"
+    });
+
+  }
+
+}
+
+const list = [];
 
   for (const [uid, user] of Object.entries(users)) {
     if (!Array.isArray(user?.transferRequests)) continue;
@@ -14940,6 +15098,29 @@ app.get("/api/admin/transfer-requests", async (req, res) => {
     }
 
   }
+
+
+
+  if (sqlMode) {
+
+  const latestSession = getLspAdminSession(req);
+
+  if (
+    latestSession?.key !== initialSession.key ||
+    getLspAdminActorUid() !== req.lspAdminActorUid
+  ) {
+
+    return res.status(403).json({
+      ok: false,
+      error: "ADMIN_SESSION_CHANGED"
+    });
+
+  }
+
+}
+
+
+
 
   list.sort(
     (a, b) =>
@@ -28994,10 +29175,12 @@ from.transferRequests.unshift({
    VERIFIED TRANSFER RECIPIENT PREVIEW
 ========================================== */
 
-socket.on("transfer-preview", (payload = {}) => {
+socket.on("transfer-preview", async (payload = {}) => {
 
-  const senderUid =
-    securityAuth.getSocketIdentity(socket)?.uid;
+ const initialIdentity =
+  lspVerifiedSocketIdentity(socket);
+
+const senderUid = initialIdentity?.uid;
 
   const target =
     typeof payload?.target === "string"
@@ -29036,6 +29219,105 @@ socket.on("transfer-preview", (payload = {}) => {
     return fail();
 
   }
+
+
+  /* ==========================================
+   SQL TRANSFER RECIPIENT DIRECTORY
+========================================== */
+
+if (lspSqlAccountReadRequested()) {
+
+  try {
+
+    if (!lspSqlAccountReady()) {
+      return fail();
+    }
+
+    const directory =
+      await getSqlAccountReader().readDirectory();
+
+    const latestIdentity =
+      lspVerifiedSocketIdentity(socket);
+
+    if (
+      !socket.connected ||
+      latestIdentity?.uid !== senderUid ||
+      latestIdentity.sessionId !==
+        initialIdentity.sessionId ||
+      latestIdentity.authVersion !==
+        initialIdentity.authVersion
+    ) {
+      return;
+    }
+
+    const sender =
+      lspSqlSessionProvider.get(senderUid);
+
+    if (!sender || sender.blocked !== false) {
+      return fail();
+    }
+
+    let recipient = directory.find(
+      account => account.uid === target
+    );
+
+    if (!recipient) {
+
+      const matches = directory.filter(
+        account =>
+          String(account.name || "").toLowerCase() ===
+          target.toLowerCase()
+      );
+
+      if (matches.length !== 1) {
+        return fail();
+      }
+
+      recipient = matches[0];
+
+    }
+
+    const account =
+      lspSqlSessionProvider.get(recipient.uid);
+
+    if (
+      !account ||
+      account.blocked !== false ||
+      recipient.uid === senderUid ||
+      lspLoginDeletionBlocked(recipient.uid) ||
+      lspSqlAuthMutationPending.has(recipient.uid)
+    ) {
+      return fail();
+    }
+
+    return socket.emit("transfer-preview-result", {
+
+      ok: true,
+
+      target,
+
+      previewId,
+
+      uid: recipient.uid,
+
+      name: recipient.name || recipient.uid,
+
+      avatar: normalizeAvatar(recipient.avatar),
+
+      level: recipient.level || 1
+
+    });
+
+  } catch {
+
+    return fail();
+
+  }
+
+}
+
+/* LEGACY JSON AUTHORITY */
+
 
   const users = loadUsers();
 
@@ -29130,8 +29412,54 @@ socket.on("coin-transfer-history", async () => {
     });
   }
 
-  const users = loadUsers();
-  const me = users[uid];
+const sqlMode = lspSqlAccountReadRequested();
+
+const initialIdentity =
+  lspVerifiedSocketIdentity(socket);
+
+let users;
+
+try {
+
+  users = sqlMode
+
+    ? await lspReadSqlTransferProjection(uid)
+
+    : loadUsers();
+
+} catch {
+
+  return socket.emit(
+    "coin-transfer-history-result",
+    {
+      ok: false,
+      history: [],
+      error: "TRANSFER_HISTORY_UNAVAILABLE"
+    }
+  );
+
+}
+
+if (sqlMode) {
+
+  const latestIdentity =
+    lspVerifiedSocketIdentity(socket);
+
+  if (
+    !initialIdentity ||
+    !socket.connected ||
+    latestIdentity?.uid !== uid ||
+    latestIdentity.sessionId !==
+      initialIdentity.sessionId ||
+    latestIdentity.authVersion !==
+      initialIdentity.authVersion
+  ) {
+    return;
+  }
+
+}
+
+const me = users[uid];
 
   if (!me) {
     return socket.emit("coin-transfer-history-result", {
@@ -29300,6 +29628,25 @@ if (lspSqlTransferEnabled()) {
   }
 
 }
+
+if (sqlMode) {
+
+  const latestIdentity =
+    lspVerifiedSocketIdentity(socket);
+
+  if (
+    !socket.connected ||
+    latestIdentity?.uid !== uid ||
+    latestIdentity.sessionId !==
+      initialIdentity.sessionId ||
+    latestIdentity.authVersion !==
+      initialIdentity.authVersion
+  ) {
+    return;
+  }
+
+}
+
 
 merged.sort((a, b) => b.time - a.time);
 
