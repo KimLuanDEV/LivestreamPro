@@ -18,24 +18,31 @@ lspWalletAuthority.assertStartup();
    V21C.4
 ========================================== */
 
+/* ==========================================
+   ACCOUNT AND PROFILE CUTOVER GUARD
+   V21D.2
+========================================== */
+
 if (
 
   process.env.LSP_PROFILE_SQL_READ_ENABLED
     === "true" ||
 
   process.env.LSP_PROFILE_SQL_WRITER_ENABLED
+    === "true" ||
+
+  process.env.LSP_ACCOUNT_SQL_REGISTRATION_ENABLED
     === "true"
 
 ) {
 
   throw new Error(
 
-    "PROFILE_ACCOUNT_LIFECYCLE_NOT_READY"
+    "ACCOUNT_LIFECYCLE_CUTOVER_NOT_READY"
 
   );
 
 }
-
 /* ==========================================
    PRODUCTION DIAMOND TRANSFER PROVIDER
    LAZY INITIALIZATION
@@ -15744,111 +15751,298 @@ sendPushToUser(targetUid, {
 
 
 
-app.post("/api/register", async (req,res)=>{
-  lspDeletionAsyncInFlight++;
-  try {
-
-
-const { username, password, securityCode } = req.body;
-
-if (!username || !password || !securityCode) {
-  return res.json({ error: "missing" });
-}
-
 /* ==========================================
-   PREVENT DELETED UID REUSE
+   ACCOUNT REGISTRATION V21D.2
+
+   LEGACY AUTHORITY COMPATIBILITY
+   SQL-READY INPUT VALIDATION
 ========================================== */
 
-if (
+app.post("/api/register", async (req, res) => {
 
-  typeof username !== "string" ||
+  lspDeletionAsyncInFlight++;
 
-  !username ||
+  try {
 
-  username.length > 256
+    const {
 
-) {
+      username,
 
-  return res.status(400).json({
+      password,
 
-    error: "invalid"
+      securityCode
 
-  });
-
-}
+    } = req.body || {};
 
 
-if (
+    if (
 
-  Object.hasOwn(loadUsers(), username) ||
+      !username ||
 
-  readAccountDeleteRequest(username)
+      !password ||
 
-) {
+      !securityCode
 
-  return res.json({
+    ) {
 
-    error: "exists"
+      return res.json({
+        error: "missing"
+      });
 
-  });
-
-}
-
-
-const hash =
-  await bcrypt.hash(password, 10);
-
-const secHash =
-  await bcrypt.hash(securityCode, 10);
-
-
-// Reload database after asynchronous hashing
-
-const db = loadUsers();
-
-
-if (
-
-  Object.hasOwn(db, username) ||
-
-  readAccountDeleteRequest(username)
-
-) {
-
-  return res.json({
-
-    error: "exists"
-
-  });
-
-}
-
-db[username] = {
-  password: hash,
-  securityCode: secHash,
-profile: {
-    uid: username,
-    name: "User",
-    avatar: DEFAULT_AVATAR,
-    cover: "",
-    bio: "",
-      bio: "",  
-      coins:0,
-      coinDeposit:0,
-      level:1,
-      exp:0,
-      coinSent:0,
-      coinReceived:0,
-      showTopName:false 
     }
-  };
 
-  saveUsers(db);
-  res.json({ok:true});
 
-  } finally { lspDeletionAsyncInFlight--; }
+    /* ======================================
+       VALIDATE ACCOUNT UID
+    ====================================== */
+
+    const registration =
+
+      require("./lsp-account-registration");
+
+    try {
+
+      registration.validateUid(username);
+
+    } catch {
+
+      return res.status(400).json({
+
+        error: "invalid"
+
+      });
+
+    }
+
+
+    /* ======================================
+       VALIDATE BCRYPT INPUT LIMIT
+    ====================================== */
+
+    if (
+
+      typeof password !== "string" ||
+
+      typeof securityCode !== "string" ||
+
+      Buffer.byteLength(
+        password, "utf8"
+      ) > 72 ||
+
+      Buffer.byteLength(
+        securityCode, "utf8"
+      ) > 72
+
+    ) {
+
+      return res.status(400).json({
+
+        error: "invalid"
+
+      });
+
+    }
+
+
+    /* ======================================
+       ACCOUNT AUTHORITY GUARD
+    ====================================== */
+
+    const authority =
+      lspWalletAuthority.status();
+
+    if (
+
+      !authority.jsonAuthoritative ||
+
+      LSP_PROFILE_SQL_READ_ENABLED ||
+
+      process.env.LSP_ACCOUNT_SQL_REGISTRATION_ENABLED
+        === "true"
+
+    ) {
+
+      return res.status(503).json({
+
+        error: "ACCOUNT_LIFECYCLE_NOT_READY"
+
+      });
+
+    }
+
+
+    /* ======================================
+       ACCOUNT EXISTENCE CHECK
+    ====================================== */
+
+    function unavailable(users) {
+
+      return (
+
+        Object.hasOwn(users, username) ||
+
+        lspDeletionTombstones.has(username) ||
+
+        Boolean(
+          readAccountDeleteRequest(username)
+        )
+
+      );
+
+    }
+
+    if (unavailable(loadUsers())) {
+
+      return res.json({
+        error: "exists"
+      });
+
+    }
+
+
+    /* ======================================
+       ASYNCHRONOUS CREDENTIAL HASHING
+    ====================================== */
+
+    const [hash, secHash] = await Promise.all([
+
+      bcrypt.hash(password, 10),
+
+      bcrypt.hash(securityCode, 10)
+
+    ]);
+
+
+    /* ======================================
+       RECHECK SERVER STATUS
+    ====================================== */
+
+    if (
+
+      lspLife.state !== "ready" ||
+
+      LSP_MAINTENANCE ||
+
+      !lspWalletAuthority.status()
+        .jsonAuthoritative
+
+    ) {
+
+      return res.status(503).json({
+
+        error: "SERVER_UNAVAILABLE"
+
+      });
+
+    }
+
+
+    /* ======================================
+       FRESH DATABASE READ
+    ====================================== */
+
+    const users = loadUsers();
+
+    if (unavailable(users)) {
+
+      return res.json({
+
+        error: "exists"
+
+      });
+
+    }
+
+
+    /* ======================================
+       SERVER-CONTROLLED ACCOUNT DEFAULTS
+    ====================================== */
+
+    users[username] = {
+
+      password: hash,
+
+      securityCode: secHash,
+
+      authVersion: crypto
+
+        .randomBytes(32)
+
+        .toString("hex"),
+
+      role: "user",
+
+      roles: [],
+
+      profile: {
+
+        uid: username,
+
+        name: "User",
+
+        avatar: DEFAULT_AVATAR,
+
+        cover: "",
+
+        bio: "",
+
+        coins: 0,
+
+        coinDeposit: 0,
+
+        coinSent: 0,
+
+        coinReceived: 0,
+
+        level: 1,
+
+        exp: 0,
+
+        accountBlocked: false,
+
+        showTopName: false
+
+      }
+
+    };
+
+
+    /*
+      Legacy authority remains active.
+      No SQL dual-write.
+    */
+
+    saveUsers(users);
+
+    return res.json({
+
+      ok: true
+
+    });
+
+  } catch (error) {
+
+    console.warn(
+
+      "[ACCOUNT REGISTRATION]",
+
+      "REGISTRATION_FAILED"
+
+    );
+
+    return res.status(503).json({
+
+      error: "REGISTRATION_FAILED"
+
+    });
+
+  } finally {
+
+    lspDeletionAsyncInFlight--;
+
+  }
+
 });
-
 
 app.post("/api/prelogin", async (req,res)=>{
   lspDeletionAsyncInFlight++;
