@@ -1365,7 +1365,11 @@ if (cachedPost) {
    V21F.5C
 ========================================== */
 
-async function lspSubmitSqlPost(text) {
+async function lspSubmitSqlPost(
+  text,
+  imageFiles = [],
+  videoFile = null
+) {
 
   if (
     !socket.connected ||
@@ -1375,45 +1379,104 @@ async function lspSubmitSqlPost(text) {
     throw new Error("Connection unavailable.");
   }
 
+  const uid = auth.uid;
+
   text = text.trim();
 
-  if (!text || text.length > 500) {
-    throw new Error("Post must contain 1–500 characters.");
+  if (
+    text.length > 500 ||
+    imageFiles.length > 5
+  ) {
+    throw new Error("Invalid post content.");
   }
 
   const key =
     "lsp-social-post-pending-v1:" +
-    encodeURIComponent(auth.uid);
+    encodeURIComponent(uid);
 
   let pending = JSON.parse(
     localStorage.getItem(key) || "null"
   );
 
+  async function uploadMedia(file, kind) {
+
+    const fd = new FormData();
+
+    fd.append(kind, file);
+
+    const response = await fetch(
+      "/api/upload-post-" + kind,
+      {
+        method: "POST",
+        credentials: "same-origin",
+        body: fd
+      }
+    );
+
+    const data = await response.json();
+
+    if (
+      !response.ok ||
+      typeof data.url !== "string" ||
+      !data.url
+    ) {
+      throw new Error("Media upload failed.");
+    }
+
+    return data.url;
+
+  }
+
   if (pending) {
 
-    if (pending.text !== text) {
+    if (
+      pending.text !== text ||
+      !confirm(
+        "Retry the previous post with its original media?"
+      )
+    ) {
 
       throw new Error(
-        "Previous post is awaiting confirmation. " +
-        "Retry the previous text first."
+        "Previous post is awaiting confirmation."
       );
 
     }
 
-    if (!confirm(
-      "Retry the previous post using the same Request ID?"
-    )) {
+  } else {
+
+    if (!text && !imageFiles.length && !videoFile) {
       return false;
     }
 
-  } else {
+    const images = [];
+
+    for (const file of imageFiles) {
+
+      images.push(
+        await uploadMedia(file, "image")
+      );
+
+    }
+
+    const video = videoFile
+
+      ? await uploadMedia(videoFile, "video")
+
+      : "";
+
+    if (
+      auth.uid !== uid ||
+      !socket.connected ||
+      lspContentMode !== "POSTGRESQL"
+    ) {
+      throw new Error("Account or connection changed.");
+    }
 
     pending = {
-
       requestId: crypto.randomUUID(),
-
-      text
-
+      text,
+      images,
+      video
     };
 
     localStorage.setItem(
@@ -1425,38 +1488,27 @@ async function lspSubmitSqlPost(text) {
 
   const response = await new Promise((resolve, reject) => {
 
-    socket.timeout(15000).emit(
-
+    socket.timeout(20000).emit(
       "lp-post",
-
       {
-
         requestId: pending.requestId,
-
         text: pending.text,
-
-        images: [],
-
-        video: ""
-
+        images: pending.images ?? [],
+        video: pending.video ?? ""
       },
-
       (error, result) => {
 
         if (error) {
 
-          reject(new Error(
-            "Result unknown. Retry using the same post."
+          return reject(new Error(
+            "Result unknown. Retry the same post."
           ));
-
-          return;
 
         }
 
         resolve(result);
 
       }
-
     );
 
   });
@@ -1502,7 +1554,6 @@ async function lspSubmitSqlPost(text) {
 
 }
 
-
 async function submitPost(){
   const text = postText.value.trim();
   const imageFiles = [...postImage.files];
@@ -1523,15 +1574,11 @@ if (lspContentMode === null) {
 
 if (lspContentMode === "POSTGRESQL") {
 
-  if (imageFiles.length || videoFile) {
-
-    throw new Error(
-      "Media posting is temporarily unavailable."
-    );
-
-  }
-
-  return lspSubmitSqlPost(text);
+  return lspSubmitSqlPost(
+    text,
+    imageFiles,
+    videoFile
+  );
 
 }
 

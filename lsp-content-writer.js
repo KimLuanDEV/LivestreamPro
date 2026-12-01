@@ -421,9 +421,11 @@ async function createRewardedPost({
 
   actorUid,
   authVersion,
-  requestId,
-  text,
-  assertAuthorized
+requestId,
+text,
+images = [],
+video = "",
+assertAuthorized
 
 }) {
 
@@ -437,11 +439,25 @@ async function createRewardedPost({
 
     /^[A-Za-z0-9_-]{16,128}$/.test(requestId) &&
 
-    typeof text === "string" &&
+typeof text === "string" &&
 
-    text.trim().length >= 1 &&
+text.trim().length <= 500 &&
 
-    text.trim().length <= 500,
+Array.isArray(images) &&
+
+images.length <= 5 &&
+
+images.every(url =>
+  typeof url === "string" &&
+  url.length >= 1 &&
+  url.length <= 2048
+) &&
+
+typeof video === "string" &&
+
+video.length <= 2048 &&
+
+Boolean(text.trim() || images.length || video),
 
     "CONTENT_INVALID_REWARD_POST"
 
@@ -478,7 +494,9 @@ async function createRewardedPost({
 
       uid: actorUid,
 
-      text: text.trim()
+text: text.trim(),
+images,
+video
 
     },
 

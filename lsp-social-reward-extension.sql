@@ -44,19 +44,65 @@ IF p_action = 'create_rewarded' THEN
        OR jsonb_typeof(p_payload->'text')
           IS DISTINCT FROM 'string'
 
-       OR char_length(
-          btrim(p_payload->>'text')
-       ) NOT BETWEEN 1 AND 500
+OR char_length(p_payload->>'text') > 500
 
-       OR (
-         p_payload - ARRAY['id','uid','text']
-       ) <> '{}'::jsonb
+OR jsonb_typeof(p_payload->'images')
+   IS DISTINCT FROM 'array'
+
+OR jsonb_typeof(p_payload->'video')
+   IS DISTINCT FROM 'string'
+
+OR (
+  p_payload - ARRAY[
+    'id','uid','text','images','video'
+  ]
+) <> '{}'::jsonb
 
     THEN
 
       RAISE EXCEPTION 'CONTENT_INVALID_REWARD_POST';
 
     END IF;
+
+
+
+IF jsonb_array_length(p_payload->'images') > 5
+
+   OR char_length(p_payload->>'video') > 2048
+
+   OR EXISTS (
+
+     SELECT 1
+
+     FROM jsonb_array_elements(
+       p_payload->'images'
+     ) AS media(item)
+
+     WHERE jsonb_typeof(item) <> 'string'
+
+       OR char_length(item #>> '{}')
+          NOT BETWEEN 1 AND 2048
+
+   )
+
+   OR (
+
+     btrim(p_payload->>'text') = ''
+
+     AND jsonb_array_length(
+       p_payload->'images'
+     ) = 0
+
+     AND p_payload->>'video' = ''
+
+   )
+
+THEN
+
+  RAISE EXCEPTION 'CONTENT_INVALID_POST_MEDIA';
+
+END IF;
+
 
 
     /* Persistent post request identity */
@@ -67,11 +113,13 @@ IF p_action = 'create_rewarded' THEN
 
       sha256(convert_to(
 
-        jsonb_build_array(
-          p_actor,
-          p_post_id,
-          p_payload->>'text'
-        )::text,
+jsonb_build_array(
+  p_actor,
+  p_post_id,
+  p_payload->>'text',
+  p_payload->'images',
+  p_payload->>'video'
+)::text,
 
         'UTF8'
 
@@ -157,9 +205,9 @@ IF p_action = 'create_rewarded' THEN
 
       'text', p_payload->>'text',
 
-      'images', '[]'::jsonb,
+'images', p_payload->'images',
 
-      'video', '',
+'video', p_payload->>'video',
 
       'time', floor(
         extract(epoch FROM v_now) * 1000

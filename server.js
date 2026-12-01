@@ -12881,21 +12881,44 @@ function lspOwnedMediaHandler(kind) {
       );
 
 
-      const account =
-        uid && loadUsers()[uid];
+    const sqlMode =
+  lspSqlAccountReadRequested();
 
+const initialIdentity =
+  securityAuth.getIdentity(req.headers.cookie);
+
+if (
+  !initialIdentity ||
+  initialIdentity.uid !== uid ||
+  lspLoginDeletionBlocked(uid)
+) {
+  return res.status(403).json({
+    error: "ACCOUNT_UNAVAILABLE"
+  });
+}
+
+const account = sqlMode
+
+  ? (
+      lspSqlAccountReady()
+        ? lspSqlSessionProvider.get(uid)
+        : null
+    )
+
+  : loadUsers()[uid];
 
       /* VERIFY ACCOUNT */
 
-      if (
-
-        !account?.profile ||
-
-        account.profile.accountBlocked ||
-
-        lspDeletionTombstones.has(uid)
-
-      ) {
+if (
+  !account ||
+  (
+    sqlMode
+      ? account.blocked !== false
+      : (!account.profile || account.profile.accountBlocked)
+  ) ||
+  lspLoginDeletionBlocked(uid) ||
+  lspSqlAuthMutationPending.has(uid)
+) {
 
         return res.status(403).json({
 
@@ -12930,6 +12953,24 @@ function lspOwnedMediaHandler(kind) {
         req.file
 
       );
+
+
+      const latestIdentity =
+  securityAuth.getIdentity(req.headers.cookie);
+
+if (
+  !latestIdentity ||
+  latestIdentity.uid !== uid ||
+  latestIdentity.sessionId !== initialIdentity.sessionId ||
+  lspLoginDeletionBlocked(uid) ||
+  lspSqlAuthMutationPending.has(uid)
+) {
+
+  return res.status(403).json({
+    error: "UPLOAD_AUTHORIZATION_CHANGED"
+  });
+
+}
 
 
       return res.json({ url });
@@ -29801,14 +29842,41 @@ async function lspRunSqlRewardedPost(socket, post, ack) {
       throw new Error("CONTENT_INVALID_REWARD_POST");
     }
 
-    // Media requires verified R2 ownership.
-    if (
-      (post.images != null &&
-        (!Array.isArray(post.images) || post.images.length)) ||
-      (post.video != null && post.video !== "")
-    ) {
-      throw new Error("CONTENT_MEDIA_POST_NOT_READY");
-    }
+const images = post.images ?? [];
+const video = post.video ?? "";
+
+if (
+  !Array.isArray(images) ||
+  images.length > 5 ||
+  new Set(images).size !== images.length ||
+  typeof video !== "string"
+) {
+  throw new Error("CONTENT_INVALID_POST_MEDIA");
+}
+
+await Promise.all([
+
+  ...images.map(url =>
+
+    r2MediaCleanup.verifyOwnedMedia(
+      identity.uid,
+      "post-image",
+      url
+    )
+
+  ),
+
+  ...(video ? [
+
+    r2MediaCleanup.verifyOwnedMedia(
+      identity.uid,
+      "post-video",
+      video
+    )
+
+  ] : [])
+
+]);
 
     function authorized() {
 
@@ -29838,9 +29906,13 @@ async function lspRunSqlRewardedPost(socket, post, ack) {
 
         requestId: post.requestId,
 
-        text: post.text,
+      text: post.text,
 
-        assertAuthorized: authorized
+images,
+
+video,
+
+assertAuthorized: authorized
 
       });
 

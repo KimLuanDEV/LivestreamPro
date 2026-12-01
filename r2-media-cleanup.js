@@ -643,9 +643,89 @@ async function verifyProfileMedia(uid, kind, value) {
 
 
 /* ==========================================
-   EXPORT MODULE
+   V21F.5D - VERIFIED OWNED MEDIA
+   SOCIAL POST / CHAT MEDIA
 ========================================== */
 
+async function verifyOwnedMedia(uid, kind, url) {
+
+  if (
+    !KINDS.has(kind) ||
+    typeof url !== "string" ||
+    url.length > 2048
+  ) {
+    throw new Error("INVALID_MEDIA_URL");
+  }
+
+  const owner = ownerHash(uid);
+
+  const { bucket, publicUrl } = getConfig();
+
+  const prefix =
+    `${publicUrl}/${PREFIX}${owner}/${kind}/`;
+
+  if (!url.startsWith(prefix)) {
+    throw new Error("MEDIA_OWNER_MISMATCH");
+  }
+
+  const filename = url.slice(prefix.length);
+
+  if (
+    !/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}\.(jpg|png|webp|gif|mp4|webm|mov)$/
+      .test(filename)
+  ) {
+    throw new Error("INVALID_MEDIA_FILENAME");
+  }
+
+  const key =
+    `${PREFIX}${owner}/${kind}/${filename}`;
+
+  const result = await send(
+
+    new HeadObjectCommand({
+
+      Bucket: bucket,
+
+      Key: key
+
+    }),
+
+    5000
+
+  );
+
+  const mime = result.ContentType;
+
+  const ext = Object.hasOwn(TYPES, mime)
+    ? TYPES[mime]
+    : null;
+
+  if (
+    !ext ||
+    !filename.endsWith("." + ext) ||
+    result.Metadata?.["lsp-owner"] !== owner ||
+    result.Metadata?.["lsp-schema"] !== "v31" ||
+    !Number.isSafeInteger(result.ContentLength) ||
+    result.ContentLength <= 0 ||
+    result.ContentLength > 30 * 1024 * 1024 ||
+    (
+      kind.endsWith("video")
+        ? !mime.startsWith("video/")
+        : !mime.startsWith("image/")
+    )
+  ) {
+    throw new Error("MEDIA_VERIFICATION_FAILED");
+  }
+
+  return url;
+
+}
+
+
+
+/* ==========================================
+   EXPORT MODULE
+========================================== */
 module.exports = {
 
   upload,
@@ -654,6 +734,8 @@ module.exports = {
 
   profileMediaKey,
 
-  verifyProfileMedia
+  verifyProfileMedia,
+
+  verifyOwnedMedia
 
 };

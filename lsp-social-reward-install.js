@@ -366,15 +366,18 @@ async function main() {
 
     const original = await readFunction(client);
 
-    ensure(
+ensure(
 
-      normalize(original.body) === originalBody ||
+  normalize(original.body) === originalBody ||
 
-      normalize(original.body) === normalize(patched),
+  normalize(original.body) === normalize(patched) ||
 
-      "POST_FUNCTION_SOURCE_MISMATCH"
+  sha(original.definition) ===
+    "6e8d09f3ec656aa0e87759368df6f2fcf6a1c93c616a3b078ec6f8fcdbb96797",
 
-    );
+  "POST_FUNCTION_SOURCE_MISMATCH"
+
+);
 
     await policy.assertContentProtection(client);
 
