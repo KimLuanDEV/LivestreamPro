@@ -2492,6 +2492,164 @@ function createGameRecoveryReader({ run }) {
     "GAME_READ_TRANSACTION_REQUIRED"
   );
 
+
+  /* FINANCIAL LINK RECONCILIATION V21F.10E.3 */
+
+async function inspectFinancialLinks(client, game = null) {
+
+  ensure(
+    game === null || GAMES.has(game),
+    "INVALID_GAME"
+  );
+
+  const result = await client.query(`
+    WITH rounds AS (
+      SELECT operation_id, actor_scope, receipt
+      FROM lsp_runtime.operations
+      WHERE operation_type = 'game.round.open'
+        AND ($1::text IS NULL OR receipt->>'game' = $1)
+    ),
+    reservations AS (
+      SELECT operation_id, actor_scope, request_id, receipt
+      FROM lsp_runtime.operations
+      WHERE operation_type = 'game.bet.reserve'
+        AND ($1::text IS NULL OR receipt->>'game' = $1)
+    ),
+    terminals AS (
+      SELECT operation_id, actor_scope, request_id,
+             operation_type, receipt
+      FROM lsp_runtime.operations
+      WHERE operation_type IN (
+        'game.round.settle', 'game.round.cancel'
+      )
+    )
+    SELECT
+      (SELECT COUNT(*)::integer
+       FROM rounds r
+       WHERE NOT EXISTS (
+         SELECT 1 FROM terminals t
+         WHERE t.actor_scope = r.actor_scope
+           AND t.receipt->>'roundId' = r.receipt->>'roundId'
+           AND t.receipt->>'game' = r.receipt->>'game'
+       )) AS open_rounds,
+
+      (SELECT COUNT(*)::integer
+       FROM reservations b
+       JOIN lsp_runtime.holds h
+         ON h.created_operation_id = b.operation_id
+       WHERE h.status = 'reserved'
+      ) AS pending_holds,
+
+      (SELECT COUNT(*)::integer
+       FROM reservations b
+       WHERE (SELECT COUNT(*) FROM lsp_runtime.holds h
+              WHERE h.created_operation_id = b.operation_id) <> 1
+          OR NOT EXISTS (
+            SELECT 1 FROM lsp_runtime.holds h
+            WHERE h.created_operation_id = b.operation_id
+              AND h.uid = b.receipt->>'uid'
+              AND h.hold_id = b.receipt->>'holdId'
+              AND h.asset = 'coins'
+              AND h.amount::text = b.receipt->>'amount'
+              AND h.amount > 0
+              AND (
+                (h.status = 'reserved'
+                 AND h.terminal_operation_id IS NULL
+                 AND NOT EXISTS (
+                   SELECT 1 FROM terminals t
+                   WHERE t.actor_scope =
+                     'game:round:' || (b.receipt->>'roundId')
+                 ))
+                OR EXISTS (
+                  SELECT 1 FROM terminals t
+                  WHERE t.operation_id = h.terminal_operation_id
+                    AND t.actor_scope =
+                      'game:round:' || (b.receipt->>'roundId')
+                    AND t.receipt->>'roundId' = b.receipt->>'roundId'
+                    AND t.receipt->>'game' = b.receipt->>'game'
+                    AND (
+                      (h.status = 'finalized'
+                       AND t.request_id = 'settle'
+                       AND t.operation_type = 'game.round.settle')
+                      OR
+                      (h.status = 'released'
+                       AND t.request_id = 'cancel'
+                       AND t.operation_type = 'game.round.cancel')
+                    )
+                )
+              )
+          )) AS invalid_hold_links,
+
+      (SELECT COUNT(*)::integer
+       FROM reservations b
+       WHERE (SELECT COUNT(*) FROM lsp_runtime.ledger l
+              WHERE l.operation_id = b.operation_id) <> 1
+          OR NOT EXISTS (
+            SELECT 1 FROM lsp_runtime.ledger l
+            WHERE l.operation_id = b.operation_id
+              AND l.uid = b.receipt->>'uid'
+              AND l.asset = 'coins'
+              AND l.delta::text = '-' || (b.receipt->>'amount')
+          )) AS invalid_debit_links,
+
+      (SELECT COUNT(*)::integer
+       FROM reservations b
+       WHERE b.actor_scope IS DISTINCT FROM
+               'game:bet:' || (b.receipt->>'uid')
+          OR b.request_id IS DISTINCT FROM b.receipt->>'requestId'
+          OR NOT EXISTS (
+            SELECT 1 FROM rounds r
+            WHERE r.actor_scope =
+                    'game:round:' || (b.receipt->>'roundId')
+              AND r.receipt->>'roundId' = b.receipt->>'roundId'
+              AND r.receipt->>'game' = b.receipt->>'game'
+          )) AS invalid_round_links
+
+  `, [game]);
+
+  const row = result.rows[0];
+
+  const keys = [
+    "open_rounds",
+    "pending_holds",
+    "invalid_hold_links",
+    "invalid_debit_links",
+    "invalid_round_links"
+  ];
+
+  ensure(
+    result.rowCount === 1 &&
+    keys.every(k =>
+      Number.isSafeInteger(row?.[k]) &&
+      row[k] >= 0
+    ),
+    "INVALID_GAME_FINANCIAL_REPORT"
+  );
+
+  return Object.fromEntries(
+    keys.map(k => [k, row[k]])
+  );
+
+}
+
+async function inspectWheel8() {
+
+  return run(async client => {
+
+    const report =
+      await inspectFinancialLinks(client, "wheel8");
+
+    return Object.freeze({
+      game: "wheel8",
+      ...report,
+      ready: Object.values(report).every(n => n === 0)
+    });
+
+  });
+
+}
+
+
   async function inspect() {
 
     return run(async client => {
@@ -2656,12 +2814,18 @@ function createGameRecoveryReader({ run }) {
 
       `);
 
-      const row = result.rows[0];
+const row = {
 
-      const ready =
-        Object.values(row).every(
-          value => value === 0
-        );
+  ...result.rows[0],
+
+  ...await inspectFinancialLinks(client)
+
+};
+
+const ready =
+  Object.values(row).every(
+    value => value === 0
+  );
 
       return Object.freeze({
 
@@ -2688,13 +2852,15 @@ function createGameRecoveryReader({ run }) {
 
   }
 
-  return Object.freeze({
+return Object.freeze({
 
-    inspect,
+  inspect,
 
-    assertClear
+  inspectWheel8,
 
-  });
+  assertClear
+
+});
 
 }
 
