@@ -27,7 +27,7 @@ const HOST = "dpg-dc654a0u01pc73b8oirg-a";
 const LOCK = 30302222;
 
 const PROFILE_HASH =
-  "5862c859c0e584b5b104dcfd7acd56a58d72371076d819d197614c8123ff234d";
+  "69fe9f84792566c6bfb50db7972210b2945fa0a9afbb29a07a906b1f89d363df";
 
 const checks = [];
 
