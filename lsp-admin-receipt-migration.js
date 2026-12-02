@@ -128,14 +128,44 @@ async function verifyMaintenance() {
 
   }
 
-/* MANIFEST BACKWARD COMPATIBILITY V21F.11C.4 */
+/* ==========================================
+   MANIFEST COMPATIBILITY GUARD
+   V22.0B.3.1D
+========================================== */
+
+const currentManifest =
+  backup.CURRENT_MANIFEST;
+
+const minimumManifest =
+  backup.minimumManifest();
 
 ensure(
-  backup.CURRENT_MANIFEST >= 9 &&
-  backup.minimumManifest() === 9 &&
+
+  Number.isSafeInteger(currentManifest) &&
+
+  Number.isSafeInteger(minimumManifest) &&
+
+  currentManifest >= 10 &&
+
+  minimumManifest >= 1 &&
+
+  minimumManifest <= 9 &&
+
   backup.manifestTables(9).length === 27 &&
-  backup.validManifestPair(9, 27),
-  "MANIFEST_V9_COMPATIBILITY_REQUIRED"
+
+  backup.validManifestPair(9, 27) &&
+
+  backup.manifestTables(10).length === 28 &&
+
+  backup.validManifestPair(10, 28) &&
+
+  backup.validManifestPair(
+    currentManifest,
+    backup.manifestTables(currentManifest).length
+  ),
+
+  "MANIFEST_COMPATIBILITY_REQUIRED"
+
 );
 
   const response = await fetch(
