@@ -1158,7 +1158,9 @@ function createLifecycleWriter() {
       process.env.LSP_ACCOUNT_LIFECYCLE_SQL_ENABLED === "true" &&
       process.env.LSP_AUTH_SQL_ENABLED === "true" &&
       process.env.LSP_AUTH_SQL_WRITER_ENABLED === "true" &&
-      process.env.LSP_PG_REQUIRED_MANIFEST === "7" &&
+            ["7", "10"].includes(
+        process.env.LSP_PG_REQUIRED_MANIFEST
+      ) &&
       wallet.sqlAuthoritative === true &&
       wallet.runtimeWriterEnabled === true &&
       wallet.cutoverReady === true,
