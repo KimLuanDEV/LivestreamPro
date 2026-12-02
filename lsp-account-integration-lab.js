@@ -2305,6 +2305,1411 @@ async function testTransactionIntegration(
 
 }
 
+
+
+/* ==========================================
+   CONCURRENT TRANSACTION & CONNECTION RECOVERY
+   V22.0C.2B.4A
+
+   SYNTHETIC DATABASE ONLY
+   REAL COMMIT / INDEPENDENT CONNECTIONS
+   NO PRODUCTION WRITES
+========================================== */
+
+async function testConcurrentRecovery() {
+
+  const TEST_VERSION = "V22.0C.2B.4A";
+
+  const maintenance = require(
+    "./lsp-admin-receipt-migration"
+  );
+
+  const runtime = require(
+    "./lsp-runtime-transaction"
+  );
+
+  const { setTimeout: sleep } =
+    require("node:timers/promises");
+
+  ensure(
+    process.env.LSP_INTEGRATION_LAB ===
+      "V22_SYNTHETIC_ONLY",
+    "INTEGRATION_LAB_REQUIRED"
+  );
+
+  await maintenance.verifyMaintenance();
+
+  pass("PRODUCTION_MAINTENANCE");
+
+  const clients = new Set();
+
+  const senderUid = syntheticUid();
+  const recipientUid = syntheticUid();
+
+  const senderVersion = newVersion();
+  const recipientVersion = newVersion();
+
+  const fixtureUids = [
+    senderUid,
+    recipientUid
+  ];
+
+  const requestIds = [];
+
+  let fixtureCommitAttempted = false;
+  let cleanupVerified = false;
+
+  function nextRequestId() {
+
+    const id = "transfer-" +
+      crypto.randomBytes(32).toString("hex");
+
+    requestIds.push(id);
+
+    return id;
+
+  }
+
+
+  /* ======================================
+     INDEPENDENT DATABASE CONNECTION
+  ====================================== */
+
+  async function openClient(label) {
+
+    const client = new Client({
+      ...getConfig(),
+
+      application_name:
+        "LSP-V22-Concurrency-" + label
+
+    });
+
+    // Prevent an unexpected backend termination
+    // from becoming an unhandled EventEmitter error.
+
+    client.on("error", () => {});
+
+    clients.add(client);
+
+    await client.connect();
+
+    await verifyIdentity(client);
+
+    return client;
+
+  }
+
+  async function closeClient(client) {
+
+    if (!client) return;
+
+    try {
+
+      await client.end();
+
+    } finally {
+
+      clients.delete(client);
+
+    }
+
+  }
+
+  async function begin(client) {
+
+    await client.query(
+      "BEGIN ISOLATION LEVEL READ COMMITTED"
+    );
+
+    await client.query(
+      "SET LOCAL synchronous_commit = on"
+    );
+
+  }
+
+  async function commit(client) {
+
+    const result = await client.query("COMMIT");
+
+    ensure(
+      result.command === "COMMIT",
+      "TRANSACTION_COMMIT_NOT_CONFIRMED"
+    );
+
+  }
+
+
+  /* ======================================
+     SQL ACCOUNT AUTHORIZATION
+  ====================================== */
+
+  async function accountAllowed(
+    client,
+    uid,
+    version
+  ) {
+
+    const result = await client.query(`
+
+      SELECT EXISTS (
+
+        SELECT 1
+
+        FROM lsp_accounts.credentials c
+
+        JOIN lsp_accounts.profiles p
+          ON p.uid = c.uid
+
+        WHERE c.uid = $1
+
+          AND c.credential_data->>'authVersion'
+              = $2
+
+          AND COALESCE(
+            c.authorization_data
+              ->'profile'
+              ->'accountBlocked',
+            'false'::jsonb
+          ) = 'false'::jsonb
+
+          AND NOT EXISTS (
+
+            SELECT 1
+
+            FROM lsp_accounts.closures x
+
+            WHERE x.uid = c.uid
+
+          )
+
+          AND NOT EXISTS (
+
+            SELECT 1
+
+            FROM lsp_deletion_stage.tombstones t
+
+            WHERE t.uid_hash = encode(
+
+              sha256(
+                convert_to(c.uid, 'UTF8')
+              ),
+
+              'hex'
+
+            )
+
+          )
+
+      ) AS allowed
+
+    `, [uid, version]);
+
+    return result.rows[0].allowed === true;
+
+  }
+
+
+  /* ======================================
+     REUSE EXISTING TRANSACTION REPOSITORY
+  ====================================== */
+
+  async function reserve(
+    client,
+    requestId,
+    amount
+  ) {
+
+    const repository =
+      runtime.createIntegrationRepository(
+        client
+      );
+
+    return repository.requestTransfer({
+
+      fromUid: senderUid,
+
+      toUid: recipientUid,
+
+      requestId,
+
+      amount,
+
+      assertAuthorized: async () => {
+
+        return (
+
+          await accountAllowed(
+            client,
+            senderUid,
+            senderVersion
+          ) &&
+
+          await accountAllowed(
+            client,
+            recipientUid,
+            recipientVersion
+          )
+
+        );
+
+      }
+
+    });
+
+  }
+
+  async function committedTransfer(
+    client,
+    requestId,
+    amount
+  ) {
+
+    await begin(client);
+
+    try {
+
+      const result = await reserve(
+        client,
+        requestId,
+        amount
+      );
+
+      await commit(client);
+
+      return result;
+
+    } catch (error) {
+
+      await client.query("ROLLBACK")
+        .catch(() => {});
+
+      throw error;
+
+    }
+
+  }
+
+
+  /* ======================================
+     FINANCIAL STATE SNAPSHOT
+  ====================================== */
+
+  async function snapshot(client) {
+
+    const result = await client.query(`
+
+      SELECT
+
+        COALESCE((
+
+          SELECT jsonb_agg(
+            to_jsonb(w)
+            ORDER BY w.uid COLLATE "C"
+          )
+
+          FROM lsp_runtime.wallets w
+
+        ), '[]'::jsonb) AS wallets,
+
+        COALESCE((
+
+          SELECT jsonb_agg(
+            to_jsonb(o)
+            ORDER BY o.operation_id
+          )
+
+          FROM lsp_runtime.operations o
+
+        ), '[]'::jsonb) AS operations,
+
+        COALESCE((
+
+          SELECT jsonb_agg(
+            to_jsonb(h)
+            ORDER BY h.uid, h.hold_id
+          )
+
+          FROM lsp_runtime.holds h
+
+        ), '[]'::jsonb) AS holds,
+
+        COALESCE((
+
+          SELECT jsonb_agg(
+            to_jsonb(l)
+            ORDER BY l.uid, l.revision
+          )
+
+          FROM lsp_runtime.ledger l
+
+        ), '[]'::jsonb) AS ledger
+
+    `);
+
+    return result.rows[0];
+
+  }
+
+
+  /* ======================================
+     BALANCE & RECEIPT RECONCILIATION
+  ====================================== */
+
+  async function verifyFinancialState(
+    client,
+    expectedBalance,
+    expectedHeld,
+    expectedOperations
+  ) {
+
+    const state = await snapshot(client);
+
+    assert.equal(state.wallets.length, 2);
+
+    const sender = state.wallets.find(
+      row => row.uid === senderUid
+    );
+
+    const recipient = state.wallets.find(
+      row => row.uid === recipientUid
+    );
+
+    ensure(
+      sender && recipient,
+      "SYNTHETIC_WALLET_REQUIRED"
+    );
+
+    assert.equal(
+      BigInt(sender.coins),
+      BigInt(expectedBalance)
+    );
+
+    assert.equal(
+      BigInt(recipient.coins),
+      0n
+    );
+
+    assert.equal(
+      BigInt(sender.revision),
+      BigInt(expectedOperations)
+    );
+
+    assert.equal(
+      BigInt(recipient.revision),
+      0n
+    );
+
+    assert.equal(
+      state.operations.length,
+      expectedOperations
+    );
+
+    assert.equal(
+      state.ledger.length,
+      expectedOperations
+    );
+
+    assert.equal(
+      state.holds.length,
+      expectedOperations
+    );
+
+    ensure(
+
+      state.holds.every(row =>
+
+        row.uid === senderUid &&
+
+        row.status === "reserved" &&
+
+        row.asset === "coins"
+
+      ),
+
+      "UNEXPECTED_HOLD_STATE"
+
+    );
+
+    const held = state.holds.reduce(
+
+      (sum, row) =>
+        sum + BigInt(row.amount),
+
+      0n
+
+    );
+
+    assert.equal(
+      held,
+      BigInt(expectedHeld)
+    );
+
+    assert.equal(
+
+      BigInt(sender.coins) +
+      BigInt(recipient.coins) +
+      held,
+
+      1000n
+
+    );
+
+    /* Verify one-to-one financial linkage */
+
+    const links = await client.query(`
+
+      SELECT COUNT(*)::int AS total
+
+      FROM lsp_runtime.operations o
+
+      JOIN lsp_runtime.holds h
+
+        ON h.created_operation_id =
+          o.operation_id
+
+      JOIN lsp_runtime.ledger l
+
+        ON l.operation_id = o.operation_id
+
+      WHERE o.actor_scope = $1
+
+        AND o.operation_type = 'transfer.request'
+
+        AND o.request_id = h.hold_id
+
+        AND h.uid = $2
+
+        AND l.uid = h.uid
+
+        AND l.asset = h.asset
+
+        AND l.delta = -h.amount
+
+        AND o.receipt->>'fromUid' = $2
+
+        AND o.receipt->>'toUid' = $3
+
+        AND o.receipt->>'status' = 'pending'
+
+    `, [
+      "user:" + senderUid,
+      senderUid,
+      recipientUid
+    ]);
+
+    assert.equal(
+
+      links.rows[0].total,
+
+      expectedOperations
+
+    );
+
+    /* Verify continuous ledger balance chain */
+
+    let balance = 1000n;
+
+    for (let i = 0; i < state.ledger.length; i++) {
+
+      const entry = state.ledger[i];
+
+      assert.equal(entry.uid, senderUid);
+
+      assert.equal(
+        BigInt(entry.revision),
+        BigInt(i + 1)
+      );
+
+      assert.equal(
+        BigInt(entry.balance_before),
+        balance
+      );
+
+      balance += BigInt(entry.delta);
+
+      assert.equal(
+        BigInt(entry.balance_after),
+        balance
+      );
+
+    }
+
+    assert.equal(
+      balance,
+      BigInt(expectedBalance)
+    );
+
+    return state;
+
+  }
+
+
+  /* ======================================
+     MAIN CONCURRENCY LAB
+  ====================================== */
+
+  try {
+
+    const coordinator =
+      await openClient("Coordinator");
+
+    const lock = await coordinator.query(`
+
+      SELECT pg_try_advisory_lock(
+        30302222::bigint
+      ) AS locked
+
+    `);
+
+    ensure(
+      lock.rows[0].locked === true,
+      "INTEGRATION_LAB_BUSY"
+    );
+
+    await coordinator.query(
+
+      "BEGIN ISOLATION LEVEL " +
+      "REPEATABLE READ READ ONLY"
+
+    );
+
+    await verifyEmptyLab(coordinator);
+
+    const originalFunctions =
+      await snapshotFunctions(coordinator);
+
+    await coordinator.query("ROLLBACK");
+
+    pass("ALL_28_TABLES_EMPTY_BEFORE_TEST");
+
+    const peers = await coordinator.query(`
+
+      SELECT COUNT(*)::int AS total
+
+      FROM pg_stat_activity
+
+      WHERE datname = current_database()
+
+        AND backend_type = 'client backend'
+
+        AND pid <> pg_backend_pid()
+
+    `);
+
+    assert.equal(
+      peers.rows[0].total,
+      0,
+      "UNEXPECTED_EXISTING_LAB_CONNECTION"
+    );
+
+    pass("EXCLUSIVE_SYNTHETIC_LAB");
+
+
+    /* ====================================
+       CREATE COMMITTED SYNTHETIC FIXTURES
+    ==================================== */
+
+    const passwordHash = await bcrypt.hash(
+      crypto.randomBytes(32).toString("hex"),
+      10
+    );
+
+    const securityHash = await bcrypt.hash(
+      crypto.randomBytes(32).toString("hex"),
+      10
+    );
+
+    await begin(coordinator);
+
+    await registerAccount(
+
+      coordinator,
+      senderUid,
+      passwordHash,
+      securityHash,
+      senderVersion
+
+    );
+
+    await registerAccount(
+
+      coordinator,
+      recipientUid,
+      passwordHash,
+      securityHash,
+      recipientVersion
+
+    );
+
+    const funding = await coordinator.query(`
+
+      UPDATE lsp_runtime.wallets
+
+      SET
+
+        opening_coins = 1000,
+
+        coins = 1000
+
+      WHERE uid = $1
+
+        AND coins = 0
+
+        AND revision = 0
+
+    `, [senderUid]);
+
+    assert.equal(funding.rowCount, 1);
+
+    fixtureCommitAttempted = true;
+
+    await commit(coordinator);
+
+    await verifyFinancialState(
+      coordinator, 1000, 0, 0
+    );
+
+    pass("SYNTHETIC_FIXTURES_COMMITTED");
+
+
+    /* ====================================
+       TEST 1 - CONCURRENT IDEMPOTENCY
+
+       One leader + four independent clients.
+       Leader retains locks until contention
+       is observed by the coordinator.
+    ==================================== */
+
+    const leader = await openClient("Leader");
+
+    const followers = [];
+
+    for (let i = 0; i < 4; i++) {
+
+      followers.push(
+
+        await openClient("Follower-" + i)
+
+      );
+
+    }
+
+    const duplicateId = nextRequestId();
+
+    await begin(leader);
+
+    const first = await reserve(
+      leader,
+      duplicateId,
+      "100"
+    );
+
+    assert.equal(first.reused, false);
+
+    const followerResults =
+      Promise.allSettled(
+
+        followers.map(client =>
+
+          committedTransfer(
+
+            client,
+            duplicateId,
+            "100"
+
+          )
+
+        )
+
+      );
+
+    let contentionVerified = false;
+    let concurrentResults;
+
+    try {
+
+      const deadline = Date.now() + 3000;
+
+      while (Date.now() < deadline) {
+
+        const blocked =
+          await coordinator.query(`
+
+            SELECT COUNT(*)::int AS total
+
+            FROM unnest(
+              $1::integer[]
+            ) AS t(pid)
+
+            WHERE $2::integer = ANY(
+
+              pg_blocking_pids(t.pid)
+
+            )
+
+          `, [
+
+            followers.map(c => c.processID),
+
+            leader.processID
+
+          ]);
+
+        if (blocked.rows[0].total > 0) {
+
+          contentionVerified = true;
+
+          break;
+
+        }
+
+        await sleep(50);
+
+      }
+
+      ensure(
+
+        contentionVerified,
+
+        "CONCURRENT_LOCK_CONTENTION_NOT_OBSERVED"
+
+      );
+
+      pass("REAL_DATABASE_LOCK_CONTENTION");
+
+      await commit(leader);
+
+    } catch (error) {
+
+      await leader.query("ROLLBACK")
+        .catch(() => {});
+
+      throw error;
+
+    } finally {
+
+      concurrentResults =
+        await followerResults;
+
+    }
+
+    for (const item of concurrentResults) {
+
+      assert.equal(item.status, "fulfilled");
+
+      assert.equal(item.value.reused, true);
+
+      assert.deepEqual(
+
+        item.value.receipt,
+
+        first.receipt
+
+      );
+
+    }
+
+    pass("FIVE_CONNECTION_IDEMPOTENCY");
+
+    await verifyFinancialState(
+      coordinator, 900, 100, 1
+    );
+
+    pass("CONCURRENT_REPLAY_SINGLE_DEDUCTION");
+
+    await closeClient(leader);
+
+    for (const follower of followers) {
+
+      await closeClient(follower);
+
+    }
+
+
+    /* ====================================
+       TEST 2 - CONCURRENT OVERSPEND
+
+       Available balance: 900
+       Two independent requests of 600.
+       Exactly one may succeed.
+    ==================================== */
+
+    const spendA = await openClient("Spend-A");
+
+    const spendB = await openClient("Spend-B");
+
+    const spendResults =
+
+      await Promise.allSettled([
+
+        committedTransfer(
+
+          spendA,
+          nextRequestId(),
+          "600"
+
+        ),
+
+        committedTransfer(
+
+          spendB,
+          nextRequestId(),
+          "600"
+
+        )
+
+      ]);
+
+    const succeeded = spendResults.filter(
+
+      item => item.status === "fulfilled"
+
+    );
+
+    const failed = spendResults.filter(
+
+      item => item.status === "rejected"
+
+    );
+
+    assert.equal(succeeded.length, 1);
+
+    assert.equal(failed.length, 1);
+
+    assert.equal(
+      succeeded[0].value.reused,
+      false
+    );
+
+    const rejection = failed[0].reason;
+
+    ensure(
+
+      rejection.code === "INSUFFICIENT_BALANCE" ||
+
+      rejection.message === "INSUFFICIENT_BALANCE",
+
+      "UNEXPECTED_OVERSPEND_ERROR"
+
+    );
+
+    pass("CONCURRENT_OVERSPEND_REJECTED");
+
+    const committedState =
+      await verifyFinancialState(
+        coordinator, 300, 700, 2
+      );
+
+    pass("CONCURRENT_BALANCE_CONSERVATION");
+
+    await closeClient(spendA);
+    await closeClient(spendB);
+
+
+    /* ====================================
+       TEST 3 - TERMINATE BACKEND
+       BEFORE COMMIT
+    ==================================== */
+
+    const crashLabel =
+      "Crash-" + crypto.randomBytes(8)
+        .toString("hex");
+
+    const victim = await openClient(crashLabel);
+
+    const crashRequestId = nextRequestId();
+
+    await begin(victim);
+
+    const pending = await reserve(
+      victim,
+      crashRequestId,
+      "50"
+    );
+
+    assert.equal(pending.reused, false);
+
+    // The victim can see its uncommitted writes.
+
+    await verifyFinancialState(
+      victim, 250, 750, 3
+    );
+
+    // Other connections cannot see them.
+
+    assert.deepEqual(
+
+      await snapshot(coordinator),
+
+      committedState
+
+    );
+
+    pass("UNCOMMITTED_WRITES_ISOLATED");
+
+
+    /* Terminate ONLY the test backend */
+
+    const terminated =
+      await coordinator.query(`
+
+        SELECT pg_terminate_backend(
+          pid,
+          5000
+        ) AS terminated
+
+        FROM pg_stat_activity
+
+        WHERE pid = $1
+
+          AND pid <> pg_backend_pid()
+
+          AND datname = $2
+
+          AND usename = $3
+
+          AND application_name = $4
+
+      `, [
+
+        victim.processID,
+
+        LAB.database,
+
+        LAB.user,
+
+        "LSP-V22-Concurrency-" + crashLabel
+
+      ]);
+
+    assert.equal(terminated.rowCount, 1);
+
+    assert.equal(
+      terminated.rows[0].terminated,
+      true
+    );
+
+    pass("PRECOMMIT_BACKEND_TERMINATED");
+
+    await closeClient(victim);
+
+    assert.deepEqual(
+
+      await snapshot(coordinator),
+
+      committedState
+
+    );
+
+    await verifyFinancialState(
+      coordinator, 300, 700, 2
+    );
+
+    pass("BACKEND_CRASH_ATOMIC_ROLLBACK");
+
+
+    /* ====================================
+       TEST 4 - RETRY ABORTED REQUEST
+    ==================================== */
+
+    const recovery =
+      await openClient("Recovery");
+
+    const recovered =
+
+      await committedTransfer(
+
+        recovery,
+
+        crashRequestId,
+
+        "50"
+
+      );
+
+    assert.equal(recovered.reused, false);
+
+    await verifyFinancialState(
+      coordinator, 250, 750, 3
+    );
+
+    pass("ABORTED_REQUEST_RETRY_COMMITTED");
+
+    const recoveredState =
+      await snapshot(coordinator);
+
+    await closeClient(recovery);
+
+
+    /* ====================================
+       TEST 5 - RECONNECT AFTER COMMIT
+
+       Simulate application retry when its
+       previous successful response was lost.
+    ==================================== */
+
+    const reconnect =
+      await openClient("Reconnect");
+
+    const recoveredReplay =
+
+      await committedTransfer(
+
+        reconnect,
+
+        crashRequestId,
+
+        "50"
+
+      );
+
+    assert.equal(recoveredReplay.reused, true);
+
+    assert.deepEqual(
+
+      recoveredReplay.receipt,
+
+      recovered.receipt
+
+    );
+
+    assert.deepEqual(
+
+      await snapshot(coordinator),
+
+      recoveredState
+
+    );
+
+    pass("POSTCOMMIT_RECONNECT_IDEMPOTENCY");
+
+    await closeClient(reconnect);
+
+
+    /* ====================================
+       FINAL FINANCIAL VERIFICATION
+    ==================================== */
+
+    await verifyFinancialState(
+      coordinator, 250, 750, 3
+    );
+
+    pass("FINAL_LEDGER_CHAIN_INTEGRITY");
+
+    pass("FINAL_ASSET_CONSERVATION_1000");
+
+
+    /* ====================================
+       TEST FIXTURE CLEANUP
+
+       Only the two generated synthetic UIDs
+       and their exact request IDs.
+
+       No TRUNCATE.
+       No DROP.
+       No trigger disabling.
+    ==================================== */
+
+    await maintenance.verifyMaintenance();
+
+    await verifyIdentity(coordinator);
+
+    await begin(coordinator);
+
+    const accounts = await coordinator.query(`
+
+      SELECT uid
+
+      FROM lsp_accounts.profiles
+
+    `);
+
+    assert.deepEqual(
+
+      accounts.rows.map(row => row.uid).sort(),
+
+      [...fixtureUids].sort()
+
+    );
+
+    ensure(
+
+      fixtureUids.every(uid =>
+
+        /^runtime-v6-[a-f0-9]{32}$/.test(uid)
+
+      ),
+
+      "UNSAFE_CLEANUP_UID"
+
+    );
+
+    const holds = await coordinator.query(`
+
+      DELETE FROM lsp_runtime.holds
+
+      WHERE uid = $1
+
+        AND hold_id = ANY($2::text[])
+
+    `, [senderUid, requestIds]);
+
+    assert.equal(holds.rowCount, 3);
+
+    const ledger = await coordinator.query(`
+
+      DELETE FROM lsp_runtime.ledger
+
+      WHERE uid = $1
+
+        AND operation_id IN (
+
+          SELECT operation_id
+
+          FROM lsp_runtime.operations
+
+          WHERE actor_scope = $2
+
+            AND request_id = ANY($3::text[])
+
+        )
+
+    `, [
+
+      senderUid,
+
+      "user:" + senderUid,
+
+      requestIds
+
+    ]);
+
+    assert.equal(ledger.rowCount, 3);
+
+    const operations =
+      await coordinator.query(`
+
+        DELETE FROM lsp_runtime.operations
+
+        WHERE actor_scope = $1
+
+          AND request_id = ANY($2::text[])
+
+      `, [
+
+        "user:" + senderUid,
+
+        requestIds
+
+      ]);
+
+    assert.equal(operations.rowCount, 3);
+
+    const cleanupTables = [
+
+      "lsp_accounts.bank_defaults",
+
+      "lsp_accounts.trusted_devices",
+
+      "lsp_runtime.inbox_owners",
+
+      "lsp_runtime.relationships",
+
+      "lsp_accounts.credentials",
+
+      "lsp_runtime.wallets",
+
+      "lsp_accounts.profiles"
+
+    ];
+
+    for (const table of cleanupTables) {
+
+      await coordinator.query(
+
+        "DELETE FROM " + table +
+
+        " WHERE uid = ANY($1::text[])",
+
+        [fixtureUids]
+
+      );
+
+    }
+
+    // Cleanup is committed only if all tables
+    // are empty inside the transaction.
+
+    await verifyEmptyLab(coordinator);
+
+    await commit(coordinator);
+
+    pass("SYNTHETIC_FIXTURE_CLEANUP_COMMITTED");
+
+
+    /* ====================================
+       INDEPENDENT FINAL VERIFICATION
+    ==================================== */
+
+    await coordinator.query(
+
+      "BEGIN ISOLATION LEVEL " +
+
+      "REPEATABLE READ READ ONLY"
+
+    );
+
+    await verifyEmptyLab(coordinator);
+
+    pass("ALL_28_TABLES_EMPTY_AFTER_CLEANUP");
+
+    assert.deepEqual(
+
+      await snapshotFunctions(coordinator),
+
+      originalFunctions
+
+    );
+
+    pass("ORIGINAL_FUNCTION_DEFINITIONS_PRESERVED");
+
+    await require(
+      "./lsp-pg-manifest-v7"
+    ).assertRecoveryProtection(coordinator);
+
+    await require(
+      "./lsp-pg-manifest-v8"
+    ).assertSocialProtection(coordinator);
+
+    await require(
+      "./lsp-pg-manifest-v9"
+    ).assertContentProtection(coordinator);
+
+    pass("RESTRICTED_ROLE_PROTECTION_PRESERVED");
+
+    await coordinator.query("ROLLBACK");
+
+    cleanupVerified = true;
+
+    await maintenance.verifyMaintenance();
+
+    pass("PRODUCTION_MAINTENANCE_PRESERVED");
+
+
+    /* ====================================
+       FINAL REPORT
+    ==================================== */
+
+    console.log(
+
+      "\n[CONCURRENCY & CONNECTION RECOVERY REPORT]"
+
+    );
+
+    console.log(JSON.stringify({
+
+      version: TEST_VERSION,
+
+      targetDatabase: LAB.database,
+
+      checksPassed: checks.length,
+
+      syntheticAccounts: 2,
+
+      concurrentReplayConnections: 5,
+
+      databaseLockContentionVerified: true,
+
+      duplicateDeductionPrevented: true,
+
+      concurrentOverspendPrevented: true,
+
+      uncommittedWritesIsolated: true,
+
+      backendTerminatedBeforeCommit: true,
+
+      crashRollbackVerified: true,
+
+      abortedRequestRetryVerified: true,
+
+      postCommitReconnectVerified: true,
+
+      ledgerChainVerified: true,
+
+      walletBalanceBeforeCleanup: "250",
+
+      reservedBalanceBeforeCleanup: "750",
+
+      conservedTotal: "1000",
+
+      committedOperationsBeforeCleanup: 3,
+
+      ledgerEntriesBeforeCleanup: 3,
+
+      holdsBeforeCleanup: 3,
+
+      syntheticCleanupVerified: true,
+
+      allTablesEmptyAfterCleanup: true,
+
+      originalFunctionsPreserved: true,
+
+      productionWriterEnabled: false,
+
+      productionDatabaseModified: false,
+
+      productionCutover: false,
+
+      status:
+
+        "PASS_CONCURRENT_TRANSACTION_RECOVERY"
+
+    }, null, 2));
+
+  } catch (error) {
+
+    if (
+      fixtureCommitAttempted &&
+      !cleanupVerified
+    ) {
+
+      console.error(
+
+        "[LAB STATE] " +
+
+        "SYNTHETIC_FIXTURES_MAY_REMAIN"
+
+      );
+
+      console.error(
+
+        "[LAB STATE] " +
+
+        "DO_NOT_RERUN_WITHOUT_VERIFICATION"
+
+      );
+
+    }
+
+    throw error;
+
+  } finally {
+
+    for (const client of [...clients]) {
+
+      await closeClient(client)
+        .catch(() => {});
+
+    }
+
+  }
+
+}
+
+
+
+
 /* ==========================================
    MAIN INTEGRATION TEST
 ========================================== */
@@ -3094,7 +4499,15 @@ status: TRANSACTION_MODE
 
 }
 
-main().catch(error => {
+const selectedIntegrationTest =
+
+  process.argv[2] === "--concurrency"
+
+    ? testConcurrentRecovery
+
+    : main;
+
+selectedIntegrationTest().catch(error => {
 
   const safeMessage =
 
