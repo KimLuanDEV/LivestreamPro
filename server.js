@@ -21540,7 +21540,29 @@ function rewardDailySocialPost(user, postId) {
    PROTECTED DATABASE READ V1.7
 ========================================== */
 
+/* GLOBAL JSON DEPENDENCY GUARD V21F.11A */
+
+function lspAssertJsonReadAllowed() {
+
+  const authority = lspWalletAuthority.status();
+
+  if (
+    process.env.LSP_WALLET_AUTHORITY === "POSTGRESQL" ||
+    authority.sqlAuthoritative === true
+  ) {
+
+    throw Object.assign(
+      new Error("LEGACY_JSON_READ_BLOCKED"),
+      { code: "LEGACY_JSON_READ_BLOCKED" }
+    );
+
+  }
+
+}
+
 function loadUsers() {
+
+  lspAssertJsonReadAllowed();
 
   try {
 
@@ -21569,6 +21591,8 @@ function loadUsers() {
 ========================================== */
 
 function loadUsersRaw() {
+
+  lspAssertJsonReadAllowed();
 
   const db = lspReadUsersFile();
 
@@ -21677,6 +21701,8 @@ function saveUsers(db) {
 
 
 function saveUsersRaw(db) {
+
+  lspWalletAuthority.assertLegacyWriteAllowed();
 
   /* ==========================================
    SQL PROFILE FIELD ISOLATION
@@ -39236,44 +39262,163 @@ app.post("/api/w8share/sfu-token", async (req, res) => {
 
 
 
-function getW8ActiveShareList() {
-  const users = loadUsers();
+
+/* ==========================================
+   W8 SHARE ACCOUNT AUTHORITY V21F.11A
+========================================== */
+
+async function lspW8ShareIdentity(socket) {
+
+  try {
+
+    const identity =
+      lspVerifiedSocketIdentity(socket);
+
+    if (
+      !identity ||
+      !socket.connected ||
+      lspLife.state !== "ready" ||
+      LSP_MAINTENANCE ||
+      lspLoginDeletionBlocked(identity.uid)
+    ) return null;
+
+    if (lspGameHistorySqlRequested()) {
+
+      if (!await lspGameHistoryAccountValid(identity)) {
+        return null;
+      }
+
+    } else {
+
+      const user = loadUsers()[identity.uid];
+
+      if (
+        !user?.profile ||
+        user.profile.accountBlocked
+      ) return null;
+
+    }
+
+    const latest =
+      lspVerifiedSocketIdentity(socket);
+
+    if (
+      !socket.connected ||
+      lspLife.state !== "ready" ||
+      LSP_MAINTENANCE ||
+      lspDeletionRunning ||
+      latest?.uid !== identity.uid ||
+      latest.sessionId !== identity.sessionId ||
+      latest.authVersion !== identity.authVersion ||
+      lspLoginDeletionBlocked(identity.uid)
+    ) return null;
+
+    return latest;
+
+  } catch {
+
+    return null;
+
+  }
+
+}
+
+
+async function getW8ActiveShareList() {
+
+  const active = [...wheel8ScreenShares].filter(
+    ([, session]) =>
+      session.hostId &&
+      io.sockets.sockets.has(session.hostId)
+  );
+
+  if (!active.length) return [];
+
+  const ids = [...new Set(
+    active.map(([, session]) => session.hostUid)
+  )];
+
+  const sql = lspGameHistorySqlRequested();
+
+  const accounts = sql
+
+    ? await lspReadSqlGiftAccounts(ids)
+
+    : loadUsers();
+
   const result = [];
 
-  for (const [token, session] of wheel8ScreenShares) {
+  for (const [token, session] of active) {
 
-    // Chỉ công bố phiên có người phát đang kết nối
     if (
+      wheel8ScreenShares.get(token) !== session ||
       !session.hostId ||
-      !io.sockets.sockets.has(session.hostId)
+      !io.sockets.sockets.has(session.hostId) ||
+      lspLoginDeletionBlocked(session.hostUid)
     ) continue;
 
-    const user = users[session.hostUid];
-    if (!user?.profile) continue;
+    const profile = sql
+
+      ? accounts.get(session.hostUid)
+
+      : accounts[session.hostUid]?.profile;
+
+    if (!profile || profile.accountBlocked) {
+      continue;
+    }
 
     result.push({
+
       token,
+
       uid: String(session.hostUid),
+
       name: String(
-        user.profile.name || "Player"
+        profile.name || "Player"
       ).slice(0, 60),
+
       viewers: session.viewers.size
+
     });
+
   }
 
   return result;
+
 }
+
+
+let lspW8ShareDirectoryGeneration = 0;
 
 function emitW8ShareDirectory() {
 
-  io.to(W8_SHARE_DIRECTORY_ROOM).emit(
-    "w8share:directory:update",
-    getW8ActiveShareList()
-  );
+  const generation =
+    ++lspW8ShareDirectoryGeneration;
+
+  void getW8ActiveShareList()
+
+    .then(shares => {
+
+      if (
+        generation !== lspW8ShareDirectoryGeneration
+      ) return;
+
+      io.to(W8_SHARE_DIRECTORY_ROOM).emit(
+        "w8share:directory:update",
+        shares
+      );
+
+    })
+
+    .catch(() => {
+
+      console.warn(
+        "[W8 SHARE DIRECTORY] UNAVAILABLE"
+      );
+
+    });
 
 }
-
-
 
 // Keep disconnected broadcasters' sessions for 5 minutes.
 const W8_SHARE_GRACE_MS = 5 * 60 * 1000;
@@ -42879,27 +43024,62 @@ io.to(access.id).emit("sfu:supporters:daily", {
 // ACTIVE SCREEN SHARE DIRECTORY
 // ======================================
 
-socket.on("w8share:directory:join", (ack) => {
+socket.on("w8share:directory:join", async (ack) => {
 
   if (typeof ack !== "function") return;
 
-  const uid = socket.data.uid;
+  try {
 
-  if (!uid || !loadUsers()[uid]?.profile) {
-    return ack({
-      ok: false,
-      error: "Login required."
+    const identity =
+      await lspW8ShareIdentity(socket);
+
+    if (!identity) {
+
+      return ack({
+        ok: false,
+        error: "Login required."
+      });
+
+    }
+
+    const shares = await getW8ActiveShareList();
+
+    const latest =
+      await lspW8ShareIdentity(socket);
+
+    if (
+      !latest ||
+      latest.uid !== identity.uid ||
+      latest.sessionId !== identity.sessionId ||
+      latest.authVersion !== identity.authVersion
+    ) {
+
+      return ack({
+        ok: false,
+        error: "Session changed."
+      });
+
+    }
+
+    socket.join(W8_SHARE_DIRECTORY_ROOM);
+
+    ack({
+      ok: true,
+      shares
     });
+
+  } catch {
+
+    ack({
+      ok: false,
+      error: "Directory unavailable."
+    });
+
   }
 
-  socket.join(W8_SHARE_DIRECTORY_ROOM);
-
-  ack({
-    ok: true,
-    shares: getW8ActiveShareList()
-  });
-
 });
+
+
 
 socket.on("w8share:directory:leave", () => {
   socket.leave(W8_SHARE_DIRECTORY_ROOM);
@@ -42908,12 +43088,16 @@ socket.on("w8share:directory:leave", () => {
 
 
   // Người chơi bắt đầu chia sẻ
-  socket.on("w8share:start", (_data, ack) => {
+socket.on("w8share:start", async (_data, ack) => {
+
     if (typeof ack !== "function") return;
 
-    const uid = socket.data.uid;
+    const identity =
+      await lspW8ShareIdentity(socket);
 
-    if (!uid || !loadUsers()[uid]?.profile) {
+    const uid = identity?.uid;
+
+    if (!uid) {
       return ack({
         ok: false,
         error: "You must log in to share your screen."
@@ -42955,13 +43139,18 @@ emitW8ShareDirectory();
 
 
 // Restore an existing LIVE session after reconnecting.
-socket.on("w8share:resume", (data, ack) => {
+socket.on("w8share:resume", async (data, ack) => {
 
   if (typeof ack !== "function") return;
 
   const token = String(data?.token || "");
+
+  const identity =
+    await lspW8ShareIdentity(socket);
+
+  const uid = identity?.uid;
+
   const session = wheel8ScreenShares.get(token);
-  const uid = socket.data.uid;
 
   if (!session) {
     return ack({
@@ -42972,11 +43161,12 @@ socket.on("w8share:resume", (data, ack) => {
   }
 
   // Only the authenticated owner can restore the session.
-  if (
+if (
     !uid ||
-    session.hostUid !== uid ||
-    !loadUsers()[uid]?.profile
+    session.hostUid !== uid
   ) {
+
+    
     return ack({
       ok: false,
       error: "Not authorized to restore this LIVE session."
