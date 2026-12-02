@@ -21274,8 +21274,53 @@ const lpPosts = loadSocial();
 
 
 // 🔴🟢 EMIT REALTIME ONLINE / OFFLINE ĐẠI LÝ
+/* AGENT STATUS SQL AUTHORITY V21F.11F.1 */
+
 function emitAgentStatus(uid, online) {
+
   if (!uid) return;
+
+  if (lspGameHistorySqlRequested()) {
+
+    if (!lspSqlAccountReady()) return;
+
+    void (async () => {
+
+      const agents = await lspReadSqlTopupAgents(
+        require("./lsp-database")
+      );
+
+      if (
+        !lspSqlAccountReady() ||
+        lspDeletionRunning ||
+        lspLoginDeletionBlocked(uid) ||
+        lspSqlAuthMutationPending.has(uid) ||
+        !agents.some(row => row.uid === uid) ||
+        activeUsers.has(uid) !== online
+      ) return;
+
+      io.emit("agent-status", {
+
+        uid,
+
+        online,
+
+        ts: Date.now()
+
+      });
+
+    })().catch(error => {
+
+      console.warn(
+        "[AGENT STATUS SQL]",
+        error.code || error.name
+      );
+
+    });
+
+    return;
+
+  }
 
   const db = loadUsers();
   const acc = db[uid];
@@ -31306,12 +31351,39 @@ if (
 }
 
 
-    const db = loadUsers();
-    const account = uid ? db[uid] : null;
+/* SFU TOKEN SQL AUTHORITY V21F.11F.1 */
+
+const sqlMode = lspGameHistorySqlRequested();
+
+const account = sqlMode
+
+  ? {
+      profile: lspProfileProvider.get(uid)
+    }
+
+  : loadUsers()[uid];
 
 if (
+
   !account?.profile ||
-  account.profile.accountBlocked
+
+  (
+    sqlMode
+
+      ? (
+          !lspSqlAccountReady() ||
+          !lspSocialRuntimeReady() ||
+          lspGetSqlSocialAccount(uid)?.authVersion
+            !== req.auth.authVersion
+        )
+
+      : account.profile.accountBlocked
+  ) ||
+
+  lspLoginDeletionBlocked(uid) ||
+
+  lspSqlAuthMutationPending.has(uid)
+
 ) {
 
   return res.status(403).json({
@@ -31582,12 +31654,43 @@ if (
       });
     }
 
-    const account = loadUsers()[uid];
+/* PK TOKEN SQL AUTHORITY V21F.11F.1 */
 
-    if (
-      !account?.profile ||
-      account.profile.accountBlocked
-    ) {
+const sqlMode = lspGameHistorySqlRequested();
+
+const pkUsers = sqlMode
+  ? null
+  : loadUsers();
+
+const account = sqlMode
+  ? lspGetSqlSocialAccount(uid)
+  : pkUsers[uid];
+
+if (
+
+  !account ||
+
+  (
+    sqlMode
+
+      ? (
+          !lspPkSqlRuntimeReady() ||
+          !lspSocialRuntimeReady() ||
+          account.authVersion !== req.auth.authVersion
+        )
+
+      : (
+          !account.profile ||
+          account.profile.accountBlocked
+        )
+  ) ||
+
+  lspLoginDeletionBlocked(uid) ||
+
+  lspSqlAuthMutationPending.has(uid)
+
+) {
+      
       return res.status(403).json({
         ok: false,
         error: "ACCOUNT_UNAVAILABLE"
@@ -31599,7 +31702,7 @@ if (
 
     /* FRIENDS ONLY - PK MEDIA ACCESS */
 
-const pkUsers = loadUsers();
+
 
 if (
   !canAccessFriendLiveRoom(
