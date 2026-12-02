@@ -457,6 +457,8 @@ function lspGameStorageFrozen() {
 
 function loadWheel8UserHistory(){
 
+  if (lspGameStorageFrozen()) return {};
+
 try{
 
 if(!fs.existsSync(WHEEL8_USER_HISTORY_FILE))
@@ -575,6 +577,15 @@ const WHEEL8_ROUND_FILE =
 
 function loadWheel8Round(){
 
+  if (lspGameStorageFrozen()) {
+
+    return {
+      dayTs: getTodayStartTsVN(),
+      count: 0
+    };
+
+  }
+
 try{
 
 if(!fs.existsSync(WHEEL8_ROUND_FILE)){
@@ -627,6 +638,9 @@ const MAX_WHEEL8_HISTORY = 500
 
 
 function loadWheel8History(){
+
+  if (lspGameStorageFrozen()) return [];
+  
   try{
     if(!fs.existsSync(WHEEL8_HISTORY_FILE)) return []
     return JSON.parse(
@@ -6029,11 +6043,17 @@ if (
 
 
 
+/* FINANCIAL AUTHORITY V21F.10E.2 */
 
-  const usersNow = loadUsers();
-  const meNow = usersNow[uid];
+const gameSqlRequested =
+  lspGameStorageFrozen() ||
+  lspSqlAccountReadRequested() ||
+  lspSqlTransferEnabled();
 
+const usersNow =
+  gameSqlRequested ? null : loadUsers();
 
+const meNow = usersNow?.[uid];
 
 
 
@@ -6047,12 +6067,25 @@ if (
 ========================================== */
 
 if (
-  meNow?.profile &&
   socket.data.authenticated === true &&
   activeUsers.get(uid)?.has(socket.id)
 ) {
 
-  emitCoinUpdate(uid, usersNow);
+  if (
+    lspSqlTransferEnabled() &&
+    lspSqlAccountReady()
+  ) {
+
+    emitCoinUpdate(uid);
+
+  } else if (
+    !gameSqlRequested &&
+    meNow?.profile
+  ) {
+
+    emitCoinUpdate(uid, usersNow);
+
+  }
 
 }
 
@@ -6558,6 +6591,8 @@ socket.on("dtp-bet", ({ side, bet }) => {
 // 🔄 RESTORE TIME RACE STATE
 // ================================
 
+if (!gameSqlRequested) {
+
 if(timeRaceRound){
 
   const uidNow = socket.data.uid;
@@ -6607,6 +6642,7 @@ socket.emit(
   )
 );
 
+} // End Legacy Time Race initial state
 
 /* ==========================================
    TIME RACE - GET TODAY'S HISTORY
