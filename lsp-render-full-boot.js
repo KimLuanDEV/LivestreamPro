@@ -592,7 +592,7 @@ if (SQL_AUTH_MODE) {
   const vapid = require("web-push")
     .generateVAPIDKeys();
 
-  const childEnv = {
+   {
 
     PATH: process.env.PATH,
 
@@ -729,56 +729,49 @@ if (SQL_AUTH_MODE) {
    No production credentials inherited.
 ====================================== */
 
+/* ======================================
+   SQL AUTH & ACCOUNT READ CONFIGURATION
+   V22.0D.3B.2B.2A
+====================================== */
+
 if (SQL_AUTH_MODE) {
 
   Object.assign(childEnv, {
 
     RENDER_SERVICE_NAME:
-
       process.env.RENDER_SERVICE_NAME,
 
     RENDER_SERVICE_TYPE:
-
       process.env.RENDER_SERVICE_TYPE,
 
     RENDER_GIT_BRANCH:
-
       process.env.RENDER_GIT_BRANCH,
 
     LSP_APPLICATION_LAB:
-
       "V22_RENDER_ISOLATED",
 
     LSP_AUTH_SQL_ENABLED:
-
       "true",
 
-     LAB_ACCOUNT_READ:
+    LAB_ACCOUNT_READ:
+      "true",
 
-  "true",
+    LSP_PROFILE_SQL_READ_ENABLED:
+      "true",
 
-LSP_PROFILE_SQL_READ_ENABLED:
+    LSP_PG_REQUIRED_MANIFEST:
+      "10",
 
-  "true",
-
-LSP_PG_REQUIRED_MANIFEST:
-
-  "10",
-     
     LAB_SQL_URL:
-
       sqlUrl,
 
     LAB_SQL_UID:
-
       fixture.uid,
 
     LAB_SQL_PASSWORD:
-
       fixture.password,
 
     LAB_SQL_AUTH_VERSION:
-
       fixture.authVersion
 
   });
