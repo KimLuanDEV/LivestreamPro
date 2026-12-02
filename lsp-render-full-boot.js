@@ -30,7 +30,7 @@ const SQL_AUTH_MODE =
 
 const VERSION = SQL_AUTH_MODE
 
-  ? "V22.0D.3B.2A"
+  ? "V22.0D.3B.2B.2"
 
   : "V22.0D.3A.2";
 
@@ -620,7 +620,7 @@ if (SQL_AUTH_MODE) {
     LSP_PROFILE_SQL_WRITER_ENABLED:
       "false",
 
-    LSP_AUTH_SQL_ENABLED:
+    
       "false",
 
     LSP_AUTH_SQL_WRITER_ENABLED:
@@ -753,6 +753,18 @@ if (SQL_AUTH_MODE) {
 
       "true",
 
+     LAB_ACCOUNT_READ:
+
+  "true",
+
+LSP_PROFILE_SQL_READ_ENABLED:
+
+  "true",
+
+LSP_PG_REQUIRED_MANIFEST:
+
+  "10",
+     
     LAB_SQL_URL:
 
       sqlUrl,
@@ -1282,15 +1294,21 @@ if (SQL_AUTH_MODE) {
      Only the lab knows this secret.
   ==================================== */
 
-  function createSqlCookie(version) {
+  function createSqlCookie(
+
+  version,
+
+  uid = fixture.uid
+
+) {
 
     const payload = Buffer.from(
 
       JSON.stringify({
 
-        uid: fixture.uid,
+    uid,
 
-        ver: version,
+ver: version,
 
         exp: Date.now() + 60000,
 
@@ -1511,6 +1529,40 @@ await require(
   pass
 
 });
+
+   /* ======================================
+   SQL ACCOUNT READ APPLICATION TESTS
+====================================== */
+
+assert.ok(
+
+  logTail.includes(
+
+    "[ACCOUNT READ LAB] SCOPED_READ_GUARDS_READY"
+
+  ),
+
+  "ACCOUNT_READ_GUARDS_NOT_READY"
+
+);
+
+await require(
+
+  "./lsp-render-account-read-test"
+
+).runAccountReadTests({
+
+  baseUrl: BASE_URL,
+
+  origin: LAB_ORIGIN,
+
+  fixture,
+
+  createCookie: createSqlCookie,
+
+  pass
+
+});
 }
      
 
@@ -1673,6 +1725,27 @@ sqlLoginProfileVerified:
 
   SQL_AUTH_MODE,
 
+       sqlAccountReadRuntimeVerified:
+
+  SQL_AUTH_MODE,
+
+sqlPrivateProfileVerified:
+
+  SQL_AUTH_MODE,
+
+sqlWalletPrivacyVerified:
+
+  SQL_AUTH_MODE,
+
+sqlAccountDirectoryVerified:
+
+  SQL_AUTH_MODE,
+
+sqlRelationshipSnapshotVerified:
+
+  SQL_AUTH_MODE,
+
+       
 sqlSocketUidBindingVerified:
 
   SQL_AUTH_MODE,
@@ -1707,7 +1780,7 @@ sqlFinancialWriterEnabled:
 
      status: SQL_AUTH_MODE
 
-? "PASS_RENDER_SQL_SOCKET_APPLICATION_RUNTIME"
+? "PASS_RENDER_SQL_ACCOUNT_READ_RUNTIME"
 
   : "PASS_RENDER_FULL_APPLICATION_BOOT"
 
