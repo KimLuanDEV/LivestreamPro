@@ -3981,6 +3981,76 @@ if (lspGameStorageFrozen()) {
 }
 
 
+
+/* ==========================================
+   DTP SQL SERVICE BRIDGE V21F.10D.2
+========================================== */
+
+let lspDtpSqlService = null;
+
+function lspDtpSqlReady() {
+
+  return (
+
+    process.env.LSP_DTP_SQL_ENABLED === "true" &&
+
+    lspSqlAccountReady() &&
+
+    lspSqlLifecycleReady() &&
+
+    lspSqlTransferEnabled() &&
+
+    lspLife.state === "ready" &&
+
+    !LSP_MAINTENANCE &&
+
+    !lspDeletionRunning
+
+  );
+
+}
+
+function lspGetDtpSqlService() {
+
+  if (!lspDtpSqlReady()) {
+
+    throw new Error(
+      "DTP_SQL_RUNTIME_NOT_READY"
+    );
+
+  }
+
+  if (!lspDtpSqlService) {
+
+    const runtime =
+      getRuntimeTransferService()
+        .repository.dtpRuntime;
+
+    if (!runtime) {
+
+      throw new Error(
+        "DTP_REPOSITORY_NOT_AVAILABLE"
+      );
+
+    }
+
+    lspDtpSqlService =
+      require("./lsp-dtp-round-service")
+        .createDtpRoundService(
+
+          runtime,
+
+          process.env.LSP_DTP_RESULT_SECRET
+
+        );
+
+  }
+
+  return lspDtpSqlService;
+
+}
+
+
 function pickDtpWinner(){
 
   const r = Math.random();

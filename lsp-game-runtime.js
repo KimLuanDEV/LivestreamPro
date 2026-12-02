@@ -1337,7 +1337,82 @@ cancellation: state.cancelled
      DISCOVER UNFINISHED ROUNDS
   ======================================== */
 
+
+  /* ==========================================
+   DTP PERSISTENT ROUND RECOVERY V21F.10D.2
+========================================== */
+
+async function findUnfinishedDtp() {
+
+  ensure(
+    productionDtp,
+    "DTP_RUNTIME_REQUIRED"
+  );
+
+  return run(async client => {
+
+    const result = await client.query(`
+
+      SELECT o.receipt
+
+      FROM lsp_runtime.operations o
+
+      WHERE o.operation_type = 'game.round.open'
+
+        AND o.receipt->>'game' = 'dtp'
+
+        AND NOT EXISTS (
+
+          SELECT 1
+
+          FROM lsp_runtime.operations t
+
+          WHERE t.actor_scope = o.actor_scope
+
+            AND t.operation_type IN (
+              'game.round.settle',
+              'game.round.cancel'
+            )
+
+            AND t.receipt->>'roundId' =
+                o.receipt->>'roundId'
+
+        )
+
+      ORDER BY o.created_at
+
+      LIMIT 2
+
+    `);
+
+    ensure(
+      result.rowCount <= 1,
+      "MULTIPLE_UNFINISHED_DTP_ROUNDS"
+    );
+
+    if (!result.rowCount) {
+      return null;
+    }
+
+    const round = result.rows[0].receipt;
+
+    ensure(
+      round.runtimeRule === "dtp-fixed-v1",
+      "DTP_RUNTIME_RULE_MISMATCH"
+    );
+
+    validateUuid(round.roundId);
+
+    return round.roundId;
+
+  });
+
+}
+
+
   async function listUnfinished(limit = 100) {
+
+
 
     ensure(
       Number.isSafeInteger(limit) &&
@@ -1842,6 +1917,7 @@ if (recoveryOnly) {
 }
 
 
+
 /* PRODUCTION DTP CAPABILITIES */
 
 if (productionDtp) {
@@ -1856,7 +1932,9 @@ if (productionDtp) {
 
     settleRound,
 
-    getRound
+    getRound,
+
+    findUnfinishedDtp
 
   });
 
