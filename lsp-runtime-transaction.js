@@ -830,6 +830,50 @@ const gameRecovery =
     : null;
 
 
+    /* ==========================================
+   PRODUCTION GAME RECOVERY WRITER
+   V21F.10C.2
+========================================== */
+
+const gameRecoveryWriter =
+
+  policy.productionGameRecoveryWriterEnabled === true
+
+    ? require("./lsp-game-runtime")
+        .createGameRuntime({
+
+          recoveryOnly: true,
+
+          run: work => policy.run(work),
+
+          sha,
+
+          validateUid,
+
+          parseAmount,
+
+          lockRequest,
+
+          lockWallets: (client, uids) =>
+
+            lockWallets(
+              client,
+              uids,
+              validateUid
+            ),
+
+          planMutation,
+
+          insertOperation,
+
+          applyMutation
+
+        })
+
+    : null;
+
+
+
 /* ==========================================
    PERSISTENT GAME RUNTIME — LAB ONLY
 ========================================== */
@@ -5038,6 +5082,8 @@ gameRuntime,
 
 gameRecovery,
 
+gameRecoveryWriter,
+
 requestTransfer,
 
   decideTransfer,
@@ -5269,6 +5315,8 @@ requireLiveGiftAuthorization: true,
 productionPkEnabled: true,
 
 productionGameRecoveryEnabled: true,
+
+productionGameRecoveryWriterEnabled: false,
 
 marketRuntimeEnabled: true,
 

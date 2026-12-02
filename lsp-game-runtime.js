@@ -62,7 +62,8 @@ function createGameRuntime(deps) {
     lockWallets,
     planMutation,
     insertOperation,
-    applyMutation
+    applyMutation,
+    recoveryOnly = false
   } = deps;
 
 
@@ -1130,9 +1131,155 @@ cancellation: state.cancelled
      Refund original reserved amounts.
   ======================================== */
 
-  async function cancelRound(roundId, reason) {
+  /* ==========================================
+   GAME RECOVERY FINANCIAL INTEGRITY
+   V21F.10C.2
+========================================== */
 
-    validateUuid(roundId);
+async function verifyRecoveryReservations(
+  client,
+  roundId,
+  game,
+  holds
+) {
+
+  const result = await client.query(`
+
+    SELECT
+
+      COUNT(*)::integer AS total,
+
+      COUNT(*) FILTER (
+
+        WHERE o.receipt->>'game' = $2
+
+        AND o.receipt->>'status' = 'reserved'
+
+        AND o.actor_scope =
+          'game:bet:' || (o.receipt->>'uid')
+
+        AND o.request_id =
+          o.receipt->>'requestId'
+
+        AND (
+
+          SELECT COUNT(*)
+
+          FROM lsp_runtime.holds h
+
+          WHERE h.created_operation_id =
+                o.operation_id
+
+        ) = 1
+
+        AND EXISTS (
+
+          SELECT 1
+
+          FROM lsp_runtime.holds h
+
+          WHERE h.created_operation_id =
+                o.operation_id
+
+            AND h.uid = o.receipt->>'uid'
+
+            AND h.hold_id =
+                o.receipt->>'holdId'
+
+            AND h.asset = 'coins'
+
+            AND h.status = 'reserved'
+
+            AND h.terminal_operation_id IS NULL
+
+            AND h.amount::text =
+                o.receipt->>'amount'
+
+        )
+
+        AND (
+
+          SELECT COUNT(*)
+
+          FROM lsp_runtime.ledger l
+
+          WHERE l.operation_id =
+                o.operation_id
+
+        ) = 1
+
+        AND EXISTS (
+
+          SELECT 1
+
+          FROM lsp_runtime.ledger l
+
+          WHERE l.operation_id =
+                o.operation_id
+
+            AND l.uid = o.receipt->>'uid'
+
+            AND l.asset = 'coins'
+
+            AND l.delta::text =
+                '-' || (o.receipt->>'amount')
+
+        )
+
+      )::integer AS verified
+
+    FROM lsp_runtime.operations o
+
+    WHERE o.operation_type =
+      'game.bet.reserve'
+
+      AND o.receipt->>'roundId' = $1
+
+  `, [roundId, game]);
+
+  const row = result.rows[0];
+
+  ensure(
+
+    row.total === holds.length &&
+
+    row.verified === holds.length,
+
+    "GAME_RECOVERY_RESERVATION_MISMATCH"
+
+  );
+
+}
+
+
+async function cancelRound(
+  roundId,
+  reason,
+  assertAuthorized
+) {
+
+  validateUuid(roundId);
+
+  if (recoveryOnly) {
+
+    ensure(
+
+      reason ===
+        "server_restart_unrecoverable",
+
+      "PRODUCTION_CANCEL_REASON_DENIED"
+
+    );
+
+    ensure(
+
+      typeof assertAuthorized === "function",
+
+      "GAME_RECOVERY_AUTHORIZATION_REQUIRED"
+
+    );
+
+  }
 
     ensure(
       [
@@ -1151,15 +1298,46 @@ cancellation: state.cancelled
         roundId
       );
 
-      if (state.cancelled) {
+if (state.cancelled) {
 
-        return {
-          reused: true,
-          receipt: state.cancelled
-        };
+  if (recoveryOnly) {
 
-      }
+    const participants = [...new Set(
 
+      state.cancelled.holds.map(
+        hold => hold.uid
+      )
+
+    )];
+
+    ensure(
+
+      await assertAuthorized({
+
+        roundId,
+
+        game: state.opened.game,
+
+        participants,
+
+        reason,
+
+        phase: "replay"
+
+      }) === true,
+
+      "GAME_RECOVERY_AUTHORIZATION_DENIED"
+
+    );
+
+  }
+
+  return {
+    reused: true,
+    receipt: state.cancelled
+  };
+
+}
 
       /* Never refund a resolved round */
 
@@ -1171,6 +1349,24 @@ ensure(
   "GAME_RESULT_ALREADY_RECORDED"
 
 );
+
+
+/* PRODUCTION RECOVERY TIME GUARD */
+
+if (recoveryOnly) {
+
+  const now = await databaseNow(client);
+
+  ensure(
+
+    now >= state.opened.endAt,
+
+    "GAME_ROUND_STILL_RUNNING"
+
+  );
+
+}
+
 
 
 
@@ -1189,6 +1385,24 @@ ensure(
         "GAME_ROUND_RECONCILIATION_REQUIRED"
       );
 
+
+
+if (recoveryOnly) {
+
+  await verifyRecoveryReservations(
+
+    client,
+
+    roundId,
+
+    state.opened.game,
+
+    holds
+
+  );
+
+}
+
       const totals = new Map();
 
       for (const hold of holds) {
@@ -1203,11 +1417,62 @@ ensure(
 
       }
 
-      const uids = [...totals.keys()].sort();
+const uids = [...totals.keys()].sort(
 
-      const wallets = uids.length
-        ? await lockWallets(client, uids)
-        : new Map();
+  (a, b) => Buffer.compare(
+    Buffer.from(a),
+    Buffer.from(b)
+  )
+
+);
+
+async function recoveryAuthorized(phase) {
+
+  if (!recoveryOnly) return;
+
+  ensure(
+
+    await assertAuthorized({
+
+      roundId,
+
+      game: state.opened.game,
+
+      participants: [...uids],
+
+      reason,
+
+      phase
+
+    }) === true,
+
+    "GAME_RECOVERY_AUTHORIZATION_DENIED"
+
+  );
+
+}
+
+if (recoveryOnly) {
+
+  for (const uid of uids) {
+
+    await client.query(`
+
+      SELECT pg_advisory_xact_lock(
+        hashtextextended($1, 0)
+      )
+
+    `, ["lsp-account-lifecycle:" + uid]);
+
+  }
+
+  await recoveryAuthorized("before");
+
+}
+
+const wallets = uids.length
+  ? await lockWallets(client, uids)
+  : new Map();
 
       // One aggregate refund ledger per user.
 
@@ -1297,15 +1562,31 @@ ensure(
 
       }
 
-      return {
-        reused: false,
-        receipt
-      };
+await recoveryAuthorized("before_commit");
+
+return {
+  reused: false,
+  receipt
+};
 
     });
 
   }
 
+
+/* PRODUCTION RECOVERY CAPABILITY */
+
+if (recoveryOnly) {
+
+  return Object.freeze({
+
+    cancelRound
+
+  });
+
+}
+
+/* ORIGINAL LAB CAPABILITIES */
 
 return Object.freeze({
 
