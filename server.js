@@ -25635,6 +25635,272 @@ const lspRuntimeWalletShadow = (() => {
 })();
 
 
+
+/* SQL PROFILE API V21F.11B */
+
+async function lspHandleSqlProfile(
+  req, res, identity, targetUid
+) {
+
+  if (
+    !lspSqlAccountReady() ||
+    !LSP_PROFILE_SQL_READ_ENABLED ||
+    !lspSocialRuntimeReady() ||
+    lspDeletionRunning
+  ) {
+    return res.status(503).json({
+      error: "SQL_PROFILE_UNAVAILABLE"
+    });
+  }
+
+  if (!lspValidLoginUid(targetUid)) {
+    return res.status(400).json({
+      error: "INVALID_PROFILE_UID"
+    });
+  }
+
+  const viewerUid = identity?.uid || null;
+  const own = viewerUid === targetUid;
+
+  if (
+    identity &&
+    (
+      !lspValidLoginUid(viewerUid) ||
+      typeof identity.authVersion !== "string"
+    )
+  ) {
+    return res.status(401).json({
+      error: "SESSION_CHANGED"
+    });
+  }
+
+  if (identity) {
+    await lspRelationshipProvider.refresh();
+  }
+
+  const ids = [...new Set(
+    [targetUid, viewerUid].filter(Boolean)
+  )];
+
+  const result = await require("./lsp-database").query(`
+
+    SELECT
+      p.uid,
+      p.profile_data AS display,
+
+      c.authorization_data->'account'->>'role'
+        AS role,
+
+      c.authorization_data->'account'->'roles'
+        AS roles,
+
+      COALESCE(
+        NULLIF(c.credential_data->>'authVersion',''),
+        'legacy'
+      ) AS auth_version,
+
+      w.coins::text,
+      w.coin_deposit::text,
+      w.coin_sent::text,
+      w.coin_received::text
+
+    FROM lsp_accounts.profiles p
+
+    JOIN lsp_accounts.credentials c
+      ON c.uid = p.uid
+
+    LEFT JOIN lsp_runtime.wallets w
+      ON w.uid = p.uid
+      AND p.uid = $2::text
+
+    WHERE p.uid = ANY($1::text[])
+
+      AND COALESCE(
+        c.authorization_data->'profile'->'accountBlocked',
+        'false'::jsonb
+      ) = 'false'::jsonb
+
+      AND NOT EXISTS (
+        SELECT 1
+        FROM lsp_accounts.closures x
+        WHERE x.uid = p.uid
+      )
+
+      AND NOT EXISTS (
+        SELECT 1
+        FROM lsp_deletion_stage.tombstones t
+        WHERE t.uid_hash = encode(
+          sha256(convert_to(p.uid,'UTF8')),
+          'hex'
+        )
+      )
+
+  `, [ids, own ? viewerUid : null]);
+
+  const accounts = new Map(
+    result.rows.map(row => [row.uid, row])
+  );
+
+  const target = accounts.get(targetUid);
+
+  if (
+    !lspSqlAccountReady() ||
+    !lspSocialRuntimeReady() ||
+    lspDeletionRunning
+  ) {
+    return res.status(503).json({
+      error: "SQL_PROFILE_UNAVAILABLE"
+    });
+  }
+
+  /* SESSION REVALIDATION */
+
+  if (identity) {
+
+    const latest = securityAuth.getIdentity(
+      req.headers.cookie
+    );
+
+    if (
+      !latest ||
+      latest.uid !== viewerUid ||
+      latest.sessionId !== identity.sessionId ||
+      latest.authVersion !== identity.authVersion ||
+      accounts.get(viewerUid)?.auth_version
+        !== identity.authVersion ||
+      lspLoginDeletionBlocked(viewerUid) ||
+      lspSqlAuthMutationPending.has(viewerUid)
+    ) {
+      return res.status(401).json({
+        error: "SESSION_CHANGED"
+      });
+    }
+
+  }
+
+  /* TARGET ACCOUNT VALIDATION */
+
+  if (
+    !target ||
+    lspLoginDeletionBlocked(targetUid) ||
+    lspSqlAuthMutationPending.has(targetUid)
+  ) {
+    return res.status(404).json({
+      error: "User not found"
+    });
+  }
+
+  /* RELATIONSHIP PROTECTION */
+
+  if (viewerUid && !own) {
+
+    const relation =
+      lspGetSqlRelationship(viewerUid, targetUid);
+
+    if (
+      !relation ||
+      relation.blockedByViewer ||
+      relation.blockedByTarget
+    ) {
+      return res.status(403).json({
+        error: "blocked"
+      });
+    }
+
+  }
+
+  const p = target.display;
+
+  if (!p || p.uid !== targetUid) {
+    throw new Error("INVALID_SQL_PROFILE");
+  }
+
+  /* PUBLIC PROFILE */
+
+  const profile = {
+
+    uid: targetUid,
+
+    name: p.name || "User",
+
+    avatar: normalizeAvatar(p.avatar),
+
+    cover: normalizeCover(p.cover),
+
+    bio: p.bio || "",
+
+    level: p.level || 1,
+
+    verified: p.verified === true
+
+  };
+
+  if (!own) {
+    return res.json({ profile });
+  }
+
+  /* PRIVATE PROFILE */
+
+  const social =
+    lspRelationshipProvider.get(targetUid);
+
+  if (!social) {
+    throw new Error("SOCIAL_PROFILE_UNAVAILABLE");
+  }
+
+  function amount(value) {
+
+    if (
+      typeof value !== "string" ||
+      !/^\d+$/.test(value) ||
+      !Number.isSafeInteger(Number(value))
+    ) {
+      throw new Error("INVALID_SQL_WALLET");
+    }
+
+    return Number(value);
+
+  }
+
+  return res.json({
+
+    profile: {
+
+      ...profile,
+
+      exp: p.exp ?? 0,
+
+      showTopName: p.showTopName ?? false,
+
+      accountBlocked: false,
+
+      coins: amount(target.coins),
+
+      coinDeposit: amount(target.coin_deposit),
+
+      coinSent: amount(target.coin_sent),
+
+      coinReceived: amount(target.coin_received),
+
+      role: target.role || "user",
+
+      roles: Array.isArray(target.roles)
+        ? target.roles
+        : [],
+
+      friends: [...social.friends],
+
+      friendRequests: [...social.friendRequests],
+
+      blockedUsers: [...social.blockedUsers]
+
+    }
+
+  });
+
+}
+
+
 /* ==========================================
    SECURE PUBLIC / PRIVATE PROFILE
 ========================================== */
@@ -25655,6 +25921,19 @@ app.get("/api/me/:uid", async (req, res) => {
 
 const viewerUid =
   identity?.uid || null;
+
+/* POSTGRESQL PROFILE AUTHORITY V21F.11B */
+
+if (lspGameHistorySqlRequested()) {
+
+  return await lspHandleSqlProfile(
+    req,
+    res,
+    identity,
+    targetUid
+  );
+
+}
 
 
 /* ======================================
@@ -43166,7 +43445,7 @@ if (
     session.hostUid !== uid
   ) {
 
-    
+
     return ack({
       ok: false,
       error: "Not authorized to restore this LIVE session."
