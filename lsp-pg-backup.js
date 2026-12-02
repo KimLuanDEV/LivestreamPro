@@ -34,7 +34,12 @@ const V8_VERSION = manifestV8.VERSION;
 const manifestV9 =
   require("./lsp-pg-manifest-v9");
 
-const VERSION = manifestV9.VERSION;
+const V9_VERSION = manifestV9.VERSION;
+
+const manifestV10 =
+  require("./lsp-pg-manifest-v10");
+
+const VERSION = manifestV10.VERSION;
 
 const manifestV7 =
   require("./lsp-pg-manifest-v7");
@@ -56,7 +61,7 @@ const V2_VERSION = "V3.0I.3C.2";
 const V3_VERSION = "V3.0I.4B.2";
 
 const CURRENT_MANIFEST =
-  manifestV9.CURRENT_MANIFEST;
+  manifestV10.CURRENT_MANIFEST;
 
 const DATA_DIR = "/opt/render/project/data";
 const BACKUP_DIR = path.join(DATA_DIR, "postgresql-backups");
@@ -212,6 +217,8 @@ const TABLES_V8 =
   const TABLES_V9 =
   manifestV9.extendV8Tables(TABLES_V8);
 
+const TABLES_V10 =
+  manifestV10.extendV9Tables(TABLES_V9);  
 
 
 function manifestTables(version) {
@@ -245,6 +252,8 @@ case 8:
 case 9:
   return TABLES_V9;
 
+case 10:
+  return TABLES_V10;
 
     default:
       throw new Error(
@@ -370,15 +379,17 @@ if (
 }
 
 if (
-
-  metadata?.version === VERSION &&
-
+  metadata?.version === V9_VERSION &&
   metadata.manifestVersion === 9
-
 ) {
-
   return 9;
+}
 
+if (
+  metadata?.version === VERSION &&
+  metadata.manifestVersion === 10
+) {
+  return 10;
 }
 
 
@@ -403,7 +414,7 @@ if (
 
 function validManifestPair(version, count) {
 
-return manifestV9.validManifestPair(
+return manifestV10.validManifestPair(
   version,
   count
 );
@@ -418,7 +429,7 @@ function minimumManifest() {
 
   ensure(
 
- /^[23456789]$/.test(raw),
+ /^(?:[2-9]|10)$/.test(raw),
 
     "INVALID_REQUIRED_BACKUP_MANIFEST"
 
@@ -854,9 +865,17 @@ if (manifestVersion >= 9) {
 }
 
 
-  const tables = [];
+if (manifestVersion >= 10) {
 
-  for (const [name, order, binary] of required) {
+  await manifestV10.assertBankIntegrity(client);
+
+  pass("PRIVATE_BANK_INTEGRITY");
+
+}
+
+const tables = [];
+
+for (const [name, order, binary] of required) {
 
     if (binary) {
       const integrity = await client.query(`
@@ -1190,11 +1209,15 @@ version:
 
   ? V7_VERSION
 
-  : manifestVersion === 8
+: manifestVersion === 8
 
     ? V8_VERSION
 
-    : VERSION,
+    : manifestVersion === 9
+
+      ? V9_VERSION
+
+      : VERSION,
 
   manifestVersion,
 
@@ -1652,6 +1675,15 @@ if (manifestVersion >= 9) {
   manifestV9.verifyContentToc(toc);
 
   pass("CONTENT_RUNTIME_ARCHIVE_COVERAGE");
+
+}
+
+
+if (manifestVersion >= 10) {
+
+  manifestV10.verifyBankToc(toc);
+
+  pass("PRIVATE_BANK_ARCHIVE_COVERAGE");
 
 }
 

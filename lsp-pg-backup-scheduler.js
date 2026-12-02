@@ -1924,6 +1924,29 @@ manifestV8Receipts:
 
     ).length,
 
+
+manifestV9Receipts:
+
+  Object.values(state.receipts)
+    .filter(r =>
+      r.manifestVersion === 9 &&
+      backup.validManifestPair(
+        r.manifestVersion,
+        r.tablesVerified
+      )
+    ).length,
+
+manifestV10Receipts:
+
+  Object.values(state.receipts)
+    .filter(r =>
+      r.manifestVersion === 10 &&
+      backup.validManifestPair(
+        r.manifestVersion,
+        r.tablesVerified
+      )
+    ).length,
+
 lastSuccessAgeMinutes:
 
         ageMs === null
