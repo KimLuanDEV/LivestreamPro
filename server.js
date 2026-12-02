@@ -10494,7 +10494,15 @@ const LSP_MARKET_USER_ACTIONS = Object.freeze({
 
   "/order/done": "done",
 
-  "/order/hide": "hide"
+  "/order/hide": "hide",
+
+  "/product/add": "product-add",
+
+"/product/update": "product-update",
+
+"/order/dispute": "dispute",
+
+
 
 });
 
@@ -10887,9 +10895,23 @@ async function lspHandleSqlMarketWrite(
 
       requestId,
 
-      readProfile,
+     readProfile,
 
-      assertAuthorized: authorized
+verifyProductImage: async (ownerUid, url) => {
+
+  if (
+    ownerUid !== uid ||
+    !sessionValid()
+  ) return false;
+
+  return r2MediaCleanup.verifyProductMedia(
+    ownerUid,
+    url
+  );
+
+},
+
+assertAuthorized: authorized
 
     });
 
@@ -10929,7 +10951,22 @@ async function lspHandleSqlMarketWrite(
 
       "ORDER_NOT_ALLOWED",
 
-      "INVALID_ORDER_STATUS"
+      "INVALID_ORDER_STATUS",
+
+      "INVALID_PRODUCT",
+"INVALID_PRODUCT_IMAGES",
+"PRODUCT_LIMIT_REACHED",
+"MARKET_REVISION_CHANGED",
+"PRIVATE_EVIDENCE_STORAGE_REQUIRED",
+"PRODUCT_MEDIA_OWNER_DENIED",
+"PRODUCT_MEDIA_URL_INVALID",
+"PRODUCT_MEDIA_CONTENT_DENIED",
+"PRODUCT_MEDIA_KEY_INVALID",
+"PRODUCT_MEDIA_OWNERSHIP_DENIED",
+
+
+
+
 
     ]);
 
@@ -11009,7 +11046,9 @@ async function lspHandleSqlMarketWrite(
       receipt.change.booth?.expireAt,
 
     orderId: receipt.change.order?.id ??
-      receipt.change.orderId
+      receipt.change.orderId,
+
+      productId: receipt.change.product?.id,
 
   });
 
@@ -11019,6 +11058,365 @@ async function lspHandleSqlMarketWrite(
 /* ==========================================
    MARKET SQL CUTOVER GUARD
 ========================================== */
+
+
+
+/* ==========================================
+   SQL ADMIN MARKET AUTHORITY
+   V21F.8C.2
+========================================== */
+
+const LSP_MARKET_ADMIN_ACTIONS = Object.freeze({
+
+  "/lock": "booth-lock",
+
+  "/revoke": "booth-revoke",
+
+  "/refund": "refund",
+
+  "/approve-dispute": "approve"
+
+});
+
+async function lspHandleSqlAdminMarket(req, res) {
+
+  const initial = getLspAdminSession(req);
+
+  const uid = req.lspAdminActorUid;
+
+  function sessionValid() {
+
+    const latest = getLspAdminSession(req);
+
+    return Boolean(
+
+      initial &&
+      latest &&
+      uid &&
+      lspMarketRuntimeReady() &&
+      lspAdminSameOrigin(req) &&
+      latest.key === initial.key &&
+      latest.session.actorUid === uid &&
+      getLspAdminActorUid() === uid &&
+      !lspLoginDeletionBlocked(uid) &&
+      !lspSqlAuthMutationPending.has(uid)
+
+    );
+
+  }
+
+  async function authorized(context = null) {
+
+    if (!sessionValid()) return false;
+
+    const participants =
+      context?.participants || [uid];
+
+    if (
+      context &&
+      (
+        context.actorUid !== uid ||
+        context.admin !== true
+      )
+    ) return false;
+
+    const accounts =
+      await lspReadAdminFinancialAccounts(
+        [...new Set([uid, ...participants])]
+      );
+
+    const actor = accounts.get(uid);
+
+    return (
+
+      sessionValid() &&
+
+      actor?.role === "admin" &&
+
+      actor.blocked === false &&
+
+      participants.every(id =>
+
+        accounts.has(id) &&
+
+        !lspLoginDeletionBlocked(id) &&
+
+        !lspSqlAuthMutationPending.has(id)
+
+      )
+
+    );
+
+  }
+
+  if (!await authorized()) {
+
+    return res.status(403).json({
+
+      ok: false,
+
+      error: "ADMIN_AUTH_REQUIRED"
+
+    });
+
+  }
+
+  /* PRIVATE DISPUTE DIRECTORY */
+
+  if (
+    req.method === "GET" &&
+    req.path === "/disputes"
+  ) {
+
+    const state = await lspReadSqlMarket();
+
+    const list = [];
+
+    for (const [boothId, booth] of
+      Object.entries(state.market)) {
+
+      for (const order of booth?.orders || []) {
+
+        if (order.status !== "dispute") {
+          continue;
+        }
+
+        list.push({
+
+          boothId,
+
+          boothName: booth.name,
+
+          ownerUid: booth.ownerUid,
+
+          order
+
+        });
+
+      }
+
+    }
+
+    if (!await authorized()) {
+
+      return res.status(403).json({
+
+        ok: false,
+
+        error: "ADMIN_AUTHORIZATION_CHANGED"
+
+      });
+
+    }
+
+    return res.json({
+      ok: true,
+      list
+    });
+
+  }
+
+  /* ADMIN MUTATIONS */
+
+  if (
+
+    req.method !== "POST" ||
+
+    !Object.hasOwn(
+      LSP_MARKET_ADMIN_ACTIONS,
+      req.path
+    )
+
+  ) {
+
+    return res.status(404).json({
+
+      ok: false,
+
+      error: "MARKET_ADMIN_ACTION_NOT_FOUND"
+
+    });
+
+  }
+
+  const action =
+    LSP_MARKET_ADMIN_ACTIONS[req.path];
+
+  const requestId = req.body?.requestId;
+
+  if (
+
+    req.body?.expectedActorUid !== uid ||
+
+    typeof requestId !== "string" ||
+
+    !/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/
+      .test(requestId)
+
+  ) {
+
+    return res.status(400).json({
+
+      ok: false,
+
+      error: "INVALID_ADMIN_MARKET_REQUEST"
+
+    });
+
+  }
+
+  let result;
+
+  try {
+
+    result = await lspRunSqlMarketMutation({
+
+      ...req.body,
+
+      actorUid: uid,
+
+      requestId,
+
+      action,
+
+      assertAuthorized: authorized
+
+    });
+
+  } catch (error) {
+
+    const code = error.code || error.message;
+
+    const rejected = new Set([
+
+      "BOOTH_HAS_ORDER_HISTORY",
+
+      "BOOTH_OWNER_CHANGED",
+
+      "ORDER_NOT_FOUND",
+
+      "INVALID_ORDER_STATUS",
+
+      "INVALID_BOOTH_LOCK",
+
+      "INVALID_MARKET_TEXT",
+
+      "REQUEST_PAYLOAD_CONFLICT"
+
+    ]);
+
+    console.warn("[SQL ADMIN MARKET]", code);
+
+    return res.status(
+      rejected.has(code) ? 409 : 503
+    ).json({
+
+      ok: false,
+
+      error: rejected.has(code)
+        ? code
+        : "MARKET_ADMIN_OPERATION_UNCONFIRMED",
+
+      retryWithSameRequestId:
+        !rejected.has(code)
+
+    });
+
+  }
+
+  const receipt = result.receipt;
+
+  if (
+
+    receipt.requestId !== requestId ||
+
+    receipt.actorUid !== uid ||
+
+    receipt.action !== action
+
+  ) {
+
+    return res.status(503).json({
+
+      ok: false,
+
+      error: "INVALID_ADMIN_MARKET_RECEIPT"
+
+    });
+
+  }
+
+  if (!result.reused) {
+
+    try {
+
+      for (const id of new Set(
+
+        receipt.entries.map(entry => entry.uid)
+
+      )) {
+
+        emitCoinUpdate(id);
+
+      }
+
+      const event = action === "booth-lock"
+
+        ? (
+            receipt.change.locked
+              ? "lock"
+              : "unlock"
+          )
+
+        : action === "booth-revoke"
+          ? "revoke"
+          : "order-update";
+
+      emitMarketUpdate(event, receipt.boothId);
+
+      if (action === "booth-lock") {
+
+        io.emit("booth-force-locked", {
+
+          boothId: receipt.boothId,
+
+          locked: receipt.change.locked,
+
+          ts: Date.now()
+
+        });
+
+      }
+
+    } catch {
+
+      console.warn(
+        "[MARKET ADMIN] REALTIME_SYNC_PENDING"
+      );
+
+    }
+
+  }
+
+  return res.json({
+
+    ok: true,
+
+    requestId,
+
+    operationId: receipt.operationId,
+
+    reused: result.reused === true,
+
+    boothId: receipt.boothId,
+
+    revision: receipt.marketRevision
+
+  });
+
+}
+
+
 /* ==========================================
    MARKET AUTHORITY ROUTER V21F.8C.1
 ========================================== */
@@ -11071,17 +11469,26 @@ app.use([
     // Admin operations remain isolated until
     // admin authorization integration is ready.
 
-    if (req.baseUrl !== "/api/market") {
+if (req.baseUrl === "/api/admin/market") {
 
-      return res.status(503).json({
+  return await lspHandleSqlAdminMarket(
+    req,
+    res
+  );
 
-        ok: false,
+}
 
-        error: "MARKET_ADMIN_SQL_NOT_READY"
+if (req.baseUrl !== "/api/market") {
 
-      });
+  return res.status(404).json({
 
-    }
+    ok: false,
+
+    error: "MARKET_ROUTE_NOT_FOUND"
+
+  });
+
+}
 
     if (req.method === "GET") {
 
@@ -11786,6 +12193,26 @@ app.post(
 
   spiritAuth,
 
+
+  (req, res, next) => {
+
+  if (lspMarketSqlRequested()) {
+
+    return res.status(503).json({
+
+      ok: false,
+
+      error: "PRIVATE_EVIDENCE_STORAGE_REQUIRED"
+
+    });
+
+  }
+
+  return next();
+
+},
+
+
   lspGuardedUpload(
 
     postMediaUpload.single("file"),
@@ -12183,7 +12610,7 @@ app.post(
 
   lspGuardedUpload(
 
-    postMediaUpload.single("image"),
+    avatarCoverUpload.single("image"),
 
     async (req, res) => {
 
@@ -12200,6 +12627,114 @@ app.post(
           });
 
         }
+
+
+/* ==========================================
+   SQL PRODUCT MEDIA AUTHORITY
+========================================== */
+
+if (lspMarketSqlRequested()) {
+
+  if (!lspMarketRuntimeReady()) {
+
+    return res.status(503).json({
+      error: "MARKET_SQL_NOT_READY"
+    });
+
+  }
+
+  const identity = req.auth;
+  const uid = identity?.uid;
+
+  function authorized() {
+
+    const latest = securityAuth.getIdentity(
+      req.headers.cookie
+    );
+
+    return Boolean(
+
+      uid &&
+      typeof identity.authVersion === "string" &&
+      lspMarketRuntimeReady() &&
+      !req.aborted &&
+      !res.destroyed &&
+      latest?.uid === uid &&
+      latest.sessionId === identity.sessionId &&
+      latest.authVersion === identity.authVersion &&
+      !lspLoginDeletionBlocked(uid) &&
+      !lspSqlAuthMutationPending.has(uid)
+
+    );
+
+  }
+
+  if (!authorized()) {
+
+    return res.status(403).json({
+      error: "UPLOAD_AUTHORIZATION_DENIED"
+    });
+
+  }
+
+  const accounts = await lspReadSqlGiftAccounts([uid]);
+
+  if (
+    accounts.get(uid)?.auth_version !==
+      identity.authVersion
+  ) {
+
+    return res.status(403).json({
+      error: "UPLOAD_AUTHORIZATION_DENIED"
+    });
+
+  }
+
+  const state = await lspReadSqlMarket();
+
+  const ownsBooth = Object.values(state.market).some(
+
+    booth =>
+      booth?.ownerUid === uid &&
+      !booth.locked &&
+      booth.expireAt > Date.now()
+
+  );
+
+  if (!ownsBooth || !authorized()) {
+
+    return res.status(403).json({
+      error: "BOOTH_UNAVAILABLE"
+    });
+
+  }
+
+  const url = await r2MediaCleanup.upload(
+
+    uid,
+
+    "product-image",
+
+    req.file
+
+  );
+
+  if (!authorized()) {
+
+    return res.status(403).json({
+      error: "UPLOAD_AUTHORIZATION_CHANGED"
+    });
+
+  }
+
+  return res.json({
+    ok: true,
+    url
+  });
+
+}
+
+/* LEGACY PRODUCT UPLOAD */
 
         const safeName = req.file.originalname
 

@@ -2,7 +2,7 @@
 
 const crypto = require("node:crypto");
 
-const VERSION = "V21F.8B";
+const VERSION = "V21F.8C.2";
 const DAY = 86400000;
 const MAX = Number.MAX_SAFE_INTEGER;
 
@@ -24,8 +24,39 @@ const ACTIONS = [
   "refund",
 "approve",
 "hide",
-"product-delete"
+"product-delete",
+"product-add",
+"product-update",
+"booth-lock",
+"booth-revoke"
 ];
+
+
+const BOOTH_ACTIONS = new Set([
+  "rent",
+  "extend",
+  "buy",
+  "product-delete",
+  "product-add",
+  "product-update",
+  "booth-lock",
+  "booth-revoke"
+]);
+
+const ADMIN_ACTIONS = new Set([
+  "refund",
+  "approve",
+  "booth-lock",
+  "booth-revoke"
+]);
+
+const TERMINAL_ORDERS = new Set([
+  "done",
+  "cancelled",
+  "refunded"
+]);
+
+
 
 const TYPES = ACTIONS.map(
   action => "market.runtime." + action
@@ -276,6 +307,67 @@ function createMarketRuntime({
     }
 
 
+    /* ==========================================
+   PRODUCT & BOOTH PROJECTION V21F.8C.2
+========================================== */
+
+if (event.action === "product-add") {
+
+  ensure(
+    !booth.products.some(
+      p => p.id === change.product.id
+    ),
+    "DUPLICATE_PRODUCT_ID"
+  );
+
+  booth.products.unshift(
+    structuredClone(change.product)
+  );
+
+  return;
+
+}
+
+if (event.action === "product-update") {
+
+  const index = booth.products.findIndex(
+    p => p.id === change.product.id
+  );
+
+  ensure(
+    index >= 0,
+    "PRODUCT_NOT_FOUND"
+  );
+
+  booth.products[index] =
+    structuredClone(change.product);
+
+  return;
+
+}
+
+if (event.action === "booth-lock") {
+
+  booth.locked = change.locked;
+
+  return;
+
+}
+
+if (event.action === "booth-revoke") {
+
+  ensure(
+    !(booth.orders || []).length,
+    "BOOTH_HAS_ORDER_HISTORY"
+  );
+
+  market[id] = null;
+
+  return;
+
+}
+
+
     if (event.action === "product-delete") {
 
   const index = booth.products.findIndex(
@@ -417,16 +509,13 @@ function createMarketRuntime({
       "MARKET_AUTHORIZATION_REQUIRED"
     );
 
-    const adminAction = [
-      "refund",
-      "approve"
-    ].includes(action);
+const adminAction = ADMIN_ACTIONS.has(action);
 
     /* Normalize payload before hashing */
 
     const payload = {};
 
-    if (["rent", "extend", "buy", "product-delete"].includes(action)) {
+if (BOOTH_ACTIONS.has(action)) {
 
       payload.boothId = String(input.boothId);
 
@@ -486,7 +575,7 @@ function createMarketRuntime({
 
     }
 
-    if (!["rent", "extend", "buy", "product-delete"].includes(action)) {
+if (!BOOTH_ACTIONS.has(action)) {
 
       payload.orderId =
         text(input.orderId, 128);
@@ -513,12 +602,107 @@ if (action === "hide") {
 }
 
 
-    if (action === "dispute") {
 
-      payload.reason =
-        text(input.reason, 1000);
+/* PRODUCT PAYLOAD */
 
-    }
+if (
+  action === "product-add" ||
+  action === "product-update"
+) {
+
+  const product = input.product;
+
+  ensure(
+    product &&
+    typeof product === "object" &&
+    !Array.isArray(product),
+    "INVALID_PRODUCT"
+  );
+
+  const images = product.images ?? [];
+
+  ensure(
+
+    Array.isArray(images) &&
+    images.length >= 1 &&
+    images.length <= 5 &&
+    new Set(images).size === images.length,
+
+    "INVALID_PRODUCT_IMAGES"
+
+  );
+
+  payload.product = {
+
+    name: text(product.name, 100),
+
+    desc: text(product.desc || "", 1000, false),
+
+    price: integer(product.price, 1),
+
+    stock: integer(product.stock),
+
+    images: images.map(
+      url => text(url, 2048)
+    )
+
+  };
+
+  if (action === "product-update") {
+
+    payload.productId =
+      text(input.productId, 128);
+
+    payload.expectedRevision =
+      integer(input.expectedRevision);
+
+  }
+
+}
+
+/* ADMIN BOOTH PAYLOAD */
+
+if (
+  action === "booth-lock" ||
+  action === "booth-revoke"
+) {
+
+  payload.expectedOwnerUid =
+    text(input.expectedOwnerUid, 128);
+
+  if (action === "booth-lock") {
+
+    ensure(
+      typeof input.lock === "boolean",
+      "INVALID_BOOTH_LOCK"
+    );
+
+    payload.lock = input.lock;
+
+  }
+
+}
+
+
+if (action === "dispute") {
+
+  payload.reason =
+    text(input.reason, 1000);
+
+  ensure(
+
+    input.evidences == null ||
+
+    (
+      Array.isArray(input.evidences) &&
+      input.evidences.length === 0
+    ),
+
+    "PRIVATE_EVIDENCE_STORAGE_REQUIRED"
+
+  );
+
+}
 
     const scope = "market:user:" + actorUid;
 
@@ -938,6 +1122,164 @@ ensure(
         };
 
       }
+
+
+
+      /* ==========================================
+   PRODUCT ADD / UPDATE
+========================================== */
+
+else if (
+  action === "product-add" ||
+  action === "product-update"
+) {
+
+  ensure(
+
+    booth &&
+    booth.ownerUid === actorUid &&
+    !booth.locked &&
+    integer(booth.expireAt) > now,
+
+    "BOOTH_UNAVAILABLE"
+
+  );
+
+  let previousProduct = null;
+
+  if (action === "product-update") {
+
+    ensure(
+      payload.expectedRevision === state.revision,
+      "MARKET_REVISION_CHANGED"
+    );
+
+    previousProduct = booth.products.find(
+      p => p.id === payload.productId
+    );
+
+    ensure(
+      previousProduct,
+      "PRODUCT_NOT_FOUND"
+    );
+
+  } else {
+
+    ensure(
+      booth.products.length < 100,
+      "PRODUCT_LIMIT_REACHED"
+    );
+
+  }
+
+  const oldImages = new Set(
+
+    previousProduct?.images ||
+
+    (
+      previousProduct?.image
+        ? [previousProduct.image]
+        : []
+    )
+
+  );
+
+  const newImages =
+    payload.product.images.filter(
+      url => !oldImages.has(url)
+    );
+
+  ensure(
+    typeof input.verifyProductImage === "function",
+    "PRODUCT_MEDIA_VERIFIER_REQUIRED"
+  );
+
+  // Only newly attached images require
+  // ownership verification.
+
+  await Promise.all(
+
+    newImages.map(async url => {
+
+      ensure(
+
+        await input.verifyProductImage(
+          actorUid,
+          url
+        ) === true,
+
+        "PRODUCT_MEDIA_OWNERSHIP_DENIED"
+
+      );
+
+    })
+
+  );
+
+  change = {
+
+    product: {
+
+      id: previousProduct?.id ||
+        "p_" + operationId,
+
+      ...payload.product,
+
+      image: payload.product.images[0],
+
+      createdAt:
+        previousProduct?.createdAt ?? now,
+
+      updatedAt: now
+
+    }
+
+  };
+
+}
+
+/* ==========================================
+   ADMIN LOCK / REVOKE
+========================================== */
+
+else if (
+  action === "booth-lock" ||
+  action === "booth-revoke"
+) {
+
+  ensure(
+
+    booth &&
+    booth.ownerUid ===
+      payload.expectedOwnerUid,
+
+    "BOOTH_OWNER_CHANGED"
+
+  );
+
+  if (action === "booth-lock") {
+
+    change = {
+      locked: payload.lock
+    };
+
+  } else {
+
+    ensure(
+
+      !(booth.orders || []).length,
+
+      "BOOTH_HAS_ORDER_HISTORY"
+
+    );
+
+    change = {
+      revoked: true
+    };
+
+  }
+
+}
 
 
 /* PRODUCT INVENTORY DELETION */

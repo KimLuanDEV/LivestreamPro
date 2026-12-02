@@ -34,7 +34,8 @@ const KINDS = new Set([
   "post-image",
   "post-video",
   "chat-image",
-  "chat-video"
+  "chat-video",
+  "product-image",
 ]);
 
 
@@ -723,9 +724,131 @@ async function verifyOwnedMedia(uid, kind, url) {
 
 
 
+
+/* ==========================================
+   PRODUCT MEDIA OWNERSHIP VERIFICATION
+========================================== */
+
+async function verifyProductMedia(uid, value) {
+
+  const owner = ownerHash(uid);
+
+  if (
+
+    typeof value !== "string" ||
+    value.length > 2048 ||
+    value !== value.trim()
+
+  ) {
+
+    throw new Error("PRODUCT_MEDIA_URL_INVALID");
+
+  }
+
+  const { bucket, publicUrl } = getConfig();
+
+  const parsed = new URL(value);
+
+  const prefix =
+    `${PREFIX}${owner}/product-image/`;
+
+  const key = parsed.pathname.slice(1);
+
+  if (
+
+    parsed.protocol !== "https:" ||
+
+    parsed.origin !== publicUrl ||
+
+    parsed.username ||
+
+    parsed.password ||
+
+    parsed.search ||
+
+    parsed.hash ||
+
+    !key.startsWith(prefix) ||
+
+    value !== `${publicUrl}/${key}`
+
+  ) {
+
+    throw new Error("PRODUCT_MEDIA_OWNER_DENIED");
+
+  }
+
+  const filename = key.slice(prefix.length);
+
+  if (
+
+    !/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}\.(jpg|png|webp|gif)$/
+      .test(filename)
+
+  ) {
+
+    throw new Error("PRODUCT_MEDIA_KEY_INVALID");
+
+  }
+
+  const head = await send(
+
+    new HeadObjectCommand({
+
+      Bucket: bucket,
+
+      Key: key
+
+    }),
+
+    5000
+
+  );
+
+  const types = {
+
+    jpg: "image/jpeg",
+
+    png: "image/png",
+
+    webp: "image/webp",
+
+    gif: "image/gif"
+
+  };
+
+  const extension = filename.split(".").pop();
+
+  if (
+
+    head.Metadata?.["lsp-owner"] !== owner ||
+
+    head.Metadata?.["lsp-schema"] !== "v31" ||
+
+    head.ContentType !== types[extension] ||
+
+    !Number.isSafeInteger(head.ContentLength) ||
+
+    head.ContentLength <= 0 ||
+
+    head.ContentLength > 5 * 1024 * 1024
+
+  ) {
+
+    throw new Error("PRODUCT_MEDIA_CONTENT_DENIED");
+
+  }
+
+  return true;
+
+}
+
 /* ==========================================
    EXPORT MODULE
 ========================================== */
+
+
+
 module.exports = {
 
   upload,
@@ -736,6 +859,8 @@ module.exports = {
 
   verifyProfileMedia,
 
-  verifyOwnedMedia
+  verifyOwnedMedia,
+  
+  verifyProductMedia,
 
 };
