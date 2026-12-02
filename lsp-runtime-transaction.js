@@ -874,6 +874,48 @@ const gameRecoveryWriter =
 
 
 
+
+    /* ==========================================
+   PRODUCTION DTP REPOSITORY V21F.10D.1
+========================================== */
+
+const dtpRuntime =
+
+  policy.productionDtpEnabled === true
+
+    ? require("./lsp-game-runtime")
+        .createGameRuntime({
+
+          productionDtp: true,
+
+          run: work => policy.run(work),
+
+          sha,
+
+          validateUid,
+
+          parseAmount,
+
+          lockRequest,
+
+          lockWallets: (client, uids) =>
+
+            lockWallets(
+              client,
+              uids,
+              validateUid
+            ),
+
+          planMutation,
+
+          insertOperation,
+
+          applyMutation
+
+        })
+
+    : null;
+
 /* ==========================================
    PERSISTENT GAME RUNTIME — LAB ONLY
 ========================================== */
@@ -5084,6 +5126,8 @@ gameRecovery,
 
 gameRecoveryWriter,
 
+dtpRuntime,
+
 requestTransfer,
 
   decideTransfer,
@@ -5317,6 +5361,8 @@ productionPkEnabled: true,
 productionGameRecoveryEnabled: true,
 
 productionGameRecoveryWriterEnabled: false,
+
+productionDtpEnabled: false,
 
 marketRuntimeEnabled: true,
 

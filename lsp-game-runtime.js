@@ -62,9 +62,41 @@ function createGameRuntime(deps) {
     lockWallets,
     planMutation,
     insertOperation,
-    applyMutation,
-    recoveryOnly = false
-  } = deps;
+applyMutation,
+recoveryOnly = false,
+productionDtp = false
+} = deps;
+
+/* ==========================================
+   PRODUCTION DTP POLICY V21F.10D.1
+========================================== */
+
+ensure(
+  !(recoveryOnly && productionDtp),
+  "GAME_RUNTIME_MODE_CONFLICT"
+);
+
+const allowedSelections = productionDtp
+
+  ? ["dragon", "tiger", "phoenix"]
+
+  : ["lab-a", "lab-b"];
+
+const settlementRule = productionDtp
+
+  ? "dtp-fixed-v1"
+
+  : "synthetic-fixed-v1";
+
+const resultDomain = productionDtp
+
+  ? "game.dtp.result.v1"
+
+  : "game.lab.result.v1";
+
+const payoutMultiplier = productionDtp
+  ? 3n
+  : 2n;
 
 
   /* ========================================
@@ -171,6 +203,35 @@ async function readRound(client, roundId) {
   );
 
   ensure(opened, "GAME_ROUND_NOT_FOUND");
+
+
+  if (productionDtp) {
+
+  ensure(
+
+    opened.game === "dtp" &&
+
+    opened.runtimeRule === settlementRule &&
+
+    typeof opened.settlementCommitment === "string",
+
+    "INVALID_DTP_PRODUCTION_ROUND"
+
+  );
+
+} else if (!recoveryOnly) {
+
+  ensure(
+
+    opened.runtimeRule !== "dtp-fixed-v1",
+
+    "PRODUCTION_ROUND_NOT_ALLOWED_IN_LAB"
+
+  );
+
+}
+
+
 
   ensure(
     !(settled && cancelled) &&
@@ -287,6 +348,30 @@ ensure(
       "INVALID_GAME_DURATION"
     );
 
+
+    /* DTP PRODUCTION ROUND POLICY */
+
+if (productionDtp) {
+
+  ensure(
+
+    game === "dtp" &&
+
+    bettingMs === 30000 &&
+
+    roundMs === 35000 &&
+
+    typeof settlementCommitment === "string" &&
+
+    /^[a-f0-9]{64}$/.test(settlementCommitment),
+
+    "INVALID_DTP_ROUND_POLICY"
+
+  );
+
+}
+
+
     const scope = roundScope(roundId);
     const type = "game.round.open";
 
@@ -359,6 +444,11 @@ roundMs,
 
 settlementCommitment,
 
+...(productionDtp
+  ? { runtimeRule: settlementRule }
+  : {}
+),
+
 entries: []
       };
 
@@ -389,15 +479,36 @@ entries: []
      Actual game rules are not integrated.
   ======================================== */
 
-  async function reserveBet(input) {
+async function reserveBet(input) {
 
-    const {
-      uid,
-      roundId,
-      requestId,
-      selection,
-      amount
-    } = input;
+  const {
+    uid,
+    roundId,
+    requestId,
+    selection,
+    amount,
+    assertAuthorized
+  } = input;
+
+  if (productionDtp) {
+
+    ensure(
+
+      typeof assertAuthorized === "function",
+
+      "DTP_AUTHORIZATION_REQUIRED"
+
+    );
+
+    ensure(
+
+      allowedSelections.includes(selection),
+
+      "INVALID_DTP_SELECTION"
+
+    );
+
+  }
 
     validateUid(uid);
     validateUuid(roundId);
@@ -423,18 +534,80 @@ entries: []
       amount
     ]));
 
-    return run(async client => {
+return run(async client => {
 
-      const previous = await lockRequest(
-        client,
-        scope,
-        requestId,
-        hash
+  async function authorized() {
+
+    if (!productionDtp) return;
+
+    ensure(
+
+      await assertAuthorized(client, uid) === true,
+
+      "DTP_AUTHORIZATION_DENIED"
+
+    );
+
+  }
+
+  if (productionDtp) {
+
+    // Same order as Production Recovery.
+
+    await lockRound(client, roundId);
+
+    await client.query(`
+
+      SELECT pg_advisory_xact_lock(
+        hashtextextended($1, 0)
+      )
+
+    `, ["lsp-account-lifecycle:" + uid]);
+
+    await authorized();
+
+  }
+
+  const previous = await lockRequest(
+
+    client,
+    scope,
+    requestId,
+    hash
+
+  );
+
+  if (previous) {
+
+    if (productionDtp) {
+
+      ensure(
+
+        previous.receipt.game === "dtp" &&
+
+        previous.receipt.runtimeRule === settlementRule &&
+
+        previous.receipt.uid === uid &&
+
+        previous.receipt.roundId === roundId,
+
+        "DTP_REPLAY_INTEGRITY_ERROR"
+
       );
 
-      if (previous) return previous;
+      await authorized();
 
-      await lockRound(client, roundId);
+    }
+
+    return previous;
+
+  }
+
+  if (!productionDtp) {
+
+    await lockRound(client, roundId);
+
+  }
 
       const state = await readRound(
         client,
@@ -452,13 +625,16 @@ entries: []
   "GAME_ROUND_ALREADY_RESOLVED"
 );
 
-/* Fixed synthetic selections for settlement lab */
+/* IMMUTABLE GAME SELECTION POLICY */
 
-if (state.opened.settlementCommitment) {
+if (productionDtp || state.opened.settlementCommitment) {
 
   ensure(
-    ["lab-a", "lab-b"].includes(selection),
-    "INVALID_LAB_SELECTION"
+
+    allowedSelections.includes(selection),
+
+    "INVALID_GAME_SELECTION_FOR_ROUND"
+
   );
 
 }
@@ -508,9 +684,16 @@ if (state.opened.settlementCommitment) {
         game: state.opened.game,
         selection,
         amount,
-        acceptedAt: now,
-        status: "reserved",
-        entries: [entry]
+ acceptedAt: now,
+
+status: "reserved",
+
+...(productionDtp
+  ? { runtimeRule: settlementRule }
+  : {}
+),
+
+entries: [entry]
       };
 
       await insertOperation(
@@ -545,16 +728,18 @@ if (state.opened.settlementCommitment) {
         operationId
       ]);
 
-      await applyMutation(
-        client,
-        operationId,
-        entry
-      );
+await applyMutation(
+  client,
+  operationId,
+  entry
+);
 
-      return {
-        reused: false,
-        receipt
-      };
+await authorized();
+
+return {
+  reused: false,
+  receipt
+};
 
     });
 
@@ -582,10 +767,13 @@ async function recordRoundResult(input) {
 
   validateUuid(roundId);
 
-  ensure(
-    ["lab-a", "lab-b"].includes(winningSelection),
-    "INVALID_LAB_RESULT"
-  );
+ensure(
+
+  allowedSelections.includes(winningSelection),
+
+  "INVALID_GAME_RESULT"
+
+);
 
   ensure(
     typeof nonce === "string" &&
@@ -593,12 +781,12 @@ async function recordRoundResult(input) {
     "INVALID_GAME_RESULT_NONCE"
   );
 
-  const commitment = sha(JSON.stringify([
-    "game.lab.result.v1",
-    roundId,
-    winningSelection,
-    nonce
-  ]));
+const commitment = sha(JSON.stringify([
+  resultDomain,
+  roundId,
+  winningSelection,
+  nonce
+]));
 
   return run(async client => {
 
@@ -665,7 +853,7 @@ async function recordRoundResult(input) {
 
       commitment,
 
-      rule: "synthetic-fixed-v1",
+      rule: settlementRule,
 
       recordedAt: now,
 
@@ -734,19 +922,24 @@ async function settleRound(roundId) {
 
     const recorded = state.recorded;
 
-    ensure(
-      recorded.rule === "synthetic-fixed-v1" &&
-      ["lab-a", "lab-b"]
-        .includes(recorded.winningSelection),
-      "INVALID_LAB_SETTLEMENT_RULE"
-    );
+ensure(
 
-    const commitment = sha(JSON.stringify([
-      "game.lab.result.v1",
-      roundId,
-      recorded.winningSelection,
-      recorded.nonce
-    ]));
+  recorded.rule === settlementRule &&
+
+  allowedSelections.includes(
+    recorded.winningSelection
+  ),
+
+  "INVALID_GAME_SETTLEMENT_RULE"
+
+);
+
+const commitment = sha(JSON.stringify([
+  resultDomain,
+  roundId,
+  recorded.winningSelection,
+  recorded.nonce
+]));
 
     ensure(
       commitment === recorded.commitment &&
@@ -765,14 +958,42 @@ async function settleRound(roundId) {
       roundId
     );
 
-    ensure(
-      holds.every(hold =>
-        hold.status === "reserved" &&
-        ["lab-a", "lab-b"]
-          .includes(hold.receipt.selection)
-      ),
-      "GAME_ROUND_RECONCILIATION_REQUIRED"
-    );
+ensure(
+
+  holds.every(hold =>
+
+    hold.status === "reserved" &&
+
+    allowedSelections.includes(
+      hold.receipt.selection
+    ) &&
+
+    (
+
+      !productionDtp ||
+
+      hold.receipt.runtimeRule === settlementRule
+
+    )
+
+  ),
+
+  "GAME_ROUND_RECONCILIATION_REQUIRED"
+
+);
+
+if (productionDtp) {
+
+  await verifyRecoveryReservations(
+
+    client,
+    roundId,
+    state.opened.game,
+    holds
+
+  );
+
+}
 
 
     /* Verify each reservation has a debit */
@@ -840,9 +1061,9 @@ async function settleRound(roundId) {
         hold.receipt.selection ===
           recorded.winningSelection;
 
-      const payout = matched
-        ? amount * 2n
-        : 0n;
+const payout = matched
+  ? amount * payoutMultiplier
+  : 0n;
 
       totalReserved += amount;
       totalPayout += payout;
@@ -875,6 +1096,40 @@ async function settleRound(roundId) {
     /* ======================================
        LOCK WALLETS IN DETERMINISTIC ORDER
     ====================================== */
+
+
+    /* DTP SETTLEMENT LIFECYCLE PROTECTION */
+
+if (productionDtp) {
+
+  const participants = [...new Set(
+
+    holds.map(hold => hold.uid)
+
+  )].sort((a, b) =>
+
+    Buffer.compare(
+      Buffer.from(a),
+      Buffer.from(b)
+    )
+
+  );
+
+  for (const uid of participants) {
+
+    await client.query(`
+
+      SELECT pg_advisory_xact_lock(
+        hashtextextended($1, 0)
+      )
+
+    `, ["lsp-account-lifecycle:" + uid]);
+
+  }
+
+}
+
+
 
     const uids = [...payouts.keys()].sort();
 
@@ -1585,6 +1840,28 @@ if (recoveryOnly) {
   });
 
 }
+
+
+/* PRODUCTION DTP CAPABILITIES */
+
+if (productionDtp) {
+
+  return Object.freeze({
+
+    openRound,
+
+    reserveBet,
+
+    recordRoundResult,
+
+    settleRound,
+
+    getRound
+
+  });
+
+}
+
 
 /* ORIGINAL LAB CAPABILITIES */
 
