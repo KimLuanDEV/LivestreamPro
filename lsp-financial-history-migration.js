@@ -12,8 +12,448 @@ const scope = "archive:financial-requests";
 const requestId = "financial-requests-v1";
 const type = "legacy.financial.requests.archive";
 
+
+
+
 const positive = n =>
   Number.isSafeInteger(n) && n > 0;
+
+
+/* ==========================================
+   VERIFIED WITHDRAWAL RECONCILIATION
+   V22.0B.3.1C
+========================================== */
+
+function reconciliationTimestamp(value) {
+
+  if (
+    value === undefined ||
+    value === null ||
+    value === ""
+  ) return null;
+
+  const n = Number(value);
+
+  if (
+    Number.isSafeInteger(n) &&
+    n > 0
+  ) {
+
+    const ms = n < 100000000000
+      ? n * 1000
+      : n;
+
+    return Number.isSafeInteger(ms)
+      ? ms
+      : null;
+
+  }
+
+  if (typeof value !== "string") {
+
+    return null;
+
+  }
+
+  const parsed = Date.parse(value);
+
+  return Number.isSafeInteger(parsed)
+    ? parsed
+    : null;
+
+}
+
+
+function reconcileWithdrawalHolds(
+  users,
+  withdrawals
+) {
+
+  const byId = new Map();
+
+  const claimed = new Set();
+
+  const records = [];
+
+  const modern = [];
+  const legacy = [];
+
+  let modernMatches = 0;
+  let legacyMatches = 0;
+
+  /* VALIDATE ARCHIVE */
+
+  for (const item of withdrawals) {
+
+    assert.ok(
+
+      item &&
+      typeof item.id === "string" &&
+      item.id &&
+      Object.hasOwn(users, item.uid) &&
+      positive(item.amount) &&
+
+      ["approved", "rejected"]
+        .includes(item.status),
+
+      "INVALID_RECONCILIATION_REQUEST"
+
+    );
+
+    assert.ok(
+
+      !byId.has(item.id),
+
+      "DUPLICATE_RECONCILIATION_REQUEST"
+
+    );
+
+    byId.set(item.id, item);
+
+  }
+
+  /* COLLECT ALL HOLDS */
+
+  for (
+    const [uid, user]
+    of Object.entries(users)
+  ) {
+
+    const holds =
+      user.profile?.withdrawHold ?? [];
+
+    assert.ok(
+
+      Array.isArray(holds),
+
+      "INVALID_WITHDRAWAL_HOLDS"
+
+    );
+
+    for (const hold of holds) {
+
+      assert.ok(
+
+        hold &&
+        typeof hold === "object" &&
+        !Array.isArray(hold) &&
+        positive(hold.amount),
+
+        "INVALID_WITHDRAWAL_HOLD"
+
+      );
+
+      if (
+        typeof hold.id === "string" &&
+        hold.id
+      ) {
+
+        modern.push({ uid, hold });
+
+      } else {
+
+        assert.ok(
+
+          hold.id === undefined &&
+          hold.request === undefined &&
+
+          Object.keys(hold).length === 3 &&
+
+          Object.hasOwn(hold, "amount") &&
+          Object.hasOwn(hold, "ts") &&
+          Object.hasOwn(hold, "status") &&
+
+          hold.status === "pending",
+
+          "UNKNOWN_LEGACY_HOLD_FORMAT"
+
+        );
+
+        legacy.push({ uid, hold });
+
+      }
+
+    }
+
+  }
+
+  /* REGISTER VERIFIED MATCH */
+
+  function register(uid, hold, item, method) {
+
+    assert.ok(
+
+      item &&
+      item.uid === uid &&
+      item.amount === hold.amount &&
+      !claimed.has(item.id),
+
+      "WITHDRAWAL_RECONCILIATION_COLLISION"
+
+    );
+
+    assert.ok(
+
+      ["approved", "rejected"]
+        .includes(item.status),
+
+      "WITHDRAWAL_NOT_TERMINAL"
+
+    );
+
+    const holdTs = reconciliationTimestamp(
+
+      hold.ts ??
+      hold.createdAt ??
+      hold.time
+
+    );
+
+    const requestTs = reconciliationTimestamp(
+
+      item.createdAt ??
+      item.ts ??
+      item.time
+
+    );
+
+    assert.ok(
+
+      holdTs !== null &&
+      requestTs !== null &&
+      holdTs === requestTs,
+
+      "WITHDRAWAL_TIMESTAMP_MISMATCH"
+
+    );
+
+    claimed.add(item.id);
+
+    records.push({
+
+      ownerHash: sha(uid),
+
+      requestIdHash: sha(item.id),
+
+      amount: item.amount,
+
+      holdTimestamp: holdTs,
+
+      requestTimestamp: requestTs,
+
+      originalHoldStatus:
+        hold.status ?? null,
+
+      terminalRequestStatus:
+        item.status,
+
+      matchMethod: method,
+
+      historicalOnly: true,
+
+      financialReplayAllowed: false
+
+    });
+
+  }
+
+  /* PHASE 1 — MODERN HOLDS */
+
+  for (const { uid, hold } of modern) {
+
+    const item = byId.get(hold.id);
+
+    assert.ok(
+
+      item &&
+      item.uid === uid &&
+      item.amount === hold.amount,
+
+      "MODERN_HOLD_MISMATCH"
+
+    );
+
+    if (hold.request !== undefined) {
+
+      assert.ok(
+
+        hold.request &&
+
+        hold.request.id === item.id &&
+
+        hold.request.uid === uid &&
+
+        hold.request.amount === item.amount &&
+
+        hold.request.bank === item.bank,
+
+        "EMBEDDED_WITHDRAWAL_MISMATCH"
+
+      );
+
+    }
+
+    register(
+
+      uid,
+
+      hold,
+
+      item,
+
+      "transaction_id"
+
+    );
+
+    modernMatches++;
+
+  }
+
+  /* PHASE 2 — LEGACY HOLDS */
+
+  for (const { uid, hold } of legacy) {
+
+    const holdTs =
+      reconciliationTimestamp(hold.ts);
+
+    assert.ok(
+
+      holdTs !== null,
+
+      "INVALID_LEGACY_HOLD_TIMESTAMP"
+
+    );
+
+    const candidates =
+      withdrawals.filter(item => {
+
+        return (
+
+          item.uid === uid &&
+
+          item.amount === hold.amount &&
+
+          !claimed.has(item.id) &&
+
+          reconciliationTimestamp(
+
+            item.createdAt ??
+            item.ts ??
+            item.time
+
+          ) === holdTs
+
+        );
+
+      });
+
+    assert.equal(
+
+      candidates.length,
+
+      1,
+
+      "LEGACY_HOLD_NOT_UNIQUELY_MATCHED"
+
+    );
+
+    register(
+
+      uid,
+
+      hold,
+
+      candidates[0],
+
+      "uid_amount_exact_timestamp"
+
+    );
+
+    legacyMatches++;
+
+  }
+
+  /* FINAL ONE-TO-ONE VERIFICATION */
+
+  assert.equal(
+
+    records.length,
+
+    modern.length + legacy.length,
+
+    "UNMATCHED_WITHDRAWAL_HOLD"
+
+  );
+
+  assert.equal(
+
+    claimed.size,
+
+    withdrawals.length,
+
+    "UNMATCHED_WITHDRAWAL_REQUEST"
+
+  );
+
+  records.sort((a, b) =>
+
+    a.requestIdHash < b.requestIdHash
+      ? -1
+
+      : a.requestIdHash > b.requestIdHash
+        ? 1
+        : 0
+
+  );
+
+  const totalAmount = records.reduce(
+
+    (sum, item) => sum + item.amount,
+
+    0
+
+  );
+
+  assert.ok(
+
+    Number.isSafeInteger(totalAmount),
+
+    "INVALID_RECONCILIATION_TOTAL"
+
+  );
+
+  return {
+
+    version: "V22.0B.3.1C",
+
+    totalHolds: records.length,
+
+    modernMatches,
+
+    legacyMatches,
+
+    totalAmount,
+
+    unmatchedHolds: 0,
+
+    unmatchedRequests: 0,
+
+    candidateCollisions: 0,
+
+    allRequestsTerminal: true,
+
+    historicalOnly: true,
+
+    walletModified: false,
+
+    ledgerModified: false,
+
+    records
+
+  };
+
+}
+
 
 async function main() {
 
@@ -68,10 +508,56 @@ async function main() {
 
   }
 
-  let conversionRecords = 0;
-  let conversionAccounts = 0;
-  let holds = 0;
-  let holdMismatches = 0;
+/* VERIFIED WITHDRAWAL RECONCILIATION */
+
+const reconciliation =
+  reconcileWithdrawalHolds(
+    users,
+    withdrawals
+  );
+
+const reconciliationHash =
+  sha(JSON.stringify(reconciliation));
+
+console.log({
+
+  check: "WITHDRAWAL_RECONCILIATION",
+
+  result: "PASS",
+
+  totalHolds:
+    reconciliation.totalHolds,
+
+  modernMatches:
+    reconciliation.modernMatches,
+
+  legacyMatches:
+    reconciliation.legacyMatches,
+
+  totalAmount:
+    reconciliation.totalAmount,
+
+  unmatchedHolds:
+    reconciliation.unmatchedHolds,
+
+  unmatchedRequests:
+    reconciliation.unmatchedRequests,
+
+  candidateCollisions:
+    reconciliation.candidateCollisions,
+
+  allRequestsTerminal:
+    reconciliation.allRequestsTerminal
+
+});
+
+let conversionRecords = 0;
+let conversionAccounts = 0;
+
+const holds =
+  reconciliation.totalHolds;
+
+const holdMismatches = 0;
 
   const records = [];
 
@@ -137,33 +623,6 @@ async function main() {
 
     conversionRecords += conversions.length;
 
-    const holdIds = new Set();
-
-    for (const h of holdList) {
-
-      holds++;
-
-      const item = byId.get(h?.id);
-
-      if (
-        !item ||
-        item.uid !== uid ||
-        item.amount !== h.amount ||
-        holdIds.has(h.id) ||
-        (
-          h.request &&
-          (
-            h.request.id !== h.id ||
-            h.request.uid !== uid ||
-            h.request.amount !== item.amount ||
-            h.request.bank !== item.bank
-          )
-        )
-      ) holdMismatches++;
-
-      holdIds.add(h?.id);
-
-    }
 
     const requests = withdrawals
       .filter(x => x.uid === uid)
@@ -211,19 +670,31 @@ async function main() {
 
   const hash = sha(JSON.stringify(records));
 
-  const receipt = {
+const receipt = {
 
-    legacyImported: true,
+  legacyImported: true,
 
-    openingBalanceIncluded: true,
+  openingBalanceIncluded: true,
 
-    accounts: records.length,
+  accounts: records.length,
 
-    records,
+  records,
 
-    entries: []
+  withdrawalReconciliation:
+    reconciliation,
 
-  };
+  withdrawalReconciliationSha256:
+    reconciliationHash,
+
+  sourceUsersSha256:
+    sha(source),
+
+  sourceWithdrawalsSha256:
+    sha(withdrawalSource),
+
+  entries: []
+
+};
 
   const client =
     await db.getPool().connect();
@@ -373,6 +844,43 @@ async function main() {
 
     const row = stored.rows[0];
 
+
+    /* VERIFY RECONCILIATION EVIDENCE */
+
+assert.ok(
+
+  stored.rowCount === 1 &&
+
+  row?.receipt &&
+
+  row.receipt.withdrawalReconciliation &&
+
+  row.receipt
+    .withdrawalReconciliationSha256
+      === reconciliationHash &&
+
+  row.receipt.sourceUsersSha256
+      === sha(source) &&
+
+  row.receipt.sourceWithdrawalsSha256
+      === sha(withdrawalSource),
+
+  "RECONCILIATION_EVIDENCE_MISMATCH"
+
+);
+
+assert.deepEqual(
+
+  row.receipt.withdrawalReconciliation,
+
+  reconciliation,
+
+  "RECONCILIATION_CONTENT_MISMATCH"
+
+);
+
+
+
     assert.ok(
       stored.rowCount === 1 &&
       row.operation_type === type &&
@@ -402,7 +910,18 @@ async function main() {
 
     console.log({
 
-      version: "V22.0B.3",
+    version: "V22.0B.3.1C",
+
+withdrawalReconciliationVerified: true,
+
+modernMatches:
+  reconciliation.modernMatches,
+
+legacyMatches:
+  reconciliation.legacyMatches,
+
+totalReconciledAmount:
+  reconciliation.totalAmount,
 
       mode,
 
