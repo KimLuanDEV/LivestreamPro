@@ -589,152 +589,86 @@ if (SQL_AUTH_MODE) {
      CLEAN APPLICATION ENVIRONMENT
   ====================================== */
 
-  const vapid = require("web-push")
-    .generateVAPIDKeys();
+const vapid = require("web-push").generateVAPIDKeys();
 
-   {
+/* ==========================================
+   CLEAN APPLICATION ENVIRONMENT
+   V22.0D.3B.2B.2B
+========================================== */
 
-    PATH: process.env.PATH,
+const childEnv = {
 
-    HOME: "/tmp",
+  PATH: process.env.PATH,
+  HOME: "/tmp",
+  NODE_ENV: "production",
+  PORT: String(PORT),
 
-    NODE_ENV: "production",
+  LSP_FULL_BOOT_CHILD: "V22_RENDER_SYNTHETIC_ONLY",
 
-    PORT: String(PORT),
+  LSP_WALLET_AUTHORITY: "JSON",
+  LSP_RUNTIME_WRITER_ENABLED: "false",
+  LSP_MAINTENANCE: "false",
 
-    LSP_FULL_BOOT_CHILD:
-      "V22_RENDER_SYNTHETIC_ONLY",
+  LSP_PROFILE_SQL_READ_ENABLED: "false",
+  LSP_PROFILE_SQL_WRITER_ENABLED: "false",
 
-    LSP_WALLET_AUTHORITY:
-      "JSON",
+  LSP_AUTH_SQL_ENABLED: "false",
+  LSP_AUTH_SQL_WRITER_ENABLED: "false",
 
-    LSP_RUNTIME_WRITER_ENABLED:
-      "false",
+  LSP_ACCOUNT_SQL_REGISTRATION_ENABLED: "false",
+  LSP_ACCOUNT_LIFECYCLE_SQL_ENABLED: "false",
+  LSP_ACCOUNT_CLOSURE_SQL_ENABLED: "false",
 
-    LSP_MAINTENANCE:
-      "false",
+  LSP_SOCIAL_SQL_ENABLED: "false",
+  LSP_CONTENT_SQL_ENABLED: "false",
 
-    LSP_PROFILE_SQL_READ_ENABLED:
-      "false",
+  LSP_BANK_SQL_ENABLED: "false",
+  LSP_MARKET_SQL_ENABLED: "false",
+  LSP_SPIRIT_SQL_ENABLED: "false",
+  LSP_DTP_SQL_ENABLED: "false",
+  LSP_PK_SQL_RUNTIME_ENABLED: "false",
 
-    LSP_PROFILE_SQL_WRITER_ENABLED:
-      "false",
+  LSP_WHEEL8_ARCHIVE_READ_ENABLED: "false",
 
-    
-      "false",
+  LSP_RUNTIME_SHADOW_ENABLED: "false",
+  LSP_RUNTIME_WALLET_SHADOW_ENABLED: "false",
 
-    LSP_AUTH_SQL_WRITER_ENABLED:
-      "false",
+  LSP_PG_BACKUP_ENABLED: "false",
+  LSP_R2_BACKUP_ENABLED: "false",
 
-    LSP_ACCOUNT_SQL_REGISTRATION_ENABLED:
-      "false",
+  LSP_LEGACY_GAMES_DISABLED: "true",
+  LSP_EDGE_REQUIRED: "false",
 
-    LSP_ACCOUNT_LIFECYCLE_SQL_ENABLED:
-      "false",
+  LSP_PUBLIC_URL: LAB_ORIGIN,
+  LSP_ALLOWED_ORIGINS: LAB_ORIGIN,
 
-    LSP_ACCOUNT_CLOSURE_SQL_ENABLED:
-      "false",
+  SPIRIT_SESSION_SECRET: secret(),
+  MH_SESSION_SECRET: secret(),
 
-    LSP_SOCIAL_SQL_ENABLED:
-      "false",
+  LSP_ADMIN_PASSWORD: secret(),
+  WHEEL8_ADMIN_PASSWORD: secret(),
+  DTP_ADMIN_PASSWORD: secret(),
 
-    LSP_CONTENT_SQL_ENABLED:
-      "false",
+  VAPID_PUBLIC: vapid.publicKey,
+  VAPID_PRIVATE: vapid.privateKey,
 
-    LSP_BANK_SQL_ENABLED:
-      "false",
+  SEPAY_PG_MODE: "sandbox",
 
-    LSP_MARKET_SQL_ENABLED:
-      "false",
+  AWS_EC2_METADATA_DISABLED: "true"
 
-    LSP_SPIRIT_SQL_ENABLED:
-      "false",
+};
 
-    LSP_DTP_SQL_ENABLED:
-      "false",
 
-    LSP_PK_SQL_RUNTIME_ENABLED:
-      "false",
-
-    LSP_WHEEL8_ARCHIVE_READ_ENABLED:
-      "false",
-
-    LSP_RUNTIME_SHADOW_ENABLED:
-      "false",
-
-    LSP_RUNTIME_WALLET_SHADOW_ENABLED:
-      "false",
-
-    LSP_PG_BACKUP_ENABLED:
-      "false",
-
-    LSP_R2_BACKUP_ENABLED:
-      "false",
-
-    LSP_LEGACY_GAMES_DISABLED:
-      "true",
-
-    LSP_EDGE_REQUIRED:
-      "false",
-
-    LSP_PUBLIC_URL:
-      LAB_ORIGIN,
-
-    LSP_ALLOWED_ORIGINS:
-      LAB_ORIGIN,
-
-    SPIRIT_SESSION_SECRET:
-      secret(),
-
-    MH_SESSION_SECRET:
-      secret(),
-
-    LSP_ADMIN_PASSWORD:
-      secret(),
-
-    WHEEL8_ADMIN_PASSWORD:
-      secret(),
-
-    DTP_ADMIN_PASSWORD:
-      secret(),
-
-    VAPID_PUBLIC:
-      vapid.publicKey,
-
-    VAPID_PRIVATE:
-      vapid.privateKey,
-
-    SEPAY_PG_MODE:
-      "sandbox",
-
-    AWS_EC2_METADATA_DISABLED:
-      "true"
-
-  };
-
-  assert.equal(
-
-    Object.hasOwn(
-      childEnv,
-      "LSP_DATABASE_URL"
-    ),
-
-    false
-
-  );
-
-   /* ======================================
-   SQL AUTH CHILD CONFIGURATION
-
-   No production credentials inherited.
-====================================== */
-
-/* ======================================
-   SQL AUTH & ACCOUNT READ CONFIGURATION
-   V22.0D.3B.2B.2A
-====================================== */
+/* ==========================================
+   SQL ACCOUNT READ LAB CONFIGURATION
+========================================== */
 
 if (SQL_AUTH_MODE) {
+
+  assert.ok(
+    sqlUrl && fixture,
+    "SQL_LAB_FIXTURE_MISSING"
+  );
 
   Object.assign(childEnv, {
 
@@ -778,9 +712,17 @@ if (SQL_AUTH_MODE) {
 
 }
 
-  pass("CLEAN_CHILD_ENVIRONMENT");
 
+/* ==========================================
+   VERIFY DATABASE ENVIRONMENT ISOLATION
+========================================== */
 
+assert.equal(
+  Object.hasOwn(childEnv, "LSP_DATABASE_URL"),
+  false
+);
+
+pass("CLEAN_CHILD_ENVIRONMENT");
   /* ======================================
      CREATE SYNTHETIC USERS FILE
   ====================================== */
