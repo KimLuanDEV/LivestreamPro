@@ -2318,7 +2318,14 @@ async function testTransactionIntegration(
 
 async function testConcurrentRecovery() {
 
-  const TEST_VERSION = "V22.0C.2B.4A";
+const LIFECYCLE_RACE_MODE =
+  process.argv[2] === "--lifecycle-race";
+
+const TEST_VERSION = LIFECYCLE_RACE_MODE
+
+  ? "V22.0C.2B.4B"
+
+  : "V22.0C.2B.4A";
 
   const maintenance = require(
     "./lsp-admin-receipt-migration"
@@ -2358,7 +2365,7 @@ async function testConcurrentRecovery() {
 
   let fixtureCommitAttempted = false;
   let cleanupVerified = false;
-
+let lifecycleRaceReport = null;
   function nextRequestId() {
 
     const id = "transfer-" +
@@ -2514,11 +2521,12 @@ async function testConcurrentRecovery() {
      REUSE EXISTING TRANSACTION REPOSITORY
   ====================================== */
 
-  async function reserve(
-    client,
-    requestId,
-    amount
-  ) {
+async function reserve(
+  client,
+  requestId,
+  amount,
+  expectedSenderVersion = senderVersion
+) {
 
     const repository =
       runtime.createIntegrationRepository(
@@ -2539,11 +2547,11 @@ async function testConcurrentRecovery() {
 
         return (
 
-          await accountAllowed(
-            client,
-            senderUid,
-            senderVersion
-          ) &&
+    await accountAllowed(
+  client,
+  senderUid,
+  expectedSenderVersion
+) &&
 
           await accountAllowed(
             client,
@@ -2558,22 +2566,22 @@ async function testConcurrentRecovery() {
     });
 
   }
-
-  async function committedTransfer(
-    client,
-    requestId,
-    amount
-  ) {
-
+async function committedTransfer(
+  client,
+  requestId,
+  amount,
+  expectedSenderVersion = senderVersion
+) {
     await begin(client);
 
     try {
 
-      const result = await reserve(
-        client,
-        requestId,
-        amount
-      );
+const result = await reserve(
+  client,
+  requestId,
+  amount,
+  expectedSenderVersion
+);
 
       await commit(client);
 
@@ -2844,6 +2852,886 @@ async function testConcurrentRecovery() {
 
   }
 
+
+  /* ======================================
+   ACCOUNT LIFECYCLE RACE ENGINE
+   V22.0C.2B.4B
+====================================== */
+
+async function runLifecycleRace(coordinator) {
+
+  const lifecycle =
+    await openClient("Lifecycle-Race");
+
+  const transfer =
+    await openClient("Transfer-Race");
+
+
+  /* ====================================
+     VERIFY REAL LOCK CONTENTION
+  ==================================== */
+
+  async function waitForBlocking(
+    waiter,
+    blocker
+  ) {
+
+    const deadline = Date.now() + 3000;
+
+    while (Date.now() < deadline) {
+
+      const result = await coordinator.query(`
+
+        SELECT
+
+          $2::integer = ANY(
+
+            pg_blocking_pids($1::integer)
+
+          ) AS blocked
+
+      `, [
+
+        waiter.processID,
+
+        blocker.processID
+
+      ]);
+
+      if (result.rows[0].blocked === true) {
+
+        return;
+
+      }
+
+      await sleep(50);
+
+    }
+
+    throw new Error(
+      "LIFECYCLE_LOCK_CONTENTION_NOT_OBSERVED"
+    );
+
+  }
+
+
+  /* ====================================
+     COMMITTED ACCOUNT MUTATION
+  ==================================== */
+
+  async function runCommitted(
+    client,
+    work
+  ) {
+
+    try {
+
+      await begin(client);
+
+      const result = await work();
+
+      await commit(client);
+
+      return result;
+
+    } catch(error) {
+
+      await client.query("ROLLBACK")
+        .catch(() => {});
+
+      throw error;
+
+    }
+
+  }
+
+
+  /* ====================================
+     CONTROLLED TWO-CONNECTION RACE
+
+     Leader must already hold a lock.
+  ==================================== */
+
+  async function runRace(
+    leader,
+    follower,
+    followerWork
+  ) {
+
+    const pending = Promise.resolve()
+
+      .then(followerWork)
+
+      .then(
+
+        value => ({
+          ok: true,
+          value
+        }),
+
+        error => ({
+          ok: false,
+          error
+        })
+
+      );
+
+    try {
+
+      await waitForBlocking(
+
+        follower,
+
+        leader
+
+      );
+
+      await commit(leader);
+
+    } catch(error) {
+
+      await leader.query("ROLLBACK")
+        .catch(() => {});
+
+      await pending;
+
+      throw error;
+
+    }
+
+    return pending;
+
+  }
+
+
+  function denied(error) {
+
+    return (
+
+      error?.code ===
+        "TRANSFER_AUTHORIZATION_DENIED"
+
+      ||
+
+      error?.message ===
+        "TRANSFER_AUTHORIZATION_DENIED"
+
+    );
+
+  }
+
+
+  /* ====================================
+     INITIAL COMMITTED FINANCIAL STATE
+  ==================================== */
+
+  const originalState =
+
+    await verifyFinancialState(
+
+      coordinator,
+
+      250,
+
+      750,
+
+      3
+
+    );
+
+
+  /* ====================================
+     TEST 1 - ACCOUNT BLOCK FIRST
+  ==================================== */
+
+  const blockedVersion = newVersion();
+
+  await begin(lifecycle);
+
+  const blocked = await setBlocked(
+
+    lifecycle,
+
+    senderUid,
+
+    true,
+
+    senderVersion,
+
+    blockedVersion
+
+  );
+
+  assert.equal(blocked?.ok, true);
+
+  assert.equal(blocked.blocked, true);
+
+  assert.equal(
+    blocked.authVersion,
+    blockedVersion
+  );
+
+  const blockedRequestId =
+    nextRequestId();
+
+  const blockFirst = await runRace(
+
+    lifecycle,
+
+    transfer,
+
+    () => committedTransfer(
+
+      transfer,
+
+      blockedRequestId,
+
+      "25",
+
+      senderVersion
+
+    )
+
+  );
+
+  assert.equal(blockFirst.ok, false);
+
+  assert.equal(
+
+    denied(blockFirst.error),
+
+    true
+
+  );
+
+  assert.deepEqual(
+
+    await snapshot(coordinator),
+
+    originalState
+
+  );
+
+  const blockedState = await inspectAccount(
+
+    coordinator,
+
+    senderUid
+
+  );
+
+  assert.equal(
+
+    blockedState.authorization_data
+      .profile.accountBlocked,
+
+    true
+
+  );
+
+  assert.equal(
+
+    blockedState.credential_data.authVersion,
+
+    blockedVersion
+
+  );
+
+  pass(
+    "ACCOUNT_BLOCK_FIRST_TRANSFER_WAITED_AND_REJECTED"
+  );
+
+
+  /* ====================================
+     TEST 2 - ACCOUNT UNBLOCK
+  ==================================== */
+
+  const activeVersion = newVersion();
+
+  const active = await runCommitted(
+
+    lifecycle,
+
+    () => setBlocked(
+
+      lifecycle,
+
+      senderUid,
+
+      false,
+
+      blockedVersion,
+
+      activeVersion
+
+    )
+
+  );
+
+  assert.equal(active?.ok, true);
+
+  assert.equal(active.blocked, false);
+
+  assert.equal(
+    active.authVersion,
+    activeVersion
+  );
+
+  assert.equal(
+
+    await accountAllowed(
+
+      coordinator,
+
+      senderUid,
+
+      activeVersion
+
+    ),
+
+    true
+
+  );
+
+  pass("UNBLOCK_NEW_VERSION_VERIFIED");
+
+
+  /* ====================================
+     TEST 3 - AUTH VERSION ROTATION FIRST
+  ==================================== */
+
+  const rotatedVersion = newVersion();
+
+  await begin(lifecycle);
+
+  const rotated = await lifecycle.query(`
+
+    SELECT lsp_accounts.mutate_auth_v1(
+
+      $1::text,
+
+      'revoke_sessions'::text,
+
+      $2::text,
+
+      NULL::text,
+
+      $3::text,
+
+      NULL::text,
+
+      NULL::text
+
+    ) AS result
+
+  `, [
+
+    senderUid,
+
+    activeVersion,
+
+    rotatedVersion
+
+  ]);
+
+  assert.equal(
+
+    rotated.rows[0]?.result?.ok,
+
+    true
+
+  );
+
+  const staleRequestId =
+    nextRequestId();
+
+  const authFirst = await runRace(
+
+    lifecycle,
+
+    transfer,
+
+    () => committedTransfer(
+
+      transfer,
+
+      staleRequestId,
+
+      "25",
+
+      activeVersion
+
+    )
+
+  );
+
+  assert.equal(authFirst.ok, false);
+
+  assert.equal(
+
+    denied(authFirst.error),
+
+    true
+
+  );
+
+  assert.deepEqual(
+
+    await snapshot(coordinator),
+
+    originalState
+
+  );
+
+  assert.equal(
+
+    await accountAllowed(
+
+      coordinator,
+
+      senderUid,
+
+      rotatedVersion
+
+    ),
+
+    true
+
+  );
+
+  pass(
+    "AUTH_ROTATION_FIRST_STALE_TRANSFER_REJECTED"
+  );
+
+
+  /* ====================================
+     TEST 4 - TRANSFER FIRST
+
+     Reserve the remaining 250 coins.
+     Account block must wait for COMMIT.
+  ==================================== */
+
+  const finalRequestId =
+    nextRequestId();
+
+  await begin(transfer);
+
+  const pendingTransfer =
+    await reserve(
+
+      transfer,
+
+      finalRequestId,
+
+      "250",
+
+      rotatedVersion
+
+    );
+
+  assert.equal(
+
+    pendingTransfer.reused,
+
+    false
+
+  );
+
+  assert.equal(
+
+    pendingTransfer.receipt.status,
+
+    "pending"
+
+  );
+
+  /* Uncommitted transfer is visible only
+     inside the transfer connection. */
+
+  await verifyFinancialState(
+
+    transfer,
+
+    0,
+
+    1000,
+
+    4
+
+  );
+
+  assert.deepEqual(
+
+    await snapshot(coordinator),
+
+    originalState
+
+  );
+
+  const finalBlockedVersion =
+    newVersion();
+
+  const transferFirst = await runRace(
+
+    transfer,
+
+    lifecycle,
+
+    () => runCommitted(
+
+      lifecycle,
+
+      () => setBlocked(
+
+        lifecycle,
+
+        senderUid,
+
+        true,
+
+        rotatedVersion,
+
+        finalBlockedVersion
+
+      )
+
+    )
+
+  );
+
+  assert.equal(
+
+    transferFirst.ok,
+
+    true
+
+  );
+
+  assert.equal(
+
+    transferFirst.value?.ok,
+
+    true
+
+  );
+
+  assert.equal(
+
+    transferFirst.value.blocked,
+
+    true
+
+  );
+
+  assert.equal(
+
+    transferFirst.value.authVersion,
+
+    finalBlockedVersion
+
+  );
+
+  pass(
+    "TRANSFER_FIRST_ACCOUNT_BLOCK_WAITED"
+  );
+
+  const finalFinancialState =
+
+    await verifyFinancialState(
+
+      coordinator,
+
+      0,
+
+      1000,
+
+      4
+
+    );
+
+  const finalAccount =
+    await inspectAccount(
+
+      coordinator,
+
+      senderUid
+
+    );
+
+  assert.equal(
+
+    finalAccount.authorization_data
+      .profile.accountBlocked,
+
+    true
+
+  );
+
+  assert.equal(
+
+    finalAccount.credential_data.authVersion,
+
+    finalBlockedVersion
+
+  );
+
+  pass(
+    "TRANSFER_COMMIT_BEFORE_BLOCK_PRESERVED"
+  );
+
+
+  /* ====================================
+     TEST 5 - REPLAY AFTER ACCOUNT BLOCK
+  ==================================== */
+
+  await assert.rejects(
+
+    () => committedTransfer(
+
+      transfer,
+
+      finalRequestId,
+
+      "250",
+
+      finalBlockedVersion
+
+    ),
+
+    denied
+
+  );
+
+  assert.deepEqual(
+
+    await snapshot(coordinator),
+
+    finalFinancialState
+
+  );
+
+  pass("POST_BLOCK_REPLAY_REJECTED");
+
+
+  /* ====================================
+     TEST 6 - CLOSURE WITH UNRESOLVED HOLDS
+
+     Available balance: 0
+     Reserved holds: 1000
+
+     Account closure must be rejected.
+  ==================================== */
+
+  await begin(coordinator);
+
+  try {
+
+    await installLabClosureFunction(
+      coordinator
+    );
+
+    const beforeClosure =
+      await inspectClosureState(
+
+        coordinator,
+
+        senderUid
+
+      );
+
+    assert.equal(
+
+      String(
+        beforeClosure.account.wallet.coins
+      ),
+
+      "0"
+
+    );
+
+    assert.equal(
+
+      beforeClosure.registry.length,
+
+      0
+
+    );
+
+    const replacementPassword =
+      await bcrypt.hash(
+
+        crypto.randomBytes(32)
+          .toString("hex"),
+
+        10
+
+      );
+
+    const replacementSecurity =
+      await bcrypt.hash(
+
+        crypto.randomBytes(32)
+          .toString("hex"),
+
+        10
+
+      );
+
+    await expectFailure(
+
+      coordinator,
+
+      "UNRESOLVED_HOLD_CLOSURE_REJECTED",
+
+      () => coordinator.query(`
+
+        SELECT lsp_accounts.close_account_lab_v1(
+
+          $1::text,
+
+          $2::uuid,
+
+          $3::text,
+
+          $4::text,
+
+          $5::text,
+
+          $6::text
+
+        )
+
+      `, [
+
+        senderUid,
+
+        crypto.randomUUID(),
+
+        finalBlockedVersion,
+
+        replacementPassword,
+
+        replacementSecurity,
+
+        newVersion()
+
+      ]),
+
+      error =>
+
+        error.code === "P0001" &&
+
+        error.message ===
+          "CLOSURE_UNRESOLVED_HOLDS"
+
+    );
+
+    assert.deepEqual(
+
+      await inspectClosureState(
+
+        coordinator,
+
+        senderUid
+
+      ),
+
+      beforeClosure
+
+    );
+
+    assert.deepEqual(
+
+      await snapshot(coordinator),
+
+      finalFinancialState
+
+    );
+
+    pass(
+      "ZERO_AVAILABLE_PENDING_HOLD_PROTECTED"
+    );
+
+  } finally {
+
+    await coordinator.query("ROLLBACK");
+
+  }
+
+  const temporary = await coordinator.query(`
+
+    SELECT to_regprocedure(
+
+      'lsp_accounts.close_account_lab_v1(text,uuid,text,text,text,text)'
+
+    ) IS NULL AS absent
+
+  `);
+
+  assert.equal(
+
+    temporary.rows[0].absent,
+
+    true
+
+  );
+
+  pass("TEMPORARY_CLOSURE_ROLLED_BACK");
+
+
+  /* ====================================
+     FINAL VERIFICATION
+  ==================================== */
+
+  await verifyFinancialState(
+
+    coordinator,
+
+    0,
+
+    1000,
+
+    4
+
+  );
+
+  await closeClient(lifecycle);
+
+  await closeClient(transfer);
+
+  return {
+
+    accountBlockRaceVerified: true,
+
+    authRotationRaceVerified: true,
+
+    transferFirstRaceVerified: true,
+
+    realLockContentionVerified: true,
+
+    blockedReplayRejected: true,
+
+    unresolvedHoldClosureRejected: true,
+
+    closureRegistryUnchanged: true,
+
+    temporaryClosureFunctionRemoved: true,
+
+    walletBalance: "0",
+
+    reservedBalance: "1000",
+
+    conservedTotal: "1000",
+
+    committedOperations: 4,
+
+    ledgerEntries: 4,
+
+    holds: 4
+
+  };
+
+}
 
   /* ======================================
      MAIN CONCURRENCY LAB
@@ -3399,7 +4287,24 @@ async function testConcurrentRecovery() {
 
     pass("FINAL_ASSET_CONSERVATION_1000");
 
+/* ====================================
+   OPTIONAL ACCOUNT LIFECYCLE RACE
+==================================== */
 
+if (LIFECYCLE_RACE_MODE) {
+
+  lifecycleRaceReport =
+
+    await runLifecycleRace(
+
+      coordinator
+
+    );
+
+}
+
+const expectedOperations =
+  lifecycleRaceReport ? 4 : 3;
     /* ====================================
        TEST FIXTURE CLEANUP
 
@@ -3455,7 +4360,10 @@ async function testConcurrentRecovery() {
 
     `, [senderUid, requestIds]);
 
-    assert.equal(holds.rowCount, 3);
+   assert.equal(
+  holds.rowCount,
+  expectedOperations
+);
 
     const ledger = await coordinator.query(`
 
@@ -3485,7 +4393,10 @@ async function testConcurrentRecovery() {
 
     ]);
 
-    assert.equal(ledger.rowCount, 3);
+ assert.equal(
+  ledger.rowCount,
+  expectedOperations
+);
 
     const operations =
       await coordinator.query(`
@@ -3504,7 +4415,10 @@ async function testConcurrentRecovery() {
 
       ]);
 
-    assert.equal(operations.rowCount, 3);
+   assert.equal(
+  operations.rowCount,
+  expectedOperations
+);
 
     const cleanupTables = [
 
@@ -3637,17 +4551,28 @@ async function testConcurrentRecovery() {
 
       ledgerChainVerified: true,
 
-      walletBalanceBeforeCleanup: "250",
+lifecycleRaceMode:
+  LIFECYCLE_RACE_MODE,
 
-      reservedBalanceBeforeCleanup: "750",
+lifecycleRace:
+  lifecycleRaceReport,
 
-      conservedTotal: "1000",
+walletBalanceBeforeCleanup:
+  LIFECYCLE_RACE_MODE ? "0" : "250",
 
-      committedOperationsBeforeCleanup: 3,
+reservedBalanceBeforeCleanup:
+  LIFECYCLE_RACE_MODE ? "1000" : "750",
 
-      ledgerEntriesBeforeCleanup: 3,
+conservedTotal: "1000",
 
-      holdsBeforeCleanup: 3,
+committedOperationsBeforeCleanup:
+  expectedOperations,
+
+ledgerEntriesBeforeCleanup:
+  expectedOperations,
+
+holdsBeforeCleanup:
+  expectedOperations,
 
       syntheticCleanupVerified: true,
 
@@ -3661,9 +4586,11 @@ async function testConcurrentRecovery() {
 
       productionCutover: false,
 
-      status:
+  status: LIFECYCLE_RACE_MODE
 
-        "PASS_CONCURRENT_TRANSACTION_RECOVERY"
+  ? "PASS_ACCOUNT_LIFECYCLE_RACE_RECOVERY"
+
+  : "PASS_CONCURRENT_TRANSACTION_RECOVERY"
 
     }, null, 2));
 
@@ -4501,7 +5428,13 @@ status: TRANSACTION_MODE
 
 const selectedIntegrationTest =
 
-  process.argv[2] === "--concurrency"
+  [
+
+    "--concurrency",
+
+    "--lifecycle-race"
+
+  ].includes(process.argv[2])
 
     ? testConcurrentRecovery
 
