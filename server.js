@@ -16430,7 +16430,16 @@ if (!isLspAllowedOrigin(requestOrigin)) {
 }
 
 
-    const uid = req.spiritUid;
+const uid = req.auth?.uid;
+
+if (!uid || req.body?.expectedUid !== uid) {
+
+  return res.status(409).json({
+    ok: false,
+    error: "ACCOUNT_STATE_CHANGED"
+  });
+
+}
 
     const amount = req.body?.amount;
     const requestId = String(
@@ -16560,7 +16569,8 @@ const currentIdentity =
 if (
   !currentIdentity ||
   currentIdentity.uid !== uid ||
-  currentIdentity.sessionId !== req.auth.sessionId
+  currentIdentity.sessionId !== req.auth.sessionId ||
+currentIdentity.authVersion !== req.auth.authVersion
 ) {
 
   return res.status(401).json({
@@ -16622,9 +16632,10 @@ if (lspSqlTransferEnabled()) {
   );
 
   return res.json({
-    ok: true,
-    duplicate: true,
-    received: previous.received,
+ok: true,
+duplicate: true,
+requestId: requestId.toLowerCase(),
+received: previous.received,
     fee: previous.fee,
     walletDiamonds: Number(wallet.coin_received),
     gameDiamonds: Number(wallet.coins)
@@ -16640,9 +16651,10 @@ if (lspSqlTransferEnabled()) {
 
 
         return res.json({
-          ok: true,
-          duplicate: true,
-          received: previous.received,
+ok: true,
+duplicate: true,
+requestId: requestId.toLowerCase(),
+received: previous.received,
           fee: previous.fee,
           walletDiamonds:
             Number(profile.coinReceived),
@@ -16766,9 +16778,10 @@ if (lspSqlTransferEnabled()) {
       emitCoinUpdate(uid);
 
       return res.json({
-        ok: true,
-        received: result.received,
-        fee: result.fee,
+ok: true,
+requestId: requestId.toLowerCase(),
+received: result.received,
+fee: result.fee,
         walletDiamonds: profile.coinReceived,
         gameDiamonds: profile.coins
       });

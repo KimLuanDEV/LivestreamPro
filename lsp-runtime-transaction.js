@@ -729,6 +729,51 @@ function createRepositoryCore(pool, policy) {
 
   const validateUid = policy.validateUid;
 
+
+  /* FINANCIAL ACCOUNT AUTHORIZATION V22.0B.2 */
+
+async function lockFinancialActor(client, uid, input) {
+
+  const required =
+    policy.requireTransferAuthorization === true;
+
+  const check = input.assertAuthorized;
+
+  if (!required && check === undefined) {
+    return async () => {};
+  }
+
+  ensure(
+    typeof check === "function",
+    "FINANCIAL_AUTH_REQUIRED"
+  );
+
+  await client.query(`
+
+    SELECT pg_advisory_xact_lock(
+      hashtextextended($1, 0)
+    )
+
+  `, ["lsp-account-lifecycle:" + uid]);
+
+  const recheck = async () => {
+
+    ensure(
+      await check(client, uid) === true,
+      "FINANCIAL_AUTH_DENIED"
+    );
+
+  };
+
+  await recheck();
+
+  return recheck;
+
+}
+
+
+
+
   const transaction = (_pool, work) =>
     policy.run(work);
 
@@ -2542,11 +2587,22 @@ async function convertDiamonds(input) {
 
   return transaction(pool, async client => {
 
+    const recheck =
+  await lockFinancialActor(client, uid, input);
+
+
+
     const previous = await lockRequest(
       client, scope, id, payloadHash
     );
 
-    if (previous) return previous;
+   if (previous) {
+
+  await recheck();
+
+  return previous;
+
+}
 
     const wallets = await lockWallets(
       client,
@@ -2602,10 +2658,12 @@ async function convertDiamonds(input) {
       );
     }
 
-    return {
-      reused: false,
-      receipt
-    };
+await recheck();
+
+return {
+  reused: false,
+  receipt
+};
 
   });
 
@@ -3645,6 +3703,10 @@ async function requestWithdrawal(input) {
 
   return transaction(pool, async client => {
 
+    const recheck =
+  await lockFinancialActor(client, uid, input);
+
+
     const previous = await lockRequest(
       client,
       scope,
@@ -3652,7 +3714,13 @@ async function requestWithdrawal(input) {
       payloadHash
     );
 
-    if (previous) return previous;
+  if (previous) {
+
+  await recheck();
+
+  return previous;
+
+}
 
     const wallets = await lockWallets(
       client,
@@ -3753,11 +3821,12 @@ async function requestWithdrawal(input) {
       entry
     );
 
-    return {
-      reused: false,
-      receipt
-    };
+await recheck();
 
+return {
+  reused: false,
+  receipt
+};
   });
 
 }

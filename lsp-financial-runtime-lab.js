@@ -238,6 +238,55 @@ async function main() {
 
     pass("CONVERSION_PAYLOAD_CONFLICT");
 
+    /* AUTHORIZATION ON HISTORICAL REPLAY */
+
+await assert.rejects(
+
+  () => repo.convertDiamonds({
+
+    ...conversion,
+
+    assertAuthorized: async () => false
+
+  }),
+
+  { code: "FINANCIAL_AUTH_DENIED" }
+
+);
+
+await balance("4000", "16000");
+
+pass("CONVERSION_UNAUTHORIZED_REPLAY_BLOCKED");
+
+
+/* AUTHORIZATION LOST BEFORE COMMIT */
+
+let conversionChecks = 0;
+
+await assert.rejects(
+
+  () => repo.convertDiamonds({
+
+    ...conversion,
+
+    requestId: uuid(),
+
+    assertAuthorized: async () =>
+      ++conversionChecks === 1
+
+  }),
+
+  { code: "FINANCIAL_AUTH_DENIED" }
+
+);
+
+assert.equal(conversionChecks, 2);
+
+await balance("4000", "16000");
+
+pass("CONVERSION_AUTH_CHANGED_ROLLBACK");
+
+
 
     /* =====================================
        WITHDRAWAL
@@ -331,6 +380,52 @@ async function main() {
     await balance("4000", "16000");
 
     pass("WITHDRAWAL_REFUND_ONCE");
+
+
+    await assert.rejects(
+
+  () => repo.requestWithdrawal({
+
+    ...withdrawal,
+
+    assertAuthorized: async () => false
+
+  }),
+
+  { code: "FINANCIAL_AUTH_DENIED" }
+
+);
+
+await balance("4000", "16000");
+
+pass("WITHDRAWAL_UNAUTHORIZED_REPLAY_BLOCKED");
+
+
+let withdrawalChecks = 0;
+
+await assert.rejects(
+
+  () => repo.requestWithdrawal({
+
+    ...withdrawal,
+
+    requestId: uuid(),
+
+    assertAuthorized: async () =>
+      ++withdrawalChecks === 1
+
+  }),
+
+  { code: "FINANCIAL_AUTH_DENIED" }
+
+);
+
+assert.equal(withdrawalChecks, 2);
+
+await balance("4000", "16000");
+
+pass("WITHDRAWAL_AUTH_CHANGED_ROLLBACK");
+
 
 
     /* =====================================
