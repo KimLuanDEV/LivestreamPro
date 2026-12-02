@@ -11529,6 +11529,185 @@ app.get("/api/withdraw-history", async (req, res) => {
     });
   }
 
+
+  res.setHeader("Cache-Control", "no-store");
+
+/* SQL WITHDRAWAL HISTORY AUTHORITY V21F.11F.2 */
+
+if (lspGameHistorySqlRequested()) {
+
+  try {
+
+    const identity = req.auth;
+
+    if (!await lspGameHistoryAccountValid(identity)) {
+
+      return res.status(403).json({
+        ok: false,
+        error: "ACCOUNT_UNAVAILABLE"
+      });
+
+    }
+
+    const now = Date.now();
+
+    const cutoff = now - WITHDRAW_HISTORY_TTL;
+
+    const archive = await require("./lsp-database").query(`
+
+      SELECT
+        payload,
+        sha256,
+        byte_count::text
+
+      FROM lsp_legacy_stage.files
+
+      WHERE filename = 'withdraw_requests.json'
+
+    `);
+
+    const row = archive.rows[0];
+
+    if (
+      archive.rowCount !== 1 ||
+      !Buffer.isBuffer(row.payload) ||
+      row.payload.length > 8 * 1024 * 1024 ||
+      String(row.payload.length) !== row.byte_count ||
+      crypto.createHash("sha256")
+        .update(row.payload)
+        .digest("hex") !== row.sha256
+    ) {
+
+      throw new Error("WITHDRAW_ARCHIVE_INVALID");
+
+    }
+
+    const historical = JSON.parse(
+      row.payload.toString("utf8")
+    );
+
+    if (
+      !Array.isArray(historical) ||
+      historical.some(item =>
+
+        !item ||
+        typeof item.id !== "string" ||
+        !item.id ||
+        !["approved", "rejected"].includes(item.status)
+
+      )
+    ) {
+
+      throw new Error(
+        "WITHDRAW_ARCHIVE_RECONCILIATION_REQUIRED"
+      );
+
+    }
+
+    const mine = historical.filter(item =>
+
+      item.uid === uid &&
+
+      Number(
+        item.handledAt || item.createdAt || 0
+      ) >= cutoff
+
+    );
+
+    const rows = await lspRunSqlTransfer(
+
+      service => service.repository.listWithdrawals({
+        uid,
+        cutoff
+      })
+
+    );
+
+    const ids = new Set(
+      mine.map(item => item.id)
+    );
+
+    if (ids.size !== mine.length) {
+      throw new Error("WITHDRAW_DUPLICATE_ID");
+    }
+
+    const name =
+      lspProfileProvider.get(uid)?.name || uid;
+
+    for (const row of rows) {
+
+      if (
+        row.uid !== uid ||
+        ids.has(row.id)
+      ) {
+
+        throw new Error("WITHDRAW_HISTORY_CONFLICT");
+
+      }
+
+      ids.add(row.id);
+
+      const { metaSeq, ...display } = row;
+
+      mine.push({
+        ...display,
+        name
+      });
+
+    }
+
+    const latest = securityAuth.getIdentity(
+      req.headers.cookie
+    );
+
+    if (
+      !lspSqlAccountReady() ||
+      lspDeletionRunning ||
+      lspLoginDeletionBlocked(uid) ||
+      lspSqlAuthMutationPending.has(uid) ||
+      latest?.uid !== uid ||
+      latest.sessionId !== identity.sessionId ||
+      latest.authVersion !== identity.authVersion
+    ) {
+
+      return res.status(401).json({
+        ok: false,
+        error: "SESSION_EXPIRED"
+      });
+
+    }
+
+    mine.sort((a, b) =>
+      Number(b.createdAt || 0) -
+      Number(a.createdAt || 0)
+    );
+
+    return res.json({
+
+      ok: true,
+
+      retentionDays: WITHDRAW_HISTORY_DAYS,
+
+      serverTime: now,
+
+      total: mine.length,
+
+      list: mine
+
+    });
+
+  } catch {
+
+    return res.status(503).json({
+      ok: false,
+      error: "WITHDRAWAL_HISTORY_UNAVAILABLE"
+    });
+
+  }
+
+}
+
+
   const users = loadUsers();
 
   if (!Object.hasOwn(users, uid)) {
@@ -11581,89 +11760,6 @@ app.get("/api/withdraw-history", async (req, res) => {
       Number(a.createdAt || 0)
     );
 
-
-    /* ==========================================
-   SQL WITHDRAWAL HISTORY - 30 DAYS
-========================================== */
-
-if (lspSqlTransferEnabled()) {
-
-  try {
-
-    const sqlRows = await lspRunSqlTransfer(
-      service =>
-
-        service.repository.listWithdrawals({
-
-          uid,
-
-          cutoff
-
-        })
-
-    );
-
-    const identity = securityAuth.getIdentity(
-      req.headers.cookie
-    );
-
-    if (
-      !identity ||
-      identity.uid !== uid ||
-      identity.sessionId !== req.auth.sessionId
-    ) {
-
-      return res.status(401).json({
-
-        ok: false,
-
-        error: "SESSION_EXPIRED"
-
-      });
-
-    }
-
-    const existingIds = new Set(
-      mine.map(row => row.id)
-    );
-
-    for (const row of sqlRows) {
-
-      if (!existingIds.has(row.id)) {
-
-        const { metaSeq, ...display } = row;
-
-        mine.push({
-
-          ...display,
-
-          name: users[uid]?.profile?.name || uid
-
-        });
-
-      }
-
-    }
-
-    mine.sort(
-
-      (a, b) => b.createdAt - a.createdAt
-
-    );
-
-  } catch {
-
-    return res.status(503).json({
-
-      ok: false,
-
-      error: "WITHDRAWAL_HISTORY_UNAVAILABLE"
-
-    });
-
-  }
-
-}
 
 
   return res.json({
@@ -38624,11 +38720,102 @@ for (const v of safeMap(room.viewerProfiles).values()) {
 
 
 
+/* LIVE JOIN ACCOUNT AUTHORITY V21F.11F.2 */
+
+async function lspReadLiveJoinAccount(includeWallet = false) {
+
+  const identity = lspVerifiedSocketIdentity(socket);
+
+  if (!identity) return null;
+
+  const uid = identity.uid;
+
+  const sql =
+    lspGameHistorySqlRequested() ||
+    lspSocialSqlRequested();
+
+  try {
+
+    let profile;
+
+    if (sql) {
+
+      if (
+        !lspSqlAccountReady() ||
+        !lspSocialRuntimeReady() ||
+        !await lspGameHistoryAccountValid(identity)
+      ) return null;
+
+      profile = lspProfileProvider.get(uid);
+
+      if (!profile) return null;
+
+      if (includeWallet) {
+
+        const wallet = await getSqlAccountReader()
+          .readOwnWallet(uid, identity.authVersion);
+
+        if (
+          !wallet ||
+          !Number.isSafeInteger(Number(wallet.coins)) ||
+          Number(wallet.coins) < 0
+        ) return null;
+
+        profile = {
+          ...profile,
+          coins: Number(wallet.coins)
+        };
+
+      }
+
+    } else {
+
+      profile = loadUsers()[uid]?.profile;
+
+      if (
+        !profile ||
+        profile.accountBlocked
+      ) return null;
+
+    }
+
+    const latest =
+      lspVerifiedSocketIdentity(socket);
+
+    if (
+      !socket.connected ||
+      lspLife.state !== "ready" ||
+      LSP_MAINTENANCE ||
+      lspDeletionRunning ||
+      lspLoginDeletionBlocked(uid) ||
+      latest?.uid !== uid ||
+      latest.sessionId !== identity.sessionId ||
+      latest.authVersion !== identity.authVersion ||
+      (
+        sql &&
+        (
+          !lspSqlAccountReady() ||
+          !lspSocialRuntimeReady()
+        )
+      )
+    ) return null;
+
+    return { uid, profile, sql };
+
+  } catch {
+
+    return null;
+
+  }
+
+}
+
+
 /* ==========================================
    SERVER GENERATED ROOM ID
 ========================================== */
 
-socket.on("room-generate-id", (_, cb) => {
+socket.on("room-generate-id", async (_, cb) => {
 
   if (typeof cb !== "function") return;
 
@@ -38646,12 +38833,12 @@ socket.on("room-generate-id", (_, cb) => {
 
   }
 
-  const account = loadUsers()[uid];
+const account = await lspReadLiveJoinAccount();
 
-  if (
-    !account?.profile ||
-    account.profile.accountBlocked
-  ) {
+if (
+  !account?.profile ||
+  account.uid !== uid
+) {
 
     return cb({
       ok: false,
@@ -39357,7 +39544,9 @@ saveLiveState(state);
 
 
   // Join room with role: broadcaster | viewer | guest
-socket.on("join-room", ({ roomId, role, profile }) => {
+socket.on("join-room", async (data = {}) => {
+
+  let { roomId, role } = data || {};
 
   if (blockIfLocked(socket)) return;
 
@@ -39371,6 +39560,38 @@ socket.on("join-room", ({ roomId, role, profile }) => {
     return;
   }
 
+
+
+  if (socket.data.lspLiveJoinPending) return;
+
+socket.data.lspLiveJoinPending = true;
+
+let verifiedAccount;
+
+try {
+
+  verifiedAccount =
+    await lspReadLiveJoinAccount(true);
+
+} finally {
+
+  socket.data.lspLiveJoinPending = false;
+
+}
+
+if (
+  !verifiedAccount ||
+  !socket.connected ||
+  verifiedAccount.uid !== socket.data.uid
+) {
+
+  socket.emit("room-error", {
+    message: "Account unavailable."
+  });
+
+  return;
+
+}
 /* ==========================================
    SECURE AUTO ROOM ID VALIDATION
 ========================================== */
@@ -39530,7 +39751,7 @@ if (!room.mediaMode) {
       return;
     }
 
-    const account = loadUsers()[uid];
+   const account = verifiedAccount;
 
     if (
       !account?.profile ||
@@ -39616,26 +39837,35 @@ autoRoomReservations.delete(roomId);
   socket.data.role = role;
   socket.role = role;
 
-    // store profile (name/coins) for Gift Engine
-   socket.data.userName = safeName(
-  profile?.name || (role === "broadcaster" ? "Host" : "Viewer")
+socket.data.userName = safeName(
+
+  verifiedAccount.profile.name ||
+
+  (role === "broadcaster" ? "Host" : "Viewer")
+
 );
 
-const verifiedAccount = socket.data.uid
-  ? loadUsers()[socket.data.uid]
-  : null;
+socket.data.coins = verifiedAccount.sql
 
-socket.data.coins = verifiedAccount?.profile
-  ? clampInt(
+  ? verifiedAccount.profile.coins
+
+  : clampInt(
       verifiedAccount.profile.coins,
       0,
       1_000_000_000
-    )
-  : 0;
+    );
 
-    // sync wallet to this socket
-    socket.emit("wallet-sync", { coins: socket.data.coins });
+if (verifiedAccount.sql) {
 
+  emitCoinUpdate(verifiedAccount.uid);
+
+} else {
+
+  socket.emit("wallet-sync", {
+    coins: socket.data.coins
+  });
+
+}
 
 
     
@@ -39688,25 +39918,9 @@ if (room.liveStartTs) {
   io.to(roomId).emit("host-back-online");
 }
 
+const hostUid = verifiedAccount.uid;
 
-       // ✅ Lưu profile host
-    const name = String(profile?.name || "").trim().slice(0, 20);
-    const avatar = String(profile?.avatar || "").trim();
-
-const hostUid = socket.data.uid;
-const hostAccount = hostUid
-  ? loadUsers()[hostUid]
-  : null;
-
-if (
-  !socket.data.authenticated ||
-  !hostAccount?.profile
-) {
-  socket.emit("need-login", {
-    feature: "join-as-host"
-  });
-  return;
-}
+const hostAccount = verifiedAccount;
 
 room.ownerUid = hostUid;
 
