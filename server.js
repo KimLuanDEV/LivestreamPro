@@ -19321,46 +19321,380 @@ if (existingRefund && action !== "reject") {
 
 
 
-app.post("/api/profile/bank-default", (req, res) => {
-  const uid = req.headers["x-uid"];
-  const { name, account, owner } = req.body || {};
+/* PRIVATE BANK AUTHORITY V21F.11C */
 
-  if (!uid || !name || !account || !owner) {
+function lspBankSqlRequested() {
+
+  return (
+    process.env.LSP_BANK_SQL_ENABLED === "true" ||
+    lspGameHistorySqlRequested()
+  );
+
+}
+
+function lspBankSqlReady() {
+
+  if (
+    process.env.LSP_BANK_SQL_ENABLED !== "true" ||
+    Number(process.env.LSP_PG_REQUIRED_MANIFEST) < 10 ||
+    !lspSqlLifecycleReady()
+  ) return false;
+
+  try {
+
+    return require("./lsp-pg-backup")
+      .manifestTables(10)
+      .some(([table]) =>
+        table === "lsp_accounts.bank_defaults"
+      );
+
+  } catch {
+
+    return false;
+
+  }
+
+}
+
+function lspNormalizeBankDefault(body) {
+
+  const bank = {};
+
+  for (const [key, max] of [
+    ["name", 128],
+    ["account", 128],
+    ["owner", 160]
+  ]) {
+
+    const value = body?.[key];
+
+    if (
+      typeof value !== "string" ||
+      !value.trim() ||
+      value.length > max ||
+      /[\x00-\x1f\x7f]/.test(value)
+    ) {
+      return null;
+    }
+
+    bank[key] = value.trim();
+
+  }
+
+  return bank;
+
+}
+
+
+/* SQL PRIVATE BANK TRANSACTION */
+
+async function lspSqlBankDefault(req, res, bank = null) {
+
+  if (!lspBankSqlReady()) {
+
+    return res.status(503).json({
+      error: "BANK_SQL_NOT_READY"
+    });
+
+  }
+
+  const identity = req.auth;
+  const uid = identity.uid;
+
+  function validSession() {
+
+    const latest = securityAuth.getIdentity(
+      req.headers.cookie
+    );
+
+    return (
+      lspBankSqlReady() &&
+      !lspDeletionRunning &&
+      !lspLoginDeletionBlocked(uid) &&
+      !lspSqlAuthMutationPending.has(uid) &&
+      latest?.uid === uid &&
+      latest.sessionId === identity.sessionId &&
+      latest.authVersion === identity.authVersion
+    );
+
+  }
+
+  const client = await require("./lsp-database")
+    .getPool().connect();
+
+  let discard = false;
+
+  try {
+
+    await client.query("BEGIN");
+
+    await client.query(
+      "SET LOCAL synchronous_commit = on"
+    );
+
+    await client.query(`
+
+      SELECT pg_advisory_xact_lock(
+        hashtextextended($1,0)
+      )
+
+    `, ["lsp-account-lifecycle:" + uid]);
+
+    const account = await client.query(`
+
+      SELECT COALESCE(
+        NULLIF(c.credential_data->>'authVersion',''),
+        'legacy'
+      ) AS auth_version
+
+      FROM lsp_accounts.credentials c
+
+      JOIN lsp_accounts.profiles p
+        ON p.uid = c.uid
+
+      WHERE c.uid = $1
+
+        AND COALESCE(
+          c.authorization_data->'profile'->'accountBlocked',
+          'false'::jsonb
+        ) = 'false'::jsonb
+
+        AND NOT EXISTS (
+          SELECT 1
+          FROM lsp_accounts.closures x
+          WHERE x.uid = c.uid
+        )
+
+        AND NOT EXISTS (
+          SELECT 1
+          FROM lsp_deletion_stage.tombstones t
+          WHERE t.uid_hash = encode(
+            sha256(convert_to(c.uid,'UTF8')),
+            'hex'
+          )
+        )
+
+      FOR SHARE OF c
+
+    `, [uid]);
+
+    if (
+      account.rowCount !== 1 ||
+      account.rows[0].auth_version !== identity.authVersion ||
+      !validSession()
+    ) {
+
+      await client.query("ROLLBACK");
+
+      return res.status(403).json({
+        error: "ACCOUNT_UNAVAILABLE"
+      });
+
+    }
+
+    let response;
+
+    if (bank) {
+
+      await client.query(`
+
+        INSERT INTO lsp_accounts.bank_defaults (
+          uid,
+          bank_name,
+          account_number,
+          account_owner
+        )
+
+        VALUES ($1,$2,$3,$4)
+
+        ON CONFLICT(uid) DO UPDATE SET
+
+          bank_name = EXCLUDED.bank_name,
+
+          account_number = EXCLUDED.account_number,
+
+          account_owner = EXCLUDED.account_owner,
+
+          updated_at = clock_timestamp()
+
+      `, [
+        uid,
+        bank.name,
+        bank.account,
+        bank.owner
+      ]);
+
+      response = { ok: true };
+
+    } else {
+
+      const result = await client.query(`
+
+        SELECT
+          bank_name AS name,
+          account_number AS account,
+          account_owner AS owner
+
+        FROM lsp_accounts.bank_defaults
+
+        WHERE uid = $1
+
+      `, [uid]);
+
+      response = {
+        ok: true,
+        bank: result.rows[0] || null
+      };
+
+    }
+
+    if (!validSession()) {
+      throw new Error("SESSION_CHANGED");
+    }
+
+    const commit = await client.query("COMMIT");
+
+    if (commit.command !== "COMMIT") {
+      throw new Error("COMMIT_UNCONFIRMED");
+    }
+
+    if (!validSession()) {
+
+      return res.status(401).json({
+        error: "SESSION_CHANGED"
+      });
+
+    }
+
+    return res.json(response);
+
+  } catch {
+
+    discard = true;
+
+    try {
+      await client.query("ROLLBACK");
+    } catch {}
+
+    return res.status(503).json({
+      error: "BANK_SQL_UNAVAILABLE"
+    });
+
+  } finally {
+
+    client.release(discard);
+
+  }
+
+}
+
+
+/* SAVE PRIVATE BANK DEFAULT */
+
+app.post("/api/profile/bank-default", async (req, res) => {
+
+  res.set("Cache-Control", "no-store");
+
+  const uid = req.auth?.uid;
+
+  if (!uid) {
+    return res.status(401).json({ error: "no_auth" });
+  }
+
+  const bank = lspNormalizeBankDefault(req.body);
+
+  if (!bank) {
     return res.status(400).json({ error: "missing" });
   }
 
-  const db = loadUsers();
-  const user = db[uid];
-  if (!user || !user.profile) {
-    return res.status(404).json({ error: "user_not_found" });
+  try {
+
+    if (lspBankSqlRequested()) {
+
+      return await lspSqlBankDefault(req, res, bank);
+
+    }
+
+    const db = loadUsers();
+    const user = db[uid];
+
+    if (
+      !user?.profile ||
+      user.profile.accountBlocked ||
+      lspLoginDeletionBlocked(uid)
+    ) {
+
+      return res.status(404).json({
+        error: "user_not_found"
+      });
+
+    }
+
+    user.profile.bankDefault = bank;
+
+    saveUsers(db);
+
+    return res.json({ ok: true });
+
+  } catch {
+
+    return res.status(503).json({
+      error: "BANK_UNAVAILABLE"
+    });
+
   }
 
-  user.profile.bankDefault = {
-    name,
-    account,
-    owner
-  };
-
-  saveUsers(db);
-  res.json({ ok: true });
 });
 
-app.get("/api/profile/bank-default", (req, res) => {
-  const uid = req.headers["x-uid"];
-  if (!uid) return res.status(403).json({ error: "no_auth" });
 
-  const db = loadUsers();
-  const user = db[uid];
-  if (!user || !user.profile) {
-    return res.json({ ok: true, bank: null });
+/* READ PRIVATE BANK DEFAULT */
+
+app.get("/api/profile/bank-default", async (req, res) => {
+
+  res.set("Cache-Control", "no-store");
+
+  const uid = req.auth?.uid;
+
+  if (!uid) {
+    return res.status(401).json({ error: "no_auth" });
   }
 
-  res.json({
-    ok: true,
-    bank: user.profile.bankDefault || null
-  });
-});
+  try {
 
+    if (lspBankSqlRequested()) {
+
+      return await lspSqlBankDefault(req, res);
+
+    }
+
+    const user = loadUsers()[uid];
+
+    if (
+      !user?.profile ||
+      user.profile.accountBlocked ||
+      lspLoginDeletionBlocked(uid)
+    ) {
+
+      return res.status(404).json({
+        error: "user_not_found"
+      });
+
+    }
+
+    return res.json({
+      ok: true,
+      bank: user.profile.bankDefault || null
+    });
+
+  } catch {
+
+    return res.status(503).json({
+      error: "BANK_UNAVAILABLE"
+    });
+
+  }
+
+});
 
 const rooms = new Map();
 

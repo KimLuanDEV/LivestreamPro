@@ -395,19 +395,11 @@ function verifyAccount(session) {
   }
 
 return {
-
   uid: session.uid,
-
   role: account.role,
-
-  authVersion: account.authVersion,
-
+  authVersion: sessionVersion,
   expiresAt: session.expiresAt,
-
- sessionId: session.sessionId,
-
-authVersion: sessionVersion
-
+  sessionId: session.sessionId
 };
 }
 
