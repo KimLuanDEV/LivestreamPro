@@ -918,7 +918,7 @@ function patchServer(source) {
 
     "function getSqlAccountReader() {",
 
-    "function lspSqlAccountReady() {",
+    "let lspSqlProfileSocketRuntime = null;",
 
     section => readReady(section, 1)
 
