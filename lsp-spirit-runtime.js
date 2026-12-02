@@ -7,7 +7,7 @@
 
 const crypto = require("node:crypto");
 
-const VERSION = "V21F.9B";
+const VERSION = "V21F.9C";
 
 const HOUR = 3600000;
 
@@ -1031,6 +1031,8 @@ function createSpiritRuntime({
 
             balance: balanceBefore.toString(),
 
+            walletRevision: String(wallet.revision),
+
             pets,
 
             earned: "0",
@@ -1102,6 +1104,8 @@ function createSpiritRuntime({
         cost: cost.toString(),
 
         balance: balanceAfter.toString(),
+
+        walletRevision: String(wallet.revision),
 
         createdAt: now,
 

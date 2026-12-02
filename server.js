@@ -42571,6 +42571,282 @@ async function lspReadSqlSpiritOwners() {
 }
 
 
+
+/* ==========================================
+   SPIRIT SQL API CONTROLLER V21F.9C
+========================================== */
+
+function lspSpiritAccountAvailable(uid) {
+
+  return Boolean(
+
+    uid &&
+    lspSpiritRuntimeReady() &&
+    !lspLoginDeletionBlocked(uid) &&
+    !lspSqlAuthMutationPending.has(uid)
+
+  );
+
+}
+
+async function lspHandleSqlSpirit(req, res) {
+
+  res.set("Cache-Control", "no-store");
+
+  const identity = req.auth;
+  const uid = identity?.uid;
+
+  const fail = (status, code) =>
+
+    res.status(status).json({
+      ok: false,
+      code,
+      message: "Spirit Beast operation unavailable."
+    });
+
+  if (
+    !uid ||
+    typeof identity.authVersion !== "string"
+  ) {
+    return fail(401, "AUTH_REQUIRED");
+  }
+
+  function sessionValid() {
+
+    const latest = securityAuth.getIdentity(
+      req.headers.cookie
+    );
+
+    return Boolean(
+
+      lspSpiritAccountAvailable(uid) &&
+      !req.aborted &&
+      !res.destroyed &&
+      latest?.uid === uid &&
+      latest.sessionId === identity.sessionId &&
+      latest.authVersion === identity.authVersion
+
+    );
+
+  }
+
+  async function authorized(accountUid) {
+
+    if (
+      accountUid !== uid ||
+      !sessionValid()
+    ) return false;
+
+    const accounts =
+      await lspReadSqlGiftAccounts([uid]);
+
+    return (
+
+      sessionValid() &&
+
+      accounts.get(uid)?.auth_version ===
+        identity.authVersion
+
+    );
+
+  }
+
+  const actions = {
+
+    "/buy": "buy",
+    "/care": "care",
+    "/release": "release"
+
+  };
+
+  const isRead =
+    req.method === "GET" &&
+    req.path === "/state";
+
+  const isWrite =
+    req.method === "POST" &&
+    Object.hasOwn(actions, req.path);
+
+  if (!isRead && !isWrite) {
+    return fail(404, "SPIRIT_ROUTE_NOT_FOUND");
+  }
+
+  const action = isRead
+    ? "tick"
+    : actions[req.path];
+
+  const requestId = isRead
+    ? crypto.randomUUID()
+    : req.body?.requestId;
+
+  if (isWrite) {
+
+    if (
+      req.body?.expectedActorUid !== uid ||
+      !isLspAllowedOrigin(req.get("origin"))
+    ) {
+      return fail(403, "IDENTITY_CHANGED");
+    }
+
+    if (
+
+      typeof requestId !== "string" ||
+
+      !/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/
+        .test(requestId)
+
+    ) {
+      return fail(400, "INVALID_REQUEST_ID");
+    }
+
+  }
+
+  try {
+
+    const result = await lspRunSqlSpiritMutation({
+
+      uid,
+      action,
+      requestId,
+
+      type: req.body?.type,
+      expectedPrice: req.body?.expectedPrice,
+
+      id: req.body?.id,
+      care: req.body?.action,
+
+      assertAuthorized: authorized
+
+    });
+
+    const receipt = result.receipt;
+
+    if (
+
+      receipt.ownerUid !== uid ||
+      receipt.requestId !== requestId ||
+      receipt.action !== action
+
+    ) {
+      throw new Error("INVALID_SPIRIT_RECEIPT");
+    }
+
+    if (
+      !result.reused &&
+      receipt.entries.length
+    ) {
+      emitCoinUpdate(uid);
+    }
+
+    /* Never return an old wallet snapshot
+       from a replayed operation. */
+
+    let current = receipt;
+
+    if (result.reused) {
+
+      const fresh =
+        await lspRunSqlSpiritMutation({
+
+          uid,
+
+          action: "tick",
+
+          requestId: crypto.randomUUID(),
+
+          assertAuthorized: authorized
+
+        });
+
+      current = fresh.receipt;
+
+      if (
+        !fresh.reused &&
+        current.entries.length
+      ) {
+        emitCoinUpdate(uid);
+      }
+
+    }
+
+    if (!await authorized(uid)) {
+      return fail(401, "SESSION_CHANGED");
+    }
+
+    const messages = {
+
+      HABITAT_FULL:
+        "Your habitat is full.",
+
+      INSUFFICIENT_BALANCE:
+        "Not enough diamonds.",
+
+      BEAST_PRICE_CHANGED:
+        "The beast price has changed.",
+
+      BEAST_NOT_FOUND:
+        "Spirit beast not found.",
+
+      CARE_COOLDOWN:
+        "Please wait before caring again."
+
+    };
+
+    return res.status(
+      receipt.ok ? 200 : 409
+    ).json({
+
+      ok: receipt.ok,
+
+      confirmed: true,
+
+      requestId,
+
+      reused: result.reused === true,
+
+      viewerUid: uid,
+
+      code: receipt.error || null,
+
+      message: receipt.ok
+        ? "Success."
+        : messages[receipt.error] ||
+          "Operation rejected.",
+
+      remainingMs: receipt.remainingMs || 0,
+
+      balance: Number(current.balance),
+
+      walletRevision: current.walletRevision,
+
+      spiritRevision: current.spiritRevision,
+
+      pets: current.pets,
+
+      types: SPIRIT_TYPES,
+
+      serverTime: current.createdAt
+
+    });
+
+  } catch (error) {
+
+    console.warn(
+      "[SQL SPIRIT API]",
+      error.code || error.message
+    );
+
+    return fail(
+      503,
+      "SPIRIT_OPERATION_UNCONFIRMED"
+    );
+
+  }
+
+}
+
+
+
 function lspSpiritSqlRequested() {
   return (
     lspSqlAccountReadRequested() ||
@@ -42579,22 +42855,68 @@ function lspSpiritSqlRequested() {
   );
 }
 
+/* ==========================================
+   SPIRIT AUTHORITY ROUTER V21F.9C
+========================================== */
+
 app.use("/api/spirit", (req, res, next) => {
 
-  if (lspSpiritSqlRequested()) {
+  if (!lspSpiritSqlRequested()) {
+
+    if (
+      req.get("x-lsp-spirit-runtime") === "sql-v1"
+    ) {
+
+      return res.status(503).json({
+
+        ok: false,
+
+        error: "SPIRIT_SQL_NOT_READY"
+
+      });
+
+    }
+
+    return next();
+
+  }
+
+  if (!lspSpiritRuntimeReady()) {
 
     return res.status(503).json({
+
       ok: false,
-      error: "SPIRIT_SQL_RUNTIME_NOT_READY",
-      message: "Spirit Beast temporarily unavailable."
+
+      error: "SPIRIT_SQL_RUNTIME_NOT_READY"
+
     });
 
   }
 
-  next();
+  return spiritAuth(req, res, () => {
+
+    void lspHandleSqlSpirit(req, res)
+      .catch(error => {
+
+        console.warn(
+          "[SPIRIT ROUTER]",
+          error.code || error.name
+        );
+
+        if (!res.headersSent) {
+
+          res.status(503).json({
+            ok: false,
+            error: "SPIRIT_UNAVAILABLE"
+          });
+
+        }
+
+      });
+
+  });
 
 });
-
 
 app.get("/api/spirit/state", spiritAuth, (req, res) => {
   try {
@@ -42919,6 +43241,135 @@ pet[field] = now;
     });
   }
 });
+
+
+/* ==========================================
+   SQL SPIRIT OFFLINE REWARD WORKER
+   V21F.9C
+========================================== */
+
+let lspSpiritWorkerRunning = false;
+
+async function lspRunSpiritRewardWorker() {
+
+  if (
+    lspSpiritWorkerRunning ||
+    !lspSpiritRuntimeReady()
+  ) return;
+
+  lspSpiritWorkerRunning = true;
+
+  try {
+
+    const owners =
+      await lspReadSqlSpiritOwners();
+
+    const accounts =
+      await lspReadSqlGiftAccounts(owners);
+
+    for (const uid of owners) {
+
+      if (!lspSpiritRuntimeReady()) break;
+
+      if (
+        !accounts.has(uid) ||
+        !lspSpiritAccountAvailable(uid)
+      ) continue;
+
+      async function authorized(accountUid) {
+
+        if (
+
+          accountUid !== uid ||
+
+          !lspSpiritAccountAvailable(uid)
+
+        ) return false;
+
+        const latest =
+          await lspReadSqlGiftAccounts([uid]);
+
+        return (
+
+          latest.has(uid) &&
+
+          lspSpiritAccountAvailable(uid)
+
+        );
+
+      }
+
+      try {
+
+        const result =
+          await lspRunSqlSpiritMutation({
+
+            uid,
+
+            action: "tick",
+
+            requestId: crypto.randomUUID(),
+
+            assertAuthorized: authorized
+
+          });
+
+        const receipt = result.receipt;
+
+        if (
+
+          !result.reused &&
+
+          receipt.entries.length
+
+        ) {
+
+          emitCoinUpdate(uid);
+
+        }
+
+      } catch (error) {
+
+        console.warn(
+
+          "[SPIRIT WORKER ACCOUNT]",
+
+          error.code || error.message
+
+        );
+
+      }
+
+    }
+
+  } catch (error) {
+
+    console.warn(
+
+      "[SPIRIT SQL WORKER]",
+
+      error.code || error.message
+
+    );
+
+  } finally {
+
+    lspSpiritWorkerRunning = false;
+
+  }
+
+}
+
+const lspSpiritRewardTimer = setInterval(
+
+  () => void lspRunSpiritRewardWorker(),
+
+  60000
+
+);
+
+lspSpiritRewardTimer.unref();
+
 
 // SPIRIT BEAST — SAFE BACKGROUND WORKER
 
