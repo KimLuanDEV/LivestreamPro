@@ -39136,11 +39136,20 @@ async function lspReadLiveJoinAccount(includeWallet = false) {
         const wallet = await getSqlAccountReader()
           .readOwnWallet(uid, identity.authVersion);
 
-        if (
-          !wallet ||
-          !Number.isSafeInteger(Number(wallet.coins)) ||
-          Number(wallet.coins) < 0
-        ) return null;
+/* STRICT WALLET VALIDATION V22.0A */
+
+if (
+  !wallet ||
+  !(
+    typeof wallet.coins === "number" ||
+    (
+      typeof wallet.coins === "string" &&
+      /^\d+$/.test(wallet.coins)
+    )
+  ) ||
+  !Number.isSafeInteger(Number(wallet.coins)) ||
+  Number(wallet.coins) < 0
+) return null;
 
         profile = {
           ...profile,
