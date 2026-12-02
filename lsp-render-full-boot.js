@@ -16,7 +16,23 @@ const fs = require("node:fs");
 const path = require("node:path");
 const crypto = require("node:crypto");
 
-const VERSION = "V22.0D.3A.2";
+const SQL_AUTH_MODE =
+
+  process.argv[2] === "--sql-auth" ||
+
+  (
+
+    process.argv[2] === "--child" &&
+
+    !!process.env.LAB_SQL_URL
+
+  );
+
+const VERSION = SQL_AUTH_MODE
+
+  ? "V22.0D.3B.1"
+
+  : "V22.0D.3A.2";
 
 const DATA_DIR =
   "/opt/render/project/data";
@@ -55,7 +71,7 @@ function secret() {
    CHILD APPLICATION NETWORK GUARD
 ========================================== */
 
-function startProtectedApplication() {
+async function startProtectedApplication() {
 
   assert.equal(
 
@@ -89,6 +105,24 @@ function startProtectedApplication() {
 
   );
 
+/* ======================================
+   PREPARE ISOLATED SQL TRANSACTION
+
+   The single authorized PostgreSQL
+   connection is established before the
+   outbound network guard is installed.
+====================================== */
+
+if (SQL_AUTH_MODE) {
+
+  await require(
+
+    "./lsp-render-sql-auth-lab"
+
+  ).prepareSqlFixture();
+
+}
+   
  const net = require("node:net");
 const dns = require("node:dns");
 const dgram = require("node:dgram");
@@ -353,7 +387,19 @@ console.log(
 
   /* Start actual application */
 
+  if (SQL_AUTH_MODE) {
+
+  require(
+
+    "./lsp-render-sql-auth-lab"
+
+  ).loadSqlAuthApplication();
+
+} else {
+
   require("./server.js");
+
+}
 
 }
 
@@ -364,6 +410,64 @@ console.log(
 
 async function runSmokeTest() {
 
+   const setupEnv = {
+
+  ...process.env
+
+};
+
+let sqlLab = null;
+
+let sqlUrl = null;
+
+let fixture = null;
+
+if (SQL_AUTH_MODE) {
+
+  sqlLab = require(
+
+    "./lsp-render-sql-auth-lab"
+
+  );
+
+  sqlLab.verifyRenderLab();
+
+  sqlUrl = sqlLab.validateUrl(
+
+    process.env.RESTORE_URL
+
+  );
+
+  /*
+    The original isolation verifier
+    must not inherit database credentials.
+  */
+
+  delete setupEnv.RESTORE_URL;
+
+  fixture = Object.freeze({
+
+    uid:
+
+      "runtime-v6-" +
+
+      crypto.randomBytes(16)
+        .toString("hex"),
+
+    password:
+
+      crypto.randomBytes(32)
+        .toString("hex"),
+
+    authVersion:
+
+      crypto.randomBytes(32)
+        .toString("hex")
+
+  });
+
+}
+   
   const {
 
     spawn,
@@ -437,9 +541,11 @@ async function runSmokeTest() {
 
     ],
 
-    {
-      stdio: "inherit"
-    }
+ {
+  stdio: "inherit",
+
+  env: setupEnv
+}
 
   );
 
@@ -616,6 +722,56 @@ async function runSmokeTest() {
     false
 
   );
+
+   /* ======================================
+   SQL AUTH CHILD CONFIGURATION
+
+   No production credentials inherited.
+====================================== */
+
+if (SQL_AUTH_MODE) {
+
+  Object.assign(childEnv, {
+
+    RENDER_SERVICE_NAME:
+
+      process.env.RENDER_SERVICE_NAME,
+
+    RENDER_SERVICE_TYPE:
+
+      process.env.RENDER_SERVICE_TYPE,
+
+    RENDER_GIT_BRANCH:
+
+      process.env.RENDER_GIT_BRANCH,
+
+    LSP_APPLICATION_LAB:
+
+      "V22_RENDER_ISOLATED",
+
+    LSP_AUTH_SQL_ENABLED:
+
+      "true",
+
+    LAB_SQL_URL:
+
+      sqlUrl,
+
+    LAB_SQL_UID:
+
+      fixture.uid,
+
+    LAB_SQL_PASSWORD:
+
+      fixture.password,
+
+    LAB_SQL_AUTH_VERSION:
+
+      fixture.authVersion
+
+  });
+
+}
 
   pass("CLEAN_CHILD_ENVIRONMENT");
 
@@ -972,6 +1128,342 @@ async function runSmokeTest() {
 
     pass("REAL_PROTECTED_ROUTE_REJECTS_GUEST");
 
+/* ======================================
+   ACTUAL APPLICATION SQL AUTH TESTS
+====================================== */
+
+if (SQL_AUTH_MODE) {
+
+  assert.ok(
+
+    logTail.includes(
+
+      "[SQL AUTH LAB] TRANSACTION_ADAPTER_READY"
+
+    )
+
+  );
+
+  assert.ok(
+
+    logTail.includes(
+
+      "[SQL AUTH LAB] AUTH_ONLY_GUARD_APPLIED"
+
+    )
+
+  );
+
+  pass("SQL_AUTH_RUNTIME_BOOTED");
+
+
+  /* ====================================
+     REAL PRELOGIN API
+  ==================================== */
+
+  async function prelogin(
+    username,
+    password
+  ) {
+
+    const response = await fetch(
+
+      BASE_URL + "/api/prelogin",
+
+      {
+
+        method: "POST",
+
+        redirect: "error",
+
+        signal:
+
+          AbortSignal.timeout(5000),
+
+        headers: {
+
+          Origin: LAB_ORIGIN,
+
+          "Content-Type":
+
+            "application/json"
+
+        },
+
+        body: JSON.stringify({
+
+          username,
+
+          password
+
+        })
+
+      }
+
+    );
+
+    assert.equal(
+
+      response.status,
+
+      200
+
+    );
+
+    return response.json();
+
+  }
+
+
+  const valid = await prelogin(
+
+    fixture.uid,
+
+    fixture.password
+
+  );
+
+  assert.equal(
+
+    valid.ok,
+
+    true
+
+  );
+
+  pass("SQL_PRELOGIN_VALID_PASSWORD");
+
+
+  const wrong = await prelogin(
+
+    fixture.uid,
+
+    crypto.randomBytes(32)
+      .toString("hex")
+
+  );
+
+  assert.equal(
+
+    wrong.ok,
+
+    false
+
+  );
+
+  pass("SQL_PRELOGIN_WRONG_PASSWORD_REJECTED");
+
+
+  const unknown = await prelogin(
+
+    "runtime-v6-" +
+
+      crypto.randomBytes(16)
+        .toString("hex"),
+
+    fixture.password
+
+  );
+
+  assert.equal(
+
+    unknown.ok,
+
+    false
+
+  );
+
+  pass("SQL_PRELOGIN_UNKNOWN_ACCOUNT_REJECTED");
+
+
+  /* ====================================
+     SIGN SYNTHETIC SESSION COOKIE
+
+     Only the lab knows this secret.
+  ==================================== */
+
+  function createSqlCookie(version) {
+
+    const payload = Buffer.from(
+
+      JSON.stringify({
+
+        uid: fixture.uid,
+
+        ver: version,
+
+        exp: Date.now() + 60000,
+
+        nonce:
+
+          crypto.randomBytes(16)
+            .toString("hex")
+
+      }),
+
+      "utf8"
+
+    ).toString("base64url");
+
+    const signature = crypto
+
+      .createHmac(
+
+        "sha256",
+
+        childEnv.SPIRIT_SESSION_SECRET
+
+      )
+
+      .update(payload)
+
+      .digest("base64url");
+
+    return (
+
+      "lsp_spirit_sid=" +
+
+      payload +
+
+      "." +
+
+      signature
+
+    );
+
+  }
+
+
+  async function logoutRequest(cookie) {
+
+    return fetch(
+
+      BASE_URL + "/api/auth/logout-all",
+
+      {
+
+        method: "POST",
+
+        redirect: "error",
+
+        signal:
+
+          AbortSignal.timeout(5000),
+
+        headers: {
+
+          Cookie: cookie,
+
+          Origin: LAB_ORIGIN,
+
+          "Content-Type":
+
+            "application/json"
+
+        },
+
+        body: "{}"
+
+      }
+
+    );
+
+  }
+
+
+  /* Authentication should succeed.
+
+     The mutation must still be denied
+     because SQL writers are disabled.
+  */
+
+  const validSession =
+
+    await logoutRequest(
+
+      createSqlCookie(
+
+        fixture.authVersion
+
+      )
+
+    );
+
+  assert.equal(
+
+    validSession.status,
+
+    503
+
+  );
+
+  const validSessionBody =
+
+    await validSession.json();
+
+  assert.equal(
+
+    validSessionBody.error,
+
+    "SQL_ACCOUNT_AUTHORITY_NOT_READY"
+
+  );
+
+  pass("SQL_SESSION_AUTHENTICATED");
+
+  pass("SQL_AUTH_WRITER_REMAINS_DISABLED");
+
+
+  /* Old or invalid auth version */
+
+  const staleSession =
+
+    await logoutRequest(
+
+      createSqlCookie(
+
+        crypto.randomBytes(32)
+          .toString("hex")
+
+      )
+
+    );
+
+  assert.equal(
+
+    staleSession.status,
+
+    401
+
+  );
+
+  assert.equal(
+
+    (await staleSession.json()).error,
+
+    "AUTH_REQUIRED"
+
+  );
+
+  pass("SQL_STALE_SESSION_REJECTED");
+
+
+  /* Confirm actual SQL reads occurred */
+
+  assert.ok(
+
+    logTail.includes(
+
+      "[SQL AUTH LAB] SQL_READ_OK"
+
+    )
+
+  );
+
+  pass("APPLICATION_SQL_QUERIES_VERIFIED");
+
+}
+     
 
     /* ====================================
        APPLICATION STABILITY CHECK
@@ -1023,6 +1515,40 @@ async function runSmokeTest() {
 
     pass("APPLICATION_PROCESS_STOPPED");
 
+if (SQL_AUTH_MODE) {
+
+  assert.equal(
+
+    forcedStop,
+
+    false
+
+  );
+
+  assert.equal(
+
+    childExit.code,
+
+    0
+
+  );
+
+  assert.equal(
+
+    await sqlLab.verifyRollback(sqlUrl),
+
+    true
+
+  );
+
+  pass(
+
+    "SQL_ALL_28_TABLES_EMPTY_AFTER_ROLLBACK"
+
+  );
+
+}
+     
     assert.deepEqual(
 
       JSON.parse(
@@ -1084,12 +1610,35 @@ async function runSmokeTest() {
 
       sqlRuntimeVerified: false,
 
+sqlAuthenticationRuntimeVerified:
+
+  SQL_AUTH_MODE,
+
+sqlDatabaseTarget:
+
+  SQL_AUTH_MODE
+
+    ? "lsp_integration_v22"
+
+    : null,
+
+sqlFixtureRollbackVerified:
+
+  SQL_AUTH_MODE,
+
+sqlFinancialWriterEnabled:
+
+  false,
+
       productionCutover: false,
 
       syntheticDataDirectoryRetained: true,
 
-      status:
-        "PASS_RENDER_FULL_APPLICATION_BOOT"
+     status: SQL_AUTH_MODE
+
+  ? "PASS_RENDER_SQL_AUTH_APPLICATION_BOOT"
+
+  : "PASS_RENDER_FULL_APPLICATION_BOOT"
 
     }, null, 2));
 
@@ -1142,7 +1691,21 @@ async function runSmokeTest() {
 
 if (process.argv[2] === "--child") {
 
-  startProtectedApplication();
+  startProtectedApplication()
+
+    .catch(error => {
+
+      console.error(
+
+        "[LAB CHILD BOOT FAILED]",
+
+        error.code || error.name
+
+      );
+
+      process.exit(1);
+
+    });
 
 } else {
 
