@@ -416,13 +416,19 @@ function createProfileWriter(provider) {
 
   function assertAuthority() {
 
+    const wallet = require("./lsp-wallet-authority").status();
+
     ensure(
 
       process.env.LSP_PROFILE_SQL_READ_ENABLED
         === "true" &&
 
       process.env.LSP_PROFILE_SQL_WRITER_ENABLED
-        === "true",
+        === "true" &&
+
+      wallet.sqlAuthoritative === true &&
+      wallet.runtimeWriterEnabled === true &&
+      wallet.cutoverReady === true,
 
       "PROFILE_SQL_WRITER_DISABLED"
 
