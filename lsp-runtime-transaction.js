@@ -5499,6 +5499,254 @@ run(work, options = {}) {
 
 
 /* ==========================================
+   CROSS-COMPONENT INTEGRATION REPOSITORY
+   V22.0C.2B.3A
+
+   SYNTHETIC INTEGRATION DATABASE ONLY
+
+   NO PRODUCTION CONNECTION
+   NO PRODUCTION AUTHORITY OVERRIDE
+   NO INDEPENDENT COMMIT
+========================================== */
+
+function createIntegrationRepository(client) {
+
+  const INTEGRATION_HOST =
+    "dpg-dc654a0u01pc73b8oirg-a";
+
+  const INTEGRATION_DATABASE =
+    "lsp_integration_v22";
+
+  const INTEGRATION_USER =
+    "lsp_restore_user";
+
+  let busy = false;
+
+  function assertEnvironment() {
+
+    ensure(
+
+      process.env.LSP_INTEGRATION_LAB ===
+        "V22_SYNTHETIC_ONLY",
+
+      "INTEGRATION_LAB_REQUIRED"
+
+    );
+
+    const authority = require(
+      "./lsp-wallet-authority"
+    ).status();
+
+    ensure(
+
+      authority.jsonAuthoritative === true &&
+
+      authority.sqlAuthoritative === false &&
+
+      authority.runtimeWriterEnabled === false &&
+
+      authority.cutoverReady === false,
+
+      "UNSAFE_INTEGRATION_AUTHORITY"
+
+    );
+
+    const production = new URL(
+      process.env.LSP_DATABASE_URL
+    );
+
+    const target = new URL(
+      process.env.RESTORE_URL
+    );
+
+    ensure(
+
+      production.hostname ===
+        "dpg-dc60omt6e07s73cdusbg-a" &&
+
+      production.pathname ===
+        "/livestreampro" &&
+
+      target.hostname === INTEGRATION_HOST &&
+
+      target.hostname !== production.hostname &&
+
+      target.pathname ===
+        "/" + INTEGRATION_DATABASE &&
+
+      decodeURIComponent(target.username) ===
+        INTEGRATION_USER &&
+
+      ["postgres:", "postgresql:"]
+        .includes(target.protocol) &&
+
+      (!target.port || target.port === "5432") &&
+
+      !!target.password &&
+
+      !target.search &&
+      !target.hash &&
+
+      client.host === INTEGRATION_HOST &&
+
+      client.database === INTEGRATION_DATABASE &&
+
+      client.user === INTEGRATION_USER,
+
+      "UNSAFE_INTEGRATION_REPOSITORY_TARGET"
+
+    );
+
+  }
+
+  function validateSyntheticUid(uid) {
+
+    ensure(
+
+      typeof uid === "string" &&
+
+      /^runtime-v6-[a-f0-9]{32}$/.test(uid),
+
+      "INTEGRATION_SYNTHETIC_UID_REQUIRED"
+
+    );
+
+  }
+
+  assertEnvironment();
+
+  const repository = createRepositoryCore(null, {
+
+    requireTransferAuthorization: true,
+
+    requireAdminAuthorization: true,
+
+    requireLiveGiftAuthorization: true,
+
+    validateUid: validateSyntheticUid,
+
+    validateActor() {
+
+      throw new Error(
+        "INTEGRATION_ADMIN_OPERATION_DISABLED"
+      );
+
+    },
+
+    async run(work) {
+
+      assertEnvironment();
+
+      ensure(
+        !busy,
+        "INTEGRATION_REPOSITORY_BUSY"
+      );
+
+      busy = true;
+
+      let savepointCreated = false;
+
+      try {
+
+        const identity = await client.query(`
+
+          SELECT
+
+            current_database() AS db,
+
+            current_user AS username,
+
+            session_user AS session_role,
+
+            current_setting('fsync') AS fsync,
+
+            COALESCE((
+
+              SELECT ssl
+              FROM pg_stat_ssl
+              WHERE pid = pg_backend_pid()
+
+            ), false) AS tls
+
+        `);
+
+        const row = identity.rows[0];
+
+        ensure(
+
+          row.db === INTEGRATION_DATABASE &&
+
+          row.username === INTEGRATION_USER &&
+
+          row.session_role === INTEGRATION_USER &&
+
+          row.fsync === "on" &&
+
+          row.tls === true,
+
+          "UNSAFE_INTEGRATION_CONNECTION"
+
+        );
+
+        /* Requires existing outer transaction */
+
+        await client.query(
+          "SAVEPOINT lsp_integration_operation"
+        );
+
+        savepointCreated = true;
+
+        const result = await work(client);
+
+        await client.query(
+          "RELEASE SAVEPOINT lsp_integration_operation"
+        );
+
+        savepointCreated = false;
+
+        return result;
+
+      } catch(error) {
+
+        if (savepointCreated) {
+
+          await client.query(
+            "ROLLBACK TO SAVEPOINT lsp_integration_operation"
+          );
+
+          await client.query(
+            "RELEASE SAVEPOINT lsp_integration_operation"
+          );
+
+        }
+
+        throw error;
+
+      } finally {
+
+        busy = false;
+
+      }
+
+    }
+
+  });
+
+  /* Only expose required integration methods */
+
+  return Object.freeze({
+
+    getWallet: repository.getWallet,
+
+    requestTransfer: repository.requestTransfer
+
+  });
+
+}
+
+
+
+/* ==========================================
    MODULE EXPORTS
 ========================================== */
 
@@ -5512,6 +5760,8 @@ module.exports = Object.freeze({
 
   createRepository,
 
-  createProductionRepository
+ createProductionRepository,
+
+createIntegrationRepository
 
 });

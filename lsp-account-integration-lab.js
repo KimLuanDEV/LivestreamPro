@@ -21,11 +21,18 @@ const backup = require("./lsp-pg-backup");
 const CLOSURE_MODE =
   process.argv[2] === "--closure";
 
-const VERSION = CLOSURE_MODE
+const TRANSACTION_MODE =
+  process.argv[2] === "--transactions";
 
-  ? "V22.0C.2B.2B.2"
+const VERSION = TRANSACTION_MODE
 
-  : "V22.0C.2B.2B.1";
+  ? "V22.0C.2B.3B"
+
+  : CLOSURE_MODE
+
+    ? "V22.0C.2B.2B.2"
+
+    : "V22.0C.2B.2B.1";
 
 const LAB = Object.freeze({
   host: "dpg-dc654a0u01pc73b8oirg-a",
@@ -1533,6 +1540,771 @@ async function testPermanentClosure(
 }
 
 
+
+/* ==========================================
+   CROSS-COMPONENT TRANSACTION INTEGRATION
+   V22.0C.2B.3B
+========================================== */
+
+async function testTransactionIntegration(
+  client,
+  senderUid,
+  senderVersion
+) {
+
+  await verifyIdentity(client);
+
+  const repository = require(
+    "./lsp-runtime-transaction"
+  ).createIntegrationRepository(client);
+
+  const recipientUid = syntheticUid();
+
+  const recipientVersion = newVersion();
+
+  const passwordHash = await bcrypt.hash(
+    crypto.randomBytes(24).toString("hex"),
+    10
+  );
+
+  const securityHash = await bcrypt.hash(
+    crypto.randomBytes(24).toString("hex"),
+    10
+  );
+
+  await registerAccount(
+
+    client,
+    recipientUid,
+    passwordHash,
+    securityHash,
+    recipientVersion
+
+  );
+
+  pass("SYNTHETIC_TRANSFER_RECIPIENT_CREATED");
+
+  /* Fund only the synthetic sender */
+
+  const funded = await client.query(`
+
+    UPDATE lsp_runtime.wallets
+
+    SET
+
+      opening_coins = 1000,
+
+      coins = 1000
+
+    WHERE uid = $1
+
+      AND coins = 0
+
+      AND revision = 0
+
+  `, [senderUid]);
+
+  assert.equal(funded.rowCount, 1);
+
+  pass("SYNTHETIC_TRANSFER_BALANCE_CREATED");
+
+
+  /* ======================================
+     TEST AUTHORIZATION CALLBACK
+
+     Read current account state from SQL.
+     Never use a constant true callback.
+  ====================================== */
+
+  async function accountAllowed(
+    uid,
+    expectedVersion
+  ) {
+
+    const result = await client.query(`
+
+      SELECT
+
+        c.credential_data->>'authVersion'
+          AS version,
+
+        COALESCE(
+
+          c.authorization_data
+            ->'profile'
+            ->'accountBlocked',
+
+          'false'::jsonb
+
+        ) = 'false'::jsonb
+          AS active
+
+      FROM lsp_accounts.credentials c
+
+      JOIN lsp_accounts.profiles p
+
+        ON p.uid = c.uid
+
+      WHERE c.uid = $1
+
+        AND NOT EXISTS (
+
+          SELECT 1
+
+          FROM lsp_accounts.closures x
+
+          WHERE x.uid = c.uid
+
+        )
+
+        AND NOT EXISTS (
+
+          SELECT 1
+
+          FROM lsp_deletion_stage.tombstones t
+
+          WHERE t.uid_hash = encode(
+
+            sha256(
+              convert_to(c.uid, 'UTF8')
+            ),
+
+            'hex'
+
+          )
+
+        )
+
+    `, [uid]);
+
+    return (
+
+      result.rowCount === 1 &&
+
+      result.rows[0].active === true &&
+
+      result.rows[0].version === expectedVersion
+
+    );
+
+  }
+
+  function authorization(version, targetVersion) {
+
+    return async () =>
+
+      await accountAllowed(
+        senderUid,
+        version
+      ) &&
+
+      await accountAllowed(
+        recipientUid,
+        targetVersion
+      );
+
+  }
+
+  function requestId() {
+
+    return "transfer-" +
+
+      crypto.randomBytes(32).toString("hex");
+
+  }
+
+
+  /* ======================================
+     FINANCIAL STATE SNAPSHOT
+  ====================================== */
+
+  async function snapshot() {
+
+    const result = await client.query(`
+
+      SELECT
+
+        COALESCE((
+
+          SELECT jsonb_agg(
+
+            to_jsonb(w)
+            ORDER BY w.uid COLLATE "C"
+
+          )
+
+          FROM lsp_runtime.wallets w
+
+        ), '[]'::jsonb) AS wallets,
+
+        COALESCE((
+
+          SELECT jsonb_agg(
+
+            to_jsonb(o)
+            ORDER BY o.operation_id
+
+          )
+
+          FROM lsp_runtime.operations o
+
+        ), '[]'::jsonb) AS operations,
+
+        COALESCE((
+
+          SELECT jsonb_agg(
+
+            to_jsonb(h)
+            ORDER BY h.uid, h.hold_id
+
+          )
+
+          FROM lsp_runtime.holds h
+
+        ), '[]'::jsonb) AS holds,
+
+        COALESCE((
+
+          SELECT jsonb_agg(
+
+            to_jsonb(l)
+            ORDER BY to_jsonb(l)::text
+
+          )
+
+          FROM lsp_runtime.ledger l
+
+        ), '[]'::jsonb) AS ledger
+
+    `);
+
+    return result.rows[0];
+
+  }
+
+  async function rejectWithoutMutation(
+    name,
+    action,
+    expectedError
+  ) {
+
+    const before = await snapshot();
+
+    await assert.rejects(
+
+      action,
+
+      error =>
+
+        error.code === expectedError ||
+
+        error.message === expectedError
+
+    );
+
+    assert.deepEqual(
+
+      await snapshot(),
+
+      before,
+
+      name + "_FINANCIAL_MUTATION_DETECTED"
+
+    );
+
+    pass(name);
+
+  }
+
+  const input = {
+
+    fromUid: senderUid,
+
+    toUid: recipientUid,
+
+    requestId: requestId(),
+
+    amount: "100",
+
+    assertAuthorized: authorization(
+
+      senderVersion,
+
+      recipientVersion
+
+    )
+
+  };
+
+
+  /* ======================================
+     TEST 1 - AUTHORIZATION REQUIRED
+  ====================================== */
+
+  await rejectWithoutMutation(
+
+    "MISSING_TRANSFER_AUTHORIZATION_REJECTED",
+
+    () => repository.requestTransfer({
+
+      ...input,
+
+      assertAuthorized: undefined
+
+    }),
+
+    "TRANSFER_AUTHORIZATION_REQUIRED"
+
+  );
+
+
+  /* ======================================
+     TEST 2 - VALID TRANSFER REQUEST
+  ====================================== */
+
+  const result = await repository.requestTransfer(
+    input
+  );
+
+  assert.equal(result.reused, false);
+
+  assert.equal(
+    result.receipt.status,
+    "pending"
+  );
+
+  assert.equal(
+    result.receipt.amount,
+    "100"
+  );
+
+  const sender = await repository.getWallet(
+    senderUid
+  );
+
+  const recipient = await repository.getWallet(
+    recipientUid
+  );
+
+  assert.equal(
+    String(sender.coins),
+    "900"
+  );
+
+  assert.equal(
+    String(recipient.coins),
+    "0"
+  );
+
+  pass("AUTHORIZED_TRANSFER_RESERVED_BALANCE");
+
+  const reserved = await snapshot();
+
+  assert.equal(reserved.operations.length, 1);
+  assert.equal(reserved.ledger.length, 1);
+  assert.equal(reserved.holds.length, 1);
+
+  assert.equal(
+    reserved.holds[0].status,
+    "reserved"
+  );
+
+  assert.equal(
+    String(reserved.holds[0].amount),
+    "100"
+  );
+
+  pass("TRANSFER_WALLET_LEDGER_HOLD_ATOMIC");
+
+
+  /* ======================================
+     TEST 3 - IDEMPOTENT REPLAY
+  ====================================== */
+
+  const replay = await repository.requestTransfer(
+    input
+  );
+
+  assert.equal(replay.reused, true);
+
+  assert.deepEqual(
+
+    await snapshot(),
+
+    reserved
+
+  );
+
+  pass("TRANSFER_REPLAY_NO_DOUBLE_DEDUCTION");
+
+
+  /* ======================================
+     TEST 4 - PAYLOAD CONFLICT
+  ====================================== */
+
+  await rejectWithoutMutation(
+
+    "TRANSFER_PAYLOAD_CONFLICT_REJECTED",
+
+    () => repository.requestTransfer({
+
+      ...input,
+
+      amount: "200"
+
+    }),
+
+    "REQUEST_PAYLOAD_CONFLICT"
+
+  );
+
+
+  /* ======================================
+     TEST 5 - AUTHORIZATION CHANGES
+     AFTER FINANCIAL MUTATION
+
+     First authorization succeeds.
+     Final authorization fails.
+
+     Repository savepoint must undo
+     wallet, operation, ledger and hold.
+  ====================================== */
+
+  let authorizationCalls = 0;
+
+  await rejectWithoutMutation(
+
+    "LATE_AUTHORIZATION_FAILURE_ROLLBACK",
+
+    () => repository.requestTransfer({
+
+      ...input,
+
+      requestId: requestId(),
+
+      assertAuthorized: async () => {
+
+        authorizationCalls++;
+
+        return (
+
+          authorizationCalls === 1 &&
+
+          await input.assertAuthorized()
+
+        );
+
+      }
+
+    }),
+
+    "TRANSFER_AUTHORIZATION_DENIED"
+
+  );
+
+  assert.equal(authorizationCalls, 2);
+
+  pass("FINAL_TRANSFER_AUTHORIZATION_RECHECK");
+
+
+  /* ======================================
+     TEST 6 - BLOCKED SENDER
+  ====================================== */
+
+  const blockedVersion = newVersion();
+
+  const blocked = await setBlocked(
+
+    client,
+
+    senderUid,
+
+    true,
+
+    senderVersion,
+
+    blockedVersion
+
+  );
+
+  assert.equal(blocked?.blocked, true);
+
+  await rejectWithoutMutation(
+
+    "BLOCKED_SENDER_NEW_TRANSFER_REJECTED",
+
+    () => repository.requestTransfer({
+
+      ...input,
+
+      requestId: requestId(),
+
+      assertAuthorized: authorization(
+
+        blockedVersion,
+
+        recipientVersion
+
+      )
+
+    }),
+
+    "TRANSFER_AUTHORIZATION_DENIED"
+
+  );
+
+  await rejectWithoutMutation(
+
+    "BLOCKED_SENDER_REPLAY_REJECTED",
+
+    () => repository.requestTransfer({
+
+      ...input,
+
+      assertAuthorized: authorization(
+
+        blockedVersion,
+
+        recipientVersion
+
+      )
+
+    }),
+
+    "TRANSFER_AUTHORIZATION_DENIED"
+
+  );
+
+
+  /* ======================================
+     TEST 7 - OLD AUTH VERSION
+     AFTER ACCOUNT UNBLOCK
+  ====================================== */
+
+  const activeVersion = newVersion();
+
+  const unblocked = await setBlocked(
+
+    client,
+
+    senderUid,
+
+    false,
+
+    blockedVersion,
+
+    activeVersion
+
+  );
+
+  assert.equal(unblocked?.blocked, false);
+
+  await rejectWithoutMutation(
+
+    "STALE_SESSION_TRANSFER_REJECTED",
+
+    () => repository.requestTransfer({
+
+      ...input,
+
+      requestId: requestId()
+
+    }),
+
+    "TRANSFER_AUTHORIZATION_DENIED"
+
+  );
+
+
+  /* ======================================
+     TEST 8 - BLOCKED RECIPIENT
+  ====================================== */
+
+  const recipientBlockedVersion =
+    newVersion();
+
+  const targetBlocked = await setBlocked(
+
+    client,
+
+    recipientUid,
+
+    true,
+
+    recipientVersion,
+
+    recipientBlockedVersion
+
+  );
+
+  assert.equal(targetBlocked?.blocked, true);
+
+  await rejectWithoutMutation(
+
+    "BLOCKED_RECIPIENT_TRANSFER_REJECTED",
+
+    () => repository.requestTransfer({
+
+      ...input,
+
+      requestId: requestId(),
+
+      assertAuthorized: authorization(
+
+        activeVersion,
+
+        recipientBlockedVersion
+
+      )
+
+    }),
+
+    "TRANSFER_AUTHORIZATION_DENIED"
+
+  );
+
+
+  /* ======================================
+     TEST 9 - VALID AUTH AFTER RECOVERY
+  ====================================== */
+
+  const recipientActiveVersion =
+    newVersion();
+
+  const targetActive = await setBlocked(
+
+    client,
+
+    recipientUid,
+
+    false,
+
+    recipientBlockedVersion,
+
+    recipientActiveVersion
+
+  );
+
+  assert.equal(targetActive?.blocked, false);
+
+  const validReplay =
+    await repository.requestTransfer({
+
+      ...input,
+
+      assertAuthorized: authorization(
+
+        activeVersion,
+
+        recipientActiveVersion
+
+      )
+
+    });
+
+  assert.equal(validReplay.reused, true);
+
+  assert.deepEqual(
+
+    await snapshot(),
+
+    reserved
+
+  );
+
+  pass("TRANSFER_REPLAY_WITH_NEW_VALID_SESSION");
+
+
+  /* ======================================
+     FINAL FINANCIAL RECONCILIATION
+  ====================================== */
+
+  const final = await snapshot();
+
+  const walletTotal = final.wallets.reduce(
+
+    (sum, wallet) =>
+      sum + BigInt(wallet.coins),
+
+    0n
+
+  );
+
+  const heldTotal = final.holds
+
+    .filter(hold => hold.status === "reserved")
+
+    .reduce(
+
+      (sum, hold) =>
+        sum + BigInt(hold.amount),
+
+      0n
+
+    );
+
+  assert.equal(
+    walletTotal,
+    900n
+  );
+
+  assert.equal(
+    heldTotal,
+    100n
+  );
+
+  assert.equal(
+    walletTotal + heldTotal,
+    1000n
+  );
+
+  assert.equal(final.operations.length, 1);
+  assert.equal(final.ledger.length, 1);
+  assert.equal(final.holds.length, 1);
+
+  pass("TRANSFER_BALANCE_CONSERVATION");
+
+  return {
+
+    transactionIntegrationVerified: true,
+
+    syntheticAccounts: 2,
+
+    authorizationRequired: true,
+
+    authorizedTransferVerified: true,
+
+    duplicateDeductionPrevented: true,
+
+    payloadConflictRejected: true,
+
+    lateAuthorizationRollbackVerified: true,
+
+    blockedSenderRejected: true,
+
+    blockedRecipientRejected: true,
+
+    staleSessionRejected: true,
+
+    unauthorizedReplayRejected: true,
+
+    walletTotal: walletTotal.toString(),
+
+    heldTotal: heldTotal.toString(),
+
+    conservedTotal:
+      (walletTotal + heldTotal).toString(),
+
+    operations: final.operations.length,
+
+    ledgerEntries: final.ledger.length,
+
+    holds: final.holds.length
+
+  };
+
+}
+
 /* ==========================================
    MAIN INTEGRATION TEST
 ========================================== */
@@ -1554,6 +2326,10 @@ async function main() {
 let adaptedFunctions = 0;
 
 let closureReport = null;
+
+
+let transactionReport = null;
+
 
   try {
 
@@ -2141,6 +2917,27 @@ if (CLOSURE_MODE) {
 
 }
 
+/* ==========================================
+   OPTIONAL TRANSACTION INTEGRATION
+========================================== */
+
+if (TRANSACTION_MODE) {
+
+  transactionReport =
+    await testTransactionIntegration(
+
+      client,
+
+      uid,
+
+      version4
+
+    );
+
+}
+
+
+
     /* ======================================
        MANDATORY TRANSACTION ROLLBACK
     ====================================== */
@@ -2220,7 +3017,12 @@ if (CLOSURE_MODE) {
 
       checksPassed: checks.length,
 
-      syntheticAccountsTested: 1,
+      syntheticAccountsTested:
+  TRANSACTION_MODE ? 2 : 1,
+
+transactionMode: TRANSACTION_MODE,
+
+transactionIntegration: transactionReport,
 
 
       closureMode: CLOSURE_MODE,
@@ -2265,11 +3067,15 @@ closure: closureReport,
 
       productionCutover: false,
 
- status: CLOSURE_MODE
+status: TRANSACTION_MODE
 
-  ? "PASS_SYNTHETIC_ACCOUNT_CLOSURE"
+  ? "PASS_CROSS_COMPONENT_TRANSACTION_INTEGRATION"
 
-  : "PASS_SYNTHETIC_ACCOUNT_LIFECYCLE"
+  : CLOSURE_MODE
+
+    ? "PASS_SYNTHETIC_ACCOUNT_CLOSURE"
+
+    : "PASS_SYNTHETIC_ACCOUNT_LIFECYCLE"
 
     }, null, 2));
 
