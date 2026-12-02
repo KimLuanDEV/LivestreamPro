@@ -16,7 +16,22 @@ const fs = require("node:fs");
 const path = require("node:path");
 const crypto = require("node:crypto");
 
+const SQL_PROFILE_MODE =
+
+  process.argv[2] === "--sql-profile" ||
+
+  (
+
+    process.argv[2] === "--child" &&
+
+    process.env.LAB_PROFILE_MUTATION === "true"
+
+  );
+
+
 const SQL_AUTH_MODE =
+
+  SQL_PROFILE_MODE ||
 
   process.argv[2] === "--sql-auth" ||
 
@@ -28,11 +43,16 @@ const SQL_AUTH_MODE =
 
   );
 
-const VERSION = SQL_AUTH_MODE
 
-  ? "V22.0D.3B.2B.2"
+const VERSION = SQL_PROFILE_MODE
 
-  : "V22.0D.3A.2";
+  ? "V22.0D.3B.3B.3"
+
+  : SQL_AUTH_MODE
+
+    ? "V22.0D.3B.2B.2"
+
+    : "V22.0D.3A.2";
 
 const DATA_DIR =
   "/opt/render/project/data";
@@ -690,6 +710,14 @@ if (SQL_AUTH_MODE) {
     LAB_ACCOUNT_READ:
       "true",
 
+     LAB_PROFILE_MUTATION:
+
+  SQL_PROFILE_MODE
+
+    ? "true"
+
+    : "false",
+     
     LSP_PROFILE_SQL_READ_ENABLED:
       "true",
 
@@ -1498,6 +1526,103 @@ await require(
   pass
 
 });
+
+
+   /* ==========================================
+   ACTUAL SERVER PROFILE MUTATION TESTS
+========================================== */
+
+if (SQL_PROFILE_MODE) {
+
+  assert.ok(
+
+    logTail.includes(
+
+      "[PROFILE MUTATION LAB] ACTUAL_WRITER_ADAPTER_READY"
+
+    ),
+
+    "PROFILE_WRITER_ADAPTER_NOT_READY"
+
+  );
+
+  assert.ok(
+
+    logTail.includes(
+
+      "[PROFILE MUTATION LAB] SCOPED_PROFILE_CONTROLLER_READY"
+
+    ),
+
+    "PROFILE_CONTROLLER_NOT_READY"
+
+  );
+
+  pass("ACTUAL_PROFILE_MUTATION_ADAPTER_READY");
+
+  await require(
+
+    "./lsp-render-sql-socket-test"
+
+  ).runSqlSocketTests({
+
+    baseUrl: BASE_URL,
+
+    origin: LAB_ORIGIN,
+
+    uid: fixture.uid,
+
+    validCookie:
+
+      createSqlCookie(
+
+        fixture.authVersion
+
+      ),
+
+    staleCookie:
+
+      createSqlCookie(
+
+        crypto.randomBytes(32)
+
+          .toString("hex")
+
+      ),
+
+    profileMutation: true,
+
+    pass
+
+  });
+
+  assert.ok(
+
+    logTail.includes(
+
+      "[PROFILE MUTATION LAB] REAL_SQL_FUNCTION_EXECUTED"
+
+    ),
+
+    "ACTUAL_PROFILE_SQL_MUTATION_NOT_EXECUTED"
+
+  );
+
+  assert.ok(
+
+    logTail.includes(
+
+      "[PROFILE MUTATION LAB] SAVEPOINT_RELEASED"
+
+    ),
+
+    "ACTUAL_PROFILE_SAVEPOINT_NOT_RELEASED"
+
+  );
+
+  pass("ACTUAL_PROFILE_SQL_SAVEPOINT_VERIFIED");
+
+}
 }
      
 
@@ -1584,6 +1709,49 @@ if (SQL_AUTH_MODE) {
     "SQL_ALL_28_TABLES_EMPTY_AFTER_ROLLBACK"
 
   );
+
+   if (SQL_PROFILE_MODE) {
+
+  console.log(
+    "\n[ACTUAL PROFILE MUTATION REPORT]"
+  );
+
+  console.log(JSON.stringify({
+
+    version: VERSION,
+
+    actualServerProfileMutationVerified: true,
+
+    actualSocketIdentityVerified: true,
+
+    sqlProfileFunctionExecuted: true,
+
+    sqlProfileReadbackVerified: true,
+
+    savepointReleaseVerified: true,
+
+    sameSessionPeerSyncVerified: true,
+
+    protectedAccountFieldsUnchanged: true,
+
+    guestMutationRejected: true,
+
+    staleSessionMutationRejected: true,
+
+    outerTransactionRollbackVerified: true,
+
+    remainingSyntheticAccounts: 0,
+
+    durableCommitTestedInThisMode: false,
+
+    productionCutover: false,
+
+    status:
+      "PASS_ACTUAL_PROFILE_MUTATION_SAVEPOINT"
+
+  }, null, 2));
+
+}
 
 }
      
