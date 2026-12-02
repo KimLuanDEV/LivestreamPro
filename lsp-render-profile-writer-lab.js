@@ -18,7 +18,7 @@ const fs = require("node:fs");
 const Module = require("node:module");
 const { Client, Pool } = require("pg");
 
-const VERSION = "V22.0D.3B.3B.2";
+const VERSION = "V22.0D.3B.3B.3A";
 
 const DATABASE = "lsp_integration_v22";
 const USER = "lsp_restore_user";
@@ -1258,6 +1258,52 @@ assert.equal(rollbackChecks, 4);
 
     pass("REAL_COMMIT_AND_ROLLBACK_VERIFIED");
 
+     /* ==========================================
+   PROFILE SOCKET.IO INTEGRATION
+========================================== */
+
+await require(
+  "./lsp-render-profile-socket-test"
+).runProfileSocketTests({
+
+  uid,
+
+  provider,
+
+  writer,
+
+  readProfile,
+
+  pass
+
+});
+
+/* One additional real profile commit. */
+
+assert.equal(
+  commitChecks,
+  4,
+  "UNEXPECTED_SOCKET_PROFILE_COMMIT_COUNT"
+);
+
+assert.equal(
+  rollbackChecks,
+  4,
+  "UNEXPECTED_SOCKET_PROFILE_ROLLBACK_COUNT"
+);
+
+/* Profile socket cannot mutate protected data. */
+
+assert.deepEqual(
+
+  await protectedSnapshot(),
+
+  protectedBefore
+
+);
+
+pass("SOCKET_PROTECTED_ACCOUNT_DATA_UNCHANGED");
+
   } finally {
 
     /* ======================================
@@ -1388,6 +1434,22 @@ nonCommitResponseRejected: true,
 cacheInvalidationOnCommitFailure: true,
 
 cacheRecoveryAfterCommitFailure: true,
+
+     realProfileSocketTransportVerified: true,
+
+profileSocketSqlCommitVerified: true,
+
+sameAccountDeviceSyncVerified: true,
+
+socketUidSpoofingProtectionVerified: true,
+
+guestProfileMutationRejected: true,
+
+revokedSocketMutationRejected: true,
+
+socketProtectedAccountDataUnchanged: true,
+
+actualServerProfileHandlerIntegrated: false,
 
     protectedAccountDataUnchanged: true,
 
