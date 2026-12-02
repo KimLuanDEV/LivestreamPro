@@ -22521,8 +22521,14 @@ const NEW_TOPUP_AGENTS = [
 ];
 
 /* ĐĂNG KÝ ĐẠI LÝ VÀO USERS.JSON */
+/* STARTUP AGENT AUTHORITY GUARD V21F.11E.1 */
 
 function registerTopupAgents() {
+
+  if (
+    LSP_MAINTENANCE ||
+    lspGameHistorySqlRequested()
+  ) return;
 
   const db = loadUsers();
   let changed = false;
@@ -27358,6 +27364,18 @@ if (lspSqlTransferEnabled()) {
 
 // ===== API: DANH SÁCH ĐẠI LÝ NẠP COIN =====
 app.get("/api/topup-agents", (req, res) => {
+
+  res.set("Cache-Control", "no-store");
+
+  if (lspGameHistorySqlRequested()) {
+
+    return res.status(503).json({
+      ok: false,
+      error: "TOPUP_AGENT_SQL_NOT_READY"
+    });
+
+  }
+
   const db = loadUsers();
   const list = [];
 
@@ -40130,8 +40148,8 @@ socket.on("sfu:pk:invite", async (data, ack) => {
   if (typeof ack !== "function") return;
 
 if (
-  lspSqlTransferEnabled() &&
-  !lspPkSqlRuntimeReady()
+lspGameHistorySqlRequested() &&
+!lspPkSqlRuntimeReady()
 ) {
 
   return ack({
@@ -40290,8 +40308,8 @@ socket.on("sfu:pk:respond", async (data, ack) => {
   if (typeof ack !== "function") return;
 
 if (
-  lspSqlTransferEnabled() &&
-  !lspPkSqlRuntimeReady()
+lspGameHistorySqlRequested() &&
+!lspPkSqlRuntimeReady()
 ) {
 
   return ack({
@@ -40344,10 +40362,7 @@ pkPruneInvites();
     return ack({ ok: false, error: "PK already active." });
   }
 
-  const users = loadUsers();
-
-
-  if (lspSqlTransferEnabled()) {
+if (lspSqlTransferEnabled()) {
 
   const started = await lspStartSqlPkRound(
     from,
@@ -40368,9 +40383,12 @@ pkPruneInvites();
 }
 
 
-  const match = {
-    id: crypto.randomUUID(),
-    rooms: [from.id, target.id],
+// Legacy PK only: SQL branch has already returned.
+const users = loadUsers();
+
+const match = {
+  id: crypto.randomUUID(),
+  rooms: [from.id, target.id],
     names: [
       String(users[from.room.ownerUid]?.profile?.name || "Host A").slice(0, 50),
       String(users[target.room.ownerUid]?.profile?.name || "Host B").slice(0, 50)
@@ -40430,8 +40448,8 @@ socket.on("sfu:pk:rematch-invite", (data, ack) => {
   if (typeof ack !== "function") return;
 
  if (
-  lspSqlTransferEnabled() &&
-  !lspPkSqlRuntimeReady()
+lspGameHistorySqlRequested() &&
+!lspPkSqlRuntimeReady()
 ) {
 
   return ack({
@@ -40541,8 +40559,8 @@ socket.on("sfu:pk:rematch-respond", async (data, ack) => {
   if (typeof ack !== "function") return;
 
 if (
-  lspSqlTransferEnabled() &&
-  !lspPkSqlRuntimeReady()
+lspGameHistorySqlRequested() &&
+!lspPkSqlRuntimeReady()
 ) {
 
   return ack({
