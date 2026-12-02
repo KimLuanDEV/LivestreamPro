@@ -640,7 +640,7 @@ const MAX_WHEEL8_HISTORY = 500
 function loadWheel8History(){
 
   if (lspGameStorageFrozen()) return [];
-  
+
   try{
     if(!fs.existsSync(WHEEL8_HISTORY_FILE)) return []
     return JSON.parse(
@@ -3160,19 +3160,14 @@ function settleWheel8Double(uid, action) {
 }
 
 // WHEEL8 LEGACY REWARD WORKER GUARD
+// V21F.10E.4
 
 setInterval(() => {
 
-  if (
-    LSP_MAINTENANCE ||
-    lspSqlAccountReadRequested() ||
-    lspLife.state !== "ready" ||
-    lspDeletionRunning
-  ) {
-    return;
-  }
+  if (lspLegacyGameBlocked()) return;
 
   const users = loadUsers();
+
   const expired = [];
 
   for (const [uid, user] of Object.entries(users)) {

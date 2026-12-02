@@ -123,6 +123,188 @@ async function inspect(client) {
 
 }
 
+
+
+/* ==========================================
+   LEGACY FINANCIAL CLOSURE
+   V21F.10E.4
+========================================== */
+
+async function inspectLegacyFinancialClosure(client) {
+
+  const fs = require("node:fs");
+  const crypto = require("node:crypto");
+
+  const file =
+    "/opt/render/project/data/users.json";
+
+  const hash = raw => crypto
+    .createHash("sha256")
+    .update(raw)
+    .digest("hex");
+
+  const raw = fs.readFileSync(file);
+  const sourceSha256 = hash(raw);
+  const users = JSON.parse(raw.toString("utf8"));
+
+  assert.ok(
+    users &&
+    typeof users === "object" &&
+    !Array.isArray(users),
+    "INVALID_LEGACY_USERS"
+  );
+
+  const archives = await client.query(`
+    SELECT actor_scope, receipt
+    FROM lsp_runtime.operations
+    WHERE operation_type = 'legacy.game.history.archive'
+      AND request_id = 'game-history-v1'
+  `);
+
+  const archiveMap = new Map(
+    archives.rows.map(row =>
+      [row.actor_scope, row.receipt]
+    )
+  );
+
+  const wallets = await client.query(`
+    SELECT
+      uid,
+      coins::text,
+      coin_deposit::text,
+      coin_sent::text,
+      coin_received::text
+    FROM lsp_runtime.wallets
+  `);
+
+  const walletMap = new Map(
+    wallets.rows.map(row =>
+      [row.uid, row]
+    )
+  );
+
+  const fields = {
+    coins: "coins",
+    coinDeposit: "coin_deposit",
+    coinSent: "coin_sent",
+    coinReceived: "coin_received"
+  };
+
+  const uids = Object.keys(users);
+
+  let pendingOffers = 0;
+  let pendingProfit = 0n;
+  let completedOffers = 0;
+  let invalidOffers = 0;
+  let archiveMismatches = 0;
+  let walletMismatches = 0;
+  let checkedWalletFields = 0;
+
+  for (const uid of uids) {
+
+    const user = users[uid];
+    const offer = user?.wheel8DoubleOffer;
+
+    if (offer != null) {
+
+      if (offer.status === "pending") {
+
+        pendingOffers++;
+
+        if (
+          Number.isSafeInteger(offer.profit) &&
+          offer.profit > 0
+        ) {
+
+          pendingProfit += BigInt(offer.profit);
+
+        } else {
+
+          invalidOffers++;
+
+        }
+
+      } else if (offer.status === "completed") {
+
+        completedOffers++;
+
+      } else {
+
+        invalidOffers++;
+
+      }
+
+    }
+
+    const archive = archiveMap.get(
+      "archive:game-history:" + uid
+    );
+
+    if (
+      archive?.ownerUid !== uid ||
+      archive.legacyImported !== true ||
+      archive.openingBalanceIncluded !== true ||
+      archive.sourceSha256 !== sourceSha256
+    ) {
+      archiveMismatches++;
+    }
+
+    const wallet = walletMap.get(uid);
+
+    for (const [legacy, sql] of Object.entries(fields)) {
+
+      const value =
+        user?.profile?.[legacy] ?? 0;
+
+      checkedWalletFields++;
+
+      if (
+        !user?.profile ||
+        !Number.isSafeInteger(value) ||
+        value < 0 ||
+        String(value) !== wallet?.[sql]
+      ) {
+
+        walletMismatches++;
+
+      }
+
+    }
+
+  }
+
+  const sourceUnchanged =
+    hash(fs.readFileSync(file)) === sourceSha256;
+
+  const ready =
+    sourceUnchanged &&
+    uids.length > 0 &&
+    archives.rowCount === uids.length &&
+    wallets.rowCount === uids.length &&
+    pendingOffers === 0 &&
+    invalidOffers === 0 &&
+    archiveMismatches === 0 &&
+    walletMismatches === 0;
+
+  return {
+
+    accounts: uids.length,
+    pendingOffers,
+    pendingProfit: pendingProfit.toString(),
+    completedOffers,
+    invalidOffers,
+    archiveMismatches,
+    checkedWalletFields,
+    walletMismatches,
+    sourceUnchanged,
+    ready
+
+  };
+
+}
+
+
+
 async function main() {
 
   const {
@@ -159,6 +341,24 @@ async function main() {
 
     assert.equal(report.ledger_entries, 0);
 
+const closure =
+  await inspectLegacyFinancialClosure(client);
+
+console.log(
+  JSON.stringify(closure, null, 2)
+);
+
+assert.equal(
+  closure.ready,
+  true,
+  "LEGACY_FINANCIAL_CLOSURE_REQUIRED"
+);
+
+console.log(
+  "[V21F.10E.4] LEGACY FINANCIAL CLOSURE PASS"
+);
+
+
     await client.query("ROLLBACK");
 
     console.log(
@@ -184,7 +384,8 @@ async function main() {
 }
 
 module.exports = Object.freeze({
-  inspect
+  inspect,
+  inspectLegacyFinancialClosure
 });
 
 if (require.main === module) {
