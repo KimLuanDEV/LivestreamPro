@@ -1327,7 +1327,230 @@ return Object.freeze({
 
 }
 
+/* ==========================================
+   PRODUCTION GAME RECOVERY READER
+   V21F.10C.1 — READ ONLY
+========================================== */
+
+function createGameRecoveryReader({ run }) {
+
+  ensure(
+    typeof run === "function",
+    "GAME_READ_TRANSACTION_REQUIRED"
+  );
+
+  async function inspect() {
+
+    return run(async client => {
+
+      const result = await client.query(`
+
+        WITH rounds AS (
+
+          SELECT actor_scope, receipt
+          FROM lsp_runtime.operations
+          WHERE operation_type = 'game.round.open'
+
+        ),
+
+        terminals AS (
+
+          SELECT actor_scope, receipt, operation_type
+          FROM lsp_runtime.operations
+
+          WHERE operation_type IN (
+            'game.round.settle',
+            'game.round.cancel'
+          )
+
+        ),
+
+        reservations AS (
+
+          SELECT operation_id, receipt
+          FROM lsp_runtime.operations
+
+          WHERE operation_type = 'game.bet.reserve'
+
+        )
+
+        SELECT
+
+          (
+            SELECT COUNT(*)::integer
+            FROM rounds r
+
+            WHERE NOT EXISTS (
+
+              SELECT 1
+              FROM terminals t
+
+              WHERE t.actor_scope = r.actor_scope
+
+                AND t.receipt->>'roundId' =
+                    r.receipt->>'roundId'
+
+            )
+
+          ) AS unfinished_rounds,
+
+          (
+            SELECT COUNT(*)::integer
+
+            FROM lsp_runtime.holds h
+
+            JOIN reservations b
+
+              ON b.operation_id =
+                 h.created_operation_id
+
+            WHERE h.status = 'reserved'
+
+          ) AS reserved_game_holds,
+
+          (
+            SELECT COUNT(*)::integer
+            FROM reservations b
+
+            WHERE NOT EXISTS (
+
+              SELECT 1
+              FROM rounds r
+
+              WHERE r.receipt->>'roundId' =
+                    b.receipt->>'roundId'
+
+                AND r.receipt->>'game' =
+                    b.receipt->>'game'
+
+            )
+
+            OR NOT EXISTS (
+
+              SELECT 1
+              FROM lsp_runtime.holds h
+
+              WHERE h.created_operation_id =
+                    b.operation_id
+
+                AND h.uid = b.receipt->>'uid'
+
+                AND h.hold_id =
+                    b.receipt->>'holdId'
+
+                AND h.asset = 'coins'
+
+                AND h.amount::text =
+                    b.receipt->>'amount'
+
+            )
+
+            OR NOT EXISTS (
+
+              SELECT 1
+              FROM lsp_runtime.ledger l
+
+              WHERE l.operation_id =
+                    b.operation_id
+
+                AND l.uid = b.receipt->>'uid'
+
+                AND l.asset = 'coins'
+
+                AND l.delta::text =
+                    '-' || (b.receipt->>'amount')
+
+            )
+
+          ) AS invalid_reservations,
+
+          (
+            SELECT COUNT(*)::integer
+            FROM terminals t
+
+            WHERE NOT EXISTS (
+
+              SELECT 1
+              FROM rounds r
+
+              WHERE r.actor_scope = t.actor_scope
+
+                AND r.receipt->>'roundId' =
+                    t.receipt->>'roundId'
+
+                AND r.receipt->>'game' =
+                    t.receipt->>'game'
+
+            )
+
+          ) AS orphan_terminals,
+
+          (
+            SELECT COUNT(*)::integer
+
+            FROM (
+
+              SELECT actor_scope
+              FROM terminals
+
+              GROUP BY actor_scope
+
+              HAVING COUNT(*) > 1
+
+            ) duplicates
+
+          ) AS conflicting_terminals
+
+      `);
+
+      const row = result.rows[0];
+
+      const ready =
+        Object.values(row).every(
+          value => value === 0
+        );
+
+      return Object.freeze({
+
+        ...row,
+
+        ready
+
+      });
+
+    });
+
+  }
+
+  async function assertClear() {
+
+    const report = await inspect();
+
+    ensure(
+      report.ready,
+      "GAME_RECOVERY_REQUIRED"
+    );
+
+    return report;
+
+  }
+
+  return Object.freeze({
+
+    inspect,
+
+    assertClear
+
+  });
+
+}
+
 module.exports = Object.freeze({
+
   VERSION,
-  createGameRuntime
+
+  createGameRuntime,
+
+  createGameRecoveryReader
+
 });

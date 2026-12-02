@@ -45750,11 +45750,35 @@ if (lspSqlTransferEnabled()) {
 
   try {
 
-    await lspRecoverSqlPkRounds();
+   /* ==========================================
+   PRODUCTION GAME RECOVERY GATE
+   V21F.10C.1
+========================================== */
+
+const recovery =
+  getRuntimeTransferService()
+    .repository.gameRecovery;
+
+if (!recovery) {
+
+  throw new Error(
+    "GAME_RECOVERY_READER_UNAVAILABLE"
+  );
+
+}
+
+const report = await recovery.assertClear();
+
+lspLifeLog(
+  "GAME_RECOVERY_CLEAR",
+  report
+);
+
+await lspRecoverSqlPkRounds();
 
   } catch (error) {
 
-    lspLifeLog("PK_RECOVERY_FAILED", {
+    lspLifeLog("SQL_RECOVERY_FAILED", {
 
       code: error.code || error.name
 

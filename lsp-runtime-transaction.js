@@ -195,9 +195,15 @@ async function runTransaction(pool, work, target) {
 
   try {
 
-    await client.query(
-      "BEGIN ISOLATION LEVEL READ COMMITTED"
-    );
+await client.query(
+
+  target.readOnly === true
+
+    ? "BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY"
+
+    : "BEGIN ISOLATION LEVEL READ COMMITTED"
+
+);
 
     await client.query(
       "SET LOCAL synchronous_commit = on"
@@ -803,8 +809,29 @@ const marketRuntime =
     : null;
 
 
-  /* ==========================================
-   PERSISTENT GAME RUNTIME V1.0
+/* ==========================================
+   PRODUCTION GAME RECOVERY V21F.10C.1
+========================================== */
+
+const gameRecovery =
+
+  policy.productionGameRecoveryEnabled === true
+
+    ? require("./lsp-game-runtime")
+        .createGameRecoveryReader({
+
+          run: work => policy.run(
+            work,
+            { readOnly: true }
+          )
+
+        })
+
+    : null;
+
+
+/* ==========================================
+   PERSISTENT GAME RUNTIME — LAB ONLY
 ========================================== */
 
 const gameRuntime =
@@ -5005,13 +5032,18 @@ cancelPkRound,
 
 listUnsettledPkRounds,
 
-  getWallet,
+getWallet,
 
-  gameRuntime,
+gameRuntime,
 
-  requestTransfer,
+gameRecovery,
+
+requestTransfer,
+
   decideTransfer,
+
   creditAdminTopup,
+
   debitAdminWallet,
 
   createPaymentOrder,
@@ -5236,6 +5268,8 @@ requireLiveGiftAuthorization: true,
 
 productionPkEnabled: true,
 
+productionGameRecoveryEnabled: true,
+
 marketRuntimeEnabled: true,
 
 spiritRuntimeEnabled: true,
@@ -5255,27 +5289,29 @@ spiritRuntimeEnabled: true,
 
     },
 
-    run(work) {
+run(work, options = {}) {
 
-      assertProductionAuthority();
+  assertProductionAuthority();
 
-      return runTransaction(
+  return runTransaction(
 
-        pool,
+    pool,
 
-        work,
+    work,
 
-        {
+    {
 
-          database: PRODUCTION_DATABASE,
+      database: PRODUCTION_DATABASE,
 
-          username: PRODUCTION_WRITER
+      username: PRODUCTION_WRITER,
 
-        }
-
-      );
+      readOnly: options.readOnly === true
 
     }
+
+  );
+
+}
 
   });
 
