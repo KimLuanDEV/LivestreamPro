@@ -1480,7 +1480,25 @@ MEDIA_DIRS.forEach(dir=>{
 
 const INBOX_FILE = "/opt/render/project/data/inbox.json";
 
+/* CONTENT STORAGE ISOLATION V21F.11F.3 */
+
+function lspContentStorageSqlSelected() {
+
+  return (
+    process.env.LSP_WALLET_AUTHORITY === "POSTGRESQL" ||
+    process.env.LSP_CONTENT_SQL_ENABLED === "true" ||
+    process.env.LSP_AUTH_SQL_ENABLED === "true" ||
+    process.env.LSP_PROFILE_SQL_READ_ENABLED === "true" ||
+    lspWalletAuthority.status().sqlAuthoritative === true
+  );
+
+}
+
 function loadInbox(){
+
+  if (lspContentStorageSqlSelected()) {
+    throw new Error("LEGACY_INBOX_READ_BLOCKED");
+  }
   try{
     if(!fs.existsSync(INBOX_FILE)) return {};
     const raw = fs.readFileSync(INBOX_FILE,"utf8");
@@ -1789,10 +1807,16 @@ function saveWithdraws(list) {
 
 
 function saveInbox(db){
+
+  if (lspContentStorageSqlSelected()) {
+    throw new Error("LEGACY_INBOX_WRITE_BLOCKED");
+  }
   fs.writeFileSync(INBOX_FILE, JSON.stringify(db,null,2));
 }
 
-let userInbox = new Map(Object.entries(loadInbox()));
+let userInbox = new Map(Object.entries(
+  lspContentStorageSqlSelected() ? {} : loadInbox()
+));
 
 
 /* ==========================================
@@ -1908,6 +1932,10 @@ function saveLiveState(state) {
 }
 
 function loadSocial(){
+
+  if (lspContentStorageSqlSelected()) {
+    throw new Error("LEGACY_SOCIAL_READ_BLOCKED");
+  }
   try{
     if(!fs.existsSync(SOCIAL_FILE)) return [];
     return JSON.parse(fs.readFileSync(SOCIAL_FILE,"utf8"));
@@ -1919,6 +1947,10 @@ function loadSocial(){
 
 
 function saveSocial() {
+
+  if (lspContentStorageSqlSelected()) {
+    throw new Error("LEGACY_SOCIAL_WRITE_BLOCKED");
+  }
   try {
     fs.writeFileSync(
       SOCIAL_FILE,
@@ -2450,6 +2482,7 @@ io.engine.on("connection_error", err => {
 
 const activeUsers = new Map();
 
+const lspTopupNoticeCooldown = new Map();
 /* ==========================================
    LIVESTREAM PRO
    CONNECTION MONITOR V1.6
@@ -21365,7 +21398,10 @@ function pkRecordGift(roomId, amount) {
 
 
 // ===== LIVESTREAM PRO SOCIAL =====
-const lpPosts = loadSocial();
+const lpPosts =
+  lspContentStorageSqlSelected()
+    ? []
+    : loadSocial();
 
 
 
@@ -22034,28 +22070,114 @@ function emitAllUsers() {
 }
 
 
-/* ==========================================
-   PERSISTENT LIVE NOTIFICATION
-========================================== */
+/* SQL SYSTEM NOTIFICATION AUTHORITY V21F.11F.3 */
 
-function pushNotify(uid, payload) {
+function lspEmitVerifiedInboxEvent(uid, event, payload) {
 
-  return lspAppendLegacyNotification(
+  for (const sid of activeUsers.get(uid) || []) {
 
-    uid,
+    const client = io.sockets.sockets.get(sid);
 
-    {
+    if (
+      client?.connected &&
+      lspVerifiedSocketIdentity(client)?.uid === uid
+    ) {
 
-      ...payload,
-
-      ts: Date.now()
+      client.emit(event, payload);
 
     }
 
-  );
+  }
 
 }
 
+
+function pushNotify(uid, payload) {
+
+  const time = Date.now();
+
+  if (!lspContentStorageSqlSelected()) {
+
+    return lspAppendLegacyNotification(uid, {
+      ...payload,
+      ts: time
+    });
+
+  }
+
+  const actor = lspGetSqlSocialAccount(uid);
+
+  if (
+    !actor ||
+    typeof actor.authVersion !== "string"
+  ) return false;
+
+  const authVersion = actor.authVersion;
+
+  const authorized = () =>
+
+    lspContentRuntimeReady() &&
+    lspLife.state === "ready" &&
+    !LSP_MAINTENANCE &&
+    !lspDeletionRunning &&
+    lspGetSqlSocialAccount(uid)?.authVersion
+      === authVersion;
+
+  if (!authorized()) return false;
+
+  lspDeletionAsyncInFlight++;
+
+  void (async () => {
+
+    try {
+
+      const result =
+        await getSqlContentWriter().appendNotification({
+
+          actorUid: uid,
+
+          authVersion,
+
+          targetUid: uid,
+
+          eventId: crypto.randomUUID(),
+
+          payload: {
+            ...payload,
+            time
+          },
+
+          assertAuthorized: authorized
+
+        });
+
+      if (result.committed && authorized()) {
+
+        lspEmitVerifiedInboxEvent(
+          uid,
+          "inbox-new"
+        );
+
+      }
+
+    } catch (error) {
+
+      console.warn(
+        "[SQL SYSTEM NOTIFICATION]",
+        error.code || error.name
+      );
+
+    } finally {
+
+      lspDeletionAsyncInFlight--;
+
+    }
+
+  })();
+
+  return true;
+
+}
 
 /* ==========================================
    LIVESTREAM PRO
@@ -33051,74 +33173,316 @@ socket.on("disconnect", () => {
 
 
 
-// ================================
-// 🔔 USER ĐÃ CHUYỂN KHOẢN (TOPUP)
-// ================================
-socket.on("topup-transferred", async ({ fromUid, agentUid, time }) => {
+/* TOPUP NOTIFICATION AUTHORITY V21F.11F.3 */
+
+socket.on("topup-transferred", async (data, ack) => {
+
+  const reply = result => {
+    if (typeof ack === "function") ack(result);
+  };
+
+  const identity =
+    lspVerifiedSocketIdentity(socket);
+
+  const fromUid = identity?.uid;
+  const agentUid = data?.agentUid;
+
+  if (
+    !identity ||
+    !lspValidLoginUid(fromUid) ||
+    !lspValidLoginUid(agentUid) ||
+    fromUid === agentUid ||
+    (
+      data?.fromUid != null &&
+      data.fromUid !== fromUid
+    )
+  ) {
+
+    return reply({
+      ok: false,
+      error: "INVALID_TOPUP_REQUEST"
+    });
+
+  }
+
+  const sql = lspContentStorageSqlSelected();
+
+  const authorized = () => {
+
+    const latest =
+      lspVerifiedSocketIdentity(socket);
+
+    return (
+      socket.connected &&
+      lspLife.state === "ready" &&
+      !LSP_MAINTENANCE &&
+      !lspDeletionRunning &&
+      latest?.uid === fromUid &&
+      latest.sessionId === identity.sessionId &&
+      latest.authVersion === identity.authVersion &&
+      !lspLoginDeletionBlocked(fromUid) &&
+      !lspLoginDeletionBlocked(agentUid) &&
+      !lspSqlAuthMutationPending.has(agentUid) &&
+      (
+        !sql ||
+        (
+          lspContentRuntimeReady() &&
+          !!lspGetSqlSocialAccount(agentUid)
+        )
+      )
+    );
+
+  };
+
+  if (!authorized()) {
+
+    return reply({
+      ok: false,
+      error: "TOPUP_UNAVAILABLE"
+    });
+
+  }
+
+  /* RATE LIMIT */
+
+  const ts = Date.now();
+
+  for (const [uid, until] of lspTopupNoticeCooldown) {
+
+    if (until <= ts) {
+      lspTopupNoticeCooldown.delete(uid);
+    }
+
+  }
+
+  if (
+    lspTopupNoticeCooldown.has(fromUid) ||
+    lspTopupNoticeCooldown.size >= 5000
+  ) {
+
+    return reply({
+      ok: false,
+      error: "TOPUP_NOTICE_RATE_LIMIT"
+    });
+
+  }
+
+  lspTopupNoticeCooldown.set(
+    fromUid,
+    ts + 30000
+  );
+
   lspDeletionAsyncInFlight++;
+
   try {
 
-  if (!fromUid || !agentUid) return;
+    /* VERIFY AGENT AUTHORITY */
 
-  console.log("💸 TOPUP TRANSFER:", fromUid, "→", agentUid);
+    let legacyUsers;
 
-  const ts = time || Date.now();
+    if (sql) {
 
-  // =====================
-  // 1️⃣ REALTIME cho đại lý (nếu online)
-  // =====================
-  const sockets = activeUsers.get(agentUid);
-  if (sockets) {
-    for (const sid of sockets) {
-      io.to(sid).emit("topup-user-waiting", {
-        fromUid,
-        time: ts
-      });
+      const agents =
+        await lspReadSqlTopupAgents(
+          require("./lsp-database")
+        );
+
+      if (
+        !agents.some(row => row.uid === agentUid) ||
+        !authorized()
+      ) {
+
+        return reply({
+          ok: false,
+          error: "INVALID_AGENT"
+        });
+
+      }
+
+    } else {
+
+      legacyUsers = loadUsers();
+
+      const agent = legacyUsers[agentUid];
+
+      if (
+        !agent?.profile ||
+        agent.profile.accountBlocked ||
+        !(
+          agent.role === "agent" ||
+          (
+            Array.isArray(agent.roles) &&
+            agent.roles.includes("agent")
+          )
+        )
+      ) {
+
+        return reply({
+          ok: false,
+          error: "INVALID_AGENT"
+        });
+
+      }
+
     }
-  }
 
-  // =====================
-  // 2️⃣ LƯU INBOX cho đại lý (offline vẫn thấy)
-  // =====================
-lspAppendLegacyNotification(agentUid, {
-  type: "topup-waiting",
-  from: fromUid,
-  text: `${fromUid} has sent a transfer — please check`,
-  time: ts,
-  read: false
-});
-  // =====================
-  // 3️⃣ PUSH NOTIFICATION cho đại lý (khi offline)
-  // =====================
-  await sendPushToUser(agentUid, {
-    title: "Coin top-up request",
-    body: `${fromUid} has sent a transfer`,
-    url: "/lsp-admin-128995.html#topup",
-    tag: "topup-waiting"
-  });
+    /* PERSIST NOTIFICATION */
 
-  // =====================
-  // 4️⃣ THÔNG BÁO CHO ADMIN (realtime)
-  // =====================
-  for (const [uid, sockets] of activeUsers.entries()) {
-    const db = loadUsers();
-    if (db[uid]?.role !== "admin") continue;
+    const payload = {
 
-    for (const sid of sockets) {
-      io.to(sid).emit("topup-admin-notify", {
-        fromUid,
+      type: "topup-waiting",
+
+      from: fromUid,
+
+      text:
+        `${fromUid} reported a transfer — please check`,
+
+      time: ts,
+
+      read: false
+
+    };
+
+    if (!authorized()) {
+
+      return reply({
+        ok: false,
+        error: "TOPUP_UNAVAILABLE"
+      });
+
+    }
+
+    if (sql) {
+
+      const result =
+        await getSqlContentWriter().appendNotification({
+
+          actorUid: fromUid,
+
+          authVersion: identity.authVersion,
+
+          targetUid: agentUid,
+
+          eventId: crypto.randomUUID(),
+
+          payload,
+
+          assertAuthorized: authorized
+
+        });
+
+      if (result.committed !== true) {
+
+        throw new Error(
+          "TOPUP_NOTICE_NOT_COMMITTED"
+        );
+
+      }
+
+    } else if (
+      !lspAppendLegacyNotification(agentUid, payload)
+    ) {
+
+      throw new Error(
+        "TOPUP_NOTICE_NOT_COMMITTED"
+      );
+
+    }
+
+    /* POST-COMMIT REALTIME DELIVERY */
+
+    if (authorized()) {
+
+      lspEmitVerifiedInboxEvent(
         agentUid,
-        time: ts
-      });
+        "inbox-new"
+      );
+
+      lspEmitVerifiedInboxEvent(
+        agentUid,
+        "topup-user-waiting",
+        {
+          fromUid,
+          time: ts
+        }
+      );
+
+      /* VERIFIED ADMIN SESSIONS */
+
+      for (const [uid, sockets] of activeUsers) {
+
+        if (
+          lspLoginDeletionBlocked(uid) ||
+          lspSqlAuthMutationPending.has(uid)
+        ) continue;
+
+        for (const sid of sockets) {
+
+          const client =
+            io.sockets.sockets.get(sid);
+
+          const admin =
+            client?.connected &&
+            lspVerifiedSocketIdentity(client);
+
+          if (
+            admin?.uid === uid &&
+            admin.role === "admin"
+          ) {
+
+            client.emit("topup-admin-notify", {
+
+              fromUid,
+
+              agentUid,
+
+              time: ts
+
+            });
+
+          }
+
+        }
+
+      }
+
+      /* PUSH DELIVERY */
+
+      void sendPushToUser(agentUid, {
+
+        title: "Coin top-up request",
+
+        body: `${fromUid} reported a transfer`,
+
+        url: "/lsp-admin-128995.html#topup",
+
+        tag: "topup-waiting"
+
+      }).catch(() => {});
+
     }
+
+    return reply({ ok: true });
+
+  } catch (error) {
+
+    console.warn(
+      "[TOPUP NOTICE]",
+      error.code || error.name
+    );
+
+    return reply({
+      ok: false,
+      error: "TOPUP_NOTICE_UNAVAILABLE"
+    });
+
+  } finally {
+
+    lspDeletionAsyncInFlight--;
+
   }
 
-
-  } finally { lspDeletionAsyncInFlight--; }
 });
-
-
-
 
 /* ==========================================
    VERIFIED SOCKET LOGIN
