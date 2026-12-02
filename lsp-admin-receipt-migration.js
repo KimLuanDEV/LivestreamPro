@@ -128,9 +128,10 @@ async function verifyMaintenance() {
 
   }
 
-/* ==========================================
+
+  /* ==========================================
    MANIFEST COMPATIBILITY GUARD
-   V22.0B.3.1D
+   V22.0C.2A.2.2
 ========================================== */
 
 const currentManifest =
@@ -149,7 +150,9 @@ ensure(
 
   minimumManifest >= 1 &&
 
-  minimumManifest <= 9 &&
+  minimumManifest <= 10 &&
+
+  minimumManifest <= currentManifest &&
 
   backup.manifestTables(9).length === 27 &&
 
