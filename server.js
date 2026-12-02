@@ -719,6 +719,49 @@ function getTodayStartTsVN() {
    Vietnam Time GMT+7
 ========================================== */
 
+/* ==========================================
+   TIME RACE HISTORY AUTHORITY V21F.10F.1
+========================================== */
+
+function lspGameHistorySqlRequested() {
+
+  return (
+    process.env.LSP_WALLET_AUTHORITY === "POSTGRESQL" ||
+    lspSqlAccountReadRequested() ||
+    lspSqlTransferEnabled()
+  );
+
+}
+
+async function lspGameHistoryAccountValid(identity) {
+
+  if (
+    !identity ||
+    !lspSqlAccountReady() ||
+    lspDeletionRunning ||
+    lspLoginDeletionBlocked(identity.uid) ||
+    lspSqlAuthMutationPending.has(identity.uid) ||
+    typeof identity.authVersion !== "string"
+  ) return false;
+
+  const accounts =
+    await lspReadSqlGiftAccounts([identity.uid]);
+
+  return (
+
+    accounts.get(identity.uid)?.auth_version
+      === identity.authVersion &&
+
+    lspSqlAccountReady() &&
+    !lspDeletionRunning &&
+    !lspLoginDeletionBlocked(identity.uid) &&
+    !lspSqlAuthMutationPending.has(identity.uid)
+
+  );
+
+}
+
+
 
 /* ==========================================
    SQL GAME HISTORY READER V21F.10A
@@ -3930,6 +3973,8 @@ const MAX_DTP_HISTORY = 8;
 
 
 function loadDtpHistory(){
+
+  if (lspGameStorageFrozen()) return [];
   try{
     if(!fs.existsSync(DTP_HISTORY_FILE)) return [];
     return JSON.parse(
@@ -3959,6 +4004,13 @@ if (lspGameStorageFrozen()) {
 
 
 function loadDtpRoundCount(){
+
+  if (lspGameStorageFrozen()) {
+    return {
+      dayTs: getTodayStartTsVN(),
+      count: 0
+    };
+  }
   try{
     if(!fs.existsSync(DTP_ROUND_FILE)){
       return {
@@ -4764,6 +4816,13 @@ const TIME_RACE_ROUND_FILE =
   "/opt/render/project/data/time_race_round_count.json";
 
 function loadTimeRaceRoundCount(){
+
+  if (lspGameStorageFrozen()) {
+    return {
+      dayTs: getTodayStartTsVN(),
+      count: 0
+    };
+  }
   try{
     if(!fs.existsSync(TIME_RACE_ROUND_FILE)){
       return {
@@ -4936,6 +4995,8 @@ const TIME_RACE_HISTORY_FILE =
 const MAX_TIME_RACE_HISTORY = 20;
 
 function loadTimeRaceHistory(){
+
+  if (lspGameStorageFrozen()) return [];
   try{
     if(!fs.existsSync(TIME_RACE_HISTORY_FILE)) return [];
     return JSON.parse(
@@ -6645,79 +6706,73 @@ socket.emit(
 
 socket.on("time-race-get-my-history", async () => {
 
-  if (lspSqlAccountReadRequested()) {
+  try {
 
-    try {
+    const identity =
+      lspVerifiedSocketIdentity(socket);
 
-      const identity =
-        lspVerifiedSocketIdentity(socket);
+    if (!identity || !socket.connected) return;
 
-      if (!identity) return;
+    if (lspGameHistorySqlRequested()) {
+
+      if (!await lspGameHistoryAccountValid(identity)) {
+        throw new Error("HISTORY_UNAVAILABLE");
+      }
 
       const history = await lspReadSqlGameHistory(
         identity.uid,
         "time-race"
       );
 
+      if (!await lspGameHistoryAccountValid(identity)) {
+        return;
+      }
+
       const latest =
         lspVerifiedSocketIdentity(socket);
 
       if (
-
         !socket.connected ||
-
         latest?.uid !== identity.uid ||
-
         latest.sessionId !== identity.sessionId ||
-
         latest.authVersion !== identity.authVersion
-
       ) return;
 
       socket.emit("time-race-my-history", history);
 
-    } catch {
-
-      socket.emit("time-race-error", {
-        message: "HISTORY_UNAVAILABLE"
-      });
+      return;
 
     }
 
-    return;
+    if (lspLegacyGameBlocked()) return;
+
+    const user = loadUsers()[identity.uid];
+
+    socket.emit(
+      "time-race-my-history",
+      filterTimeRaceHistoryToday(
+        user?.timeRaceHistory
+      )
+    );
+
+  } catch {
+
+    socket.emit("time-race-error", {
+      message: "HISTORY_UNAVAILABLE"
+    });
 
   }
-
-  const uid = socket.data.uid;
-
-  if (!socket.data.authenticated || !uid) {
-    socket.emit("time-race-my-history", []);
-    return;
-  }
-
-  const users = loadUsers();
-  const me = users[uid];
-
-  if (!me) {
-    socket.emit("time-race-my-history", []);
-    return;
-  }
-
-  const history = filterTimeRaceHistoryToday(
-    me.timeRaceHistory
-  );
-
-  socket.emit("time-race-my-history", history);
 
 });
 
 
+if (!gameSqlRequested && !lspLegacyGameBlocked()) {
 
-socket.emit("time-race-round-count",{
-  roundCountToday: timeRaceRoundCount + 1
-});
+  socket.emit("time-race-round-count", {
+    roundCountToday: timeRaceRoundCount + 1
+  });
 
-
+}
 
 
 
@@ -10707,38 +10762,18 @@ app.post("/api/admin/deposit", async (req, res) => {
 
 });
 
+
+
 app.post("/api/admin/time-race/override", (req, res) => {
 
-  const uid = req.headers["x-uid"];
-  const { crashPoint } = req.body;
+  return res.status(410).json({
 
-  if (!uid) 
-    return res.status(401).json({ ok:false });
+    ok: false,
 
-  const cp = Number(crashPoint);
+    code: "TIME_RACE_OVERRIDE_DISABLED"
 
-  if (!cp || cp < 1)
-    return res.json({ ok:false, message:"INVALID_CRASH" });
-
-  if (!timeRaceRound || timeRaceRound.crashed)
-    return res.json({ ok:false, message:"ROUND_ENDED" });
-
-  // ✅ Override trực tiếp
-  timeRaceRound.crashPoint = Number(cp.toFixed(2));
-  timeRaceRound.overridden = true;
-
-  console.log("💣 OVERRIDE CRASH:", cp);
-
-  io.emit("admin-time-race-secret-update", {
-    roundId: timeRaceRound.id,
-    crashPoint: timeRaceRound.crashPoint,
-    betEndAt: timeRaceRound.betEndAt,
-    endAt: timeRaceRound.endAt,
-    crashed: timeRaceRound.crashed,
-    overridden: true
   });
 
-  return res.json({ ok:true });
 });
 
 
@@ -10944,37 +10979,44 @@ app.get(
     const uid = identity?.uid;
 
     if (!uid) {
-
       return res.status(401).json({
         ok: false,
         error: "AUTH_REQUIRED"
       });
-
     }
 
     try {
 
-      if (lspSqlAccountReadRequested()) {
+      if (lspGameHistorySqlRequested()) {
+
+        if (!await lspGameHistoryAccountValid(identity)) {
+          return res.status(403).json({
+            ok: false,
+            error: "HISTORY_UNAVAILABLE"
+          });
+        }
 
         const history = await lspReadSqlGameHistory(
           uid,
           "time-race"
         );
 
+        if (!await lspGameHistoryAccountValid(identity)) {
+          return res.status(403).json({
+            ok: false,
+            error: "HISTORY_UNAVAILABLE"
+          });
+        }
+
         const latest = securityAuth.getIdentity(
           req.headers.cookie
         );
 
         if (
-
           latest?.uid !== uid ||
-
           latest.sessionId !== identity.sessionId ||
-
           latest.authVersion !== identity.authVersion ||
-
           lspLoginDeletionBlocked(uid)
-
         ) {
 
           return res.status(401).json({
@@ -10985,6 +11027,15 @@ app.get(
         }
 
         return res.json(history);
+
+      }
+
+      if (lspLegacyGameBlocked()) {
+
+        return res.status(503).json({
+          ok: false,
+          error: "HISTORY_UNAVAILABLE"
+        });
 
       }
 
@@ -11008,6 +11059,7 @@ app.get(
   }
 
 );
+
 
 app.get("/api/admin/dtp-bets",(req,res)=>{
 
