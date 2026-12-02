@@ -9479,12 +9479,16 @@ function lspSweepTransientMemory(now = Date.now()) {
 
 }
 
-
 function getLspAdminActorUid() {
 
   /* SQL authority: never fallback to JSON */
 
-  if (LSP_AUTH_SQL_ENABLED) {
+  if (lspGameHistorySqlRequested()) {
+
+    if (
+      !lspSqlAccountReady() ||
+      lspDeletionRunning
+    ) return null;
 
     const uid = String(
       process.env.LSP_ADMIN_ACTOR_UID || ""
@@ -10847,65 +10851,179 @@ return res.json({ history });
 
 
 
+/* ADMIN ACCOUNT READ AUTHORITY V21F.11E.3 */
+
+async function lspReadAdminRouteAccounts(req, targetUid = null) {
+
+  const uid = req.lspAdminActorUid;
+  const session = getLspAdminSession(req);
+
+  if (
+    !uid ||
+    session?.session.actorUid !== uid ||
+    getLspAdminActorUid() !== uid ||
+    lspDeletionRunning ||
+    lspLoginDeletionBlocked(uid) ||
+    lspSqlAuthMutationPending.has(uid)
+  ) return null;
+
+  if (!lspGameHistorySqlRequested()) {
+
+    const users = loadUsers();
+
+    if (
+      users[uid]?.role !== "admin" ||
+      !users[uid]?.profile ||
+      users[uid].profile.accountBlocked
+    ) return null;
+
+    return { sql: false, users };
+
+  }
+
+  if (!lspSqlAccountReady()) {
+    throw new Error("ADMIN_SQL_NOT_READY");
+  }
+
+  const accounts = await lspReadAdminFinancialAccounts(
+    [...new Set([uid, targetUid].filter(Boolean))]
+  );
+
+  const actor = accounts.get(uid);
+  const latest = getLspAdminSession(req);
+
+  if (
+    !lspSqlAccountReady() ||
+    lspDeletionRunning ||
+    latest?.key !== session.key ||
+    latest?.session.actorUid !== uid ||
+    getLspAdminActorUid() !== uid ||
+    actor?.role !== "admin" ||
+    actor.blocked !== false ||
+    lspLoginDeletionBlocked(uid) ||
+    lspSqlAuthMutationPending.has(uid)
+  ) return null;
+
+  return { sql: true, accounts };
+
+}
+
 
 /* ==========================================
    ADMIN - MEMBER ACCOUNT OVERVIEW
    Trả dữ liệu nhân vật cho phiên Admin
 ========================================== */
-
-app.get("/api/admin/deposit-user-info", (req, res) => {
+app.get("/api/admin/deposit-user-info", async (req, res) => {
 
   res.set("Cache-Control", "no-store");
 
   const uid = String(req.query.uid || "").trim();
 
-  if (!uid || uid.length > 100) {
+  if (!lspValidLoginUid(uid)) {
     return res.status(400).json({
       ok: false,
       error: "INVALID_UID"
     });
   }
 
-  const users = loadUsers();
+  try {
 
-  // Tra cứu đúng UID trong users.json.
-  const account = users[uid];
+    const access = await lspReadAdminRouteAccounts(req, uid);
 
-  if (!account || !account.profile) {
-    return res.status(404).json({
-      ok: false,
-      error: "MEMBER_NOT_FOUND"
+    if (!access) {
+      return res.status(403).json({
+        ok: false,
+        error: "ADMIN_AUTH_REQUIRED"
+      });
+    }
+
+    const row = access.sql
+      ? access.accounts.get(uid)
+      : access.users[uid]?.profile;
+
+    if (
+      !row ||
+      lspLoginDeletionBlocked(uid) ||
+      lspSqlAuthMutationPending.has(uid)
+    ) {
+      return res.status(404).json({
+        ok: false,
+        error: "MEMBER_NOT_FOUND"
+      });
+    }
+
+    function amount(value) {
+
+      if (
+        access.sql &&
+        (
+          typeof value !== "string" ||
+          !/^\d+$/.test(value)
+        )
+      ) {
+        throw new Error("INVALID_SQL_WALLET");
+      }
+
+      const n = Number(value ?? 0);
+
+      if (!Number.isSafeInteger(n) || n < 0) {
+        throw new Error("INVALID_WALLET");
+      }
+
+      return n;
+
+    }
+
+    return res.json({
+
+      ok: true,
+
+      user: {
+
+        uid,
+
+        name: row.name || uid,
+
+        avatar: normalizeAvatar(row.avatar),
+
+        level: Number(row.level ?? 1),
+
+        exp: Number(row.exp ?? 0),
+
+        coinDeposit: amount(
+          access.sql
+            ? row.coin_deposit
+            : row.coinDeposit
+        ),
+
+        coinSent: amount(
+          access.sql
+            ? row.coin_sent
+            : row.coinSent
+        ),
+
+        coinReceived: amount(
+          access.sql
+            ? row.coin_received
+            : row.coinReceived
+        ),
+
+        coins: amount(row.coins)
+
+      }
+
     });
+
+  } catch {
+
+    return res.status(503).json({
+      ok: false,
+      error: "ADMIN_ACCOUNT_UNAVAILABLE"
+    });
+
   }
 
-  const p = account.profile;
-
-  const safeNumber = (value, fallback = 0) => {
-    const n = Number(value);
-    return Number.isFinite(n) ? n : fallback;
-  };
-
-  return res.json({
-    ok: true,
-
-    user: {
-      uid: uid,
-      name: p.name || uid,
-      avatar: p.avatar || "/avatar-default.png",
-
-      level: safeNumber(p.level, 1),
-      exp: safeNumber(p.exp),
-
-      coinDeposit: safeNumber(p.coinDeposit),
-      coinSent: safeNumber(p.coinSent),
-      coinReceived: safeNumber(p.coinReceived),
-
-      coins: safeNumber(p.coins)
-    }
-  });
-
 });
-
 
 
 
@@ -12884,10 +13002,12 @@ async function lspReadAdminFinancialAccounts(uids = null) {
       p.profile_data->'exp' AS exp,
 
       w.coins::text,
-      w.coin_sent::text,
-      w.coin_received::text
 
-    FROM lsp_accounts.credentials c
+w.coin_sent::text,
+w.coin_received::text,
+w.coin_deposit::text
+
+FROM lsp_accounts.credentials c
 
     JOIN lsp_accounts.profiles p
       ON p.uid = c.uid
@@ -13096,23 +13216,44 @@ app.get("/api/admin/users", async (req, res) => {
 });
 
 // ===== ADMIN: LIVE ROOMS =====
-app.get("/api/admin/live-rooms", (req, res) => {
-  const adminUid = req.headers["x-uid"];
-  if (!adminUid) return res.status(403).json({ error: "no_auth" });
+app.get("/api/admin/live-rooms", async (req, res) => {
 
-  const db = loadUsers();
-  const admin = db[adminUid];
+  res.set("Cache-Control", "no-store");
 
-  if (!admin || admin.role !== "admin") {
-    return res.status(403).json({ error: "not_admin" });
+  try {
+
+    if (!await lspReadAdminRouteAccounts(req)) {
+
+      return res.status(403).json({
+        error: "not_admin"
+      });
+
+    }
+
+    return res.json({
+
+      ok: true,
+
+      rooms: getLobbyList(),
+
+      ts: Date.now()
+
+    });
+
+  } catch {
+
+    return res.status(503).json({
+
+      ok: false,
+
+      error: "ADMIN_LIVE_UNAVAILABLE"
+
+    });
+
   }
 
-  res.json({
-    ok: true,
-    rooms: getLobbyList(),
-    ts: Date.now()
-  });
 });
+
 
 app.get("/api/market", (req, res) => {
 
@@ -15141,18 +15282,38 @@ app.post(
   }
 );
 
-app.post("/api/admin/close-room", (req, res) => {
-  const { adminUid, roomId, reason } = req.body || {};
+app.post("/api/admin/close-room", async (req, res) => {
 
-  if(!adminUid || !roomId){
-    return res.status(400).json({ error: "missing" });
+  const { roomId, reason } = req.body || {};
+
+  if (!roomId) {
+
+    return res.status(400).json({
+      error: "missing"
+    });
+
   }
 
-  const db = loadUsers();
-  const admin = db[adminUid];
+  try {
 
-  if(!admin || admin.role !== "admin"){
-    return res.status(403).json({ error: "not_admin" });
+    if (!await lspReadAdminRouteAccounts(req)) {
+
+      return res.status(403).json({
+        error: "not_admin"
+      });
+
+    }
+
+  } catch {
+
+    return res.status(503).json({
+
+      ok: false,
+
+      error: "ADMIN_LIVE_UNAVAILABLE"
+
+    });
+
   }
 
   const rid = String(roomId).trim().toLowerCase();
