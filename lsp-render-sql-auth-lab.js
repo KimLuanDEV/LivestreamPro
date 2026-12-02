@@ -36,7 +36,7 @@ const TARGET = Object.freeze({
 
 const SERVER_SHA256 =
 
-  "1b33a0b32ef39c5b2a34caace59b9644ef1ec459fa2fc3b1baec4efe3ee86a74";
+"ac8374c1baa908d41db9d55f77a9f05f0478c71cdcdd7ccd4a78a3e2416c9083";
 
 
 /* ==========================================
