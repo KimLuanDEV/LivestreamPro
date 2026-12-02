@@ -40066,180 +40066,60 @@ io.on("connection", (socket) => {
 
 
 
-socket.on("sfu:join-ack", (data, cb) => {
+socket.on("sfu:join-ack", async (data, cb) => {
 
   if (typeof cb !== "function") return;
 
-  const roomId = normRoomId(data?.roomId);
-  const role = data?.role;
+  const accounts =
+    await lspReadSfuRoomAccounts(data?.roomId);
 
-  const room = rooms.get(roomId);
-
-  if (
-    !room ||
-    !socket.data.authenticated ||
-    !socket.data.uid ||
-    !socket.rooms.has(roomId) ||
-    socket.data.roomId !== roomId
-  ) {
-    return cb({ ok: false });
-  }
-
-  const uid = String(socket.data.uid);
-
-
- // ==========================================
-// SFU - VERIFIED HOST PROFILE
-// ==========================================
-
-const usersForHost = loadUsers();
-
-const hostUid = String(room.ownerUid || "");
-const hostAccount = usersForHost[hostUid];
-const viewerAccount = usersForHost[uid];
-
-const sqlRelation =
-
-  lspSocialSqlRequested()
-
-    ? lspGetSqlRelationship(uid, hostUid)
-
-    : null;
-
-if (
-  lspSocialSqlRequested() &&
-  !sqlRelation
-) {
-
-  return cb({
-    ok: false,
-    error: "SOCIAL_RUNTIME_UNAVAILABLE"
-  });
-
-}
-
-const viewerFriends =
-  viewerAccount?.profile?.friends || [];
-
-const hostRequests =
-  hostAccount?.profile?.friendRequests || [];
-
-const sfuHostInfo = hostAccount?.profile
-  ? {
-      uid: hostUid,
-      name: String(
-        hostAccount.profile.name || "Live Host"
-      ).slice(0, 50),
-      avatar: normalizeAvatar(
-        hostAccount.profile.avatar || ""
-      ),
-isFriend: lspSocialSqlRequested()
-
-  ? sqlRelation.friends
-
-  : viewerFriends
-      .map(String)
-      .includes(hostUid),
-
-requested: lspSocialSqlRequested()
-
-  ? sqlRelation.following
-
-  : hostRequests
-      .map(String)
-      .includes(uid)
-    }
-  : null; 
-
-
-const currentViewers = getSfuActiveViewers(room);
-const currentViewerCount = currentViewers.length;
-
-
-
-  if (role === "host") {
-
-    const authorized =
-      room.ownerUid === uid &&
-      room.broadcasterId === socket.id;
-
-
-return cb({
-  ok: authorized,
-  ...(authorized
-    ? {
-viewerCount: currentViewerCount,
-viewers: currentViewers,
-host: sfuHostInfo
-      }
-    : {})
-});
-
-  }
-
-if (role === "viewer") {
-
-
-if (
-  !canAccessLiveRoomById(
-    room,
-    uid,
-    usersForHost
-  )
-) {
-
-  return cb({
-
-    ok: false,
-
-    error: "ACCESS_DENIED"
-
-  });
-
-}
-
-  if (!canSocketAccessPrivateRoom(room, socket)) {
+  if (!accounts) {
 
     return cb({
-
       ok: false,
-
-      error: "ROOM_PASSWORD_REQUIRED"
-
+      error: "ACCESS_DENIED"
     });
 
   }
 
-  const viewer = room.viewerProfiles?.get(uid);
+  const { access, host } = accounts;
+  const room = access.room;
 
-    const authorized =
-      !!viewer &&
-      viewer.socketId === socket.id &&
-      room.viewers.has(socket.id);
+  const expectedRole =
+    access.isHost ? "host" : "viewer";
 
+  if (data?.role !== expectedRole) {
 
-
-return cb({
-  ok: authorized,
-  ...(authorized
-    ? {
-        viewerCount: currentViewerCount,
-        viewers: currentViewers,
-        host: sfuHostInfo,
-
-        cameraFacing:
-          room.sfuCameraFacing || "environment"
-      }
-    : {})
-});
-
-
+    return cb({
+      ok: false,
+      error: "INVALID_ROOM_ROLE"
+    });
 
   }
 
-  return cb({ ok: false });
-});
+  const viewers =
+    getSfuActiveViewers(room);
 
+  return cb({
+
+    ok: true,
+
+    viewerCount: viewers.length,
+
+    viewers,
+
+    host,
+
+    ...(!access.isHost
+      ? {
+          cameraFacing:
+            room.sfuCameraFacing || "environment"
+        }
+      : {})
+
+  });
+
+});
 
 
 /* ==========================================
@@ -40852,6 +40732,182 @@ socket.on("disconnect", () => {
    SFU LIVESTREAM - REALTIME COMMENTS
 ========================================== */
 
+
+/* ==========================================
+   SFU ACCOUNT AUTHORITY V21F.11D
+========================================== */
+
+async function lspReadSfuRoomAccounts(roomId) {
+
+  try {
+
+    const identity =
+      lspVerifiedSocketIdentity(socket);
+
+    const access =
+      getAuthorizedSfuChatRoom(roomId);
+
+    if (
+      !identity ||
+      !access ||
+      identity.uid !== String(access.uid) ||
+      !socket.connected ||
+      lspLife.state !== "ready" ||
+      LSP_MAINTENANCE ||
+      lspDeletionRunning
+    ) return null;
+
+    const uid = identity.uid;
+    const hostUid = String(access.room.ownerUid || "");
+    const liveSession = access.room.liveStartTs;
+
+    if (
+      !lspValidLoginUid(hostUid) ||
+      lspLoginDeletionBlocked(uid) ||
+      lspLoginDeletionBlocked(hostUid)
+    ) return null;
+
+    const sql =
+      lspGameHistorySqlRequested() ||
+      lspSocialSqlRequested();
+
+    let actor;
+    let host;
+    let relation;
+
+    if (sql) {
+
+      if (
+        !lspSqlAccountReady() ||
+        !lspSocialRuntimeReady()
+      ) return null;
+
+      const accounts =
+        await lspReadSqlGiftAccounts([uid, hostUid]);
+
+      actor = accounts.get(uid);
+      host = accounts.get(hostUid);
+
+      if (
+        !actor ||
+        !host ||
+        actor.auth_version !== identity.authVersion
+      ) return null;
+
+      if (uid === hostUid) {
+
+        if (!lspGetSqlSocialAccount(uid)) return null;
+
+        relation = {
+          friends: false,
+          following: false
+        };
+
+      } else {
+
+        relation =
+          lspGetSqlRelationship(uid, hostUid);
+
+        if (
+          !relation ||
+          relation.blockedByViewer ||
+          relation.blockedByTarget
+        ) return null;
+
+      }
+
+    } else {
+
+      const users = loadUsers();
+
+      actor = users[uid]?.profile;
+      host = users[hostUid]?.profile;
+
+      if (
+        !actor ||
+        !host ||
+        actor.accountBlocked ||
+        host.accountBlocked ||
+        !canAccessLiveRoomById(access.room, uid, users)
+      ) return null;
+
+      relation = {
+
+        friends:
+          Array.isArray(actor.friends) &&
+          actor.friends.includes(hostUid),
+
+        following:
+          Array.isArray(host.friendRequests) &&
+          host.friendRequests.includes(uid)
+
+      };
+
+    }
+
+    /* REVALIDATE AFTER DATABASE READ */
+
+    const latest =
+      lspVerifiedSocketIdentity(socket);
+
+    const current =
+      getAuthorizedSfuChatRoom(roomId);
+
+    if (
+      !latest ||
+      !current ||
+      !socket.connected ||
+      lspLife.state !== "ready" ||
+      LSP_MAINTENANCE ||
+      lspDeletionRunning ||
+      latest.uid !== uid ||
+      latest.sessionId !== identity.sessionId ||
+      latest.authVersion !== identity.authVersion ||
+      current.room !== access.room ||
+      current.isHost !== access.isHost ||
+      current.room.liveStartTs !== liveSession ||
+      String(current.room.ownerUid) !== hostUid ||
+      lspLoginDeletionBlocked(uid) ||
+      lspLoginDeletionBlocked(hostUid) ||
+      lspSqlAuthMutationPending.has(uid) ||
+      lspSqlAuthMutationPending.has(hostUid)
+    ) return null;
+
+    if (
+      !current.isHost &&
+      !canSocketAccessPrivateRoom(current.room, socket)
+    ) return null;
+
+    return {
+
+      access: current,
+
+      actor: {
+        uid,
+        name: String(actor.name || "Viewer").slice(0,50),
+        avatar: normalizeAvatar(actor.avatar),
+        verified: actor.verified === true
+      },
+
+      host: {
+        uid: hostUid,
+        name: String(host.name || "Live Host").slice(0,50),
+        avatar: normalizeAvatar(host.avatar),
+        isFriend: relation.friends === true,
+        requested: relation.following === true
+      }
+
+    };
+
+  } catch {
+
+    return null;
+
+  }
+
+}
+
+
 // Kiểm tra thành viên thực tế của phòng.
 function getAuthorizedSfuChatRoom(roomId) {
   const id = normRoomId(roomId);
@@ -41018,12 +41074,14 @@ socket.on("sfu:voice:state", (data, ack) => {
 });
 
 
-socket.on("sfu:voice:request", (data, ack) => {
+socket.on("sfu:voice:request", async (data, ack) => {
+
   if (typeof ack !== "function") return;
 
-  const access = getAuthorizedSfuChatRoom(
-    data?.roomId
-  );
+  const accounts =
+    await lspReadSfuRoomAccounts(data?.roomId);
+
+  const access = accounts?.access;
 
   if (!access || access.isHost) {
     return ack({
@@ -41066,11 +41124,7 @@ socket.on("sfu:voice:request", (data, ack) => {
     });
   }
 
-  const db = loadUsers();
-
-  const name = String(
-    db[uid]?.profile?.name || "Viewer"
-  ).slice(0, 50);
+const name = accounts.actor.name;
 
   state.pending.set(uid, {
     uid,
@@ -41949,11 +42003,14 @@ ack({
 
 
 // Gửi bình luận.
-socket.on("sfu:chat:send", (data, ack) => {
+socket.on("sfu:chat:send", async (data, ack) => {
 
   if (typeof ack !== "function") return;
 
-  const access = getAuthorizedSfuChatRoom(data?.roomId);
+  const accounts =
+    await lspReadSfuRoomAccounts(data?.roomId);
+
+  const access = accounts?.access;
 
   if (!access) {
     return ack({
@@ -42036,8 +42093,9 @@ if (
     });
   }
 
-  const db = loadUsers();
-  const account = db[access.uid];
+const account = {
+  profile: accounts.actor
+};
 
   if (!account?.profile) {
     return ack({
