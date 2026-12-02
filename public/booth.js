@@ -40,6 +40,7 @@ const buyNote = document.getElementById("buyNote");
 let editingImages = [];
 let isSubmittingProduct = false;
 let editingProductId = null;
+let editingMarketRevision = null;
 let buyingProductId = null;
 let buyingProductQuote = null;
 
@@ -372,6 +373,13 @@ async function loadBooth(){
     // CACHE MỚI
     // =========================
     window.__lastBooth = booth;
+
+    window.__marketRevision =
+  Number.isSafeInteger(data.revision)
+    ? data.revision
+    : null;
+
+
     currentBoothOwnerUid = booth.ownerUid;
 
     // =========================
@@ -661,126 +669,439 @@ showModal({
 }
 
 
-async function submitProduct(){
-  if(isSubmittingProduct) return;
-  setProductSubmitting(true);
+/* ==========================================
+   PERSISTENT PRODUCT SUBMISSION
+   V21F.8C.3
+========================================== */
 
-  const me = JSON.parse(localStorage.getItem("user_profile"));
-
-  if(!me?.uid){
-    showModal({
-      title:"Sign In Required",
-      message:"Please sign in to continue."
-    });
-    setProductSubmitting(false);
-    return;
-  }
-
-  const files = Array.from(pImageFile.files);
-  if(files.length === 0){
-    showModal({
-      title:"Images Required",
-      message:"Please select at least one product image."
-    });
-    setProductSubmitting(false);
-    return;
-  }
-
-  const wrap = document.getElementById("uploadProgressWrap");
-  const bar  = document.getElementById("uploadProgressBar");
-  const text = document.getElementById("uploadProgressText");
-
-  if(wrap){
-    wrap.classList.remove("hidden");
-    if(bar) bar.style.width = "0%";
-    if(text) text.textContent = `Uploading image 1/${files.length}... 0%`;
-  }
-
-  const imageUrls = [];
-
-  try{
-    for(let i = 0; i < files.length; i++){
-      const form = new FormData();
-      form.append("image", files[i]);
-
-      if(text) text.textContent = `Uploading image ${i+1}/${files.length}... 0%`;
-      if(bar) bar.style.width = "0%";
-
-      const upData = await new Promise((resolve, reject)=>{
-        const xhr = new XMLHttpRequest();
-        xhr.open("POST", "/api/upload-product-image");
-        xhr.setRequestHeader("x-uid", me.uid);
-
-        xhr.upload.onprogress = e=>{
-          if(e.lengthComputable){
-            const percent = Math.round((e.loaded / e.total) * 100);
-            if(bar) bar.style.width = percent + "%";
-            if(text) text.textContent =
-              `Uploading image ${i+1}/${files.length}... ${percent}%`;
-          }
-        };
-
-        xhr.onload = ()=>{
-          try{
-            resolve(JSON.parse(xhr.responseText));
-          }catch(e){
-            reject(e);
-          }
-        };
-
-        xhr.onerror = reject;
-        xhr.send(form);
-      });
-
-      if(!upData?.url) throw new Error("upload_failed");
-      imageUrls.push(upData.url);
-    }
-  }catch(err){
-    showModal({
-      title:"Upload Failed",
-      message:"Unable to upload images. Please try again."
-    });
-    setProductSubmitting(false);
-    resetUploadProgress();
-    return;
-  }
-
-  const product = {
-    name: pName.value.trim(),
-    price: +pPrice.value,
-    images: imageUrls,
-    image: imageUrls[0],
-    desc: pDesc.value.trim(),
-    stock: +pStock.value
-  };
-
-  const res = await fetch("/api/market/product/add",{
-    method:"POST",
-    headers:{
-      "Content-Type":"application/json",
-      "x-uid": me.uid
-    },
-    body: JSON.stringify({ boothId, product })
-  });
-
-  if(!res.ok){
-    showModal({
-      title:"Operation Failed",
-      message:"Unable to publish the product."
-    });
-    setProductSubmitting(false);
-    resetUploadProgress();
-    return;
-  }
-
-  editingProductId = null;
-  setProductSubmitting(false);
-  resetUploadProgress();
-  closeAddProduct();
-  loadBooth();
+async function submitProduct() {
+  return lspSubmitProduct(false);
 }
 
+async function lspSubmitProduct(isEdit) {
 
+  if (isSubmittingProduct) return;
+
+  const me = JSON.parse(
+    localStorage.getItem("user_profile") || "{}"
+  );
+
+  const uid = me.uid;
+
+  if (!uid || !navigator.locks || !crypto.randomUUID) {
+
+    showModal({
+      title: "Unavailable",
+      message: "Secure product submission is unavailable."
+    });
+
+    return;
+
+  }
+
+  const key =
+    "lsp-product-draft-v1:" +
+    encodeURIComponent(uid) + ":" + boothId;
+
+  setProductSubmitting(true);
+
+  try {
+
+    await navigator.locks.request(
+
+      key,
+
+      { ifAvailable: true },
+
+      async lock => {
+
+        if (!lock) {
+          throw new Error("PRODUCT_REQUEST_BUSY");
+        }
+
+        function sessionValid() {
+
+          const current = JSON.parse(
+            localStorage.getItem("user_profile") || "{}"
+          );
+
+          return current.uid === uid;
+
+        }
+
+        let draft = JSON.parse(
+          localStorage.getItem(key) || "null"
+        );
+
+        if (draft) {
+
+          const confirmed = window.confirm(
+            "A previous product request is unconfirmed. Retry it now?"
+          );
+
+          if (!confirmed) return;
+
+          if (
+
+            draft.uid !== uid ||
+
+            String(draft.payload?.boothId) !==
+              String(boothId) ||
+
+            ![
+              "/api/market/product/add",
+              "/api/market/product/update"
+            ].includes(draft.url)
+
+          ) {
+
+            throw new Error("INVALID_PRODUCT_DRAFT");
+
+          }
+
+        } else {
+
+          const booth = window.__lastBooth;
+
+          if (
+
+            !booth ||
+
+            booth.ownerUid !== uid ||
+
+            booth.locked ||
+
+            !Number.isSafeInteger(
+              window.__marketRevision
+            )
+
+          ) {
+
+            throw new Error("BOOTH_UNAVAILABLE");
+
+          }
+
+          const product = {
+
+            name: pName.value.trim(),
+
+            desc: pDesc.value.trim(),
+
+            price: Number(pPrice.value),
+
+            stock: Number(pStock.value)
+
+          };
+
+          const productId = editingProductId;
+          const revision = editingMarketRevision;
+
+          if (
+
+            !product.name ||
+
+            product.name.length > 100 ||
+
+            product.desc.length > 1000 ||
+
+            !pPrice.value.trim() ||
+
+            !pStock.value.trim() ||
+
+            !Number.isSafeInteger(product.price) ||
+
+            product.price <= 0 ||
+
+            !Number.isSafeInteger(product.stock) ||
+
+            product.stock < 0
+
+          ) {
+
+            throw new Error("INVALID_PRODUCT");
+
+          }
+
+          if (
+
+            isEdit &&
+
+            (
+              !productId ||
+
+              !Number.isSafeInteger(revision) ||
+
+              revision !== window.__marketRevision
+            )
+
+          ) {
+
+            throw new Error("MARKET_REVISION_CHANGED");
+
+          }
+
+          const images = isEdit
+
+            ? [...editingImages].filter(Boolean)
+
+            : [];
+
+          const files = Array.from(
+            pImageFile.files || []
+          );
+
+          const total =
+            images.length + files.length;
+
+          if (total < 1 || total > 5) {
+            throw new Error("SELECT_1_TO_5_IMAGES");
+          }
+
+          const allowed = new Set([
+            "image/jpeg",
+            "image/png",
+            "image/webp",
+            "image/gif"
+          ]);
+
+          if (files.some(file =>
+
+            !allowed.has(file.type) ||
+            file.size <= 0 ||
+            file.size > 5 * 1024 * 1024
+
+          )) {
+
+            throw new Error("INVALID_IMAGE");
+
+          }
+
+          const wrap =
+            document.getElementById("uploadProgressWrap");
+
+          const bar =
+            document.getElementById("uploadProgressBar");
+
+          const status =
+            document.getElementById("uploadProgressText");
+
+          wrap?.classList.remove("hidden");
+
+          for (let i = 0; i < files.length; i++) {
+
+            if (!sessionValid()) {
+              throw new Error("SESSION_CHANGED");
+            }
+
+            if (status) {
+
+              status.textContent =
+                `Uploading ${i + 1}/${files.length}`;
+
+            }
+
+            const form = new FormData();
+
+            form.append("image", files[i]);
+
+            const response = await fetch(
+              "/api/upload-product-image",
+              {
+
+                method: "POST",
+
+                credentials: "same-origin",
+
+                headers: {
+                  "x-uid": uid
+                },
+
+                body: form,
+
+                signal: AbortSignal.timeout(90000)
+
+              }
+            );
+
+            const result = await response.json();
+
+            if (
+
+              !response.ok ||
+
+              result.ok !== true ||
+
+              typeof result.url !== "string"
+
+            ) {
+
+              throw new Error("IMAGE_UPLOAD_FAILED");
+
+            }
+
+            images.push(result.url);
+
+            if (bar) {
+
+              bar.style.width =
+                `${(i + 1) / files.length * 100}%`;
+
+            }
+
+          }
+
+          product.images = images;
+          product.image = images[0];
+
+          draft = {
+
+            uid,
+
+            requestId: crypto.randomUUID(),
+
+            url: isEdit
+
+              ? "/api/market/product/update"
+
+              : "/api/market/product/add",
+
+            payload: {
+
+              boothId,
+
+              product,
+
+              ...(isEdit ? {
+
+                productId,
+
+                expectedRevision: revision
+
+              } : {})
+
+            }
+
+          };
+
+          if (!sessionValid()) {
+            throw new Error("SESSION_CHANGED");
+          }
+
+          // Persist exact payload before submission.
+
+          localStorage.setItem(
+            key,
+            JSON.stringify(draft)
+          );
+
+        }
+
+        if (!sessionValid()) {
+          throw new Error("SESSION_CHANGED");
+        }
+
+        const response = await fetch(draft.url, {
+
+          method: "POST",
+
+          credentials: "same-origin",
+
+          headers: {
+
+            "Content-Type": "application/json",
+
+            "x-uid": uid,
+
+            "x-lsp-market-runtime": "sql-v1"
+
+          },
+
+          body: JSON.stringify({
+
+            ...draft.payload,
+
+            expectedActorUid: uid,
+
+            requestId: draft.requestId
+
+          }),
+
+          signal: AbortSignal.timeout(30000)
+
+        });
+
+        const result = await response.json();
+
+        if (
+
+          response.ok &&
+
+          result.ok === true &&
+
+          result.requestId === draft.requestId
+
+        ) {
+
+          localStorage.removeItem(key);
+
+          closeAddProduct();
+
+          await loadBooth();
+
+          return;
+
+        }
+
+        if (
+
+          result.ok === false &&
+
+          result.retryWithSameRequestId === false
+
+        ) {
+
+          localStorage.removeItem(key);
+
+          if (
+            result.error === "MARKET_REVISION_CHANGED"
+          ) {
+
+            closeAddProduct();
+
+            await loadBooth();
+
+          }
+
+        }
+
+        throw new Error(
+          result.error || "PRODUCT_REQUEST_UNCONFIRMED"
+        );
+
+      }
+
+    );
+
+  } catch (error) {
+
+    showModal({
+
+      title: "Product Operation",
+
+      message: escapeBoothHtml(
+        error.message || "Please retry."
+      )
+
+    });
+
+  } finally {
+
+    setProductSubmitting(false);
+    resetUploadProgress();
+
+  }
+
+}
 
 
 
@@ -934,6 +1255,9 @@ function openEditProduct(productId){
 
   editingProductId = productId;
 
+  editingMarketRevision =
+  window.__marketRevision;
+
   productModalTitle.textContent = "Edit Product";
   btnSubmitProduct.textContent = "Save Changes";
 
@@ -1024,74 +1348,9 @@ btnSubmitProduct.onclick = () => {
 }
 
 
-
-async function submitEditProduct(){
-  if(isSubmittingProduct) return;
-  setProductSubmitting(true);
-
-  const me = JSON.parse(localStorage.getItem("user_profile"));
-  const booth = window.__lastBooth;
-  const oldProduct = booth.products.find(p => p.id === editingProductId);
-
-  let images = [...editingImages]; // 🔥 lấy từ state đã xoá
-
-
-  // 👉 upload ảnh mới nếu có
-  const files = Array.from(pImageFile.files || []);
-  for(const file of files){
-    const form = new FormData();
-    form.append("image", file);
-
-    const upData = await new Promise((resolve, reject)=>{
-      const xhr = new XMLHttpRequest();
-      xhr.open("POST", "/api/upload-product-image");
-      xhr.setRequestHeader("x-uid", me.uid);
-      xhr.onload = ()=> resolve(JSON.parse(xhr.responseText));
-      xhr.onerror = reject;
-      xhr.send(form);
-    });
-
-    if(upData?.url) images.push(upData.url);
-  }
-
-  const product = {
-    name: pName.value.trim(),
-    price: +pPrice.value,
-    desc: pDesc.value.trim(),
-    stock: +pStock.value,
-    images,          // 🔥 gửi full gallery
-    image: images[0]
-  };
-
-  const res = await fetch("/api/market/product/update",{
-    method:"POST",
-    headers:{
-      "Content-Type":"application/json",
-      "x-uid": me.uid
-    },
-    body: JSON.stringify({
-      boothId,
-      productId: editingProductId,
-      product
-    })
-  });
-
-  const data = await res.json();
-  if(!data.ok){
-    showModal({
-      title:"Operation Failed",
-      message:"Unable to update the product."
-    });
-    setProductSubmitting(false);
-    return;
-  }
-
-  editingProductId = null;
-  setProductSubmitting(false);
-  closeAddProduct();
-  loadBooth();
+async function submitEditProduct() {
+  return lspSubmitProduct(true);
 }
-
 
 
 
@@ -2109,20 +2368,11 @@ function openDispute(orderId){
     placeholder="Describe the issue..."
     style="width:100%;height:80px;margin-bottom:8px"></textarea>
 
-  <input type="file"
-    id="disputeFiles"
-    accept="image/*,video/*"
-    multiple
-  >
+<p style="font-size:12px;opacity:.7">
+  Describe your issue. Private evidence uploads
+  are currently unavailable.
+</p>
 
-  <div id="disputePreview"
-    style="
-      display:grid;
-      grid-template-columns:repeat(3,1fr);
-      gap:6px;
-      margin-top:8px
-    ">
-  </div>
 `,
 
 
@@ -2141,42 +2391,19 @@ function openDispute(orderId){
 
       const me = JSON.parse(localStorage.getItem("user_profile"));
 
-const files =
-  document.getElementById("disputeFiles")?.files || [];
 
-const evidences = [];
-
-// 📎 upload ảnh / video bằng chứng
-for(const f of files){
-  const form = new FormData();
-  form.append("file", f);
-
-  const upRes = await fetch("/api/upload-dispute-media",{
-    method:"POST",
-    headers:{ "x-uid": me.uid },
-    body: form
-  });
-
-  const upData = await upRes.json();
-  if(upData.ok){
-    evidences.push({
-      url: upData.url,
-      type: upData.type
-    });
-  }
-}
 
 // 📤 gửi khiếu nại kèm bằng chứng
-const res = await fetch("/api/market/order/dispute",{
+const res = await lspMarketRequest("/api/market/order/dispute",{
   method:"POST",
   headers:{
     "Content-Type":"application/json",
     "x-uid": me.uid
   },
   body: JSON.stringify({
-    orderId,
-    reason,
-    evidences
+orderId,
+reason,
+evidences: []
   })
 });
 

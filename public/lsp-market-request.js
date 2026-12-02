@@ -6,7 +6,8 @@
 
 window.lspMarketRequest = async function (
   url,
-  options
+  options,
+  adminActorUid = null
 ) {
 
   function failure(error) {
@@ -47,7 +48,12 @@ window.lspMarketRequest = async function (
 
     );
 
-    const uid = me.uid;
+    const adminRequest =
+  url.startsWith("/api/admin/market/");
+
+const uid = adminRequest
+  ? adminActorUid
+  : me.uid;
 
     if (
 
@@ -151,7 +157,15 @@ window.lspMarketRequest = async function (
         );
 
         headers.set("Content-Type", "application/json");
-        headers.set("x-uid", uid);
+        if (adminRequest) {
+
+  headers.delete("x-uid");
+
+} else {
+
+  headers.set("x-uid", uid);
+
+}
         headers.set("x-lsp-market-runtime", "sql-v1");
 
         const response = await fetch(url, {

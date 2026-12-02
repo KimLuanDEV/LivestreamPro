@@ -1386,13 +1386,46 @@ function lspMarketSqlRequested() {
 
 }
 
+/* ==========================================
+   MARKET LEGACY STORAGE GUARD
+   V21F.8C.3
+========================================== */
 
-function loadMarket(){
-  if(!fs.existsSync(MARKET_FILE)) return {};
-  return JSON.parse(fs.readFileSync(MARKET_FILE,"utf8"));
+function loadMarket() {
+
+  if (lspMarketSqlRequested()) {
+
+    throw new Error(
+      "LEGACY_MARKET_READ_FORBIDDEN"
+    );
+
+  }
+
+  if (!fs.existsSync(MARKET_FILE)) {
+    return {};
+  }
+
+  return JSON.parse(
+    fs.readFileSync(MARKET_FILE, "utf8")
+  );
+
 }
-function saveMarket(db){
-  fs.writeFileSync(MARKET_FILE, JSON.stringify(db,null,2));
+
+function saveMarket(db) {
+
+  if (lspMarketSqlRequested()) {
+
+    throw new Error(
+      "LEGACY_MARKET_WRITE_FORBIDDEN"
+    );
+
+  }
+
+  fs.writeFileSync(
+    MARKET_FILE,
+    JSON.stringify(db, null, 2)
+  );
+
 }
 
 

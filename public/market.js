@@ -97,6 +97,8 @@ function daysLeft(ts){
 ========================================== */
 
 let marketAdminVerified = false;
+let marketAdminActorUid = null;
+
 
 function isAdmin() {
   return marketAdminVerified;
@@ -117,9 +119,22 @@ async function checkMarketAdminSession() {
 
     const data = await response.json();
 
-    authorized = response.ok && data.ok === true;
+    authorized =
+
+  response.ok &&
+
+  data.ok === true &&
+
+  typeof data.actorUid === "string" &&
+
+  data.actorUid.length > 0;
+
+marketAdminActorUid =
+  authorized ? data.actorUid : null;
 
   } catch (error) {
+    marketAdminActorUid = null;
+
     console.error("Market admin session:", error);
   }
 
@@ -910,6 +925,16 @@ async function marketAdminAction(id, action, lock = false) {
 
   const isRevoke = action === "revoke";
 
+const adminActorUid = marketAdminActorUid;
+
+const expectedOwnerUid = booths.find(
+  booth => String(booth.id) === String(id)
+)?.owner?.uid;
+
+if (!adminActorUid || !expectedOwnerUid) {
+  return;
+}
+
 
   // ACTION TITLE
   const title = isRevoke
@@ -944,30 +969,41 @@ async function marketAdminAction(id, action, lock = false) {
     : "/api/admin/market/lock";
 
 
-  const payload = isRevoke
-    ? { boothId: id }
-    : {
-        boothId: id,
-        lock: Boolean(lock)
-      };
+const payload = {
 
+  boothId: id,
+
+  expectedOwnerUid,
+
+  ...(!isRevoke ? {
+    lock: Boolean(lock)
+  } : {})
+
+};
 
   try {
 
-    const response = await fetch(url, {
+const response = await lspMarketRequest(
 
-      method: "POST",
+  url,
 
-      credentials: "same-origin",
+  {
 
-      headers: {
-        "Content-Type": "application/json"
-      },
+    method: "POST",
 
-      body: JSON.stringify(payload)
+    credentials: "same-origin",
 
-    });
+    headers: {
+      "Content-Type": "application/json"
+    },
 
+    body: JSON.stringify(payload)
+
+  },
+
+  adminActorUid
+
+);
 
     const data = await response.json().catch(() => ({}));
 
