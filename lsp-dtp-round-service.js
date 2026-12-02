@@ -336,25 +336,39 @@ async function recoverExisting() {
 
   if (!roundId) return null;
 
-  const state =
-    await runtime.getRound(roundId);
+  const deadline = performance.now() + 40000;
+
+  let state;
+
+  for (;;) {
+
+    state = await runtime.getRound(roundId);
+
+    verify(state);
+
+    if (!["open", "locked"].includes(state.status)) {
+      break;
+    }
+
+    need(
+      performance.now() < deadline,
+      "DTP_STARTUP_RECOVERY_TIMEOUT"
+    );
+
+    await require("node:timers/promises")
+      .setTimeout(500);
+
+  }
 
   const result = verify(state);
 
   need(
-
     [
-
       "expired",
-
       "result_recorded",
-
       "settled"
-
     ].includes(state.status),
-
     "DTP_STARTUP_ROUND_NOT_EXPIRED"
-
   );
 
   await runtime.recordRoundResult({
@@ -371,7 +385,6 @@ async function recoverExisting() {
   return runtime.settleRound(roundId);
 
 }
-
 
   let pending = null;
 

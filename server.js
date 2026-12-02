@@ -4090,68 +4090,9 @@ async function lspHandleDtpSqlState(socket, ack) {
           throw new Error("DTP_REPOSITORY_NOT_READY");
         }
 
-        const roundId =
-          await runtime.findUnfinishedDtp();
-
-        const round = roundId
-
-          ? await runtime.getDtpView(
-              roundId,
-              identity.uid
-            )
-
-          : null;
-
-        const wallet =
-          await service.repository.getWallet(
-            identity.uid
-          );
-
-const history =
-  await runtime.getDtpHistory();
-
-const personal =
-  await runtime.getDtpHistory(identity.uid);
-
-const latest = history[0] || null;
-
-const mine = latest
-
-  ? personal.find(
-      row => row.roundId === latest.roundId
-    )
-
-  : null;
-
-return {
-
-  round,
-
-  coins: Number(wallet.coins),
-
-  revision: String(wallet.revision),
-
-  history: history.map(row => row.winner),
-
-  latestResult: latest
-
-    ? {
-
-        ...latest,
-
-        dragon: mine?.dragon || 0,
-
-        tiger: mine?.tiger || 0,
-
-        phoenix: mine?.phoenix || 0,
-
-        win: mine?.win || 0
-
-      }
-
-    : null
-
-};
+return runtime.getDtpSnapshot(
+  identity.uid
+);
 
       }
     );
@@ -4339,17 +4280,19 @@ async function lspHandleDtpSqlReserve(
 
     const code = error.code || error.message;
 
-    const rejected = [
+const rejected = [
 
-      "INSUFFICIENT_BALANCE",
+  "INSUFFICIENT_BALANCE",
 
-      "GAME_BETTING_CLOSED",
+  "GAME_BETTING_CLOSED",
 
-      "GAME_ROUND_ALREADY_RESOLVED",
+  "GAME_ROUND_ALREADY_RESOLVED",
 
-      "GAME_ROUND_CANCELLED"
+  "GAME_ROUND_CANCELLED",
 
-    ].includes(code);
+  "DTP_ROUND_CAPACITY"
+
+].includes(code);
 
     return reply({
 
@@ -5445,6 +5388,30 @@ socket.on("dtp-admin-get-state", (_data, callback) => {
 // =======================================
 
 socket.on("dtp-admin-override", (data, callback) => {
+
+  if (
+
+  lspDtpSqlRequested() ||
+
+  lspLegacyGameBlocked()
+
+) {
+
+  if (typeof callback === "function") {
+
+    callback({
+
+      ok: false,
+
+      code: "DTP_LEGACY_DISABLED"
+
+    });
+
+  }
+
+  return;
+
+}
 
   const reply = typeof callback === "function"
     ? callback

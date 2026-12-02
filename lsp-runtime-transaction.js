@@ -888,7 +888,12 @@ const dtpRuntime =
 
           productionDtp: true,
 
-          run: work => policy.run(work),
+run: work => policy.run(work),
+
+runRead: work => policy.run(
+  work,
+  { readOnly: true }
+),
 
           sha,
 

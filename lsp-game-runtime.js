@@ -64,7 +64,8 @@ function createGameRuntime(deps) {
     insertOperation,
 applyMutation,
 recoveryOnly = false,
-productionDtp = false
+productionDtp = false,
+runRead = null
 } = deps;
 
 /* ==========================================
@@ -681,10 +682,17 @@ if (productionDtp || state.opened.settlementCommitment) {
         roundId
       );
 
-      ensure(
-        holds.length < MAX_LAB_HOLDS,
-        "GAME_LAB_HOLD_LIMIT_EXCEEDED"
-      );
+ensure(
+
+  holds.length < MAX_LAB_HOLDS,
+
+  productionDtp
+
+    ? "DTP_ROUND_CAPACITY"
+
+    : "GAME_LAB_HOLD_LIMIT_EXCEEDED"
+
+);
 
       const wallets = await lockWallets(
         client,
@@ -1402,7 +1410,108 @@ cancellation: state.cancelled
    DTP SQL HISTORY V21F.10D.4
 ========================================== */
 
-async function getDtpHistory(uid = null) {
+
+/* ==========================================
+   DTP ATOMIC SNAPSHOT V21F.10D.5
+========================================== */
+
+function dtpRead(snapshotClient, work) {
+
+  return snapshotClient
+
+    ? work(snapshotClient)
+
+    : run(work);
+
+}
+
+async function getDtpSnapshot(uid) {
+
+  ensure(
+
+    productionDtp &&
+    typeof runRead === "function",
+
+    "DTP_SNAPSHOT_NOT_READY"
+
+  );
+
+  validateUid(uid);
+
+  return runRead(async client => {
+
+    const id =
+      await findUnfinishedDtp(client);
+
+    const round = id
+
+      ? await getDtpView(id, uid, client)
+
+      : null;
+
+    const wallet = await client.query(`
+
+      SELECT coins::text, revision::text
+
+      FROM lsp_runtime.wallets
+
+      WHERE uid = $1
+
+    `, [uid]);
+
+    ensure(
+
+      wallet.rowCount === 1,
+
+      "WALLET_NOT_FOUND"
+
+    );
+
+    const { coins, revision } =
+      wallet.rows[0];
+
+    ensure(
+
+      Number.isSafeInteger(Number(coins)) &&
+
+      Number(coins) >= 0 &&
+
+      /^[0-9]+$/.test(revision),
+
+      "DTP_WALLET_INTEGRITY_ERROR"
+
+    );
+
+    const history =
+      await getDtpHistory(null, client);
+
+    const [latestResult = null] =
+      await getDtpHistory(uid, client, true);
+
+    return {
+
+      round,
+
+      coins: Number(coins),
+
+      revision,
+
+      history: history.map(row => row.winner),
+
+      latestResult
+
+    };
+
+  });
+
+}
+
+
+async function getDtpHistory(
+  uid = null,
+  snapshotClient = null,
+  latestOnly = false
+) {
 
   ensure(
     productionDtp,
@@ -1411,7 +1520,7 @@ async function getDtpHistory(uid = null) {
 
   if (uid !== null) validateUid(uid);
 
-  return run(async client => {
+ return dtpRead(snapshotClient, async client => {
 
     const now = await databaseNow(client);
 
@@ -1457,10 +1566,11 @@ async function getDtpHistory(uid = null) {
 
       AND (
 
-        $1::text IS NULL
+$1::text IS NULL
 
-        OR (
+OR $4::boolean
 
+OR (
           (o.receipt->>'settledAt')::bigint >= $2
 
           AND EXISTS (
@@ -1493,7 +1603,9 @@ async function getDtpHistory(uid = null) {
 
       today,
 
-      uid === null ? 8 : 30
+   latestOnly ? 1 : uid === null ? 8 : 30,
+
+latestOnly
 
     ]);
 
@@ -1612,7 +1724,11 @@ async function getDtpHistory(uid = null) {
 
 
 
-async function getDtpView(roundId, uid) {
+async function getDtpView(
+  roundId,
+  uid,
+  snapshotClient = null
+) {
 
   ensure(
     productionDtp,
@@ -1622,9 +1738,13 @@ async function getDtpView(roundId, uid) {
   validateUuid(roundId);
   validateUid(uid);
 
-  return run(async client => {
+return dtpRead(snapshotClient, async client => {
+
+  if (!snapshotClient) {
 
     await lockRound(client, roundId);
+
+  }
 
     const state = await readRound(
       client,
@@ -1730,14 +1850,16 @@ return {
 }
 
 
-async function findUnfinishedDtp() {
+async function findUnfinishedDtp(
+  snapshotClient = null
+) {
 
   ensure(
     productionDtp,
     "DTP_RUNTIME_REQUIRED"
   );
 
-  return run(async client => {
+return dtpRead(snapshotClient, async client => {
 
     const result = await client.query(`
 
@@ -2322,11 +2444,14 @@ if (productionDtp) {
 
     getRound,
 
-   findUnfinishedDtp,
+findUnfinishedDtp,
 
 getDtpView,
 
-getDtpHistory
+getDtpHistory,
+
+getDtpSnapshot
+
 
   });
 
