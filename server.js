@@ -669,6 +669,78 @@ function getTodayStartTsVN() {
    Vietnam Time GMT+7
 ========================================== */
 
+
+/* ==========================================
+   SQL GAME HISTORY READER V21F.10A
+========================================== */
+
+async function lspReadSqlGameHistory(uid, game) {
+
+  if (
+    !lspSqlAccountReady() ||
+    !lspValidLoginUid(uid) ||
+    lspLoginDeletionBlocked(uid) ||
+    lspSqlAuthMutationPending.has(uid)
+  ) {
+    throw new Error("GAME_HISTORY_UNAVAILABLE");
+  }
+
+  const fields = {
+
+    dtp: "dtpHistory",
+
+    "time-race": "timeRaceHistory"
+
+  };
+
+  if (!Object.hasOwn(fields, game)) {
+    throw new Error("INVALID_GAME_HISTORY_TYPE");
+  }
+
+  const result = await require("./lsp-database").query(`
+
+    SELECT receipt
+
+    FROM lsp_runtime.operations
+
+    WHERE actor_scope = $1
+
+      AND request_id = 'game-history-v1'
+
+      AND operation_type = 'legacy.game.history.archive'
+
+  `, ["archive:game-history:" + uid]);
+
+  if (!result.rowCount) {
+    return [];
+  }
+
+  const receipt = result.rows[0].receipt;
+
+  if (
+
+    result.rowCount !== 1 ||
+
+    receipt.ownerUid !== uid ||
+
+    receipt.legacyImported !== true ||
+
+    !Array.isArray(receipt[fields[game]])
+
+  ) {
+
+    throw new Error("GAME_HISTORY_INTEGRITY_ERROR");
+
+  }
+
+  return filterTimeRaceHistoryToday(
+    receipt[fields[game]]
+  );
+
+}
+
+
+
 function filterTimeRaceHistoryToday(list) {
 
   const todayStart = getTodayStartTsVN();
@@ -2902,11 +2974,28 @@ function generateWheel8Prediction(){
 
 const W8_DOUBLE_TIMEOUT = 60000;
 
+
+/* ==========================================
+   LEGACY GAME AUTHORITY GUARD V21F.10A
+========================================== */
+
+function lspLegacyGameBlocked() {
+
+  return (
+    LSP_MAINTENANCE ||
+    lspSqlAccountReadRequested() ||
+    lspLife.state !== "ready" ||
+    lspDeletionRunning
+  );
+
+}
+
+
 // Thanh toán một lời mời nhân đôi
 function settleWheel8Double(uid, action) {
 
 
-  if (lspWalletAuthority.status().sqlAuthoritative) {
+  if (lspLegacyGameBlocked()) {
 
   return {
     ok: false,
@@ -2996,8 +3085,19 @@ function settleWheel8Double(uid, action) {
   return result;
 }
 
-// Tự động trả phần lãi khi người chơi không lựa chọn
+// WHEEL8 LEGACY REWARD WORKER GUARD
+
 setInterval(() => {
+
+  if (
+    LSP_MAINTENANCE ||
+    lspSqlAccountReadRequested() ||
+    lspLife.state !== "ready" ||
+    lspDeletionRunning
+  ) {
+    return;
+  }
+
   const users = loadUsers();
   const expired = [];
 
@@ -5262,6 +5362,20 @@ const betCooldown = new Map()
 
 socket.on("wheel8-bet",({slot,bet})=>{
 
+
+  if (lspLegacyGameBlocked()) {
+
+  socket.emit("notify", {
+    type: "bad",
+    message: "Game temporarily unavailable."
+  });
+
+  return;
+
+}
+
+
+
 const uid = socket.data.uid
 if(!uid) return
 
@@ -5453,7 +5567,51 @@ dtpRound.bets.forEach(b=>{
    DTP - GET TODAY'S BET HISTORY
 ========================================== */
 
-socket.on("dtp-get-my-history", () => {
+socket.on("dtp-get-my-history", async () => {
+
+  if (lspSqlAccountReadRequested()) {
+
+    try {
+
+      const identity =
+        lspVerifiedSocketIdentity(socket);
+
+      if (!identity) return;
+
+      const list = await lspReadSqlGameHistory(
+        identity.uid,
+        "dtp"
+      );
+
+      const latest =
+        lspVerifiedSocketIdentity(socket);
+
+      if (
+
+        !socket.connected ||
+
+        latest?.uid !== identity.uid ||
+
+        latest.sessionId !== identity.sessionId ||
+
+        latest.authVersion !== identity.authVersion
+
+      ) return;
+
+      socket.emit("dtp-my-history", list);
+
+    } catch {
+
+      socket.emit("notify", {
+        type: "bad",
+        message: "Game history unavailable."
+      });
+
+    }
+
+    return;
+
+  }
 
   const uid = socket.data.uid;
 
@@ -5506,6 +5664,19 @@ socket.emit("dtp-my-bet", myBetRestore);
 
 
 socket.on("dtp-bet", ({ side, bet }) => {
+
+
+  if (lspLegacyGameBlocked()) {
+
+  socket.emit("notify", {
+    type: "bad",
+    message: "Game temporarily unavailable."
+  });
+
+  return;
+
+}
+
 
   const uid = socket.data.uid;
   if (!uid) return;
@@ -5657,7 +5828,50 @@ socket.emit(
    TIME RACE - GET TODAY'S HISTORY
 ========================================== */
 
-socket.on("time-race-get-my-history", () => {
+socket.on("time-race-get-my-history", async () => {
+
+  if (lspSqlAccountReadRequested()) {
+
+    try {
+
+      const identity =
+        lspVerifiedSocketIdentity(socket);
+
+      if (!identity) return;
+
+      const history = await lspReadSqlGameHistory(
+        identity.uid,
+        "time-race"
+      );
+
+      const latest =
+        lspVerifiedSocketIdentity(socket);
+
+      if (
+
+        !socket.connected ||
+
+        latest?.uid !== identity.uid ||
+
+        latest.sessionId !== identity.sessionId ||
+
+        latest.authVersion !== identity.authVersion
+
+      ) return;
+
+      socket.emit("time-race-my-history", history);
+
+    } catch {
+
+      socket.emit("time-race-error", {
+        message: "HISTORY_UNAVAILABLE"
+      });
+
+    }
+
+    return;
+
+  }
 
   const uid = socket.data.uid;
 
@@ -5695,6 +5909,20 @@ socket.emit("time-race-round-count",{
 
 
 socket.on("time-race-bet", data=>{
+
+if (lspLegacyGameBlocked()) {
+
+  socket.emit("notify", {
+    type: "bad",
+    message: "Game temporarily unavailable."
+  });
+
+  return;
+
+}
+
+
+
   const uid = socket.data.uid;
   if(!uid) return;
 
@@ -5746,6 +5974,19 @@ socket.on("time-race-bet", data=>{
 });
 
 socket.on("time-race-stop", ()=>{
+
+  if (lspLegacyGameBlocked()) {
+
+  socket.emit("notify", {
+    type: "bad",
+    message: "Game temporarily unavailable."
+  });
+
+  return;
+
+}
+
+
   const uid = socket.data.uid;
   if(!uid) return;
 
@@ -9874,23 +10115,84 @@ roundId: wheel8Round.id
 
 
 
+app.get(
 
-app.get("/api/time-race/my-history",(req,res)=>{
+  "/api/time-race/my-history",
 
-  const uid = req.headers["x-uid"];
-  if(!uid) return res.json([]);
+  securityAuth.requireAuth,
 
-  const users = loadUsers();
-  const me = users[uid];
+  async (req, res) => {
 
-  res.json(
-  filterTimeRaceHistoryToday(
-    me?.timeRaceHistory
-  )
+    res.set("Cache-Control", "no-store");
+
+    const identity = req.auth;
+    const uid = identity?.uid;
+
+    if (!uid) {
+
+      return res.status(401).json({
+        ok: false,
+        error: "AUTH_REQUIRED"
+      });
+
+    }
+
+    try {
+
+      if (lspSqlAccountReadRequested()) {
+
+        const history = await lspReadSqlGameHistory(
+          uid,
+          "time-race"
+        );
+
+        const latest = securityAuth.getIdentity(
+          req.headers.cookie
+        );
+
+        if (
+
+          latest?.uid !== uid ||
+
+          latest.sessionId !== identity.sessionId ||
+
+          latest.authVersion !== identity.authVersion ||
+
+          lspLoginDeletionBlocked(uid)
+
+        ) {
+
+          return res.status(401).json({
+            ok: false,
+            error: "SESSION_CHANGED"
+          });
+
+        }
+
+        return res.json(history);
+
+      }
+
+      const user = loadUsers()[uid];
+
+      return res.json(
+        filterTimeRaceHistoryToday(
+          user?.timeRaceHistory
+        )
+      );
+
+    } catch {
+
+      return res.status(503).json({
+        ok: false,
+        error: "GAME_HISTORY_UNAVAILABLE"
+      });
+
+    }
+
+  }
+
 );
-});
-
-
 
 app.get("/api/admin/dtp-bets",(req,res)=>{
 
@@ -20693,6 +20995,17 @@ function saveLinkedGiftUsers(db) {
 ========================================== */
 
 function cleanupDailyTransferHistory() {
+
+  /* V21F.10A — PRESERVE MIGRATION BASELINE */
+
+if (
+  LSP_MAINTENANCE ||
+  lspSqlAccountReadRequested()
+) {
+  return;
+}
+
+
 
   const todayStart = getTodayStartTsVN();
   const todayEnd = todayStart + 86400000;
@@ -43267,7 +43580,7 @@ async function lspRunSpiritRewardWorker() {
 
       if (!owners.length) return;
 
-      
+
     const accounts =
       await lspReadSqlGiftAccounts(owners);
 
