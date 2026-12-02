@@ -42485,6 +42485,92 @@ function spiritPublicState(user) {
    V21F.9A
 ========================================== */
 
+
+/* ==========================================
+   SPIRIT SQL RUNTIME BRIDGE V21F.9B
+========================================== */
+
+function lspSpiritRuntimeReady() {
+
+  return (
+
+    process.env.LSP_SPIRIT_SQL_ENABLED === "true" &&
+
+    lspSqlAccountReady() &&
+
+    lspSqlLifecycleReady() &&
+
+    lspSqlTransferEnabled() &&
+
+    lspLife.state === "ready" &&
+
+    !LSP_MAINTENANCE &&
+
+    !lspDeletionRunning
+
+  );
+
+}
+
+async function lspRunSqlSpiritMutation(input) {
+
+  if (!lspSpiritRuntimeReady()) {
+
+    throw new Error(
+      "SPIRIT_SQL_RUNTIME_NOT_READY"
+    );
+
+  }
+
+  return lspRunSqlTransfer(service => {
+
+    const runtime =
+      service.repository.spiritRuntime;
+
+    if (!runtime) {
+
+      throw new Error(
+        "SPIRIT_RUNTIME_UNAVAILABLE"
+      );
+
+    }
+
+    return runtime.execute(input);
+
+  });
+
+}
+
+async function lspReadSqlSpiritOwners() {
+
+  if (!lspSpiritRuntimeReady()) {
+
+    throw new Error(
+      "SPIRIT_SQL_RUNTIME_NOT_READY"
+    );
+
+  }
+
+  return lspRunSqlTransfer(service => {
+
+    const runtime =
+      service.repository.spiritRuntime;
+
+    if (!runtime) {
+
+      throw new Error(
+        "SPIRIT_RUNTIME_UNAVAILABLE"
+      );
+
+    }
+
+    return runtime.listActiveOwners();
+
+  });
+
+}
+
+
 function lspSpiritSqlRequested() {
   return (
     lspSqlAccountReadRequested() ||

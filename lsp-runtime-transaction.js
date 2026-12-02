@@ -731,6 +731,44 @@ function createRepositoryCore(pool, policy) {
    MARKET TRANSACTION ENGINE V21F.8B
 ========================================== */
 
+/* ==========================================
+   SPIRIT BEAST RUNTIME V21F.9B
+========================================== */
+
+const spiritRuntime =
+
+  policy.spiritRuntimeEnabled === true
+
+    ? require("./lsp-spirit-runtime")
+        .createSpiritRuntime({
+
+          run: work => policy.run(work),
+
+          sha,
+
+          validateUid,
+
+          lockRequest,
+
+          lockWallets: (client, uids) =>
+
+            lockWallets(
+              client,
+              uids,
+              validateUid
+            ),
+
+          planMutation,
+
+          insertOperation,
+
+          applyMutation
+
+        })
+
+    : null;
+    
+
 const marketRuntime =
 
   policy.marketRuntimeEnabled === true
@@ -4955,6 +4993,8 @@ return Object.freeze({
 
   marketRuntime,
 
+  spiritRuntime,
+
   openPkRound,
 
 getPkRound,
@@ -5197,6 +5237,9 @@ requireLiveGiftAuthorization: true,
 productionPkEnabled: true,
 
 marketRuntimeEnabled: true,
+
+spiritRuntimeEnabled: true,
+
 
   validateUid: validateProductionUid,
 
