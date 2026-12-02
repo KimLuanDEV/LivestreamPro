@@ -89,11 +89,19 @@ function startProtectedApplication() {
 
   );
 
-  const net = require("node:net");
-  const dns = require("node:dns");
-  const dgram = require("node:dgram");
+ const net = require("node:net");
+const dns = require("node:dns");
+const dgram = require("node:dgram");
 
-  let blockedAttempts = 0;
+/* ======================================
+   PRESERVE ORIGINAL LOOPBACK LOOKUP
+   V22.0D.3A.2A
+====================================== */
+
+const originalDnsLookup =
+  dns.lookup.bind(dns);
+
+let blockedAttempts = 0;
 
   function denyNetwork() {
 
@@ -173,16 +181,49 @@ function startProtectedApplication() {
 
   }
 
-  blockDns(dns);
+blockDns(dns);
 
-  blockDns(dns.promises);
+blockDns(dns.promises);
 
-  blockDns(dns.Resolver?.prototype);
+blockDns(dns.Resolver?.prototype);
 
-  blockDns(
-    dns.promises.Resolver?.prototype
+blockDns(
+  dns.promises.Resolver?.prototype
+);
+
+
+/* ======================================
+   SAFE LOOPBACK DNS LOOKUP
+
+   Node.js Server.listen() internally
+   calls dns.lookup() even when binding
+   to the numeric loopback address.
+
+   Allow only 127.0.0.1.
+   All external hostnames remain blocked.
+====================================== */
+
+dns.lookup = function (
+  hostname,
+  ...args
+) {
+
+  if (hostname !== "127.0.0.1") {
+
+    return denyNetwork();
+
+  }
+
+  return originalDnsLookup(
+    hostname,
+    ...args
   );
 
+};
+
+console.log(
+  "[LAB NETWORK] LOOPBACK LOOKUP ENABLED"
+);
 
   /* Block global fetch */
 
