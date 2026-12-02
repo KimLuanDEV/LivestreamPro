@@ -17,7 +17,11 @@ const assert = require("node:assert/strict");
 const crypto = require("node:crypto");
 const fs = require("node:fs");
 const path = require("node:path");
+const accountReadLab = require(
 
+  "./lsp-render-account-read-test"
+
+);
 const TARGET = Object.freeze({
 
   host: "dpg-dc654a0u01pc73b8oirg-a",
@@ -579,6 +583,27 @@ async function prepareSqlFixture() {
 
     );
 
+     /* ======================================
+   ACCOUNT READ FIXTURES
+====================================== */
+
+if (process.env.LAB_ACCOUNT_READ === "true") {
+
+  await accountReadLab.seedReadFixtures(
+
+    client,
+
+    uid,
+
+    authVersion,
+
+    passwordHash,
+
+    securityHash
+
+  );
+
+}
 
     /* ====================================
        DATABASE ADAPTER
@@ -649,6 +674,38 @@ async function prepareSqlFixture() {
    SQL AUTH & LOGIN PROFILE READS
 ====================================== */
 
+/* ======================================
+   EXACT ACCOUNT READ QUERY ALLOWLIST
+====================================== */
+
+if (process.env.LAB_ACCOUNT_READ === "true") {
+
+  const approved =
+
+    accountReadLab.approvedReadQuery(text);
+
+  if (approved) {
+
+    const result =
+
+      await client.query(text, params);
+
+    sqlReads++;
+
+    console.log(
+
+      "[ACCOUNT READ LAB] APPROVED_SQL_READ",
+
+      approved
+
+    );
+
+    return result;
+
+  }
+
+}
+         
 const authQuery =
 
   /\bFROM\s+lsp_accounts\.(credentials|trusted_devices)\b/i
@@ -726,6 +783,13 @@ assert.ok(
     require.cache[databasePath].exports =
       adapter;
 
+
+     if (process.env.LAB_ACCOUNT_READ === "true") {
+
+  accountReadLab.installSocialReader();
+
+}
+     
     console.log(
 
       "[SQL AUTH LAB] TRANSACTION_ADAPTER_READY"
@@ -1065,6 +1129,20 @@ io.on("connection", socket => {
 });
 
 `;
+
+   /* ======================================
+   ACCOUNT READ APPLICATION GUARDS
+====================================== */
+
+if (process.env.LAB_ACCOUNT_READ === "true") {
+
+  patched = accountReadLab.patchServer(
+
+    patched
+
+  );
+
+}
    
   const Module = require("node:module");
 
