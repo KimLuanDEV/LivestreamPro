@@ -872,9 +872,25 @@ function createProfileWriter(provider) {
          COMMIT BEFORE RAM UPDATE
       ==================================== */
 
+       /* FINAL AUTHORIZATION BEFORE COMMIT */
+
+      assertAuthority();
+
+      ensure(
+        assertAuthorized() === true,
+        "PROFILE_AUTHORIZATION_DENIED"
+      );
+
+      /* CONFIRM DATABASE COMMIT */
+
       commitAttempted = true;
 
-      await client.query("COMMIT");
+      const committed = await client.query("COMMIT");
+
+      ensure(
+        committed.command === "COMMIT",
+        "PROFILE_COMMIT_NOT_CONFIRMED"
+      );
 
       began = false;
 
