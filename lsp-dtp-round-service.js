@@ -324,6 +324,55 @@ function createDtpRoundService(runtime, keyHex) {
      SINGLE FLIGHT ROUND WORKER
   ======================================== */
 
+
+  /* ==========================================
+   DTP STARTUP RECOVERY
+========================================== */
+
+async function recoverExisting() {
+
+  const roundId =
+    await runtime.findUnfinishedDtp();
+
+  if (!roundId) return null;
+
+  const state =
+    await runtime.getRound(roundId);
+
+  const result = verify(state);
+
+  need(
+
+    [
+
+      "expired",
+
+      "result_recorded",
+
+      "settled"
+
+    ].includes(state.status),
+
+    "DTP_STARTUP_ROUND_NOT_EXPIRED"
+
+  );
+
+  await runtime.recordRoundResult({
+
+    roundId,
+
+    winningSelection:
+      result.winningSelection,
+
+    nonce: result.nonce
+
+  });
+
+  return runtime.settleRound(roundId);
+
+}
+
+
   let pending = null;
 
   function advance() {
@@ -363,14 +412,15 @@ function createDtpRoundService(runtime, keyHex) {
 
   }
 
-  return Object.freeze({
+return Object.freeze({
 
-    advance,
+  advance,
 
-    reserve
+  reserve,
 
-  });
+  recoverExisting
 
+});
 }
 
 module.exports = Object.freeze({

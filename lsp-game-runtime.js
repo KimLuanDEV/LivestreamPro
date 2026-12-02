@@ -429,9 +429,42 @@ roundMs,
         "GAME_PREVIOUS_ROUND_UNFINISHED"
       );
 
-      const startAt = await databaseNow(client);
+ const startAt = await databaseNow(client);
 
-      const operationId = crypto.randomUUID();
+let roundNumber = null;
+
+if (productionDtp) {
+
+  const DAY = 86400000;
+  const OFFSET = 25200000;
+
+  const dayStart =
+    Math.floor((startAt + OFFSET) / DAY)
+      * DAY - OFFSET;
+
+  const result = await client.query(`
+
+    SELECT COUNT(*)::integer AS total
+
+    FROM lsp_runtime.operations
+
+    WHERE operation_type = 'game.round.open'
+
+      AND receipt->>'game' = 'dtp'
+
+      AND receipt->>'runtimeRule' = 'dtp-fixed-v1'
+
+      AND (receipt->>'startAt')::bigint >= $1
+
+      AND (receipt->>'startAt')::bigint < $2
+
+  `, [dayStart, dayStart + DAY]);
+
+  roundNumber = result.rows[0].total + 1;
+
+}
+
+const operationId = crypto.randomUUID();
 
       const receipt = {
         operationId,
@@ -445,7 +478,10 @@ roundMs,
 settlementCommitment,
 
 ...(productionDtp
-  ? { runtimeRule: settlementRule }
+  ? {
+      runtimeRule: settlementRule,
+      roundNumber
+    }
   : {}
 ),
 
@@ -1078,18 +1114,22 @@ const payout = matched
 
       }
 
-      settlements.push({
+settlements.push({
 
-        uid: hold.uid,
+  uid: hold.uid,
 
-        holdId: hold.hold_id,
+  holdId: hold.hold_id,
 
-        amount: amount.toString(),
+  amount: amount.toString(),
 
-        payout: payout.toString()
+  payout: payout.toString(),
 
-      });
+  ...(productionDtp
+    ? { selection: hold.receipt.selection }
+    : {}
+  )
 
+});
     }
 
 
@@ -1167,9 +1207,20 @@ if (productionDtp) {
       resultOperationId:
         recorded.operationId,
 
-      status: "settled",
+status: "settled",
 
-      rule: recorded.rule,
+rule: recorded.rule,
+
+...(productionDtp
+  ? {
+
+      roundNumber: state.opened.roundNumber,
+
+      winner: recorded.winningSelection
+
+    }
+  : {}
+),
 
       totalReserved:
         totalReserved.toString(),
@@ -1346,6 +1397,221 @@ cancellation: state.cancelled
    DTP SQL STATE PROJECTION V21F.10D.3
 ========================================== */
 
+
+/* ==========================================
+   DTP SQL HISTORY V21F.10D.4
+========================================== */
+
+async function getDtpHistory(uid = null) {
+
+  ensure(
+    productionDtp,
+    "DTP_RUNTIME_REQUIRED"
+  );
+
+  if (uid !== null) validateUid(uid);
+
+  return run(async client => {
+
+    const now = await databaseNow(client);
+
+    const DAY = 86400000;
+    const OFFSET = 25200000;
+
+    const today =
+      Math.floor((now + OFFSET) / DAY)
+        * DAY - OFFSET;
+
+    const result = await client.query(`
+
+      SELECT
+
+        o.receipt->>'roundId' AS id,
+
+        o.receipt->>'roundNumber' AS number,
+
+        o.receipt->>'winner' AS winner,
+
+        o.receipt->>'settledAt' AS ts,
+
+        COALESCE((
+
+          SELECT jsonb_agg(s.item)
+
+          FROM jsonb_array_elements(
+            o.receipt->'settlements'
+          ) AS s(item)
+
+          WHERE s.item->>'uid' = $1::text
+
+        ), '[]'::jsonb) AS mine
+
+      FROM lsp_runtime.operations o
+
+      WHERE o.operation_type =
+        'game.round.settle'
+
+      AND o.receipt->>'game' = 'dtp'
+
+      AND o.receipt->>'rule' = 'dtp-fixed-v1'
+
+      AND (
+
+        $1::text IS NULL
+
+        OR (
+
+          (o.receipt->>'settledAt')::bigint >= $2
+
+          AND EXISTS (
+
+            SELECT 1
+
+            FROM jsonb_array_elements(
+              o.receipt->'settlements'
+            ) AS s(item)
+
+            WHERE s.item->>'uid' = $1
+
+          )
+
+        )
+
+      )
+
+      ORDER BY
+
+        (o.receipt->>'settledAt')::bigint DESC,
+
+        o.operation_id DESC
+
+      LIMIT $3
+
+    `, [
+
+      uid,
+
+      today,
+
+      uid === null ? 8 : 30
+
+    ]);
+
+    return result.rows.map(row => {
+
+      const record = {
+
+        roundId: row.id,
+
+        round: Number(row.number),
+
+        ts: Number(row.ts),
+
+        winner: row.winner,
+
+        dragon: 0,
+
+        tiger: 0,
+
+        phoenix: 0,
+
+        win: 0
+
+      };
+
+      validateUuid(record.roundId);
+
+      ensure(
+
+        allowedSelections.includes(row.winner) &&
+
+        Number.isSafeInteger(record.round) &&
+
+        record.round > 0 &&
+
+        Number.isSafeInteger(record.ts),
+
+        "DTP_HISTORY_INTEGRITY_ERROR"
+
+      );
+
+      for (const item of row.mine) {
+
+        const side = item.selection;
+
+        ensure(
+
+          item.uid === uid &&
+
+          allowedSelections.includes(side),
+
+          "DTP_HISTORY_SELECTION_ERROR"
+
+        );
+
+        const amount = Number(
+          parseAmount(item.amount)
+        );
+
+        ensure(
+
+          Number.isSafeInteger(amount),
+
+          "DTP_HISTORY_AMOUNT_ERROR"
+
+        );
+
+        const payout = BigInt(item.payout);
+
+        ensure(
+
+          payout === (
+
+            side === row.winner
+
+              ? BigInt(amount) * 3n
+
+              : 0n
+
+          ),
+
+          "DTP_HISTORY_PAYOUT_ERROR"
+
+        );
+
+        record[side] += amount;
+
+        record.win += Number(payout);
+
+      }
+
+      for (const key of [
+        "dragon",
+        "tiger",
+        "phoenix",
+        "win"
+      ]) {
+
+        ensure(
+
+          Number.isSafeInteger(record[key]),
+
+          "DTP_HISTORY_OVERFLOW"
+
+        );
+
+      }
+
+      return record;
+
+    });
+
+  });
+
+}
+
+
+
 async function getDtpView(roundId, uid) {
 
   ensure(
@@ -1427,11 +1693,13 @@ async function getDtpView(roundId, uid) {
 
     const now = await databaseNow(client);
 
-    return {
+return {
 
-      roundId,
+  roundId,
 
-      startAt: state.opened.startAt,
+  roundNumber: state.opened.roundNumber,
+
+  startAt: state.opened.startAt,
 
       betEndAt: state.opened.betEndAt,
 
@@ -2054,9 +2322,11 @@ if (productionDtp) {
 
     getRound,
 
-    findUnfinishedDtp,
+   findUnfinishedDtp,
 
-    getDtpView
+getDtpView,
+
+getDtpHistory
 
   });
 

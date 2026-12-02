@@ -4107,11 +4107,51 @@ async function lspHandleDtpSqlState(socket, ack) {
             identity.uid
           );
 
-        return {
-          round,
-          coins: Number(wallet.coins),
-          revision: String(wallet.revision)
-        };
+const history =
+  await runtime.getDtpHistory();
+
+const personal =
+  await runtime.getDtpHistory(identity.uid);
+
+const latest = history[0] || null;
+
+const mine = latest
+
+  ? personal.find(
+      row => row.roundId === latest.roundId
+    )
+
+  : null;
+
+return {
+
+  round,
+
+  coins: Number(wallet.coins),
+
+  revision: String(wallet.revision),
+
+  history: history.map(row => row.winner),
+
+  latestResult: latest
+
+    ? {
+
+        ...latest,
+
+        dragon: mine?.dragon || 0,
+
+        tiger: mine?.tiger || 0,
+
+        phoenix: mine?.phoenix || 0,
+
+        win: mine?.win || 0
+
+      }
+
+    : null
+
+};
 
       }
     );
@@ -4391,6 +4431,98 @@ function lspGetDtpSqlService() {
   return lspDtpSqlService;
 
 }
+
+
+
+/* ==========================================
+   DTP SQL SCHEDULER V21F.10D.4
+========================================== */
+
+let lspDtpWorkerBusy = false;
+
+let lspDtpLastRoundId = null;
+
+async function lspRunDtpWorker() {
+
+  if (
+
+    !lspDtpSqlReady() ||
+
+    lspDtpWorkerBusy
+
+  ) return;
+
+  lspDtpWorkerBusy = true;
+
+  try {
+
+    const result = await lspRunSqlTransfer(
+
+      () => lspGetDtpSqlService().advance()
+
+    );
+
+    if (result.completed) {
+
+      const users = new Set(
+
+        result.completed.settlements.map(
+          row => row.uid
+        )
+
+      );
+
+      for (const uid of users) {
+
+        emitCoinUpdate(uid);
+
+      }
+
+      lspDtpLastRoundId = null;
+
+      io.emit("dtp-sql-refresh");
+
+    } else if (
+
+      result.state &&
+
+      result.state.roundId !== lspDtpLastRoundId
+
+    ) {
+
+      lspDtpLastRoundId =
+        result.state.roundId;
+
+      io.emit("dtp-sql-refresh");
+
+    }
+
+  } catch (error) {
+
+    console.error(
+
+      "[DTP SQL WORKER]",
+
+      error.code || error.name
+
+    );
+
+  } finally {
+
+    lspDtpWorkerBusy = false;
+
+  }
+
+}
+
+setInterval(
+
+  () => void lspRunDtpWorker(),
+
+  1000
+
+).unref();
+
 
 
 function pickDtpWinner(){
@@ -6164,10 +6296,36 @@ socket.on("dtp-get-my-history", async () => {
 
       if (!identity) return;
 
-      const list = await lspReadSqlGameHistory(
-        identity.uid,
-        "dtp"
-      );
+const archived = await lspReadSqlGameHistory(
+  identity.uid,
+  "dtp"
+);
+
+let current = [];
+
+if (lspDtpSqlReady()) {
+
+  if (!await lspDtpAuthorized(socket, identity)) {
+    throw new Error("DTP_AUTHORIZATION_DENIED");
+  }
+
+  current = await lspRunSqlTransfer(
+    service =>
+      service.repository.dtpRuntime
+        .getDtpHistory(identity.uid)
+  );
+
+  if (!await lspDtpAuthorized(socket, identity)) {
+    throw new Error("DTP_SESSION_CHANGED");
+  }
+
+}
+
+const list = [...current, ...archived]
+
+  .sort((a, b) => b.ts - a.ts)
+
+  .slice(0, 30);
 
       const latest =
         lspVerifiedSocketIdentity(socket);
@@ -46206,6 +46364,36 @@ if (!recovery) {
   );
 
 }
+
+
+/* DTP RECOVERY BEFORE SERVER READY */
+
+if (
+
+  !LSP_MAINTENANCE &&
+
+  process.env.LSP_DTP_SQL_ENABLED === "true"
+
+) {
+
+  const runtime =
+    getRuntimeTransferService()
+      .repository.dtpRuntime;
+
+  lspDtpSqlService =
+    require("./lsp-dtp-round-service")
+      .createDtpRoundService(
+
+        runtime,
+
+        process.env.LSP_DTP_RESULT_SECRET
+
+      );
+
+  await lspDtpSqlService.recoverExisting();
+
+}
+
 
 const report = await recovery.assertClear();
 

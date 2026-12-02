@@ -6576,6 +6576,11 @@ let dtpMode = "unknown";
 let dtpWasSql = false;
 let dtpSqlViewer = null;
 let dtpSqlRound = null;
+let dtpSqlClockAt = 0;
+
+let dtpLastTimerValue = null;
+let dtpLastSeenResult;
+
 let dtpWalletRevision = -1n;
 let dtpSyncPending = null;
 let dtpSubmitBusy = false;
@@ -6706,10 +6711,50 @@ function syncDtpSqlState() {
 
       dtpSqlRound = result.round;
 
+      dtpSqlClockAt = performance.now();
+
+if (Array.isArray(result.history)) {
+
+  dtpHistory = result.history;
+
+  renderDtpHistory();
+
+}
+
       applyDtpWallet(
         result.coins,
         result.revision
       );
+
+      const latestResult = result.latestResult;
+
+const latestId = latestResult?.roundId || null;
+
+if (
+
+  dtpLastSeenResult !== undefined &&
+
+  latestResult &&
+
+  latestId !== dtpLastSeenResult
+
+) {
+
+  renderDtpResult({
+
+    winner: latestResult.winner,
+
+    roundId: latestId,
+
+    sqlResult: latestResult
+
+  });
+
+}
+
+dtpLastSeenResult = latestId;
+
+
 
       if (!result.round) {
 
@@ -6722,10 +6767,13 @@ function syncDtpSqlState() {
 
       const round = result.round;
 
-      currentRound = round.roundId;
 
-      document.getElementById("roundId")
-        .textContent = currentRound.slice(0,8);
+
+
+currentRound = round.roundId;
+
+document.getElementById("roundId")
+  .textContent = round.roundNumber;
 
       document.getElementById("timer")
         .textContent = Math.ceil(
@@ -6759,6 +6807,78 @@ function syncDtpSqlState() {
   return dtpSyncPending;
 
 }
+
+
+/* ==========================================
+   DTP REALTIME SQL TIMER
+========================================== */
+
+socket.on("dtp-sql-refresh", () => {
+
+  if (dtpWasSql || dtpMode !== "legacy") {
+
+    void syncDtpSqlState();
+
+  }
+
+});
+
+setInterval(() => {
+
+  if (dtpMode === "legacy") return;
+
+  if (socket.connected) {
+
+    void syncDtpSqlState();
+
+  }
+
+}, 10000);
+
+setInterval(() => {
+
+  if (
+
+    dtpMode !== "sql" ||
+
+    !dtpSqlRound
+
+  ) return;
+
+  const now = dtpSqlRound.serverTime +
+
+    (performance.now() - dtpSqlClockAt);
+
+  const remaining = Math.max(
+
+    0,
+
+    Math.ceil(
+      (dtpSqlRound.endAt - now) / 1000
+    )
+
+  );
+
+  if (now >= dtpSqlRound.betEndAt) {
+
+    dtpSqlRound.bettingOpen = false;
+
+  }
+
+  if (remaining === dtpLastTimerValue) return;
+
+  dtpLastTimerValue = remaining;
+
+  document.getElementById("timer")
+    .textContent = remaining;
+
+  document.getElementById("betBar")
+    .style.width =
+
+      Math.min(100, remaining / 35 * 100)
+        + "%";
+
+}, 250);
 
 async function placeDtpSqlBet(side) {
 
@@ -7143,7 +7263,7 @@ socket.on("dtp-timer", t => {
 
 let dtpHistory = [];
 
-socket.on("dtp-result", data=>{
+function renderDtpResult(data) {
 
 const result = document.getElementById("result");
 const text   = document.getElementById("resultText");
@@ -7186,7 +7306,11 @@ if (beastNames[winner]) {
 
 // Phiên hiện tại
 document.getElementById("resultRoundNumber")
-  .textContent = currentRound;
+  .textContent = data.sqlResult
+
+    ? data.sqlResult.round
+
+    : currentRound;
 
 // Khởi động lại hiệu ứng popup
 const resultBox = result.querySelector(".result-box");
@@ -7201,14 +7325,35 @@ resultBox.style.animation = "";
 // CALCULATE PROFIT / LOSS
 // =============================
 
-const totalBet =
-betDragon + betTiger + betPhoenix;
+const totalBet = data.sqlResult
+
+  ? data.sqlResult.dragon +
+    data.sqlResult.tiger +
+    data.sqlResult.phoenix
+
+  : betDragon + betTiger + betPhoenix;
 
 let win = 0;
 
-if(data.winner === "dragon")  win = betDragon * 3;
-if(data.winner === "tiger")   win = betTiger * 3;
-if(data.winner === "phoenix") win = betPhoenix * 3;
+if (data.sqlResult) {
+
+  win = data.sqlResult.win;
+
+} else {
+
+  if (data.winner === "dragon") {
+    win = betDragon * 3;
+  }
+
+  if (data.winner === "tiger") {
+    win = betTiger * 3;
+  }
+
+  if (data.winner === "phoenix") {
+    win = betPhoenix * 3;
+  }
+
+}
 
 const profit = win - totalBet;
 
@@ -7288,13 +7433,17 @@ fx.remove();
 // HISTORY 8 ROUND
 // =============================
 
-dtpHistory.unshift(data.winner);
+if (!data.sqlResult) {
 
-if(dtpHistory.length > 8){
-dtpHistory.pop();
+  dtpHistory.unshift(data.winner);
+
+  if (dtpHistory.length > 8) {
+    dtpHistory.pop();
+  }
+
+  renderDtpHistory();
+
 }
-
-renderDtpHistory();
 
 
 // =============================
@@ -7310,11 +7459,19 @@ setTimeout(() => {
     });
 
 }, 4000);
+
+}
+
+socket.on("dtp-result", data => {
+
+  if (dtpWasSql || dtpMode === "sql") return;
+
+  renderDtpResult(data);
+
 });
 
 // =============================
 // RENDER HISTORY
-// =============================
 
 function renderDtpHistory(){
 
