@@ -457,6 +457,7 @@ async function prepareSqlFixture() {
 
   let sqlReads = 0;
 
+   let profileMutationLab = null;
 
   async function close() {
 
@@ -466,6 +467,12 @@ async function prepareSqlFixture() {
 
       try {
 
+if (profileMutationLab) {
+
+  await profileMutationLab.stop();
+
+}
+         
         if (transactionStarted) {
 
           await client.query(
@@ -641,6 +648,43 @@ if (process.env.LAB_ACCOUNT_READ === "true") {
        Independent pools are prohibited.
     ==================================== */
 
+/* ==========================================
+   OPTIONAL PROFILE MUTATION TRANSACTION
+========================================== */
+
+if (
+  process.env.LAB_PROFILE_MUTATION === "true"
+) {
+
+  profileMutationLab = require(
+    "./lsp-render-profile-mutation-lab"
+  ).create({
+
+    client,
+
+    uid,
+
+    isOpen: () => transactionStarted
+
+  });
+
+}
+
+function queryApplicationRead(text, params) {
+
+  if (profileMutationLab) {
+
+    return profileMutationLab.read(
+      text,
+      params
+    );
+
+  }
+
+  return client.query(text, params);
+
+}
+     
     const databasePath = require.resolve(
 
       "./lsp-database"
@@ -715,7 +759,7 @@ if (process.env.LAB_ACCOUNT_READ === "true") {
 
     const result =
 
-      await client.query(text, params);
+      await queryApplicationRead(text, params);
 
     sqlReads++;
 
@@ -777,7 +821,7 @@ assert.ok(
 
         const result =
 
-          await client.query(text, params);
+          await queryApplicationRead(text, params);
 
         sqlReads++;
 
@@ -810,6 +854,11 @@ assert.ok(
     require.cache[databasePath].exports =
       adapter;
 
+     if (profileMutationLab) {
+
+  profileMutationLab.install();
+
+}
 
      if (process.env.LAB_ACCOUNT_READ === "true") {
 
@@ -1168,6 +1217,20 @@ if (process.env.LAB_ACCOUNT_READ === "true") {
     patched
 
   );
+
+}
+
+   /* ==========================================
+   OPTIONAL PROFILE MUTATION CONTROLLER
+========================================== */
+
+if (
+  process.env.LAB_PROFILE_MUTATION === "true"
+) {
+
+  patched = require(
+    "./lsp-render-profile-mutation-lab"
+  ).patchServer(patched);
 
 }
    
