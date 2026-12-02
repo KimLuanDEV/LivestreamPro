@@ -19,7 +19,14 @@ const assert = require("node:assert/strict");
 const crypto = require("node:crypto");
 const http = require("node:http");
 
-const VERSION = "V22.0D.2B";
+const SQL_MODE =
+  process.argv[2] === "--sql-session";
+
+const VERSION = SQL_MODE
+
+  ? "V22.0D.2C"
+
+  : "V22.0D.2B";
 
 const checks = [];
 
@@ -36,28 +43,101 @@ function pass(name) {
 function verifyEnvironment() {
 
   assert.equal(
+
     process.env.LSP_APPLICATION_LAB,
-    "V22_SYNTHETIC_ONLY"
+
+    SQL_MODE
+
+      ? "V22_SQL_SESSION_ONLY"
+
+      : "V22_SYNTHETIC_ONLY"
+
   );
 
   const allowed = new Set([
+
     "PATH",
+
     "LSP_APPLICATION_LAB"
+
   ]);
 
+  if (SQL_MODE) {
+
+    allowed.add("LSP_DATABASE_URL");
+
+    const target = new URL(
+      process.env.LSP_DATABASE_URL
+    );
+
+    assert.ok(
+
+      ["postgres:", "postgresql:"]
+        .includes(target.protocol)
+
+    );
+
+    assert.equal(
+
+      target.hostname,
+
+      "dpg-dc654a0u01pc73b8oirg-a"
+
+    );
+
+    assert.equal(
+
+      target.pathname,
+
+      "/lsp_integration_v22"
+
+    );
+
+    assert.equal(
+
+      decodeURIComponent(target.username),
+
+      "lsp_restore_user"
+
+    );
+
+    assert.ok(
+
+      !!target.password &&
+
+      (!target.port ||
+        target.port === "5432") &&
+
+      !target.search &&
+
+      !target.hash,
+
+      "UNSAFE_SQL_SESSION_TARGET"
+
+    );
+
+  }
+
   const unexpected = Object.keys(
+
     process.env
+
   ).filter(key => !allowed.has(key));
 
   assert.equal(
+
     unexpected.length,
+
     0,
+
     "APPLICATION_LAB_ENVIRONMENT_NOT_CLEAN"
+
   );
 
   pass("CLEAN_SYNTHETIC_ENVIRONMENT");
 
 }
+
 
 verifyEnvironment();
 
@@ -110,6 +190,9 @@ let legacyReads = 0;
 
 let providerUnavailable = false;
 
+let sqlLab = null;
+
+
 const ORIGIN = "https://lsp-lab.invalid";
 
 
@@ -133,9 +216,21 @@ const auth = createAuth({
 
   },
 
-  getSessionAccount(accountUid) {
+getSessionAccount(accountUid) {
 
-    if (providerUnavailable) {
+  /* PostgreSQL Session Authority */
+
+  if (SQL_MODE) {
+
+    return sqlLab?.provider.get(
+      accountUid
+    ) || null;
+
+  }
+
+  /* Original synthetic RAM authority */
+
+  if (providerUnavailable) {
 
       throw new Error(
         "SYNTHETIC_PROVIDER_UNAVAILABLE"
@@ -370,6 +465,9 @@ async function request(
   expectedError = null
 ) {
 
+      await refreshSqlIfNeeded();
+
+
   const response = await fetch(
 
     baseUrl + "/lab/profile/" +
@@ -570,6 +668,8 @@ async function connectSocket(
   expectedSuccess
 ) {
 
+      await refreshSqlIfNeeded();
+
   const client = {
     sid: null,
     cookie
@@ -632,6 +732,7 @@ async function probeSocket(
   claimedUid
 ) {
 
+      await refreshSqlIfNeeded();
   const id = String(++ackCounter);
 
   const packet = "42" + id +
@@ -660,12 +761,938 @@ async function probeSocket(
 
 }
 
+/* ==========================================
+   POSTGRESQL SESSION APPLICATION LAB
+   V22.0D.2C
+
+   ISOLATED DATABASE ONLY
+   ACTUAL SQL SESSION PROVIDER
+   EXACT SYNTHETIC FIXTURE CLEANUP
+========================================== */
+
+function createSqlSessionLab() {
+
+  assert.equal(SQL_MODE, true);
+
+  verifySqlTarget();
+
+  const bcrypt = require("bcrypt");
+
+  const db = require("./lsp-database");
+
+  const runtime = require(
+    "./lsp-auth-runtime"
+  );
+
+  const provider =
+    runtime.createSessionProvider();
+
+  const { setTimeout: sleep } =
+    require("node:timers/promises");
+
+  let coordinator = null;
+
+  let fixtureCommitAttempted = false;
+
+  let cleanupVerified = false;
+
+
+  /* ======================================
+     STRICT LAB TARGET
+  ====================================== */
+
+  function verifySqlTarget() {
+
+    assert.equal(
+
+      process.env.LSP_APPLICATION_LAB,
+
+      "V22_SQL_SESSION_ONLY"
+
+    );
+
+    const target = new URL(
+      process.env.LSP_DATABASE_URL
+    );
+
+    assert.ok(
+
+      ["postgres:", "postgresql:"]
+        .includes(target.protocol)
+
+    );
+
+    assert.equal(
+
+      target.hostname,
+
+      "dpg-dc654a0u01pc73b8oirg-a"
+
+    );
+
+    assert.equal(
+
+      target.pathname,
+
+      "/lsp_integration_v22"
+
+    );
+
+    assert.equal(
+
+      decodeURIComponent(target.username),
+
+      "lsp_restore_user"
+
+    );
+
+    assert.ok(
+
+      !!target.password &&
+
+      (!target.port ||
+        target.port === "5432") &&
+
+      !target.search &&
+
+      !target.hash
+
+    );
+
+  }
+
+
+  async function verifyIdentity(client) {
+
+    verifySqlTarget();
+
+    const result = await client.query(`
+
+      SELECT
+
+        current_database() AS database,
+
+        current_user AS username,
+
+        session_user AS session_role,
+
+        current_setting('fsync')
+          AS fsync,
+
+        COALESCE((
+
+          SELECT ssl
+
+          FROM pg_stat_ssl
+
+          WHERE pid = pg_backend_pid()
+
+        ), false) AS tls
+
+    `);
+
+    assert.deepEqual(
+
+      result.rows[0],
+
+      {
+
+        database: "lsp_integration_v22",
+
+        username: "lsp_restore_user",
+
+        session_role: "lsp_restore_user",
+
+        fsync: "on",
+
+        tls: true
+
+      }
+
+    );
+
+  }
+
+
+  /* ======================================
+     VERIFY ALL 28 TABLES EMPTY
+  ====================================== */
+
+  async function verifyEmpty() {
+
+    const inventory =
+      await coordinator.query(`
+
+        SELECT
+
+          n.nspname || '.' || c.relname
+            AS name,
+
+          c.relkind AS kind
+
+        FROM pg_class c
+
+        JOIN pg_namespace n
+
+          ON n.oid = c.relnamespace
+
+        WHERE left(n.nspname, 3) <> 'pg_'
+
+          AND n.nspname <>
+            'information_schema'
+
+          AND c.relkind IN ('r','p','f','m')
+
+        ORDER BY name
+
+      `);
+
+    assert.equal(
+      inventory.rowCount,
+      28
+    );
+
+    for (const row of inventory.rows) {
+
+      assert.equal(row.kind, "r");
+
+      assert.match(
+
+        row.name,
+
+        /^lsp_[a-z0-9_]+\.[a-z0-9_]+$/
+
+      );
+
+      const count =
+        await coordinator.query(
+
+          "SELECT COUNT(*)::int AS total " +
+
+          "FROM " + row.name
+
+        );
+
+      assert.equal(
+
+        count.rows[0].total,
+
+        0,
+
+        "SYNTHETIC_LAB_NOT_EMPTY:" +
+          row.name
+
+      );
+
+    }
+
+  }
+
+
+  /* ======================================
+     SAFE TRANSACTION
+  ====================================== */
+
+  async function transaction(work) {
+
+    await verifyIdentity(coordinator);
+
+    await coordinator.query("BEGIN");
+
+    try {
+
+      await coordinator.query(
+
+        "SET LOCAL synchronous_commit = on"
+
+      );
+
+      const result = await work();
+
+      const committed =
+        await coordinator.query("COMMIT");
+
+      assert.equal(
+
+        committed.command,
+
+        "COMMIT"
+
+      );
+
+      return result;
+
+    } catch (error) {
+
+      await coordinator.query("ROLLBACK")
+        .catch(() => {});
+
+      throw error;
+
+    }
+
+  }
+
+
+  /* ======================================
+     CREATE SYNTHETIC ACCOUNT
+  ====================================== */
+
+  async function start() {
+
+    assert.match(
+
+      uid,
+
+      /^runtime-v6-[a-f0-9]{32}$/
+
+    );
+
+    coordinator =
+      await db.getPool().connect();
+
+    coordinator.on("error", () => {
+
+      provider.invalidate();
+
+    });
+
+    await verifyIdentity(coordinator);
+
+    const lock =
+      await coordinator.query(`
+
+        SELECT pg_try_advisory_lock(
+
+          30302222::bigint
+
+        ) AS locked
+
+      `);
+
+    assert.equal(
+
+      lock.rows[0].locked,
+
+      true,
+
+      "INTEGRATION_LAB_BUSY"
+
+    );
+
+    const peers =
+      await coordinator.query(`
+
+        SELECT COUNT(*)::int AS total
+
+        FROM pg_stat_activity
+
+        WHERE datname = current_database()
+
+          AND backend_type = 'client backend'
+
+          AND pid <> pg_backend_pid()
+
+      `);
+
+    assert.equal(
+
+      peers.rows[0].total,
+
+      0,
+
+      "UNEXPECTED_LAB_CONNECTION"
+
+    );
+
+    await verifyEmpty();
+
+    const passwordHash =
+      await bcrypt.hash(
+
+        crypto.randomBytes(32)
+          .toString("hex"),
+
+        10
+
+      );
+
+    const securityHash =
+      await bcrypt.hash(
+
+        crypto.randomBytes(32)
+          .toString("hex"),
+
+        10
+
+      );
+
+    await transaction(async () => {
+
+      const result =
+        await coordinator.query(`
+
+          SELECT
+
+            lsp_accounts.register_account_v1(
+
+              $1::text,
+
+              $2::text,
+
+              $3::text,
+
+              $4::text
+
+            ) AS result
+
+        `, [
+
+          uid,
+
+          passwordHash,
+
+          securityHash,
+
+          version1
+
+        ]);
+
+      const account =
+        result.rows[0]?.result;
+
+      assert.equal(account?.ok, true);
+      assert.equal(account.created, true);
+      assert.equal(account.uid, uid);
+
+      fixtureCommitAttempted = true;
+
+    });
+
+    assert.equal(
+
+      provider.get(uid),
+
+      null
+
+    );
+
+    assert.equal(
+
+      provider.stats().ready,
+
+      false
+
+    );
+
+  }
+
+
+  /* ======================================
+     VERIFY ACTUAL SQL CACHE
+  ====================================== */
+
+  async function testSingleFlight() {
+
+    const before =
+      provider.stats().sqlLoads;
+
+    await Promise.all(
+
+      Array.from(
+
+        { length: 20 },
+
+        () => provider.refresh()
+
+      )
+
+    );
+
+    const stats = provider.stats();
+
+    assert.equal(
+
+      stats.sqlLoads - before,
+
+      1
+
+    );
+
+    assert.equal(stats.ready, true);
+
+    assert.equal(stats.accounts, 1);
+
+  }
+
+
+  function verifyProjection(
+    expectedVersion,
+    expectedBlocked = false
+  ) {
+
+    const account = provider.get(uid);
+
+    assert.ok(account);
+
+    assert.deepEqual(
+
+      account,
+
+      {
+
+        uid,
+
+        role: "user",
+
+        blocked: expectedBlocked,
+
+        authVersion: expectedVersion
+
+      }
+
+    );
+
+    assert.deepEqual(
+
+      Object.keys(account).sort(),
+
+      [
+
+        "authVersion",
+
+        "blocked",
+
+        "role",
+
+        "uid"
+
+      ]
+
+    );
+
+  }
+
+
+  /* ======================================
+     AUTH CACHE EXPIRATION
+  ====================================== */
+
+  async function expireCache() {
+
+    assert.equal(
+
+      provider.stats().ready,
+
+      true
+
+    );
+
+    const remaining =
+
+      provider.stats().expiresAt -
+
+      Date.now();
+
+    await sleep(
+
+      Math.max(0, remaining) + 50
+
+    );
+
+    assert.equal(
+
+      provider.stats().ready,
+
+      false
+
+    );
+
+    assert.equal(
+
+      provider.get(uid),
+
+      null
+
+    );
+
+  }
+
+
+  /* ======================================
+     ACTUAL SQL ACCOUNT LIFECYCLE
+  ====================================== */
+
+  async function setBlocked(
+    blocked,
+    expectedVersion,
+    nextVersion
+  ) {
+
+    /* Prevent cached identity use while
+       authorization data is changing. */
+
+    provider.invalidate();
+
+    await transaction(async () => {
+
+      const result =
+        await coordinator.query(`
+
+          SELECT
+
+            lsp_accounts.set_account_block_v1(
+
+              $1::text,
+
+              $2::boolean,
+
+              $3::text,
+
+              $4::text
+
+            ) AS result
+
+        `, [
+
+          uid,
+
+          blocked,
+
+          expectedVersion,
+
+          nextVersion
+
+        ]);
+
+      const outcome =
+        result.rows[0]?.result;
+
+      assert.equal(
+        outcome?.ok,
+        true
+      );
+
+      assert.equal(
+        outcome.blocked,
+        blocked
+      );
+
+      assert.equal(
+
+        outcome.authVersion,
+
+        nextVersion
+
+      );
+
+    });
+
+    await provider.refresh();
+
+    verifyProjection(
+
+      nextVersion,
+
+      blocked
+
+    );
+
+  }
+
+
+  /* ======================================
+     REJECT STALE IN-FLIGHT SQL SNAPSHOT
+  ====================================== */
+
+  async function rejectInFlightSnapshot() {
+
+    provider.invalidate();
+
+    const pending = provider.refresh();
+
+    /*
+      Invalidate while the SQL snapshot
+      is still loading.
+    */
+
+    provider.invalidate();
+
+    await assert.rejects(
+
+      pending,
+
+      error =>
+
+        error.code ===
+          "AUTH_SNAPSHOT_INVALIDATED"
+
+        ||
+
+        error.message ===
+          "AUTH_SNAPSHOT_INVALIDATED"
+
+    );
+
+    assert.equal(
+
+      provider.get(uid),
+
+      null
+
+    );
+
+    assert.equal(
+
+      provider.stats().ready,
+
+      false
+
+    );
+
+  }
+
+
+  /* ======================================
+     REMOVE ONLY SYNTHETIC TEST ACCOUNT
+  ====================================== */
+
+  async function remove() {
+
+    provider.invalidate();
+
+    await transaction(async () => {
+
+      assert.match(
+
+        uid,
+
+        /^runtime-v6-[a-f0-9]{32}$/
+
+      );
+
+      const inventory =
+        await coordinator.query(`
+
+          SELECT uid
+
+          FROM lsp_accounts.profiles
+
+        `);
+
+      assert.deepEqual(
+
+        inventory.rows.map(
+          row => row.uid
+        ),
+
+        [uid]
+
+      );
+
+      const tables = [
+
+        "lsp_accounts.bank_defaults",
+
+        "lsp_accounts.trusted_devices",
+
+        "lsp_runtime.inbox_owners",
+
+        "lsp_runtime.relationships",
+
+        "lsp_accounts.credentials",
+
+        "lsp_runtime.wallets",
+
+        "lsp_accounts.profiles"
+
+      ];
+
+      for (const table of tables) {
+
+        await coordinator.query(
+
+          "DELETE FROM " +
+
+          table +
+
+          " WHERE uid = $1",
+
+          [uid]
+
+        );
+
+      }
+
+      /* Cleanup must leave the entire lab
+         empty before COMMIT. */
+
+      await verifyEmpty();
+
+    });
+
+    await verifyEmpty();
+
+    await provider.refresh();
+
+    assert.equal(
+
+      provider.stats().accounts,
+
+      0
+
+    );
+
+    assert.equal(
+
+      provider.get(uid),
+
+      null
+
+    );
+
+    cleanupVerified = true;
+
+  }
+
+
+  /* ======================================
+     FINAL RESOURCE CLEANUP
+  ====================================== */
+
+  async function close() {
+
+    provider.invalidate();
+
+    if (
+
+      fixtureCommitAttempted &&
+
+      !cleanupVerified
+
+    ) {
+
+      console.error(
+
+        "[LAB STATE] " +
+
+        "SYNTHETIC_FIXTURE_MAY_REMAIN"
+
+      );
+
+      console.error(
+
+        "[LAB STATE] " +
+
+        "DO_NOT_RERUN_WITHOUT_VERIFICATION"
+
+      );
+
+    }
+
+    try {
+
+      if (coordinator) {
+
+        await coordinator.query("ROLLBACK")
+          .catch(() => {});
+
+        /* Destroy the checked-out connection.
+           Releases the session advisory lock. */
+
+        coordinator.release(true);
+
+        coordinator = null;
+
+      }
+
+    } finally {
+
+      await db.close();
+
+    }
+
+  }
+
+  return Object.freeze({
+
+    provider,
+
+    start,
+
+    testSingleFlight,
+
+    verifyProjection,
+
+    expireCache,
+
+    setBlocked,
+
+    rejectInFlightSnapshot,
+
+    remove,
+
+    close,
+
+    isCleanupVerified:
+      () => cleanupVerified
+
+  });
+
+}
+
+
+/* ==========================================
+   REFRESH EXPIRED SQL SESSION CACHE
+
+   Test coordinator only.
+   Never used as production middleware.
+========================================== */
+
+async function refreshSqlIfNeeded() {
+
+  if (
+
+    SQL_MODE &&
+
+    sqlLab &&
+
+    !providerUnavailable &&
+
+    !sqlLab.provider.stats().ready
+
+  ) {
+
+    await sqlLab.provider.refresh();
+
+  }
+
+}
+
 
 /* ==========================================
    MAIN APPLICATION TEST
 ========================================== */
 
 async function main() {
+
+     if (SQL_MODE) {
+
+    sqlLab = createSqlSessionLab();
+
+    await sqlLab.start();
+
+    pass("SQL_SYNTHETIC_DATABASE_VERIFIED");
+
+    await sqlLab.testSingleFlight();
+
+    pass("SQL_SESSION_SINGLE_FLIGHT_20");
+
+    sqlLab.verifyProjection(version1);
+
+    pass("SQL_SESSION_SAFE_PROJECTION");
+
+  } 
 
   await new Promise((resolve, reject) => {
 
@@ -691,6 +1718,38 @@ async function main() {
     uid,
     version1
   );
+
+
+  /* ======================================
+   SQL CACHE EXPIRATION TEST
+====================================== */
+
+if (SQL_MODE) {
+
+  await sqlLab.expireCache();
+
+  /* Suppress test-client refresh so the
+     expired cache can be tested directly. */
+
+  providerUnavailable = true;
+
+  await request(
+
+    "HTTP_EXPIRED_SQL_CACHE_REJECTED",
+
+    { cookie },
+
+    401,
+
+    "AUTH_REQUIRED"
+
+  );
+
+  providerUnavailable = false;
+
+  await sqlLab.provider.refresh();
+
+}
 
 
   /* HTTP AUTHENTICATION */
@@ -904,7 +1963,55 @@ async function main() {
 
   /* ACCOUNT BLOCK */
 
+let blockedVersion = version1;
+
+if (SQL_MODE) {
+
+  blockedVersion = newVersion();
+
+  await sqlLab.setBlocked(
+
+    true,
+
+    version1,
+
+    blockedVersion
+
+  );
+
+  /*
+    Even a correctly signed cookie carrying
+    the current Auth Version must be denied
+    while the account is blocked.
+  */
+
+  await request(
+
+    "HTTP_CURRENT_BLOCKED_VERSION_REJECTED",
+
+    {
+
+      cookie: createCookie(
+
+        uid,
+
+        blockedVersion
+
+      )
+
+    },
+
+    401,
+
+    "AUTH_REQUIRED"
+
+  );
+
+} else {
+
   accounts.get(uid).blocked = true;
+
+}
 
   await request(
 
@@ -936,6 +2043,20 @@ async function main() {
 
   const version2 = newVersion();
 
+if (SQL_MODE) {
+
+  await sqlLab.setBlocked(
+
+    false,
+
+    blockedVersion,
+
+    version2
+
+  );
+
+} else {
+
   accounts.set(uid, {
 
     uid,
@@ -947,6 +2068,8 @@ async function main() {
     authVersion: version2
 
   });
+
+}
 
   await request(
 
@@ -1019,6 +2142,15 @@ async function main() {
 
   providerUnavailable = true;
 
+  if (SQL_MODE) {
+
+  await sqlLab.rejectInFlightSnapshot();
+
+  pass("SQL_INFLIGHT_SNAPSHOT_REJECTED");
+
+}
+
+
   await request(
 
     "HTTP_PROVIDER_FAILURE_CLOSED",
@@ -1044,9 +2176,27 @@ async function main() {
 
   pass("SOCKET_PROVIDER_FAILURE_CLOSED");
 
-  providerUnavailable = false;
+providerUnavailable = false;
+
+if (SQL_MODE) {
+
+  await sqlLab.remove();
+
+  assert.equal(
+
+    sqlLab.isCleanupVerified(),
+
+    true
+
+  );
+
+  pass("SQL_ALL_28_TABLES_EMPTY_AFTER_CLEANUP");
+
+} else {
 
   accounts.delete(uid);
+
+}
 
   await request(
 
@@ -1119,12 +2269,48 @@ async function main() {
 
     productionServerStarted: false,
 
-    databaseConnectionsCreated: 0,
+    sqlSessionMode: SQL_MODE,
+
+databaseConnectionsCreated:
+  SQL_MODE ? undefined : 0,
+
+databaseConnected:
+  SQL_MODE,
+
+databaseTarget:
+
+  SQL_MODE
+
+    ? "lsp_integration_v22"
+
+    : null,
+
+sqlSessionCacheVerified:
+  SQL_MODE,
+
+sqlSessionCacheStats:
+
+  SQL_MODE
+
+    ? sqlLab.provider.stats()
+
+    : null,
+
+syntheticDatabaseCleanupVerified:
+
+  SQL_MODE
+
+    ? sqlLab.isCleanupVerified()
+
+    : null,
 
     productionCutover: false,
 
-    status:
-      "PASS_ISOLATED_APPLICATION_AUTH_LAB"
+ status: SQL_MODE
+
+  ? "PASS_POSTGRESQL_SESSION_APPLICATION_LAB"
+
+  : "PASS_ISOLATED_APPLICATION_AUTH_LAB"
 
   }, null, 2));
 
@@ -1148,9 +2334,11 @@ main()
 
   })
 
-  .finally(async () => {
+.finally(async () => {
 
-    accounts.clear();
+  accounts.clear();
+
+  try {
 
     await new Promise(resolve => {
 
@@ -1158,4 +2346,27 @@ main()
 
     });
 
-  });
+  } finally {
+
+    if (sqlLab) {
+
+      await sqlLab.close()
+        .catch(error => {
+
+          console.error(
+
+            "[SQL LAB CLEANUP FAIL]",
+
+            error.code || error.name
+
+          );
+
+          process.exitCode = 1;
+
+        });
+
+    }
+
+  }
+
+});
