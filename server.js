@@ -8621,6 +8621,247 @@ function getSqlAccountReader() {
 }
 
 
+/* ==========================================
+   SQL PROFILE SOCKET AUTHORITY
+
+   V22.0D.3B.3B.3B
+
+   SQL ONLY WHEN AUTHORITY READY
+   NO LEGACY FALLBACK
+   VERIFIED SESSION
+   POST-COMMIT SYNCHRONIZATION
+========================================== */
+
+let lspSqlProfileSocketRuntime = null;
+
+
+function lspSqlProfileSocketRequested() {
+
+  return (
+
+    lspSqlAccountReadRequested() ||
+
+    LSP_PROFILE_SQL_WRITER_ENABLED ||
+
+    !lspWalletAuthority.status()
+      .jsonAuthoritative
+
+  );
+
+}
+
+
+function lspSqlProfileSocketReady() {
+
+  return (
+
+    lspSqlAccountReady() &&
+
+    LSP_PROFILE_SQL_READ_ENABLED &&
+
+    LSP_PROFILE_SQL_WRITER_ENABLED &&
+
+    !lspDeletionRunning &&
+
+    lspProfileProvider.stats().ready === true
+
+  );
+
+}
+
+
+/* ==========================================
+   VERIFIED SQL PROFILE SOCKET IDENTITY
+========================================== */
+
+function lspGetSqlProfileSocketIdentity(socket) {
+
+  try {
+
+    if (!lspSqlProfileSocketReady()) {
+      return null;
+    }
+
+    const identity =
+      lspVerifiedSocketIdentity(socket);
+
+    if (
+
+      !identity ||
+
+      !socket.connected ||
+
+      socket.data.authenticated !== true ||
+
+      socket.data.uid !== identity.uid ||
+
+      typeof identity.authVersion !== "string" ||
+
+      lspLoginDeletionBlocked(identity.uid) ||
+
+      lspSqlAuthMutationPending.has(identity.uid)
+
+    ) {
+
+      return null;
+
+    }
+
+    const account =
+      lspSqlSessionProvider?.get(identity.uid);
+
+    if (
+
+      !account ||
+
+      account.blocked !== false ||
+
+      account.authVersion !== identity.authVersion
+
+    ) {
+
+      return null;
+
+    }
+
+    return identity;
+
+  } catch {
+
+    return null;
+
+  }
+
+}
+
+
+/* ==========================================
+   SINGLE PROFILE SOCKET RUNTIME
+========================================== */
+
+function getSqlProfileSocketRuntime() {
+
+  if (!lspSqlProfileSocketReady()) {
+
+    throw Object.assign(
+
+      new Error("PROFILE_SQL_RUNTIME_NOT_READY"),
+
+      {
+        code: "PROFILE_SQL_RUNTIME_NOT_READY"
+      }
+
+    );
+
+  }
+
+  if (!lspSqlProfileSocketRuntime) {
+
+    lspSqlProfileSocketRuntime =
+
+      require("./lsp-profile-socket-runtime")
+        .createProfileSocketRuntime({
+
+          writer: lspProfileWriter,
+
+          provider: lspProfileProvider,
+
+          getIdentity:
+            lspGetSqlProfileSocketIdentity,
+
+          isReady:
+            lspSqlProfileSocketReady,
+
+          getPeers: uid => {
+
+            const peers = [];
+
+            for (const sid of activeUsers.get(uid) || []) {
+
+              const peer =
+                io.sockets.sockets.get(sid);
+
+              if (peer?.connected) {
+                peers.push(peer);
+              }
+
+            }
+
+            return peers;
+
+          }
+
+        });
+
+  }
+
+  return lspSqlProfileSocketRuntime;
+
+}
+
+
+/* ==========================================
+   SQL PROFILE UPDATE DISPATCH
+========================================== */
+
+async function lspHandleSqlProfileSocket(
+  socket,
+  data
+) {
+
+  if (!lspSqlProfileSocketReady()) {
+
+    socket.emit("profile-update-fail", {
+
+      ok: false,
+
+      code: "PROFILE_SQL_RUNTIME_NOT_READY"
+
+    });
+
+    return;
+
+  }
+
+  const runtime =
+    getSqlProfileSocketRuntime();
+
+  const result =
+    await runtime.handle(socket, data);
+
+  if (
+
+    result?.ok === true &&
+
+    result.changed === true
+
+  ) {
+
+    /* Notification errors cannot undo
+       a committed profile transaction. */
+
+    try {
+
+      emitActiveUsers();
+
+      emitAllUsers();
+
+    } catch {
+
+      console.warn(
+
+        "[SQL PROFILE] DIRECTORY_SYNC_FAILED"
+
+      );
+
+    }
+
+  }
+
+  return result;
+
+}
+
 function lspSqlAccountReady() {
 
   const wallet = lspWalletAuthority.status();
@@ -38543,6 +38784,26 @@ socket.on("profile-update", async (data) => {
   lspDeletionAsyncInFlight++;
 
   try {
+
+    /* ======================================
+       SQL PROFILE AUTHORITY DISPATCH
+
+       V22.0D.3B.3B.3B
+
+       SQL requested -> SQL handler only.
+       Never fall back to users.json.
+    ====================================== */
+
+    if (lspSqlProfileSocketRequested()) {
+
+      await lspHandleSqlProfileSocket(
+        socket,
+        data
+      );
+
+      return;
+
+    }
 
     /* ========================================
        VERIFIED SESSION
