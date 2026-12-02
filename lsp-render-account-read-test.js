@@ -22,11 +22,11 @@ const SOURCE_HASHES = Object.freeze({
   "lsp-account-reader.js":
     "ffbef809c33ded0788ef3012cda7b3882330ef2e867165b45b30a1772698f9c9",
 
-  "lsp-social-authority.js":
-    "41a9ff120b31cc19e09b7c856a726ae6544cd90ef0249b919328bb476b288402",
+"lsp-social-authority.js":
+  "c3a2e766b36c3ae88653a2f4037c880bc803aa048f8f7208615c17249e34a0c0",
 
-    "lsp-profile-authority.js":
-    "755d0ef210a4fb62c640a3c9517e636b6582a77891e54d10de825a9937898746",
+"lsp-profile-authority.js":
+  "5862c859c0e584b5b104dcfd7acd56a58d72371076d819d197614c8123ff234d",
 
   "lsp-auth-runtime.js":
     "70cab6a21390087c094b51f05113a7496d2088892319d6c6909624f330392169"
