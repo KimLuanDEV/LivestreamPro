@@ -502,23 +502,69 @@ btnTransferred.addEventListener("click", () => {
     return;
   }
 
-  socket.emit("topup-transferred", {
-    fromUid: auth.uid,
-    agentUid: currentAgent.uid,
-    time: Date.now()
-  });
+/* VERIFIED TOPUP ACK V22.0B */
 
-  btnTransferred.disabled = true;
+const agent = currentAgent;
+
+btnTransferred.disabled = true;
 
 btnTransferred.innerHTML =
   tpIcon("clock") +
-  "<span>Pending</span>";
+  "<span>Sending...</span>";
 
-  transferStatus.classList.remove("hidden");
+socket.timeout(8000).emit(
 
-showToast(
-  "Notification sent.",
-  "success"
+  "topup-transferred",
+
+  {
+    fromUid: auth.uid,
+    agentUid: agent.uid
+  },
+
+  (error, result) => {
+
+    if (error || result?.ok !== true) {
+
+      if (currentAgent === agent) {
+
+        btnTransferred.disabled = false;
+
+        btnTransferred.innerHTML =
+          tpIcon("check") +
+          "<span>I've Transferred</span>";
+
+        transferStatus.classList.add("hidden");
+
+      }
+
+      showToast(
+        error
+          ? "Notification unconfirmed. Please try again later."
+          : "Unable to send notification.",
+        "error"
+      );
+
+      return;
+
+    }
+
+    if (currentAgent === agent) {
+
+      btnTransferred.innerHTML =
+        tpIcon("clock") +
+        "<span>Pending</span>";
+
+      transferStatus.classList.remove("hidden");
+
+    }
+
+    showToast(
+      "Notification sent.",
+      "success"
+    );
+
+  }
+
 );
 });
 
@@ -984,6 +1030,29 @@ function renderCheckoutMethods(checkout) {
 async function startCardPayment() {
 
   if (checkoutBusy || !selectedCardPackage) return;
+
+  /* PENDING PAYMENT GUARD V22.0B */
+
+  const pendingInvoice = localStorage.getItem(
+
+    "lsp-pending-invoice:" +
+    encodeURIComponent(auth.uid)
+
+  );
+
+  if (pendingInvoice) {
+
+    showToast(
+      "A previous payment requires verification.",
+      "info",
+      5000
+    );
+
+    await checkPaymentReturn();
+
+    return;
+
+  }
 
   const button = document.getElementById(
     "lspCheckoutConfirm"
