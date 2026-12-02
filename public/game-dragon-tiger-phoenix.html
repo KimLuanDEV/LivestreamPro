@@ -6568,11 +6568,395 @@ const betPhoenixEl = document.getElementById("betPhoenix");
 
 let betRestored = false;
 
+/* ==========================================
+   DTP SQL TRANSPORT V21F.10D.3
+========================================== */
+
+let dtpMode = "unknown";
+let dtpWasSql = false;
+let dtpSqlViewer = null;
+let dtpSqlRound = null;
+let dtpWalletRevision = -1n;
+let dtpSyncPending = null;
+let dtpSubmitBusy = false;
+
+function dtpRequest(event, payload) {
+
+  return new Promise((resolve, reject) => {
+
+    if (!socket.connected) {
+      return reject(new Error("Disconnected"));
+    }
+
+    socket.timeout(15000).emit(
+
+      event,
+
+      payload,
+
+      (error, result) => {
+
+        if (error) {
+          return reject(error);
+        }
+
+        resolve(result);
+
+      }
+
+    );
+
+  });
+
+}
+
+function applyDtpWallet(balance, revision) {
+
+  if (
+
+    !Number.isSafeInteger(balance) ||
+
+    balance < 0 ||
+
+    !/^[0-9]+$/.test(String(revision))
+
+  ) return;
+
+  const next = BigInt(revision);
+
+  if (next < dtpWalletRevision) return;
+
+  dtpWalletRevision = next;
+
+  coins = balance;
+
+  document.getElementById("coins")
+    .textContent = coins;
+
+}
+
+function syncDtpSqlState() {
+
+  if (dtpSyncPending) return dtpSyncPending;
+
+  const connectionId = socket.id;
+
+  dtpSyncPending = (async () => {
+
+    try {
+
+      const result = await dtpRequest(
+        "dtp-sql-state",
+        {}
+      );
+
+      if (
+
+        !socket.connected ||
+
+        socket.id !== connectionId
+
+      ) return;
+
+      if (result?.mode === "sql") {
+
+        dtpWasSql = true;
+
+        dtpMode = "sql";
+
+      }
+
+      if (!result?.ok) {
+
+        dtpSqlViewer = null;
+        dtpSqlRound = null;
+
+        return;
+
+      }
+
+      if (result.mode === "legacy") {
+
+        if (dtpWasSql) {
+          dtpMode = "unknown";
+          return;
+        }
+
+        dtpMode = "legacy";
+
+        return;
+
+      }
+
+      if (
+
+        result.mode !== "sql" ||
+
+        result.viewerUid !== me.uid
+
+      ) {
+
+        dtpMode = "unknown";
+
+        return;
+
+      }
+
+      dtpSqlViewer = result.viewerUid;
+
+      dtpSqlRound = result.round;
+
+      applyDtpWallet(
+        result.coins,
+        result.revision
+      );
+
+      if (!result.round) {
+
+        document.getElementById("timer")
+          .textContent = "0";
+
+        return;
+
+      }
+
+      const round = result.round;
+
+      currentRound = round.roundId;
+
+      document.getElementById("roundId")
+        .textContent = currentRound.slice(0,8);
+
+      document.getElementById("timer")
+        .textContent = Math.ceil(
+          round.remainingMs / 1000
+        );
+
+      betDragon = round.mine.dragon;
+      betTiger = round.mine.tiger;
+      betPhoenix = round.mine.phoenix;
+
+      betDragonEl.textContent = betDragon;
+      betTigerEl.textContent = betTiger;
+      betPhoenixEl.textContent = betPhoenix;
+
+      updatePool("poolDragon", round.pool.dragon);
+      updatePool("poolTiger", round.pool.tiger);
+      updatePool("poolPhoenix", round.pool.phoenix);
+
+    } catch {
+
+      dtpMode = "unknown";
+
+    }
+
+  })().finally(() => {
+
+    dtpSyncPending = null;
+
+  });
+
+  return dtpSyncPending;
+
+}
+
+async function placeDtpSqlBet(side) {
+
+  if (dtpSubmitBusy) return;
+
+  if (
+
+    !dtpSqlViewer ||
+
+    !navigator.locks ||
+
+    !crypto.randomUUID
+
+  ) {
+
+    return showNotify("Game temporarily unavailable");
+
+  }
+
+  dtpSubmitBusy = true;
+
+  const uid = dtpSqlViewer;
+
+  const storageKey =
+    "lsp-dtp-pending-v1:" +
+    encodeURIComponent(uid);
+
+  try {
+
+    await navigator.locks.request(
+
+      storageKey,
+
+      { ifAvailable: true },
+
+      async lock => {
+
+        if (!lock) {
+
+          return showNotify(
+            "Another request is processing"
+          );
+
+        }
+
+        let pending = JSON.parse(
+          localStorage.getItem(storageKey) || "null"
+        );
+
+        if (pending) {
+
+          if (pending.expectedActorUid !== uid) {
+            throw new Error("Invalid pending request");
+          }
+
+          if (!window.confirm(
+
+            "Retry your previous unconfirmed " +
+            pending.bet + " diamond request?"
+
+          )) return;
+
+        } else {
+
+          if (!dtpSqlRound?.bettingOpen) {
+
+            return showNotify("Betting closed");
+
+          }
+
+          if (coins < currentBet) {
+
+            return showNotify("Not enough coins");
+
+          }
+
+          pending = {
+
+            expectedActorUid: uid,
+
+            roundId: dtpSqlRound.roundId,
+
+            requestId: crypto.randomUUID(),
+
+            side,
+
+            bet: currentBet
+
+          };
+
+          localStorage.setItem(
+
+            storageKey,
+
+            JSON.stringify(pending)
+
+          );
+
+        }
+
+        const result = await dtpRequest(
+
+          "dtp-sql-reserve",
+
+          pending
+
+        );
+
+        if (
+
+          result?.confirmed !== true ||
+
+          result.requestId !== pending.requestId ||
+
+          result.viewerUid !== uid
+
+        ) {
+
+          throw new Error("Request unconfirmed");
+
+        }
+
+        localStorage.removeItem(storageKey);
+
+        await syncDtpSqlState();
+
+        if (!result.ok) {
+
+          return showNotify(
+
+            result.error === "INSUFFICIENT_BALANCE"
+
+              ? "Not enough coins"
+
+              : "Betting closed"
+
+          );
+
+        }
+
+      }
+
+    );
+
+  } catch {
+
+    showNotify(
+      "Request unconfirmed. Retry the previous request."
+    );
+
+  } finally {
+
+    dtpSubmitBusy = false;
+
+  }
+
+}
+
+socket.on("connect", () => {
+
+  void syncDtpSqlState();
+
+});
+
+socket.on("disconnect", () => {
+
+  dtpMode = "unknown";
+
+  dtpSqlViewer = null;
+
+  dtpSqlRound = null;
+
+});
+
+if (socket.connected) {
+
+  void syncDtpSqlState();
+
+}
+
+
+
 /* ================= COIN ================= */
 
 socket.on("coin-update", data=>{
 
-coins = data.coins;   // 🔥 lưu số dư
+if (dtpWasSql || dtpMode === "sql") {
+
+  applyDtpWallet(
+    data.coins,
+    data.revision
+  );
+
+  return;
+
+}
+
+coins = data.coins;
 
 const el = document.getElementById("coins");
 
@@ -6602,7 +6986,38 @@ el.classList.add("active");
 
 function placeBet(side){
 
+  if (dtpMode === "sql") {
+
+    return void placeDtpSqlBet(side);
+
+  }
+
+  if (dtpMode !== "legacy" || dtpWasSql) {
+
+    return showNotify(
+      "Game temporarily unavailable"
+    );
+
+  }
+
+  if (
+
+    localStorage.getItem(
+      "lsp-dtp-pending-v1:" +
+      encodeURIComponent(me.uid)
+    )
+
+  ) {
+
+    return showNotify(
+      "Previous SQL request requires confirmation"
+    );
+
+  }
+
 if(document.getElementById("timer").textContent <= 5){
+
+
 showNotify("Betting closed");
 return;
 } 

@@ -3988,6 +3988,348 @@ if (lspGameStorageFrozen()) {
 
 let lspDtpSqlService = null;
 
+
+/* ==========================================
+   DTP SQL SOCKET CONTROLLER V21F.10D.3
+========================================== */
+
+function lspDtpSqlRequested() {
+
+  return (
+
+    process.env.LSP_DTP_SQL_ENABLED === "true" ||
+
+    lspSqlAccountReadRequested() ||
+
+    lspSqlTransferEnabled()
+
+  );
+
+}
+
+function lspDtpSessionValid(socket, identity) {
+
+  const latest =
+    lspVerifiedSocketIdentity(socket);
+
+  return Boolean(
+
+    identity &&
+
+    lspDtpSqlReady() &&
+
+    socket.connected &&
+
+    latest?.uid === identity.uid &&
+
+    latest.sessionId === identity.sessionId &&
+
+    latest.authVersion === identity.authVersion &&
+
+    !lspLoginDeletionBlocked(identity.uid) &&
+
+    !lspSqlAuthMutationPending.has(identity.uid)
+
+  );
+
+}
+
+async function lspDtpAuthorized(socket, identity) {
+
+  if (!lspDtpSessionValid(socket, identity)) {
+    return false;
+  }
+
+  const accounts = await lspReadSqlGiftAccounts([
+    identity.uid
+  ]);
+
+  return (
+
+    accounts.get(identity.uid)?.auth_version ===
+      identity.authVersion &&
+
+    lspDtpSessionValid(socket, identity)
+
+  );
+
+}
+
+
+/* READ STATE */
+
+async function lspHandleDtpSqlState(socket, ack) {
+
+  if (typeof ack !== "function") return;
+
+  if (!lspDtpSqlRequested()) {
+
+    return ack({
+      ok: true,
+      mode: "legacy"
+    });
+
+  }
+
+  const identity =
+    lspVerifiedSocketIdentity(socket);
+
+  try {
+
+    if (!await lspDtpAuthorized(socket, identity)) {
+      throw new Error("DTP_AUTHORIZATION_DENIED");
+    }
+
+    const result = await lspRunSqlTransfer(
+      async service => {
+
+        const runtime =
+          service.repository.dtpRuntime;
+
+        if (!runtime) {
+          throw new Error("DTP_REPOSITORY_NOT_READY");
+        }
+
+        const roundId =
+          await runtime.findUnfinishedDtp();
+
+        const round = roundId
+
+          ? await runtime.getDtpView(
+              roundId,
+              identity.uid
+            )
+
+          : null;
+
+        const wallet =
+          await service.repository.getWallet(
+            identity.uid
+          );
+
+        return {
+          round,
+          coins: Number(wallet.coins),
+          revision: String(wallet.revision)
+        };
+
+      }
+    );
+
+    if (!await lspDtpAuthorized(socket, identity)) {
+      throw new Error("DTP_SESSION_CHANGED");
+    }
+
+    return ack({
+
+      ok: true,
+
+      mode: "sql",
+
+      viewerUid: identity.uid,
+
+      ...result
+
+    });
+
+  } catch (error) {
+
+    return ack({
+
+      ok: false,
+
+      mode: "sql",
+
+      error: "DTP_STATE_UNAVAILABLE"
+
+    });
+
+  }
+
+}
+
+
+/* ATOMIC RESERVATION */
+
+async function lspHandleDtpSqlReserve(
+  socket,
+  data,
+  ack
+) {
+
+  if (typeof ack !== "function") return;
+
+  const identity =
+    lspVerifiedSocketIdentity(socket);
+
+  const requestId = data?.requestId;
+
+  const reply = payload => ack({
+
+    requestId,
+
+    viewerUid: identity?.uid || null,
+
+    ...payload
+
+  });
+
+  if (
+
+    !identity ||
+
+    data?.expectedActorUid !== identity.uid ||
+
+    !lspDtpSessionValid(socket, identity)
+
+  ) {
+
+    return reply({
+
+      ok: false,
+
+      confirmed: false,
+
+      error: "DTP_SESSION_UNAVAILABLE"
+
+    });
+
+  }
+
+  if (
+
+    !["dragon", "tiger", "phoenix"]
+      .includes(data.side) ||
+
+    !Number.isSafeInteger(data.bet) ||
+
+    data.bet <= 0 ||
+
+    typeof requestId !== "string" ||
+
+    !/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/
+      .test(requestId)
+
+  ) {
+
+    return reply({
+
+      ok: false,
+
+      confirmed: false,
+
+      error: "INVALID_DTP_REQUEST"
+
+    });
+
+  }
+
+  try {
+
+    const result = await lspRunSqlTransfer(
+      () => lspGetDtpSqlService().reserve({
+
+        uid: identity.uid,
+
+        roundId: data.roundId,
+
+        requestId,
+
+        selection: data.side,
+
+        amount: String(data.bet),
+
+        assertAuthorized: async (_client, uid) => {
+
+          return (
+
+            uid === identity.uid &&
+
+            await lspDtpAuthorized(
+              socket,
+              identity
+            )
+
+          );
+
+        }
+
+      })
+    );
+
+    const receipt = result.receipt;
+
+    if (
+
+      receipt.uid !== identity.uid ||
+
+      receipt.requestId !== requestId ||
+
+      receipt.roundId !== data.roundId ||
+
+      receipt.selection !== data.side ||
+
+      receipt.amount !== String(data.bet)
+
+    ) {
+
+      throw new Error("DTP_RECEIPT_MISMATCH");
+
+    }
+
+    emitCoinUpdate(identity.uid);
+
+    if (!lspDtpSessionValid(socket, identity)) {
+      throw new Error("DTP_SESSION_CHANGED");
+    }
+
+    return reply({
+
+      ok: true,
+
+      confirmed: true,
+
+      reused: result.reused === true,
+
+      roundId: receipt.roundId
+
+    });
+
+  } catch (error) {
+
+    const code = error.code || error.message;
+
+    const rejected = [
+
+      "INSUFFICIENT_BALANCE",
+
+      "GAME_BETTING_CLOSED",
+
+      "GAME_ROUND_ALREADY_RESOLVED",
+
+      "GAME_ROUND_CANCELLED"
+
+    ].includes(code);
+
+    return reply({
+
+      ok: false,
+
+      confirmed:
+        rejected &&
+        lspDtpSessionValid(socket, identity),
+
+      error: rejected
+        ? code
+        : "DTP_REQUEST_UNCONFIRMED"
+
+    });
+
+  }
+
+}
+
+
 function lspDtpSqlReady() {
 
   return (
@@ -5895,19 +6237,47 @@ socket.on("dtp-get-my-history", async () => {
 
 
 
-socket.emit("dtp-round-new",{
-  roundId: dtpRound.id
+if (!lspDtpSqlRequested()) {
+
+  socket.emit("dtp-round-new", {
+    roundId: dtpRound.id
+  });
+
+  socket.emit("dtp-history-update", dtpHistory);
+
+  socket.emit("dtp-bet-update", betSummary);
+
+  socket.emit("dtp-my-bet", myBetRestore);
+
+}
+
+
+/* ==========================================
+   DTP SQL SOCKET EVENTS V21F.10D.3
+========================================== */
+
+socket.on("dtp-sql-state", (_data, ack) => {
+
+  void lspHandleDtpSqlState(socket, ack);
+
 });
 
-socket.emit("dtp-history-update", dtpHistory);
+socket.on("dtp-sql-reserve", (data, ack) => {
 
-socket.emit("dtp-bet-update", betSummary);
+  void lspHandleDtpSqlReserve(
+    socket,
+    data,
+    ack
+  );
 
-// restore cược user
-socket.emit("dtp-my-bet", myBetRestore);
+});
 
+
+/* LEGACY DTP EVENT */
 
 socket.on("dtp-bet", ({ side, bet }) => {
+
+  if (lspDtpSqlRequested()) return;
 
 
   if (lspLegacyGameBlocked()) {

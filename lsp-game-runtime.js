@@ -1342,6 +1342,126 @@ cancellation: state.cancelled
    DTP PERSISTENT ROUND RECOVERY V21F.10D.2
 ========================================== */
 
+/* ==========================================
+   DTP SQL STATE PROJECTION V21F.10D.3
+========================================== */
+
+async function getDtpView(roundId, uid) {
+
+  ensure(
+    productionDtp,
+    "DTP_RUNTIME_REQUIRED"
+  );
+
+  validateUuid(roundId);
+  validateUid(uid);
+
+  return run(async client => {
+
+    await lockRound(client, roundId);
+
+    const state = await readRound(
+      client,
+      roundId
+    );
+
+    if (
+      state.settled ||
+      state.cancelled ||
+      state.recorded
+    ) {
+      return null;
+    }
+
+    const holds = await readHolds(
+      client,
+      roundId
+    );
+
+    const pool = {
+      dragon: 0,
+      tiger: 0,
+      phoenix: 0
+    };
+
+    const mine = {
+      dragon: 0,
+      tiger: 0,
+      phoenix: 0
+    };
+
+    for (const hold of holds) {
+
+      const side = hold.receipt.selection;
+      const amount = Number(hold.amount);
+
+      ensure(
+
+        hold.status === "reserved" &&
+
+        allowedSelections.includes(side) &&
+
+        hold.receipt.runtimeRule === settlementRule &&
+
+        Number.isSafeInteger(amount) &&
+
+        amount > 0,
+
+        "DTP_VIEW_INTEGRITY_ERROR"
+
+      );
+
+      pool[side] += amount;
+
+      if (hold.uid === uid) {
+        mine[side] += amount;
+      }
+
+      ensure(
+        Number.isSafeInteger(pool[side]) &&
+        Number.isSafeInteger(mine[side]),
+        "DTP_VIEW_OVERFLOW"
+      );
+
+    }
+
+    const now = await databaseNow(client);
+
+    return {
+
+      roundId,
+
+      startAt: state.opened.startAt,
+
+      betEndAt: state.opened.betEndAt,
+
+      endAt: state.opened.endAt,
+
+      serverTime: now,
+
+      commitment:
+        state.opened.settlementCommitment,
+
+      bettingOpen:
+        now >= state.opened.startAt &&
+        now < state.opened.betEndAt,
+
+      remainingMs: Math.max(
+        0,
+        state.opened.endAt - now
+      ),
+
+      pool,
+
+      mine
+
+    };
+
+  });
+
+}
+
+
 async function findUnfinishedDtp() {
 
   ensure(
@@ -1934,7 +2054,9 @@ if (productionDtp) {
 
     getRound,
 
-    findUnfinishedDtp
+    findUnfinishedDtp,
+
+    getDtpView
 
   });
 
