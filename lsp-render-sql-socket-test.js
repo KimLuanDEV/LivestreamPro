@@ -398,6 +398,370 @@ async function runSqlSocketTests(options) {
      UID or account privileges.
   ====================================== */
 
+/* ==========================================
+   ACTUAL SERVER PROFILE MUTATION TESTS
+
+   Reuse existing Socket.IO transport.
+========================================== */
+
+if (options.profileMutation === true) {
+
+  async function sendProfile(client, data) {
+
+    await transport(
+
+      client,
+
+      "POST",
+
+      "42" + JSON.stringify([
+
+        "profile-update",
+
+        data
+
+      ])
+
+    );
+
+  }
+
+  async function readEvent(client, name) {
+
+    const packet = await readPacket(
+
+      client,
+
+      '42["' + name + '",'
+
+    );
+
+    const event = JSON.parse(
+      packet.slice(2)
+    );
+
+    assert.equal(event[0], name);
+
+    return event[1];
+
+  }
+
+  async function readOwnProfile() {
+
+    const response = await fetch(
+
+      baseUrl +
+
+      "/api/me/" +
+
+      encodeURIComponent(uid),
+
+      {
+
+        headers: {
+
+          Accept: "application/json",
+
+          Origin: origin,
+
+          Cookie: validCookie
+
+        },
+
+        redirect: "error",
+
+        signal: AbortSignal.timeout(5000)
+
+      }
+
+    );
+
+    assert.equal(response.status, 200);
+
+    const body = await response.json();
+
+    assert.equal(body.profile?.uid, uid);
+
+    return body.profile;
+
+  }
+
+  function protectedFields(profile) {
+
+    const {
+
+      name,
+
+      bio,
+
+      ...protectedData
+
+    } = profile;
+
+    return protectedData;
+
+  }
+
+  try {
+
+    const before = await readOwnProfile();
+
+    /* Use the same verified login session.
+
+       Preserve existing kickOldSessions policy.
+    */
+
+    const deviceA = await connect(validCookie);
+
+    const deviceB = await connect(validCookie);
+
+    await identityProbe(deviceA, uid);
+
+    await identityProbe(deviceB, uid);
+
+    pass("ACTUAL_PROFILE_SOCKET_CLIENTS_READY");
+
+    /* ======================================
+       PROFILE MUTATION THROUGH SERVER.JS
+    ====================================== */
+
+    const foreignUid =
+
+      "runtime-v6-" +
+
+      crypto.randomBytes(16).toString("hex");
+
+    await sendProfile(deviceA, {
+
+      uid: foreignUid,
+
+      name: "SQL App Profile",
+
+      bio: "Actual server profile mutation",
+
+      coins: 999999,
+
+      role: "admin"
+
+    });
+
+    const result = await readEvent(
+
+      deviceA,
+
+      "profile-update-ok"
+
+    );
+
+    assert.equal(result.ok, true);
+
+    assert.equal(result.changed, true);
+
+    assert.equal(result.syncFailed, false);
+
+    assert.equal(result.profile.uid, uid);
+
+    assert.equal(
+      result.profile.name,
+      "SQL App Profile"
+    );
+
+    pass("ACTUAL_SERVER_PROFILE_MUTATION_OK");
+
+    /* ======================================
+       SQL READBACK THROUGH REAL HTTP API
+    ====================================== */
+
+    const updated = await readOwnProfile();
+
+    assert.equal(
+
+      updated.name,
+
+      "SQL App Profile"
+
+    );
+
+    assert.equal(
+
+      updated.bio,
+
+      "Actual server profile mutation"
+
+    );
+
+    pass("ACTUAL_PROFILE_SQL_READBACK_VERIFIED");
+
+    /* ======================================
+       SAME SESSION PEER SYNC
+    ====================================== */
+
+    const sync = await readEvent(
+
+      deviceB,
+
+      "profile-sync"
+
+    );
+
+    assert.deepEqual(
+
+      sync,
+
+      result.profile
+
+    );
+
+    pass("ACTUAL_PROFILE_PEER_SYNC_VERIFIED");
+
+    /* ======================================
+       PROTECTED ACCOUNT DATA
+    ====================================== */
+
+    assert.deepEqual(
+
+      protectedFields(updated),
+
+      protectedFields(before)
+
+    );
+
+    assert.equal(
+
+      Object.hasOwn(result.profile, "coins"),
+
+      false
+
+    );
+
+    assert.equal(
+
+      Object.hasOwn(result.profile, "role"),
+
+      false
+
+    );
+
+    pass("ACTUAL_PROFILE_PROTECTED_FIELDS_UNCHANGED");
+
+    /* ======================================
+       IDENTICAL PROFILE UPDATE
+    ====================================== */
+
+    await sendProfile(deviceA, {
+
+      name: updated.name,
+
+      bio: updated.bio
+
+    });
+
+    const unchanged = await readEvent(
+
+      deviceA,
+
+      "profile-update-ok"
+
+    );
+
+    assert.equal(unchanged.ok, true);
+
+    assert.equal(unchanged.changed, false);
+
+    pass("ACTUAL_PROFILE_IDENTICAL_UPDATE_NOOP");
+
+    /* ======================================
+       GUEST MUTATION REJECTION
+    ====================================== */
+
+    const guest = await connect(null);
+
+    await sendProfile(guest, {
+
+      uid,
+
+      name: "Unauthorized Guest"
+
+    });
+
+    const guestDenied = await readEvent(
+
+      guest,
+
+      "profile-update-fail"
+
+    );
+
+    assert.equal(
+
+      guestDenied.code,
+
+      "PROFILE_AUTHORIZATION_DENIED"
+
+    );
+
+    pass("ACTUAL_PROFILE_GUEST_REJECTED");
+
+    /* ======================================
+       STALE SESSION REJECTION
+    ====================================== */
+
+    const stale = await connect(staleCookie);
+
+    await sendProfile(stale, {
+
+      uid,
+
+      name: "Stale Session"
+
+    });
+
+    const staleDenied = await readEvent(
+
+      stale,
+
+      "profile-update-fail"
+
+    );
+
+    assert.equal(
+
+      staleDenied.code,
+
+      "PROFILE_AUTHORIZATION_DENIED"
+
+    );
+
+    pass("ACTUAL_PROFILE_STALE_SESSION_REJECTED");
+
+    /* ======================================
+       VERIFY FAILED MUTATIONS CHANGED NOTHING
+    ====================================== */
+
+    assert.deepEqual(
+
+      await readOwnProfile(),
+
+      updated
+
+    );
+
+    pass("ACTUAL_PROFILE_DENIED_WRITES_UNCHANGED");
+
+  } finally {
+
+    for (const client of [...clients]) {
+
+      await disconnect(client).catch(() => {});
+
+    }
+
+  }
+
+  return;
+
+}
+   
   function assertGuest(result) {
 
     assert.equal(
