@@ -18,7 +18,7 @@ const fs = require("node:fs");
 const Module = require("node:module");
 const { Client, Pool } = require("pg");
 
-const VERSION = "V22.0D.3B.3B.1";
+const VERSION = "V22.0D.3B.3B.2";
 
 const DATABASE = "lsp_integration_v22";
 const USER = "lsp_restore_user";
@@ -409,7 +409,9 @@ async function main() {
   let seedCommitAttempted = false;
 
   let commitChecks = 0;
-  let rollbackChecks = 0;
+let rollbackChecks = 0;
+
+let simulateCommitRejected = false;
 
   const uid =
     "runtime-v6-" +
@@ -769,6 +771,26 @@ async function main() {
 
               );
 
+               /* SIMULATE NON-COMMIT DATABASE RESPONSE */
+
+if (simulateCommitRejected) {
+
+  simulateCommitRejected = false;
+
+  const rejected =
+    await client.query("ROLLBACK");
+
+  assert.equal(
+    rejected.command,
+    "ROLLBACK"
+  );
+
+  rollbackChecks++;
+
+  return rejected;
+
+}
+               
               const result =
                 await client.query("COMMIT");
 
@@ -879,7 +901,10 @@ async function main() {
         changes,
         expected,
 
-        assertAuthorized: () => authorized
+      assertAuthorized:
+  typeof authorized === "function"
+    ? authorized
+    : () => authorized
 
       });
 
@@ -907,6 +932,46 @@ async function main() {
 
     );
 
+/* ======================================
+   AUTHORIZATION REVOKED BEFORE COMMIT
+====================================== */
+
+let authorizationChecks = 0;
+
+await expectDenied(
+
+  "AUTHORIZATION_REVOKED_BEFORE_COMMIT",
+
+  () => update(
+
+    {
+      name: "Revoked Session"
+    },
+
+    {
+      name: provider.get(uid).name
+    },
+
+    () => {
+
+      authorizationChecks++;
+
+      return authorizationChecks === 1;
+
+    }
+
+  ),
+
+  "PROFILE_AUTHORIZATION_DENIED"
+
+);
+
+assert.equal(
+  authorizationChecks,
+  2,
+  "FINAL_AUTHORIZATION_NOT_VERIFIED"
+);
+     
     /* ======================================
        PROTECTED FIELD REJECTION
     ====================================== */
@@ -1064,6 +1129,99 @@ async function main() {
 
     pass("IDENTICAL_PROFILE_UPDATE_IS_NOOP");
 
+
+     /* ======================================
+   COMMIT RESPONSE FAILURE PROTECTION
+====================================== */
+
+const beforeRejectedCommit =
+  await readProfile();
+
+const beforeRejectedCache =
+  provider.get(uid);
+
+simulateCommitRejected = true;
+
+await assert.rejects(
+
+  () => update(
+
+    {
+      name: "Rejected Commit"
+    },
+
+    {
+      name: beforeRejectedCache.name
+    }
+
+  ),
+
+  error => {
+
+    assert.equal(
+
+      error.code || error.message,
+
+      "PROFILE_COMMIT_OUTCOME_UNKNOWN"
+
+    );
+
+    return true;
+
+  }
+
+);
+
+assert.equal(
+  simulateCommitRejected,
+  false
+);
+
+assert.equal(
+  provider.stats().ready,
+  false,
+  "CACHE_NOT_INVALIDATED_AFTER_COMMIT_FAILURE"
+);
+
+assert.deepEqual(
+
+  await readProfile(),
+
+  beforeRejectedCommit
+
+);
+
+pass("NON_COMMIT_RESPONSE_INVALIDATES_CACHE");
+
+
+/* ======================================
+   RECOVER CACHE FROM AUTHORITATIVE SQL
+====================================== */
+
+await provider.initialize();
+
+assert.equal(
+  provider.stats().ready,
+  true
+);
+
+assert.deepEqual(
+
+  provider.get(uid),
+
+  beforeRejectedCache
+
+);
+
+assert.deepEqual(
+
+  provider.get(uid),
+
+  project(await readProfile())
+
+);
+
+pass("CACHE_RECOVERS_AFTER_COMMIT_FAILURE");
     /* ======================================
        OTHER ACCOUNT DATA PRESERVED
     ====================================== */
@@ -1094,9 +1252,9 @@ async function main() {
 
     pass("PROFILE_CACHE_INVALIDATION_AND_RELOAD");
 
-    assert.equal(commitChecks, 3);
+ assert.equal(commitChecks, 3);
 
-    assert.ok(rollbackChecks >= 2);
+assert.equal(rollbackChecks, 4);
 
     pass("REAL_COMMIT_AND_ROLLBACK_VERIFIED");
 
@@ -1222,6 +1380,14 @@ async function main() {
     optimisticConflictProtectionVerified: true,
 
     authorizationRollbackVerified: true,
+
+     finalAuthorizationVerified: true,
+
+nonCommitResponseRejected: true,
+
+cacheInvalidationOnCommitFailure: true,
+
+cacheRecoveryAfterCommitFailure: true,
 
     protectedAccountDataUnchanged: true,
 
