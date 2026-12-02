@@ -30,7 +30,7 @@ const SQL_AUTH_MODE =
 
 const VERSION = SQL_AUTH_MODE
 
-  ? "V22.0D.3B.1"
+  ? "V22.0D.3B.2A"
 
   : "V22.0D.3A.2";
 
@@ -1462,9 +1462,60 @@ if (SQL_AUTH_MODE) {
 
   pass("APPLICATION_SQL_QUERIES_VERIFIED");
 
+   /* ======================================
+   REAL SQL SOCKET APPLICATION TEST
+====================================== */
+
+assert.ok(
+
+  logTail.includes(
+
+    "[SQL AUTH LAB] SOCKET_FIXTURE_GUARD_APPLIED"
+
+  ),
+
+  "SQL_SOCKET_LAB_GUARD_NOT_APPLIED"
+
+);
+
+await require(
+
+  "./lsp-render-sql-socket-test"
+
+).runSqlSocketTests({
+
+  baseUrl: BASE_URL,
+
+  origin: LAB_ORIGIN,
+
+  uid: fixture.uid,
+
+  validCookie:
+
+    createSqlCookie(
+
+      fixture.authVersion
+
+    ),
+
+  staleCookie:
+
+    createSqlCookie(
+
+      crypto.randomBytes(32)
+
+        .toString("hex")
+
+    ),
+
+  pass
+
+});
 }
      
 
+
+     
     /* ====================================
        APPLICATION STABILITY CHECK
     ==================================== */
@@ -1614,6 +1665,26 @@ sqlAuthenticationRuntimeVerified:
 
   SQL_AUTH_MODE,
 
+       sqlSocketIdentityVerified:
+
+  SQL_AUTH_MODE,
+
+sqlLoginProfileVerified:
+
+  SQL_AUTH_MODE,
+
+sqlSocketUidBindingVerified:
+
+  SQL_AUTH_MODE,
+
+sqlSocketTransport:
+
+  SQL_AUTH_MODE
+
+    ? "polling"
+
+    : null,
+
 sqlDatabaseTarget:
 
   SQL_AUTH_MODE
@@ -1636,7 +1707,7 @@ sqlFinancialWriterEnabled:
 
      status: SQL_AUTH_MODE
 
-  ? "PASS_RENDER_SQL_AUTH_APPLICATION_BOOT"
+? "PASS_RENDER_SQL_SOCKET_APPLICATION_RUNTIME"
 
   : "PASS_RENDER_FULL_APPLICATION_BOOT"
 
