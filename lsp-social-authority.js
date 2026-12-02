@@ -571,9 +571,10 @@ function createSocialWriter({
       process.env.LSP_AUTH_SQL_WRITER_ENABLED
         === "true" &&
 
-      process.env.LSP_PG_REQUIRED_MANIFEST
-        === "8" &&
-
+      ["8", "10"].includes(
+        process.env.LSP_PG_REQUIRED_MANIFEST
+      ) &&
+       
       wallet.sqlAuthoritative === true &&
 
       wallet.runtimeWriterEnabled === true &&
