@@ -23,7 +23,7 @@ const {
 
 const backup = require("./lsp-pg-backup");
 
-const VERSION = "V22.0B.3.2C.1";
+const VERSION = "V22.0C.2A.3";
 
 const MANIFEST = 10;
 
@@ -35,21 +35,11 @@ const TABLES = 28;
 ========================================== */
 
 const BASELINE = Object.freeze({
-
-  filename:
-    "lsp-pg-2026-12-02T14-30-39-207Z-21bf54d60e45f0bb6c49b93a235a7c5a.lspenc",
-
-  encryptedBytes: 5247031,
-
-  encryptedSha256:
-    "6fa1967cd211b46f10a7ec4124b204f61b5c353f20a7b4661931f48d04cd7ce7",
-
-  dumpSha256:
-    "805e14f69fd7fa6935568b99cd27025d22da4059bd912e7cfbf2a6f1b8e465b2",
-
-  fingerprint:
-    "f918fc5974db84ae7c30c8c6710096601b09815dfa7c4b71b643fbd21441d657"
-
+  "filename": "lsp-pg-2026-12-02T15-08-45-623Z-20518fcc7495b6ac8d946f252935a09f.lspenc",
+  "encryptedBytes": 5247031,
+  "encryptedSha256": "f499ded2d49afb373a598e1d43960cdafd96adf61360808ace2dca01f6ab6e79",
+  "dumpSha256": "22ab2df559e1e95c55f8671f1162ea50d8b5b97a1fac987cf7f29432cacc0115",
+  "fingerprint": "f918fc5974db84ae7c30c8c6710096601b09815dfa7c4b71b643fbd21441d657"
 });
 
 const OBJECT_KEY =
@@ -692,19 +682,578 @@ function verifyTamperRejection(
 }
 
 
+
 /* ==========================================
-   RECOVERY PREFLIGHT
+   MANIFEST V10 FULL RECOVERY ENGINE
+   V22.0C.2A.3
+
+   ISOLATED DATABASE ONLY
+
+   --preflight
+   --restore
+   --verify
+
+   NO PRODUCTION WRITES
+   NO DATABASE DELETION
+   NO PLAINTEXT BACKUP FILE
+========================================== */
+
+const V10_RESTORE_LOCK = 30301022;
+
+const V10_RESTORE_CONFIRMATION =
+  "RESTORE_ISOLATED_V10";
+
+
+/* ==========================================
+   RESTORE CONCURRENCY PROTECTION
+========================================== */
+
+async function acquireV10RestoreLock(client) {
+
+  const result = await client.query(`
+
+    SELECT pg_try_advisory_lock(
+      $1::bigint
+    ) AS locked
+
+  `, [V10_RESTORE_LOCK]);
+
+  ensure(
+
+    result.rows[0]?.locked === true,
+
+    "V10_RECOVERY_LOCK_BUSY"
+
+  );
+
+  pass("V10_RECOVERY_LOCK");
+
+}
+
+
+/* ==========================================
+   EXECUTE AUTHENTICATED RESTORE
+========================================== */
+
+function restoreV10Archive(config, dump) {
+
+  const {
+    spawnSync
+  } = require("node:child_process");
+
+  /* FINAL HARD-CODED TARGET GUARD */
+
+  ensure(
+
+    config.host === LAB.host &&
+
+    config.database === LAB.database &&
+
+    config.user === LAB.user &&
+
+    config.port === LAB.port &&
+
+    LAB.database ===
+      "lsp_restore_manifest_v10",
+
+    "UNSAFE_V10_RESTORE_TARGET"
+
+  );
+
+  const production = new URL(
+    process.env.LSP_DATABASE_URL
+  );
+
+  ensure(
+
+    production.hostname.split(".")[0] !==
+      LAB.host,
+
+    "PRODUCTION_RESTORE_FORBIDDEN"
+
+  );
+
+  ensure(
+
+    Buffer.isBuffer(dump) &&
+
+    dump.subarray(0, 5).toString() ===
+      "PGDMP" &&
+
+    backup.sha256(dump) ===
+      BASELINE.dumpSha256,
+
+    "RESTORE_DUMP_AUTHENTICATION_REQUIRED"
+
+  );
+
+  const result = spawnSync(
+
+    "pg_restore",
+
+    [
+
+      "--dbname=" + LAB.database,
+
+      "--no-password",
+
+      "--no-owner",
+
+      "--no-privileges",
+
+      "--single-transaction",
+
+      "--exit-on-error"
+
+    ],
+
+    {
+
+      input: dump,
+
+      encoding: "utf8",
+
+      timeout: 180000,
+
+      killSignal: "SIGKILL",
+
+      maxBuffer: 4 * 1024 * 1024,
+
+      shell: false,
+
+      env: {
+
+        PATH: process.env.PATH || "",
+
+        LANG: "C",
+
+        LC_ALL: "C",
+
+        PGHOST: LAB.host,
+
+        PGPORT: String(LAB.port),
+
+        PGDATABASE: LAB.database,
+
+        PGUSER: LAB.user,
+
+        PGPASSWORD: config.password,
+
+        PGSSLMODE: "require",
+
+        PGCONNECT_TIMEOUT: "5",
+
+        PGPASSFILE: "/dev/null",
+
+        PGAPPNAME:
+          "LSP-V10-Isolated-Restore"
+
+      }
+
+    }
+
+  );
+
+  ensure(
+
+    !result.error &&
+
+    result.status === 0,
+
+    "V10_RESTORE_FAILED_OR_UNCONFIRMED"
+
+  );
+
+  pass("V10_SINGLE_TRANSACTION_RESTORE");
+
+}
+
+
+/* ==========================================
+   VERIFY RESTORED TABLE INVENTORY
+========================================== */
+
+async function verifyV10Inventory(client) {
+
+  const expected = backup
+
+    .manifestTables(MANIFEST)
+
+    .map(item => item[0])
+
+    .sort();
+
+  const result = await client.query(`
+
+    SELECT
+
+      n.nspname || '.' || c.relname
+        AS name,
+
+      c.relkind AS kind
+
+    FROM pg_catalog.pg_class c
+
+    JOIN pg_catalog.pg_namespace n
+
+      ON n.oid = c.relnamespace
+
+    WHERE left(n.nspname, 3) <> 'pg_'
+
+      AND n.nspname <> 'information_schema'
+
+      AND c.relkind IN ('r','p','f','m')
+
+    ORDER BY name
+
+  `);
+
+  const actual = result.rows
+
+    .map(item => item.name)
+
+    .sort();
+
+  ensure(
+
+    result.rows.every(
+      item => item.kind === "r"
+    ),
+
+    "UNEXPECTED_RELATION_TYPE"
+
+  );
+
+  assert.deepEqual(
+
+    actual,
+
+    expected,
+
+    "RESTORED_TABLE_INVENTORY_MISMATCH"
+
+  );
+
+  ensure(
+
+    actual.length === TABLES,
+
+    "RESTORED_TABLE_COUNT_MISMATCH"
+
+  );
+
+  pass("RESTORED_28_TABLE_INVENTORY");
+
+  return actual.length;
+
+}
+
+
+/* ==========================================
+   VERIFY RESTORED FINANCIAL ARCHIVE
+========================================== */
+
+async function verifyV10FinancialArchive(client) {
+
+  const result = await client.query(`
+
+    SELECT
+
+      operation_type,
+
+      payload_sha256,
+
+      receipt
+
+    FROM lsp_runtime.operations
+
+    WHERE actor_scope =
+      'archive:financial-requests'
+
+      AND request_id =
+        'financial-requests-v1'
+
+  `);
+
+  ensure(
+
+    result.rowCount === 1,
+
+    "RESTORED_FINANCIAL_ARCHIVE_REQUIRED"
+
+  );
+
+  const row = result.rows[0];
+
+  const receipt = row.receipt;
+
+  ensure(
+
+    row.operation_type ===
+      "legacy.financial.requests.archive" &&
+
+    receipt?.legacyImported === true &&
+
+    receipt.openingBalanceIncluded === true &&
+
+    receipt.accounts === 47 &&
+
+    Array.isArray(receipt.records) &&
+
+    receipt.records.length ===
+      receipt.accounts &&
+
+    Array.isArray(receipt.entries) &&
+
+    receipt.entries.length === 0,
+
+    "RESTORED_FINANCIAL_ARCHIVE_INVALID"
+
+  );
+
+  ensure(
+
+    backup.sha256(
+
+      JSON.stringify(receipt.records)
+
+    ) === row.payload_sha256,
+
+    "RESTORED_FINANCIAL_ARCHIVE_HASH_MISMATCH"
+
+  );
+
+  pass("RESTORED_FINANCIAL_ARCHIVE");
+
+  return {
+
+    accounts: receipt.accounts,
+
+    archiveVerified: true,
+
+    openingBalanceIncluded: true
+
+  };
+
+}
+
+
+/* ==========================================
+   VERIFY WALLET BASELINE
+========================================== */
+
+async function verifyV10Wallets(client) {
+
+  const result = await client.query(`
+
+    SELECT
+
+      COUNT(*)::int AS accounts,
+
+      COALESCE(SUM(coins), 0)::text
+        AS coins,
+
+      COALESCE(SUM(coin_received), 0)::text
+        AS coin_received,
+
+      COALESCE(SUM(coin_sent), 0)::text
+        AS coin_sent,
+
+      COALESCE(SUM(coin_deposit), 0)::text
+        AS coin_deposit,
+
+      COUNT(*) FILTER (
+
+        WHERE coins IS NULL
+
+           OR coin_received IS NULL
+
+           OR coin_sent IS NULL
+
+           OR coin_deposit IS NULL
+
+           OR coins < 0
+
+           OR coin_received < 0
+
+           OR coin_sent < 0
+
+           OR coin_deposit < 0
+
+      )::int AS invalid_wallets
+
+    FROM lsp_runtime.wallets
+
+  `);
+
+  const totals = result.rows[0];
+
+  assert.deepEqual(
+
+    totals,
+
+    {
+
+      accounts: 47,
+
+      coins: "20640301",
+
+      coin_received: "38648282",
+
+      coin_sent: "184940929",
+
+      coin_deposit: "19681289",
+
+      invalid_wallets: 0
+
+    },
+
+    "RESTORED_WALLET_BASELINE_MISMATCH"
+
+  );
+
+  pass("RESTORED_47_WALLET_BASELINE");
+
+  return totals;
+
+}
+
+
+/* ==========================================
+   FULL RESTORE VERIFICATION
+========================================== */
+
+async function verifyV10Restored(
+  client,
+  metadata
+) {
+
+  await client.query(
+
+    "BEGIN ISOLATION LEVEL " +
+    "REPEATABLE READ READ ONLY"
+
+  );
+
+  try {
+
+    await client.query(
+      "SET LOCAL TIME ZONE 'UTC'"
+    );
+
+    await verifyIdentity(client);
+
+    const tablesVerified =
+      await verifyV10Inventory(client);
+
+    const integrity = await backup.fingerprint(
+
+      client,
+
+      MANIFEST
+
+    );
+
+    ensure(
+
+      integrity.tables.length === TABLES &&
+
+      integrity.databaseFingerprint ===
+        BASELINE.fingerprint &&
+
+      integrity.databaseFingerprint ===
+        metadata.databaseFingerprint,
+
+      "RESTORED_DATABASE_FINGERPRINT_MISMATCH"
+
+    );
+
+    assert.deepEqual(
+
+      integrity.tables,
+
+      metadata.tableDigests,
+
+      "RESTORED_TABLE_DIGEST_MISMATCH"
+
+    );
+
+    pass("ALL_28_RESTORED_TABLE_DIGESTS");
+
+    pass("RESTORED_DATABASE_FINGERPRINT");
+
+    const wallets =
+      await verifyV10Wallets(client);
+
+    const financial =
+      await verifyV10FinancialArchive(client);
+
+    return {
+
+      tablesVerified,
+
+      databaseFingerprint:
+        integrity.databaseFingerprint,
+
+      tableDigestsVerified: true,
+
+      walletBaselineVerified: true,
+
+      walletTotals: wallets,
+
+      financialArchiveVerified:
+        financial.archiveVerified,
+
+      financialArchiveAccounts:
+        financial.accounts
+
+    };
+
+  } finally {
+
+    await client.query("ROLLBACK");
+
+  }
+
+}
+
+
+/* ==========================================
+   MAIN RECOVERY ENGINE
 ========================================== */
 
 async function main() {
 
+  const mode = process.argv[2];
+
   ensure(
 
-    process.argv[2] === "--preflight",
+    [
 
-    "INVALID_COMMAND"
+      "--preflight",
+
+      "--restore",
+
+      "--verify"
+
+    ].includes(mode),
+
+    "INVALID_RECOVERY_MODE"
 
   );
+
+  if (mode === "--restore") {
+
+    ensure(
+
+      process.argv[3] ===
+        V10_RESTORE_CONFIRMATION,
+
+      "RESTORE_CONFIRMATION_REQUIRED"
+
+    );
+
+  }
 
   let client;
 
@@ -714,13 +1263,23 @@ async function main() {
 
   let encrypted;
 
+  let restored;
+
+  let restoreAttempted = false;
+
+  let restoreExecuted = false;
+
   try {
 
     console.log(
 
-      "\n[LSP MANIFEST V10 RECOVERY PREFLIGHT]"
+      "\n[LSP MANIFEST V10 RECOVERY ENGINE]"
 
     );
+
+    console.log("[MODE]", mode);
+
+    /* EXISTING PRODUCTION GUARDS */
 
     await verifyMaintenance();
 
@@ -732,17 +1291,34 @@ async function main() {
 
     await client.connect();
 
+    await acquireV10RestoreLock(client);
+
+    /* VERIFY ISOLATED TARGET */
+
     await client.query(
 
-      "BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY"
+      "BEGIN ISOLATION LEVEL " +
+      "REPEATABLE READ READ ONLY"
 
     );
 
-    await verifyIdentity(client);
+    try {
 
-    await verifyEmptyTarget(client);
+      await verifyIdentity(client);
 
-    await client.query("COMMIT");
+      if (mode !== "--verify") {
+
+        await verifyEmptyTarget(client);
+
+      }
+
+    } finally {
+
+      await client.query("ROLLBACK");
+
+    }
+
+    /* DOWNLOAD AND AUTHENTICATE ARCHIVE */
 
     key = backup.getKey();
 
@@ -766,63 +1342,184 @@ async function main() {
 
     );
 
+    /* PREFLIGHT MODE */
+
+    if (mode === "--preflight") {
+
+      console.log(JSON.stringify({
+
+        version: VERSION,
+
+        mode,
+
+        targetDatabase: LAB.database,
+
+        manifestVersion: MANIFEST,
+
+        tablesVerified: TABLES,
+
+        archiveVerified: true,
+
+        emptyTargetVerified: true,
+
+        restoreExecuted: false,
+
+        restoreVerified: false,
+
+        productionCutover: false,
+
+        status:
+          "PASS_V10_RECOVERY_PREFLIGHT"
+
+      }, null, 2));
+
+      return;
+
+    }
+
+    /* EXECUTE RESTORE ONLY WHEN REQUESTED */
+
+    if (mode === "--restore") {
+
+      await verifyMaintenance();
+
+      /* RECHECK TARGET IMMEDIATELY BEFORE RESTORE */
+
+      await client.query(
+
+        "BEGIN ISOLATION LEVEL " +
+        "REPEATABLE READ READ ONLY"
+
+      );
+
+      try {
+
+        await verifyIdentity(client);
+
+        await verifyEmptyTarget(client);
+
+      } finally {
+
+        await client.query("ROLLBACK");
+
+      }
+
+      restored = backup.decryptBackup(
+
+        encrypted,
+
+        key
+
+      );
+
+      ensure(
+
+        backup.readManifestVersion(
+          restored.metadata
+        ) === MANIFEST &&
+
+        restored.metadata.databaseFingerprint ===
+          BASELINE.fingerprint,
+
+        "RESTORE_METADATA_MISMATCH"
+
+      );
+
+      restoreAttempted = true;
+
+      restoreV10Archive(
+
+        config,
+
+        restored.dump
+
+      );
+
+      restoreExecuted = true;
+
+      restored.plain.fill(0);
+
+      restored = null;
+
+    }
+
+    /* VERIFY ALL RESTORED DATA */
+
+    const result = await verifyV10Restored(
+
+      client,
+
+      metadata
+
+    );
+
+    await verifyMaintenance();
+
+    console.log(
+
+      "\n[MANIFEST V10 FULL RECOVERY REPORT]"
+
+    );
+
     console.log(JSON.stringify({
 
       version: VERSION,
 
-      mode: "RECOVERY_PREFLIGHT",
+      mode,
 
       targetDatabase: LAB.database,
 
+      backupFilename: BASELINE.filename,
+
       manifestVersion: MANIFEST,
 
-      tablesVerified: TABLES,
-
-      encryptedBytes: encrypted.length,
-
-      encryptedSha256:
-        BASELINE.encryptedSha256,
-
-      dumpSha256:
-        metadata.dumpSha256,
-
-      databaseFingerprint:
-        metadata.databaseFingerprint,
+      ...result,
 
       isolatedTargetVerified: true,
 
-      emptyTargetVerified: true,
+      remoteArchiveVerified: true,
 
-      remoteDownloadVerified: true,
+      restoreExecuted,
 
-      archiveVerified: true,
-
-      encryptionVerified: true,
-
-      tamperRejected: true,
-
-      databaseCreated: false,
-
-      restoreExecuted: false,
-
-      restoreVerified: false,
-
-      r2UploadPerformed: false,
+      restoreVerified: true,
 
       plaintextBackupOnDisk: false,
+
+      originalOwnershipRestored: false,
+
+      originalPrivilegesRestored: false,
+
+      productionDatabaseModified: false,
 
       productionCutover: false,
 
       status:
-        "PASS_V10_RECOVERY_PREFLIGHT"
+
+        "PASS_FULL_MANIFEST_V10_RESTORE"
 
     }, null, 2));
 
+  } catch(error) {
+
+    if (restoreAttempted) {
+
+      console.error(
+
+        "[RECOVERY] TARGET_REVERIFY_REQUIRED"
+
+      );
+
+    }
+
+    throw error;
+
   } finally {
 
-    key?.fill(0);
+    restored?.plain?.fill(0);
 
     encrypted?.fill(0);
+
+    key?.fill(0);
 
     r2?.destroy();
 
