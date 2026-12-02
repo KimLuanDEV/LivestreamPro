@@ -22311,10 +22311,12 @@ function lspAssertJsonReadAllowed() {
     authority.sqlAuthoritative === true
   ) {
 
-    throw Object.assign(
-      new Error("LEGACY_JSON_READ_BLOCKED"),
-      { code: "LEGACY_JSON_READ_BLOCKED" }
-    );
+lspLifeLog("LEGACY_JSON_READ_BLOCKED");
+
+throw Object.assign(
+  new Error("LEGACY_JSON_READ_BLOCKED"),
+  { code: "LEGACY_JSON_READ_BLOCKED" }
+);
 
   }
 
@@ -26257,13 +26259,16 @@ app.post("/api/check-trusted", async (req, res) => {
    Feature flag protected.
    PostgreSQL never controls responses.
 ========================================== */
-
 const lspRuntimeShadow = (() => {
 
   if (
+    process.env.LSP_WALLET_AUTHORITY === "POSTGRESQL" ||
+
     process.env.LSP_RUNTIME_SHADOW_ENABLED
       !== "true"
   ) {
+
+
     console.log(
       "[LSP RUNTIME SHADOW] DISABLED"
     );
@@ -26309,6 +26314,8 @@ const lspRuntimeShadow = (() => {
 const lspRuntimeWalletShadow = (() => {
 
   if (
+    process.env.LSP_WALLET_AUTHORITY === "POSTGRESQL" ||
+
     process.env.LSP_RUNTIME_WALLET_SHADOW_ENABLED
       !== "true"
   ) {
@@ -27432,35 +27439,19 @@ if (
 
 if (lspSqlTransferEnabled()) {
 
-  if (!sqlOrder) {
+  /* LEGACY PAYMENT RECONCILIATION V21F.11F.4 */
 
-    /* Historical JSON invoices must never
-       be credited again into SQL. */
+if (!sqlOrder) {
 
-    const users = loadUsers();
+  return res.status(503).json({
 
-    const marker = users[order.uid]
-      ?.profile
-      ?.creditedPaymentInvoices
-      ?.[invoice];
+    success: false,
 
-    if (
-      order.status === "paid" &&
-      Number(marker?.diamonds) === order.diamonds
-    ) {
+    error: "LEGACY_PAYMENT_RECONCILIATION_REQUIRED"
 
-      return res.json({
-        success: true
-      });
+  });
 
-    }
-
-    return res.status(503).json({
-      success: false,
-      error: "LEGACY_PAYMENT_RECONCILIATION_REQUIRED"
-    });
-
-  }
+}
 
   const providerTransactionId = String(
     txn.transaction_id ||
@@ -32641,7 +32632,30 @@ function canDiscoverFollowLiveRoom(room, uid, db) {
    FRIENDS + EXACT ROOM ID
 ========================================== */
 
+/* LOBBY SQL AUTHORITY V21F.11F.4 */
+
+function lspLobbySqlSelected() {
+
+  return (
+    lspGameHistorySqlRequested() ||
+    lspSocialSqlRequested()
+  );
+
+}
+
 function getFriendLobbyList(socket, list, db) {
+
+  if (
+    lspLobbySqlSelected() &&
+    (
+      !lspSocialRuntimeReady() ||
+      !lspVerifiedSocketIdentity(socket)
+    )
+  ) {
+
+    return [];
+
+  }
 
   if (
     socket.data.authenticated !== true ||
@@ -32849,11 +32863,14 @@ function emitLobbyUpdate() {
     }
 
     // Chỉ đọc database khi có phòng live
-    if (list.length > 0) {
+if (
+  list.length > 0 &&
+  !lspLobbySqlSelected()
+) {
 
-      db ??= loadUsers();
+  db ??= loadUsers();
 
-    }
+}
 
     client.emit("lobby-update", {
 
@@ -39730,9 +39747,13 @@ socket.on("lobby-get", (data = {}) => {
 
   }
 
-  const db = loadUsers();
+const db = lspLobbySqlSelected()
 
-  const list = getLobbyList();
+  ? null
+
+  : loadUsers();
+
+const list = getLobbyList();
 
   socket.emit("lobby-update", {
 
