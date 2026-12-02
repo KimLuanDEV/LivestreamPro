@@ -128,12 +128,15 @@ async function verifyMaintenance() {
 
   }
 
-  ensure(
-    backup.CURRENT_MANIFEST === 9 &&
-    backup.minimumManifest() === 9 &&
-    backup.manifestTables(9).length === 27,
-    "MANIFEST_V9_REQUIRED"
-  );
+/* MANIFEST BACKWARD COMPATIBILITY V21F.11C.4 */
+
+ensure(
+  backup.CURRENT_MANIFEST >= 9 &&
+  backup.minimumManifest() === 9 &&
+  backup.manifestTables(9).length === 27 &&
+  backup.validManifestPair(9, 27),
+  "MANIFEST_V9_COMPATIBILITY_REQUIRED"
+);
 
   const response = await fetch(
 
