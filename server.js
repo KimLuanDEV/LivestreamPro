@@ -27209,6 +27209,15 @@ function deletionManagerSave(item) {
 
 function deletionManagerAdmin(req, res, next) {
 
+
+  if (lspMarketSqlRequested()) {
+  return res.status(503).json({
+    ok: false,
+    error: "SQL_ACCOUNT_CLOSURE_REQUIRED"
+  });
+}
+
+
   const uid = req.lspAdminActorUid;
 
   const actor = uid && loadUsers()[uid];
@@ -27827,6 +27836,18 @@ function lspDeletionApplyCache(name, value) {
   }
 }
 function lspRunDeletionQueue() {
+
+  /* V21F.8D — LEGACY DELETION GUARD */
+
+if (
+  LSP_MAINTENANCE ||
+  lspMarketSqlRequested() ||
+  lspLife.state !== "ready"
+) {
+  return;
+}
+
+
   if (lspLife.state === "draining") {
 
   return;
@@ -42458,6 +42479,37 @@ function spiritPublicState(user) {
   };
 }
 
+
+/* ==========================================
+   SPIRIT BEAST AUTHORITY GUARD
+   V21F.9A
+========================================== */
+
+function lspSpiritSqlRequested() {
+  return (
+    lspSqlAccountReadRequested() ||
+    lspSqlTransferEnabled() ||
+    process.env.LSP_SPIRIT_SQL_ENABLED === "true"
+  );
+}
+
+app.use("/api/spirit", (req, res, next) => {
+
+  if (lspSpiritSqlRequested()) {
+
+    return res.status(503).json({
+      ok: false,
+      error: "SPIRIT_SQL_RUNTIME_NOT_READY",
+      message: "Spirit Beast temporarily unavailable."
+    });
+
+  }
+
+  next();
+
+});
+
+
 app.get("/api/spirit/state", spiritAuth, (req, res) => {
   try {
     const db = loadUsers();
@@ -42782,10 +42834,19 @@ pet[field] = now;
   }
 });
 
-// Server kiểm tra thú offline mỗi 60 giây.
-// Khởi động lại server vẫn tính đúng theo timestamp.
+// SPIRIT BEAST — SAFE BACKGROUND WORKER
 
 setInterval(() => {
+
+  if (
+    LSP_MAINTENANCE ||
+    lspSpiritSqlRequested() ||
+    lspLife.state !== "ready" ||
+    lspDeletionRunning
+  ) {
+    return;
+  }
+
   try {
     const db = loadUsers();
     let changed = false;
