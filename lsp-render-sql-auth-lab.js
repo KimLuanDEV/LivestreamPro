@@ -587,21 +587,48 @@ async function prepareSqlFixture() {
    ACCOUNT READ FIXTURES
 ====================================== */
 
+/* ==========================================
+   ACCOUNT READ FIXTURE DIAGNOSTICS
+   V22.0D.3B.2B.2C
+========================================== */
+
 if (process.env.LAB_ACCOUNT_READ === "true") {
 
-  await accountReadLab.seedReadFixtures(
+  try {
 
-    client,
+    await accountReadLab.seedReadFixtures(
+      client,
+      uid,
+      authVersion,
+      passwordHash,
+      securityHash
+    );
 
-    uid,
+  } catch (error) {
 
-    authVersion,
+    console.error(
 
-    passwordHash,
+      "[ACCOUNT READ FIXTURE FAILED]",
 
-    securityHash
+      JSON.stringify({
 
-  );
+        code: error.code || null,
+
+        schema: error.schema || null,
+
+        table: error.table || null,
+
+        column: error.column || null,
+
+        constraint: error.constraint || null
+
+      })
+
+    );
+
+    throw error;
+
+  }
 
 }
 
