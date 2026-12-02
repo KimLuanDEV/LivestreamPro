@@ -183,11 +183,19 @@ function validateJSON(filename, raw) {
 
 function captureSnapshot() {
 
+  const sqlAuthority =
+    process.env.LSP_WALLET_AUTHORITY === "POSTGRESQL";
+
   const files = [];
 
   let totalBytes = 0;
 
-  for (const filename of BACKUP_FILES) {
+for (const filename of BACKUP_FILES) {
+
+  if (
+    sqlAuthority &&
+    filename === "users.json"
+  ) continue;
 
     const fullPath = path.join(
       DATA_DIR,
@@ -281,7 +289,7 @@ function captureSnapshot() {
 
   return {
 
-    version: "1.0.0",
+    version: sqlAuthority ? "1.1.0" : "1.0.0",
 
     createdAt: Date.now(),
 
@@ -522,7 +530,7 @@ async function verifyBackup(filename) {
 
   if (
 
-    snapshot.version !== "1.0.0" ||
+    !["1.0.0", "1.1.0"].includes(snapshot.version) ||
 
     !Array.isArray(snapshot.files) ||
 
@@ -611,7 +619,20 @@ async function verifyBackup(filename) {
 
   }
 
-  for (const required of REQUIRED_FILES) {
+if (
+  snapshot.version === "1.1.0" &&
+  names.has("users.json")
+) {
+  throw new Error(
+    "Invalid SQL-era backup: users.json"
+  );
+}
+
+for (const required of (
+  snapshot.version === "1.0.0"
+    ? REQUIRED_FILES
+    : []
+)) {
 
     if (!names.has(required)) {
 
@@ -1886,6 +1907,11 @@ async function gameBackupMaintenanceGuard() {
 
 async function createGamePrecommitBackup() {
 
+  gameBackupEnsure(
+    process.env.LSP_WALLET_AUTHORITY !== "POSTGRESQL",
+    "LEGACY_GAME_BACKUP_DISABLED"
+  );
+
   const maintenancePid =
 
     await gameBackupMaintenanceGuard();
@@ -2307,12 +2333,16 @@ async function recoveryCli() {
 
   );
 
-  const missing = BACKUP_FILES.filter(
+const missing = BACKUP_FILES.filter(name =>
 
-    name => !names.includes(name)
+  !names.includes(name) &&
 
-  );
+  !(
+    snapshot.version === "1.1.0" &&
+    name === "users.json"
+  )
 
+);
 
   /* PRINT VERIFICATION REPORT */
 

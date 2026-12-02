@@ -262,6 +262,8 @@ function lspAssertUsersObject(db) {
 
 function lspReadUsersFile() {
 
+  lspAssertJsonReadAllowed();
+
   const db = JSON.parse(
 
     fs.readFileSync(
@@ -308,29 +310,29 @@ function lspFatalStorage(stage, error) {
    DATABASE STARTUP PREFLIGHT
 ========================================== */
 
-try {
+/* STARTUP STORAGE AUTHORITY V21F.11E.2 */
 
-  const db = lspReadUsersFile();
+if (
+  process.env.LSP_WALLET_AUTHORITY !== "POSTGRESQL"
+) {
 
-  lspLifeLog(
+  try {
 
-    "DATABASE_PREFLIGHT_OK",
+    const db = lspReadUsersFile();
 
-    {
+    lspLifeLog("DATABASE_PREFLIGHT_OK", {
 
-      accounts:
-        Object.keys(db).length
+      authority: "JSON",
 
-    }
+      accounts: Object.keys(db).length
 
-  );
+    });
 
-} catch (error) {
+  } catch (error) {
 
-  lspFatalStorage(
-    "startup",
-    error
-  );
+    lspFatalStorage("startup", error);
+
+  }
 
 }
 
@@ -22465,60 +22467,10 @@ function scheduleTransferCleanup() {
 scheduleTransferCleanup();
 
 
-
-/* =========================================
-   BỔ SUNG ĐẠI LÝ NẠP KIM CƯƠNG
-   LIVESTREAM PRO
-========================================= */
-
-const NEW_TOPUP_AGENTS = [
-
-  // ĐẠI LÝ THỨ 2
-  {
-    uid: "Agent_TopUp_1",
-    bank: {
-      name: "Vietcombank",
-      account: "1017495554",
-      owner: "Nguyễn Phương Vũ",
-      qr: "/images/topup/qr-phuong-vu.png"
-    }
-  },
-
-  // ĐẠI LÝ THỨ 3
-  {
-    uid: "Agent_TopUp_2",
-    bank: {
-      name: "Techcombank",
-      account: "2888388888",
-      owner: "Hoàng Kim Hiệp",
-      qr: "/images/topup/qr-hoang-hiep.png"
-    }
-  },
-
-  // ĐẠI LÝ THỨ 4
-    {
-    uid: "KimDogCat",
-    bank: {
-      name: "Techcombank",
-      account: "9919891995",
-      owner: "Nguyễn Vinh Luân",
-      qr: "/images/topup/qr-kimdogcat.png"
-    }
-  },
-
-    // ĐẠI LÝ THỨ 5
-    {
-    uid: "Thao9999",
-    bank: {
-      name: "BIDV",
-      account: "8886770506",
-      owner: "Phan Thị Thảo",
-      qr: "/images/topup/qr-phanthithao.png"
-    }
-  }
-
-
-];
+const {
+  NEW_TOPUP_AGENTS,
+  readAgents: lspReadSqlTopupAgents
+} = require("./lsp-topup-agent-config");
 
 /* ĐĂNG KÝ ĐẠI LÝ VÀO USERS.JSON */
 /* STARTUP AGENT AUTHORITY GUARD V21F.11E.1 */
@@ -27363,16 +27315,61 @@ if (lspSqlTransferEnabled()) {
 
 
 // ===== API: DANH SÁCH ĐẠI LÝ NẠP COIN =====
-app.get("/api/topup-agents", (req, res) => {
+app.get("/api/topup-agents", async (req, res) => {
 
   res.set("Cache-Control", "no-store");
 
   if (lspGameHistorySqlRequested()) {
 
-    return res.status(503).json({
-      ok: false,
-      error: "TOPUP_AGENT_SQL_NOT_READY"
-    });
+    try {
+
+      if (
+        !lspSqlAccountReady() ||
+        lspDeletionRunning
+      ) {
+        throw new Error("TOPUP_AGENT_SQL_NOT_READY");
+      }
+
+      const rows = await lspReadSqlTopupAgents(
+        require("./lsp-database")
+      );
+
+      if (
+        !lspSqlAccountReady() ||
+        lspDeletionRunning
+      ) {
+        throw new Error("TOPUP_AGENT_SQL_NOT_READY");
+      }
+
+      const agents = rows.filter(row =>
+
+        !lspLoginDeletionBlocked(row.uid) &&
+        !lspSqlAuthMutationPending.has(row.uid) &&
+        lspGetSqlSocialAccount(row.uid)
+
+      ).map(row => ({
+
+        ...row,
+
+        avatar: normalizeAvatar(row.avatar),
+
+        online: activeUsers.has(row.uid)
+
+      }));
+
+      return res.json({
+        ok: true,
+        agents
+      });
+
+    } catch {
+
+      return res.status(503).json({
+        ok: false,
+        error: "TOPUP_AGENT_SQL_UNAVAILABLE"
+      });
+
+    }
 
   }
 
@@ -47015,6 +47012,70 @@ server.listen(PORT, async () => {
 ========================================== */
 
 try {
+
+
+  /* POSTGRESQL STARTUP PREFLIGHT V21F.11E.2 */
+
+if (
+  process.env.LSP_WALLET_AUTHORITY === "POSTGRESQL"
+) {
+
+  const authority = lspWalletAuthority.status();
+
+  if (
+    !authority.sqlAuthoritative ||
+    !authority.cutoverReady ||
+    !authority.runtimeWriterEnabled
+  ) {
+    throw new Error(
+      "SQL_STARTUP_AUTHORITY_NOT_READY"
+    );
+  }
+
+  const backup = require("./lsp-pg-backup");
+  const database = require("./lsp-database");
+
+  const client = await database.getPool().connect();
+
+  try {
+
+    await client.query(
+      "BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY"
+    );
+
+    await client.query(
+      "SET LOCAL TIME ZONE 'UTC'"
+    );
+
+    const manifest =
+      await backup.selectBackupManifest(client);
+
+    if (
+      backup.minimumManifest() < 10 ||
+      manifest < 10
+    ) {
+      throw new Error(
+        "SQL_STARTUP_MANIFEST_NOT_READY"
+      );
+    }
+
+    await backup.fingerprint(client, manifest);
+
+    await client.query("ROLLBACK");
+
+    lspLifeLog(
+      "SQL_DATABASE_PREFLIGHT_OK",
+      { manifest }
+    );
+
+  } finally {
+
+    client.release(true);
+
+  }
+
+}
+
 
   await startSqlSessionProvider();
 
