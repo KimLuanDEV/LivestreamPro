@@ -5680,6 +5680,8 @@ socket.on("admin-wheel8-override", (data, callback) => {
 
 socket.on("toggle-top-name", ()=>{
 
+  if (lspLegacyGameBlocked()) return;
+
   const uid = socket.data.uid
   if(!uid) return
 
@@ -5704,6 +5706,8 @@ socket.on("toggle-top-name", ()=>{
 ========================================== */
 
 socket.on("wheel8-double-get", () => {
+
+  if (lspLegacyGameBlocked()) return;
   const uid = socket.data.uid;
   if (!uid) return;
 
@@ -5753,8 +5757,12 @@ socket.on("wheel8-double-select", (data, callback) => {
 
 
 socket.on("wheel8-get-history",()=>{
-socket.emit("wheel8-history",wheel8History)
-})
+
+  if (lspLegacyGameBlocked()) return;
+
+  socket.emit("wheel8-history", wheel8History);
+
+});
 
 
 /* ==========================================
@@ -5777,58 +5785,78 @@ socket.on("wheel8-archive:get", async (data, ack) => {
 
   }
 
-  function authorizedUid() {
+async function authorizedIdentity() {
 
-    const uid = getVerifiedTransferUid(socket);
+  const identity =
+    lspVerifiedSocketIdentity(socket);
+
+  if (
+    !identity ||
+    !socket.connected ||
+    lspLife.state !== "ready" ||
+    LSP_MAINTENANCE ||
+    lspLoginDeletionBlocked(identity.uid)
+  ) return null;
+
+  if (
+    lspSqlAccountReadRequested() ||
+    lspSqlTransferEnabled()
+  ) {
+
+    if (!lspSqlAccountReady()) return null;
+
+    const accounts =
+      await lspReadSqlGiftAccounts([
+        identity.uid
+      ]);
 
     if (
+      accounts.get(identity.uid)?.auth_version
+        !== identity.authVersion
+    ) return null;
 
-      !uid ||
+  } else {
 
-      !socket.connected ||
-
-      socket.data.authenticated !== true ||
-
-      socket.data.uid !== uid ||
-
-      lspDeletionTombstones.has(uid)
-
-    ) {
-
-      return null;
-
-    }
-
-    const account = loadUsers()[uid];
+    const account = loadUsers()[identity.uid];
 
     if (
-
       !account?.profile ||
-
       account.profile.accountBlocked
-
-    ) {
-
-      return null;
-
-    }
-
-    return uid;
+    ) return null;
 
   }
 
-  try {
+  const latest =
+    lspVerifiedSocketIdentity(socket);
 
-    const uid = authorizedUid();
+  if (
+    !socket.connected ||
+    lspLife.state !== "ready" ||
+    LSP_MAINTENANCE ||
+    latest?.uid !== identity.uid ||
+    latest.sessionId !== identity.sessionId ||
+    latest.authVersion !== identity.authVersion ||
+    lspLoginDeletionBlocked(identity.uid)
+  ) return null;
 
-    if (!uid) {
+  return identity;
 
-      return ack({
-        ok: false,
-        code: "AUTHENTICATION_REQUIRED"
-      });
+}
 
-    }
+try {
+
+  const identity = await authorizedIdentity();
+
+  if (!identity) {
+
+    return ack({
+      ok: false,
+      code: "AUTHENTICATION_REQUIRED"
+    });
+
+  }
+
+  const uid = identity.uid;
 
     const kind = data?.kind;
 
@@ -5855,7 +5883,14 @@ socket.on("wheel8-archive:get", async (data, ack) => {
 
     // Recheck session after asynchronous SQL read.
 
-    if (authorizedUid() !== uid) {
+    const latest = await authorizedIdentity();
+
+if (
+  !latest ||
+  latest.uid !== uid ||
+  latest.sessionId !== identity.sessionId ||
+  latest.authVersion !== identity.authVersion
+) {
 
       return ack({
 
@@ -5899,16 +5934,21 @@ socket.on("wheel8-archive:get", async (data, ack) => {
 
 
 
-socket.emit("wheel8-round-info",{
-  roundId: wheel8Round.id,
-  endAt: wheel8Round.endAt
-})
+if (!lspLegacyGameBlocked()) {
 
+  socket.emit("wheel8-round-info", {
+    roundId: wheel8Round.id,
+    endAt: wheel8Round.endAt
+  });
+
+}
 // ================================
 // 📜 SEND USER BET HISTORY
 // ================================
 
 socket.on("wheel8-get-my-history", () => {
+
+  if (lspLegacyGameBlocked()) return;
 
   const uid = socket.data.uid;
   if (!uid) return;
@@ -5929,6 +5969,9 @@ socket.on("wheel8-get-my-history", () => {
 
 
 // gửi round hiện tại khi user vào game
+
+if (!lspLegacyGameBlocked()) {
+
 socket.emit("wheel8-round-new",{
 roundId: wheel8Round.id
 })
@@ -5962,6 +6005,8 @@ wheel8Round.bets
 });
 
 socket.emit("wheel8-my-bets", myWheelBets);
+
+}
 
 
 
