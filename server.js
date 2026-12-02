@@ -43264,6 +43264,10 @@ async function lspRunSpiritRewardWorker() {
     const owners =
       await lspReadSqlSpiritOwners();
 
+
+      if (!owners.length) return;
+
+      
     const accounts =
       await lspReadSqlGiftAccounts(owners);
 

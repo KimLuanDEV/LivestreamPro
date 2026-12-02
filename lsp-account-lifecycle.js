@@ -114,6 +114,48 @@ async function inspectClosure(uid) {
       ) AS unresolved_holds,
 
 
+/* SPIRIT BEAST SQL LIFECYCLE V21F.9D */
+
+COALESCE(
+
+  (
+    SELECT o.receipt->'pets'
+
+    FROM lsp_runtime.operations o
+
+    WHERE o.actor_scope = 'spirit:user:' || p.uid
+
+      AND o.operation_type IN (
+
+        'spirit.runtime.buy',
+        'spirit.runtime.care',
+        'spirit.runtime.release',
+        'spirit.runtime.tick'
+
+      )
+
+    ORDER BY
+      (o.receipt->>'spiritRevision')::bigint DESC
+
+    LIMIT 1
+  ),
+
+  (
+    SELECT o.receipt->'spiritBeasts'
+
+    FROM lsp_runtime.operations o
+
+    WHERE o.actor_scope = 'archive:spirit:' || p.uid
+
+      AND o.operation_type = 'legacy.spirit.archive'
+
+      AND o.request_id = 'spirit-snapshot-v1'
+  ),
+
+  '[]'::jsonb
+
+) AS spirit_beasts,
+
       EXISTS (
 
         SELECT 1
@@ -180,6 +222,23 @@ async function inspectClosure(uid) {
 
   const blockers = [];
 
+
+
+/* SPIRIT ACCOUNT CLOSURE PROTECTION */
+
+if (!Array.isArray(row.spirit_beasts)) {
+
+  blockers.push(
+    "INVALID_SPIRIT_HABITAT"
+  );
+
+} else if (row.spirit_beasts.length > 0) {
+
+  blockers.push(
+    "SPIRIT_HABITAT_NOT_EMPTY"
+  );
+
+}
 
   /* ========================================
      PROTECTED ACCOUNT
@@ -336,7 +395,14 @@ async function inspectClosure(uid) {
 
     requiresExternalReconciliation: true,
 
-    financialDataModified: false
+    financialDataModified: false,
+
+    spiritBeasts: Array.isArray(row.spirit_beasts)
+
+  ? row.spirit_beasts.length
+
+  : null,
+  
 
   });
 

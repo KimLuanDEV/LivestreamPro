@@ -7,7 +7,7 @@
 
 const crypto = require("node:crypto");
 
-const VERSION = "V21F.9C";
+const VERSION = "V21F.9D";
 
 const HOUR = 3600000;
 
@@ -206,6 +206,18 @@ function validatePets(pets) {
     ensure(
 
       pet.rewardCycles <= MAX_REWARDS &&
+
+      pet.nextRewardAt ===
+
+  pet.createdAt +
+  (pet.rewardCycles + 1) * REWARD_INTERVAL &&
+
+pet.totalEarned <= Math.floor(
+
+  TYPES[pet.type].reward * 30 *
+  pet.rewardCycles / MAX_REWARDS
+
+) &&
 
       pet.totalEarned <=
         TYPES[pet.type].reward * 30 &&
@@ -1167,65 +1179,118 @@ function createSpiritRuntime({
      ACTIVE HABITAT DIRECTORY
   ======================================== */
 
-  async function listActiveOwners() {
+/* ==========================================
+   DUE HABITAT DIRECTORY V21F.9D
+========================================== */
 
-    return run(async client => {
+async function listActiveOwners() {
 
-      const result = await client.query(`
+  return run(async client => {
 
-        WITH latest AS (
+    const result = await client.query(`
 
-          SELECT DISTINCT ON (actor_scope)
+      WITH latest AS (
 
-            actor_scope,
+        SELECT DISTINCT ON (actor_scope)
 
-            receipt
+          actor_scope,
+          receipt
 
-          FROM lsp_runtime.operations
+        FROM lsp_runtime.operations
 
-          WHERE operation_type = ANY($1::text[])
+        WHERE operation_type = ANY($1::text[])
 
-          ORDER BY
+        ORDER BY
 
-            actor_scope,
+          actor_scope,
 
-            (receipt->>'spiritRevision')::bigint DESC
+          (receipt->>'spiritRevision')::bigint DESC
 
-        )
+      ),
 
-        SELECT receipt->>'ownerUid' AS uid
+      server_clock AS (
 
-        FROM latest
+        SELECT FLOOR(
 
-        WHERE jsonb_array_length(
+          EXTRACT(EPOCH FROM clock_timestamp())
+          * 1000
+
+        )::bigint AS now
+
+      )
+
+      SELECT receipt->>'ownerUid' AS uid
+
+      FROM latest
+
+      CROSS JOIN server_clock
+
+      WHERE EXISTS (
+
+        SELECT 1
+
+        FROM jsonb_array_elements(
           receipt->'pets'
-        ) > 0
+        ) AS p(pet)
 
-        ORDER BY uid
+        WHERE
 
-        LIMIT 5001
+          (pet->>'dead')::boolean = true
 
-      `, [OPERATION_TYPES]);
+          OR
 
-      ensure(
+          (
+            (pet->>'lastFedAt')::bigint
+              + $2::bigint <= server_clock.now
+          )
 
-        result.rowCount <= 5000,
+          OR
 
-        "SPIRIT_DIRECTORY_LIMIT"
+          (
+            (pet->>'rewardCycles')::integer < $3
 
-      );
+            AND
 
-      return result.rows.map(row => {
+            (pet->>'nextRewardAt')::bigint
+              <= server_clock.now
+          )
 
-        validateUid(row.uid);
+      )
 
-        return row.uid;
+      ORDER BY uid
 
-      });
+      LIMIT 5001
+
+    `, [
+
+      OPERATION_TYPES,
+
+      DEATH_INTERVAL,
+
+      MAX_REWARDS
+
+    ]);
+
+    ensure(
+
+      result.rowCount <= 5000,
+
+      "SPIRIT_DIRECTORY_LIMIT"
+
+    );
+
+    return result.rows.map(row => {
+
+      validateUid(row.uid);
+
+      return row.uid;
 
     });
 
-  }
+  });
+
+}
+
 
   return Object.freeze({
 
