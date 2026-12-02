@@ -433,6 +433,28 @@ const lspPerformance =
 const WHEEL8_USER_HISTORY_FILE =
 "/opt/render/project/data/wheel8_user_history.json"
 
+
+/* ==========================================
+   GAME STORAGE FREEZE V21F.10B
+========================================== */
+
+function lspGameStorageFrozen() {
+
+  return (
+
+    process.env.LSP_MAINTENANCE === "true" ||
+
+    process.env.LSP_WALLET_AUTHORITY === "POSTGRESQL" ||
+
+    process.env.LSP_AUTH_SQL_ENABLED === "true" ||
+
+    process.env.LSP_PROFILE_SQL_READ_ENABLED === "true"
+
+  );
+
+}
+
+
 function loadWheel8UserHistory(){
 
 try{
@@ -454,6 +476,10 @@ return {}
 }
 
 function saveWheel8UserHistory(db){
+
+  if (lspGameStorageFrozen()) {
+  return;
+}
 
 try{
 
@@ -577,6 +603,10 @@ count: 0
 
 function saveWheel8Round(data){
 
+if (lspGameStorageFrozen()) {
+  return;
+}  
+
 try{
 
 fs.writeFileSync(
@@ -609,6 +639,12 @@ function loadWheel8History(){
 }
 
 function saveWheel8History(list){
+
+  if (lspGameStorageFrozen()) {
+  return;
+}
+
+
   try{
     fs.writeFileSync(
       WHEEL8_HISTORY_FILE,
@@ -2494,6 +2530,13 @@ let wheel8HistoryDayTs = null;
 
 function cleanWheel8UserHistory(forceSave = false) {
 
+
+  if (lspGameStorageFrozen()) {
+  return;
+}
+
+
+
   const todayStart = getTodayStartTsVN();
   const todayEnd = todayStart + 86400000;
 
@@ -2676,18 +2719,29 @@ function emitWheel8Admin(event, data) {
 function createWheel8Round(){
 
 
-  /* ==========================================
-   WHEEL8 SQL MIGRATION SAFETY GATE
+/* ==========================================
+   WHEEL8 PAUSED ROUND V21F.10B
 ========================================== */
 
-if (lspWalletAuthority.status().sqlAuthoritative) {
+if (lspGameStorageFrozen()) {
 
-  throw Object.assign(
-    new Error("WHEEL8_SQL_RUNTIME_NOT_READY"),
-    {
-      code: "WHEEL8_SQL_RUNTIME_NOT_READY"
+  return {
+    id: wheel8RoundCounter,
+    startAt: 0,
+    endAt: 0,
+    paused: true,
+    bets: [],
+    slotPool: [0,0,0,0,0,0,0,0],
+    hotSlot: null,
+    hotSlotEmitted: false,
+    finalStop: null,
+
+    secret: {
+      slot: null,
+      multiplier: null,
+      hash: null
     }
-  );
+  };
 
 }
 
@@ -2898,6 +2952,9 @@ io.emit("wheel8-final-stop", {
 let w8LastTimerValue = null;
 
 setInterval(() => {
+
+  if (lspLegacyGameBlocked()) return;
+
   const remainingMs =
     Math.max(0, wheel8Round.endAt - Date.now());
 
@@ -2982,10 +3039,13 @@ const W8_DOUBLE_TIMEOUT = 60000;
 function lspLegacyGameBlocked() {
 
   return (
-    LSP_MAINTENANCE ||
-    lspSqlAccountReadRequested() ||
+
+    lspGameStorageFrozen() ||
+
     lspLife.state !== "ready" ||
+
     lspDeletionRunning
+
   );
 
 }
@@ -3123,6 +3183,10 @@ setInterval(() => {
 // WHEEL8 AUTO ROUND - V1.4
 // ================================
 setInterval(()=>{
+
+  if (lspLegacyGameBlocked()) return;
+
+  
 
 const users =
   wheel8Round.bets.length > 0
@@ -3633,6 +3697,8 @@ roundId: wheel8Round.id
 // 🎯 gửi gợi ý sau 5 giây
 setTimeout(()=>{
 
+  if (lspLegacyGameBlocked()) return;
+
   const prediction = generateWheel8Prediction()
 
   io.emit("wheel8-prediction",{
@@ -3823,6 +3889,8 @@ function emitAdminDtpBets() {
 
 setInterval(()=>{
 
+  if (lspLegacyGameBlocked()) return;
+
   const remain =
     Math.floor((dtpRound.endAt - Date.now())/1000);
 
@@ -3865,6 +3933,11 @@ function loadDtpHistory(){
 }
 
 function saveDtpHistory(list){
+
+if (lspGameStorageFrozen()) {
+  return;
+}
+
   try{
     fs.writeFileSync(
       DTP_HISTORY_FILE,
@@ -3896,6 +3969,11 @@ function loadDtpRoundCount(){
 }
 
 function saveDtpRoundCount(data){
+
+if (lspGameStorageFrozen()) {
+  return;
+}
+
   fs.writeFileSync(
     DTP_ROUND_FILE,
     JSON.stringify(data,null,2)
@@ -3928,29 +4006,64 @@ let dtpRoundDayTs =
 // 🐉🐯🔥 DRAGON TIGER PHOENIX ROUND
 // ================================
 
-dtpRoundCount++;
+let dtpRound;
 
-saveDtpRoundCount({
-  dayTs: dtpRoundDayTs,
-  count: dtpRoundCount
-});
+if (lspGameStorageFrozen()) {
 
-let dtpRound = {
-  id: dtpRoundCount,
-  startAt: Date.now(),
-  endAt: Date.now() + 35000,
-  bets: [],
-  secretResult: pickDtpWinner()
-};
+  dtpRound = {
+
+    id: dtpRoundCount,
+
+    startAt: 0,
+
+    endAt: 0,
+
+    paused: true,
+
+    bets: [],
+
+    secretResult: null
+
+  };
+
+} else {
+
+  dtpRoundCount++;
+
+  saveDtpRoundCount({
+
+    dayTs: dtpRoundDayTs,
+
+    count: dtpRoundCount
+
+  });
+
+  dtpRound = {
+
+    id: dtpRoundCount,
+
+    startAt: Date.now(),
+
+    endAt: Date.now() + 35000,
+
+    bets: [],
+
+    secretResult: pickDtpWinner()
+
+  };
+
+}
 
 
 
 setInterval(()=>{
 
- const users =
-  dtpRound.bets.length > 0
-    ? loadUsers()
-    : {};
+  if (lspLegacyGameBlocked()) return;
+
+  const users =
+    dtpRound.bets.length > 0
+      ? loadUsers()
+      : {};
 
 const winner = dtpRound.secretResult || pickDtpWinner();
 
@@ -4131,6 +4244,8 @@ emitAdminDtpBets();
 
 setInterval(()=>{
 
+  if (lspLegacyGameBlocked()) return;
+
   const remain =
     Math.max(
       0,
@@ -4172,6 +4287,11 @@ function loadTimeRaceRoundCount(){
 }
 
 function saveTimeRaceRoundCount(data){
+
+if (lspGameStorageFrozen()) {
+  return;
+}
+
   try{
     fs.writeFileSync(
       TIME_RACE_ROUND_FILE,
@@ -4186,6 +4306,9 @@ function saveTimeRaceRoundCount(data){
 ========================================== */
 
 function startFakeBotFlow() {
+
+  if (lspGameStorageFrozen()) return;
+
 
   if (!timeRaceRound) return;
 
@@ -4235,6 +4358,10 @@ const availableTime = Math.max(
   let botIndex = 0;
 
   function spawnOne() {
+
+    if (lspLegacyGameBlocked()) return;
+
+
 
     // Không tạo bot cho phiên đã kết thúc
     if (timeRaceRound !== round) return;
@@ -4325,6 +4452,12 @@ function loadTimeRaceHistory(){
 }
 
 function saveTimeRaceHistory(list){
+
+  if (lspGameStorageFrozen()) {
+  return;
+}
+
+
   try{
     fs.writeFileSync(
       TIME_RACE_HISTORY_FILE,
@@ -4364,6 +4497,39 @@ if(r < 0.01){
 }
 
 function createTimeRaceRound(){
+
+if (lspGameStorageFrozen()) {
+
+  return {
+
+    id: timeRaceRoundCount,
+
+    startAt: 0,
+
+    betEndAt: 0,
+
+    endAt: 0,
+
+    paused: true,
+
+    crashPoint: null,
+
+    currentMultiplier: 1,
+
+    bets: [],
+
+    stopped: [],
+
+    crashed: true,
+
+    overridden: false,
+
+    bots: []
+
+  };
+
+}
+
 
   const todayStart = getTodayStartTsVN();
   if(todayStart !== timeRaceRoundDayTs){
@@ -4421,6 +4587,9 @@ function emitTimeRacePlayers(){
 
 // 🔔 Emit secret round đầu tiên cho admin
 io.on("connection", socket => {
+
+  if (lspLegacyGameBlocked()) return;
+
   const usersNow = loadUsers();
   const uid = socket.data?.uid;
   if (!uid) return;
@@ -4440,6 +4609,9 @@ io.on("connection", socket => {
 
 
 setInterval(()=>{
+
+
+  if (lspLegacyGameBlocked()) return;
 
   const now = Date.now();
 
@@ -4551,7 +4723,9 @@ io.emit("time-race-crash",{
   crashPoint: displayCrash
 });
 
-  setTimeout(()=>{
+setTimeout(()=>{
+
+    if (lspLegacyGameBlocked()) return;
 
     timeRaceRoundCount++;
 
