@@ -645,15 +645,51 @@ async function prepareSqlFixture() {
 
         );
 
-        assert.match(
+ /* ======================================
+   SQL AUTH & LOGIN PROFILE READS
+====================================== */
 
-          text,
+const authQuery =
 
-          /\bFROM\s+lsp_accounts\.(credentials|trusted_devices)\b/i,
+  /\bFROM\s+lsp_accounts\.(credentials|trusted_devices)\b/i
 
-          "SQL_LAB_UNSUPPORTED_QUERY"
+    .test(text);
 
-        );
+const profileQuery =
+
+  /\bFROM\s+lsp_accounts\.profiles\b/i
+
+    .test(text);
+
+assert.ok(
+
+  authQuery || profileQuery,
+
+  "SQL_LAB_UNSUPPORTED_QUERY"
+
+);
+
+if (profileQuery) {
+
+  assert.ok(
+
+    params.includes(uid),
+
+    "SQL_PROFILE_FIXTURE_UID_REQUIRED"
+
+  );
+
+}
+
+assert.ok(
+
+  !/\b(INSERT|UPDATE|DELETE|TRUNCATE|ALTER|DROP|CREATE|GRANT|REVOKE|CALL|COPY)\b/i
+
+    .test(text),
+
+  "SQL_LAB_MUTATION_REJECTED"
+
+);
 
         const result =
 
@@ -805,7 +841,7 @@ function loadSqlAuthApplication() {
 
   );
 
-  const patched =
+  let patched =
 
     prefix.replace(
 
@@ -817,6 +853,219 @@ function loadSqlAuthApplication() {
 
     source.slice(guardEnd);
 
+/* ======================================
+   SQL SOCKET AUTHORITY LAB
+
+   Only the verified synthetic account
+   may enter the SQL login-profile path.
+
+   Do not modify global writer readiness.
+====================================== */
+
+const socketStartMarker =
+
+  "io.use(async (socket, next) => {";
+
+const socketEndMarker =
+
+  "SOCKET SESSION LIFECYCLE PROTECTION";
+
+
+const socketStart =
+
+  patched.indexOf(socketStartMarker);
+
+const socketEnd =
+
+  patched.indexOf(
+
+    socketEndMarker,
+
+    socketStart
+
+  );
+
+assert.ok(
+
+  socketStart >= 0 &&
+
+  socketEnd > socketStart,
+
+  "SOCKET_AUTH_MIDDLEWARE_NOT_FOUND"
+
+);
+
+const socketSection =
+
+  patched.slice(
+
+    socketStart,
+
+    socketEnd
+
+  );
+
+const readinessNeedle =
+
+  "if (!lspSqlAccountReady()) {";
+
+assert.equal(
+
+  socketSection.split(
+
+    readinessNeedle
+
+  ).length - 1,
+
+  1,
+
+  "SOCKET_READINESS_PATTERN_CHANGED"
+
+);
+
+const socketPatched =
+
+  socketSection.replace(
+
+    readinessNeedle,
+
+    `if (
+
+      !lspSqlAccountReady() &&
+
+      uid !== process.env.LAB_SQL_UID
+
+    ) {`
+
+  );
+
+patched =
+
+  patched.slice(0, socketStart) +
+
+  socketPatched +
+
+  patched.slice(socketEnd);
+
+console.log(
+
+  "[SQL AUTH LAB] SOCKET_FIXTURE_GUARD_APPLIED"
+
+);
+
+
+/* ======================================
+   LAB SOCKET IDENTITY OBSERVER
+
+   Uses real application functions.
+   Available only in the in-memory
+   synthetic test application.
+====================================== */
+
+patched += `
+
+io.on("connection", socket => {
+
+  socket.on(
+
+    "lsp-lab:identity",
+
+    (claimedUid, ack) => {
+
+      if (typeof ack !== "function") {
+
+        return;
+
+      }
+
+      const identity =
+
+        lspVerifiedSocketIdentity(socket);
+
+      if (!identity) {
+
+        return ack({
+
+          ok: false,
+
+          authenticated:
+
+            socket.data.authenticated === true,
+
+          uid:
+
+            socket.data.uid || null,
+
+          role:
+
+            socket.data.accountRole || "guest",
+
+          profileUid:
+
+            socket.data.profile?.uid || null,
+
+          bound: false
+
+        });
+
+      }
+
+      if (
+
+        identity.uid !==
+
+          process.env.LAB_SQL_UID
+
+      ) {
+
+        return ack({
+
+          ok: false,
+
+          error: "UNEXPECTED_LAB_IDENTITY"
+
+        });
+
+      }
+
+      const bound =
+
+        bindSocketToUser(
+
+          claimedUid,
+
+          socket
+
+        );
+
+      return ack({
+
+        ok: bound === true,
+
+        authenticated:
+
+          socket.data.authenticated === true,
+
+        uid: identity.uid,
+
+        role: identity.role,
+
+        profileUid:
+
+          socket.data.profile?.uid || null,
+
+        bound: bound === true
+
+      });
+
+    }
+
+  );
+
+});
+
+`;
+   
   const Module = require("node:module");
 
   const loaded = new Module(
