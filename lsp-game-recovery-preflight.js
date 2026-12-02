@@ -359,6 +359,28 @@ console.log(
 );
 
 
+
+/* GLOBAL GAME FINANCIAL CLOSURE V21F.10F.2 */
+
+const recovery = require("./lsp-game-runtime")
+  .createGameRecoveryReader({
+
+    run: work => work(client)
+
+  });
+
+const financial = await recovery.assertClear();
+
+console.log(
+  JSON.stringify(financial, null, 2)
+);
+
+console.log(
+  "[V21F.10F.2] GLOBAL GAME FINANCIAL CLOSURE PASS"
+);
+
+
+
     await client.query("ROLLBACK");
 
     console.log(

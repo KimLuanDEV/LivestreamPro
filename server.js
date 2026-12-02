@@ -442,6 +442,8 @@ function lspGameStorageFrozen() {
 
   return (
 
+    process.env.LSP_LEGACY_GAMES_DISABLED === "true" ||
+
     process.env.LSP_MAINTENANCE === "true" ||
 
     process.env.LSP_WALLET_AUTHORITY === "POSTGRESQL" ||
@@ -5303,14 +5305,6 @@ io.emit("time-race-bet-list", []);
 
     emitTimeRacePlayers();
 
-    io.emit("admin-time-race-secret-update", {
-      roundId: timeRaceRound.id,
-      crashPoint: timeRaceRound.crashPoint,
-      betEndAt: timeRaceRound.betEndAt,
-      endAt: timeRaceRound.endAt,
-      crashed: false
-    });
-
     io.emit("time-race-round-count",{
       roundCountToday: timeRaceRoundCount
     });
@@ -6102,9 +6096,7 @@ if (
 /* FINANCIAL AUTHORITY V21F.10E.2 */
 
 const gameSqlRequested =
-  lspGameStorageFrozen() ||
-  lspSqlAccountReadRequested() ||
-  lspSqlTransferEnabled();
+  lspGameHistorySqlRequested();
 
 const usersNow =
   gameSqlRequested ? null : loadUsers();
@@ -6388,7 +6380,7 @@ dtpRound.bets.forEach(b=>{
 
 socket.on("dtp-get-my-history", async () => {
 
-  if (lspSqlAccountReadRequested()) {
+  if (lspGameHistorySqlRequested()) {
 
     try {
 
@@ -6458,6 +6450,9 @@ const list = [...current, ...archived]
 
   }
 
+  if (lspLegacyGameBlocked()) return;
+
+
   const uid = socket.data.uid;
 
   if (!socket.data.authenticated || !uid) {
@@ -6495,8 +6490,7 @@ const list = [...current, ...archived]
 });
 
 
-
-if (!lspDtpSqlRequested()) {
+if (!lspDtpSqlRequested() && !lspLegacyGameBlocked()) {
 
   socket.emit("dtp-round-new", {
     roundId: dtpRound.id
@@ -6647,7 +6641,7 @@ socket.on("dtp-bet", ({ side, bet }) => {
 // 🔄 RESTORE TIME RACE STATE
 // ================================
 
-if (!gameSqlRequested) {
+if (!gameSqlRequested && !lspLegacyGameBlocked()) {
 
 if(timeRaceRound){
 
