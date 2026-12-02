@@ -399,23 +399,68 @@ async function seedReadFixtures(
     assert.equal(profile.rowCount, 1);
 
 
-    const wallet = await client.query(`
+ /* ==========================================
+   SYNTHETIC OPENING WALLET
+   V22.0D.3B.2B.2C
 
-      UPDATE lsp_runtime.wallets
+   Preserve revision-zero invariants.
+   No financial transaction is simulated.
+========================================== */
 
-      SET coins = $2::bigint
+const wallet = await client.query(`
 
-      WHERE uid = $1
+  UPDATE lsp_runtime.wallets
 
-    `, [
+  SET
+    opening_coins = $2::bigint,
+    coins = $2::bigint
 
-      fixture.uid,
+  WHERE uid = $1
+    AND revision = 0
+    AND coins = 0
+    AND opening_coins = 0
 
-      fixture.coins
+  RETURNING
+    uid,
+    coins::text,
+    opening_coins::text,
+    revision::text
 
-    ]);
+`, [
 
-    assert.equal(wallet.rowCount, 1);
+  fixture.uid,
+  fixture.coins
+
+]);
+
+assert.equal(
+  wallet.rowCount,
+  1,
+  "SYNTHETIC_OPENING_WALLET_NOT_UPDATED"
+);
+
+assert.deepEqual(
+
+  wallet.rows[0],
+
+  {
+    uid: fixture.uid,
+    coins: String(fixture.coins),
+    opening_coins: String(fixture.coins),
+    revision: "0"
+  }
+
+);
+
+console.log(
+
+  "[ACCOUNT READ LAB] OPENING_WALLET_VERIFIED",
+
+  fixture.name,
+
+  fixture.coins
+
+);
 
   }
 
