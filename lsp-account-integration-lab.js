@@ -18,7 +18,14 @@ const bcrypt = require("bcrypt");
 const { Client } = require("pg");
 const backup = require("./lsp-pg-backup");
 
-const VERSION = "V22.0C.2B.2B.1";
+const CLOSURE_MODE =
+  process.argv[2] === "--closure";
+
+const VERSION = CLOSURE_MODE
+
+  ? "V22.0C.2B.2B.2"
+
+  : "V22.0C.2B.2B.1";
 
 const LAB = Object.freeze({
   host: "dpg-dc654a0u01pc73b8oirg-a",
@@ -609,6 +616,923 @@ async function setBlocked(
 }
 
 
+
+/* ==========================================
+   PERMANENT ACCOUNT CLOSURE INTEGRATION
+   V22.0C.2B.2B.2
+
+   SYNTHETIC ACCOUNT ONLY
+   TRANSACTION LOCAL FUNCTION
+   MANDATORY ROLLBACK
+========================================== */
+
+async function installLabClosureFunction(client) {
+
+  const fs = require("node:fs");
+  const path = require("node:path");
+
+  await verifyIdentity(client);
+
+  const source = fs.readFileSync(
+
+    path.join(
+      __dirname,
+      "lsp-account-closure-v7.sql"
+    ),
+
+    "utf8"
+
+  );
+
+  /* Extract ONLY the existing closure function */
+
+  const matches = [
+
+    ...source.matchAll(
+
+      /CREATE FUNCTION lsp_accounts\.close_account_lab_v1\s*\([\s\S]*?\$function\$;/g
+
+    )
+
+  ];
+
+  ensure(
+
+    matches.length === 1,
+
+    "CLOSURE_SOURCE_FUNCTION_REQUIRED"
+
+  );
+
+  const original = matches[0][0];
+
+  const oldGuard =
+    "current_database() <> 'lsp_recovery_lab_v1'";
+
+  const newGuard =
+    "current_database() <> 'lsp_integration_v22'";
+
+  assert.equal(
+
+    original.split(oldGuard).length,
+
+    2,
+
+    "UNKNOWN_CLOSURE_DATABASE_GUARD"
+
+  );
+
+  ensure(
+
+    original.includes(
+      "session_user <> 'lsp_restore_user'"
+    ) &&
+
+    original.includes(
+      "^runtime-v6-[a-f0-9]{32}$"
+    ),
+
+    "CLOSURE_SYNTHETIC_PROTECTION_REQUIRED"
+
+  );
+
+  const signature =
+
+    "lsp_accounts.close_account_lab_v1" +
+
+    "(text,uuid,text,text,text,text)";
+
+  const existing = await client.query(
+
+    "SELECT to_regprocedure($1) IS NULL AS absent",
+
+    [signature]
+
+  );
+
+  assert.equal(
+    existing.rows[0].absent,
+    true
+  );
+
+  /* Adapt ONLY the isolated database name */
+
+  const definition = original.replace(
+
+    oldGuard,
+
+    newGuard
+
+  );
+
+  await client.query(definition);
+
+  await client.query(
+
+    "REVOKE ALL ON FUNCTION " +
+
+    signature +
+
+    " FROM PUBLIC"
+
+  );
+
+  const installed = await client.query(`
+
+    SELECT
+
+      p.prosecdef AS security_definer,
+
+      pg_get_userbyid(p.proowner)
+        AS owner,
+
+      EXISTS (
+
+        SELECT 1
+
+        FROM aclexplode(
+
+          COALESCE(
+
+            p.proacl,
+
+            acldefault('f', p.proowner)
+
+          )
+
+        ) a
+
+        WHERE a.grantee = 0
+
+          AND a.privilege_type = 'EXECUTE'
+
+      ) AS public_execute
+
+    FROM pg_proc p
+
+    WHERE p.oid = to_regprocedure($1)
+
+  `, [signature]);
+
+  assert.equal(installed.rowCount, 1);
+
+  assert.deepEqual(
+
+    installed.rows[0],
+
+    {
+
+      security_definer: false,
+
+      owner: LAB.user,
+
+      public_execute: false
+
+    }
+
+  );
+
+  pass("TEMPORARY_CLOSURE_FUNCTION_INSTALLED");
+
+}
+
+
+/* ==========================================
+   READ CLOSURE STATE
+========================================== */
+
+async function inspectClosureState(client, uid) {
+
+  const account = await inspectAccount(
+    client,
+    uid
+  );
+
+  const registry = await client.query(`
+
+    SELECT
+
+      closure_id::text,
+
+      wallet_revision::text
+
+    FROM lsp_accounts.closures
+
+    WHERE uid = $1
+
+  `, [uid]);
+
+  const devices = await client.query(`
+
+    SELECT
+
+      COUNT(*)::int AS total,
+
+      COUNT(*) FILTER (
+
+        WHERE revoked_at_ms IS NULL
+
+      )::int AS active
+
+    FROM lsp_accounts.trusted_devices
+
+    WHERE uid = $1
+
+  `, [uid]);
+
+  return {
+
+    account,
+
+    registry: registry.rows,
+
+    devices: devices.rows[0]
+
+  };
+
+}
+
+
+/* ==========================================
+   PERMANENT CLOSURE TESTS
+========================================== */
+
+async function testPermanentClosure(
+  client,
+  uid,
+  currentVersion,
+  oldPassword,
+  oldSecurityCode
+) {
+
+  ensure(
+
+    CLOSURE_MODE === true &&
+
+    /^runtime-v6-[a-f0-9]{32}$/.test(uid),
+
+    "SYNTHETIC_CLOSURE_REQUIRED"
+
+  );
+
+  await verifyIdentity(client);
+
+  await installLabClosureFunction(client);
+
+  const closureId = crypto.randomUUID();
+
+  const closureVersion = newVersion();
+
+  const replacementPassword =
+    await bcrypt.hash(
+      crypto.randomBytes(32).toString("hex"),
+      10
+    );
+
+  const replacementSecurity =
+    await bcrypt.hash(
+      crypto.randomBytes(32).toString("hex"),
+      10
+    );
+
+
+  /* ======================================
+     CALL EXISTING CLOSURE IMPLEMENTATION
+  ====================================== */
+
+  async function closeAccount(
+    expectedVersion,
+    requestId = closureId
+  ) {
+
+    const result = await client.query(`
+
+      SELECT lsp_accounts.close_account_lab_v1(
+
+        $1::text,
+
+        $2::uuid,
+
+        $3::text,
+
+        $4::text,
+
+        $5::text,
+
+        $6::text
+
+      ) AS result
+
+    `, [
+
+      uid,
+
+      requestId,
+
+      expectedVersion,
+
+      replacementPassword,
+
+      replacementSecurity,
+
+      closureVersion
+
+    ]);
+
+    return result.rows[0]?.result;
+
+  }
+
+  function sqlError(message) {
+
+    return error =>
+
+      error.code === "P0001" &&
+
+      error.message === message;
+
+  }
+
+
+  /* ======================================
+     TEST 1 - REQUIRE ACCOUNT LOCK
+  ====================================== */
+
+  const before = await inspectClosureState(
+    client,
+    uid
+  );
+
+  assert.equal(before.registry.length, 0);
+
+  await expectFailure(
+
+    client,
+
+    "UNLOCKED_ACCOUNT_CLOSURE_REJECTED",
+
+    () => closeAccount(currentVersion),
+
+    sqlError("CLOSURE_ACCOUNT_NOT_LOCKED")
+
+  );
+
+  assert.deepEqual(
+
+    await inspectClosureState(client, uid),
+
+    before
+
+  );
+
+  pass("REJECTED_CLOSURE_NO_MUTATION");
+
+
+  /* ======================================
+     TEST 2 - ISSUE SYNTHETIC TRUSTED DEVICE
+  ====================================== */
+
+  const digest = crypto
+
+    .createHash("sha256")
+
+    .update(crypto.randomBytes(32))
+
+    .digest("hex");
+
+  const issued = await client.query(`
+
+    SELECT lsp_accounts.mutate_auth_v1(
+
+      $1::text,
+
+      'issue_device'::text,
+
+      $2::text,
+
+      NULL::text,
+
+      NULL::text,
+
+      $3::text,
+
+      NULL::text
+
+    ) AS result
+
+  `, [
+
+    uid,
+
+    currentVersion,
+
+    digest
+
+  ]);
+
+  assert.equal(
+    issued.rows[0]?.result?.ok,
+    true
+  );
+
+  const issuedState = await inspectClosureState(
+    client,
+    uid
+  );
+
+  assert.equal(issuedState.devices.total, 1);
+  assert.equal(issuedState.devices.active, 1);
+
+  assert.equal(
+
+    issuedState.account.credential_data.authVersion,
+
+    currentVersion
+
+  );
+
+  pass("TRUSTED_DEVICE_CREATED");
+
+
+  /* ======================================
+     TEST 3 - LOCK ACCOUNT & REVOKE DEVICE
+  ====================================== */
+
+  const lockedVersion = newVersion();
+
+  const locked = await setBlocked(
+
+    client,
+
+    uid,
+
+    true,
+
+    currentVersion,
+
+    lockedVersion
+
+  );
+
+  assert.equal(locked?.ok, true);
+  assert.equal(locked.blocked, true);
+  assert.equal(locked.authVersion, lockedVersion);
+
+  const lockedState = await inspectClosureState(
+    client,
+    uid
+  );
+
+  assert.equal(lockedState.devices.total, 1);
+
+  assert.equal(lockedState.devices.active, 0);
+
+  pass("ACCOUNT_LOCK_REVOKES_TRUSTED_DEVICE");
+
+
+  /* ======================================
+     TEST 4 - REJECT STALE AUTH VERSION
+  ====================================== */
+
+  await expectFailure(
+
+    client,
+
+    "STALE_CLOSURE_VERSION_REJECTED",
+
+    () => closeAccount(currentVersion),
+
+    sqlError("CLOSURE_VERSION_CONFLICT")
+
+  );
+
+
+  /* ======================================
+     TEST 5 - PROTECT NONZERO WALLET
+  ====================================== */
+
+  await client.query(
+    "SAVEPOINT synthetic_balance"
+  );
+
+  try {
+
+    /* Synthetic fixture only */
+
+    const funded = await client.query(`
+
+      UPDATE lsp_runtime.wallets
+
+      SET
+
+        opening_coins = 100,
+
+        coins = 100
+
+      WHERE uid = $1
+
+        AND coins = 0
+
+        AND revision = 0
+
+    `, [uid]);
+
+    assert.equal(funded.rowCount, 1);
+
+    const fundedState =
+      await inspectClosureState(client, uid);
+
+    assert.equal(
+
+      String(fundedState.account.wallet.coins),
+
+      "100"
+
+    );
+
+    await expectFailure(
+
+      client,
+
+      "NONZERO_BALANCE_CLOSURE_REJECTED",
+
+      () => closeAccount(lockedVersion),
+
+      sqlError("CLOSURE_BALANCE_NOT_ZERO")
+
+    );
+
+    assert.deepEqual(
+
+      await inspectClosureState(client, uid),
+
+      fundedState
+
+    );
+
+    pass("NONZERO_WALLET_PRESERVED");
+
+  } finally {
+
+    await client.query(
+      "ROLLBACK TO SAVEPOINT synthetic_balance"
+    );
+
+    await client.query(
+      "RELEASE SAVEPOINT synthetic_balance"
+    );
+
+  }
+
+  assert.deepEqual(
+
+    await inspectClosureState(client, uid),
+
+    lockedState
+
+  );
+
+  pass("SYNTHETIC_BALANCE_FIXTURE_ROLLED_BACK");
+
+
+  /* ======================================
+     TEST 6 - ATOMIC PERMANENT CLOSURE
+  ====================================== */
+
+  const outcome = await closeAccount(
+    lockedVersion
+  );
+
+  assert.equal(outcome?.ok, true);
+
+  assert.equal(outcome.uid, uid);
+
+  assert.equal(outcome.closed, true);
+
+  assert.equal(outcome.reused, false);
+
+  pass("ATOMIC_PERMANENT_ACCOUNT_CLOSURE");
+
+
+  /* ======================================
+     TEST 7 - VERIFY CLOSED ACCOUNT STATE
+  ====================================== */
+
+  const closed = await inspectClosureState(
+    client,
+    uid
+  );
+
+  assert.equal(closed.registry.length, 1);
+
+  assert.equal(
+
+    closed.registry[0].closure_id,
+
+    closureId
+
+  );
+
+  assert.equal(
+
+    closed.registry[0].wallet_revision,
+
+    String(closed.account.wallet.revision)
+
+  );
+
+  pass("PERMANENT_CLOSURE_REGISTRY_CREATED");
+
+  assert.equal(
+
+    closed.account.profile_data.name,
+
+    "Deleted account"
+
+  );
+
+  assert.equal(
+    closed.account.profile_data.bio,
+    ""
+  );
+
+  assert.equal(
+    closed.account.profile_data.cover,
+    ""
+  );
+
+  pass("CLOSED_PROFILE_SANITIZED");
+
+  assert.equal(
+
+    closed.account.authorization_data
+      .profile.accountBlocked,
+
+    true
+
+  );
+
+  assert.equal(
+
+    closed.account.credential_data.authVersion,
+
+    closureVersion
+
+  );
+
+  assert.equal(
+
+    closed.account.credential_data.password,
+
+    replacementPassword
+
+  );
+
+  assert.equal(
+
+    closed.account.credential_data.securityCode,
+
+    replacementSecurity
+
+  );
+
+  assert.equal(
+
+    await bcrypt.compare(
+
+      oldPassword,
+
+      closed.account.credential_data.password
+
+    ),
+
+    false
+
+  );
+
+  assert.equal(
+
+    await bcrypt.compare(
+
+      oldSecurityCode,
+
+      closed.account.credential_data.securityCode
+
+    ),
+
+    false
+
+  );
+
+  pass("OLD_CREDENTIALS_AND_AUTH_VERSION_INVALIDATED");
+
+  assert.equal(closed.devices.total, 0);
+  assert.equal(closed.devices.active, 0);
+
+  pass("ALL_TRUSTED_DEVICES_REMOVED");
+
+  assert.deepEqual(
+
+    closed.account.wallet,
+
+    lockedState.account.wallet
+
+  );
+
+  pass("CLOSED_ACCOUNT_WALLET_PRESERVED");
+
+
+  /* ======================================
+     TEST 8 - IDEMPOTENT CLOSURE REQUEST
+  ====================================== */
+
+  const replay = await closeAccount(
+    lockedVersion
+  );
+
+  assert.equal(replay?.ok, true);
+  assert.equal(replay.closed, true);
+  assert.equal(replay.reused, true);
+
+  assert.deepEqual(
+
+    await inspectClosureState(client, uid),
+
+    closed
+
+  );
+
+  pass("IDEMPOTENT_CLOSURE_REPLAY");
+
+  await expectFailure(
+
+    client,
+
+    "SECOND_CLOSURE_ID_REJECTED",
+
+    () => closeAccount(
+
+      lockedVersion,
+
+      crypto.randomUUID()
+
+    ),
+
+    sqlError("CLOSURE_ALREADY_COMPLETED")
+
+  );
+
+
+  /* ======================================
+     TEST 9 - PERMANENT WRITE PROTECTION
+  ====================================== */
+
+  await expectFailure(
+
+    client,
+
+    "CLOSED_PROFILE_WRITE_BLOCKED",
+
+    () => client.query(`
+
+      UPDATE lsp_accounts.profiles
+
+      SET profile_data = profile_data
+
+      WHERE uid = $1
+
+    `, [uid]),
+
+    sqlError("ACCOUNT_PERMANENTLY_CLOSED")
+
+  );
+
+  await expectFailure(
+
+    client,
+
+    "CLOSED_CREDENTIAL_WRITE_BLOCKED",
+
+    () => client.query(`
+
+      UPDATE lsp_accounts.credentials
+
+      SET credential_data = credential_data
+
+      WHERE uid = $1
+
+    `, [uid]),
+
+    sqlError("ACCOUNT_PERMANENTLY_CLOSED")
+
+  );
+
+  await expectFailure(
+
+    client,
+
+    "CLOSED_WALLET_WRITE_BLOCKED",
+
+    () => client.query(`
+
+      UPDATE lsp_runtime.wallets
+
+      SET coins = coins
+
+      WHERE uid = $1
+
+    `, [uid]),
+
+    sqlError("ACCOUNT_PERMANENTLY_CLOSED")
+
+  );
+
+  await expectFailure(
+
+    client,
+
+    "CLOSURE_REGISTRY_UPDATE_BLOCKED",
+
+    () => client.query(`
+
+      UPDATE lsp_accounts.closures
+
+      SET wallet_revision = wallet_revision
+
+      WHERE uid = $1
+
+    `, [uid]),
+
+    sqlError("CLOSURE_REGISTRY_IMMUTABLE")
+
+  );
+
+  await expectFailure(
+
+    client,
+
+    "CLOSURE_REGISTRY_DELETE_BLOCKED",
+
+    () => client.query(`
+
+      DELETE FROM lsp_accounts.closures
+
+      WHERE uid = $1
+
+    `, [uid]),
+
+    sqlError("CLOSURE_REGISTRY_IMMUTABLE")
+
+  );
+
+  assert.deepEqual(
+
+    await inspectClosureState(client, uid),
+
+    closed
+
+  );
+
+  pass("PERMANENT_CLOSED_STATE_PRESERVED");
+
+
+  /* ======================================
+     TEST 10 - MANIFEST CLOSURE INTEGRITY
+  ====================================== */
+
+  await require(
+
+    "./lsp-pg-manifest-v7"
+
+  ).assertClosureIntegrity(client);
+
+  pass("CLOSED_ACCOUNT_MANIFEST_INTEGRITY");
+
+  return {
+
+    closureVerified: true,
+
+    nonzeroBalanceProtected: true,
+
+    staleVersionRejected: true,
+
+    credentialsInvalidated: true,
+
+    trustedDevicesRemoved: true,
+
+    idempotentClosureVerified: true,
+
+    permanentWriteProtectionVerified: true,
+
+    closureRegistryImmutable: true,
+
+    walletPreserved: true
+
+  };
+
+}
+
+
 /* ==========================================
    MAIN INTEGRATION TEST
 ========================================== */
@@ -626,7 +1550,10 @@ async function main() {
   const client = new Client(getConfig());
 
   let transactionActive = false;
-  let adaptedFunctions = 0;
+
+let adaptedFunctions = 0;
+
+let closureReport = null;
 
   try {
 
@@ -1192,6 +2119,28 @@ async function main() {
     pass("WALLET_SOCIAL_PROFILE_PRESERVED");
 
 
+    /* ==========================================
+   OPTIONAL PERMANENT CLOSURE INTEGRATION
+========================================== */
+
+if (CLOSURE_MODE) {
+
+  closureReport = await testPermanentClosure(
+
+    client,
+
+    uid,
+
+    version4,
+
+    password,
+
+    securityCode
+
+  );
+
+}
+
     /* ======================================
        MANDATORY TRANSACTION ROLLBACK
     ====================================== */
@@ -1273,6 +2222,12 @@ async function main() {
 
       syntheticAccountsTested: 1,
 
+
+      closureMode: CLOSURE_MODE,
+
+closure: closureReport,
+
+
       functionsTemporarilyAdapted:
         adaptedFunctions,
 
@@ -1310,9 +2265,11 @@ async function main() {
 
       productionCutover: false,
 
-      status:
+ status: CLOSURE_MODE
 
-        "PASS_SYNTHETIC_ACCOUNT_LIFECYCLE"
+  ? "PASS_SYNTHETIC_ACCOUNT_CLOSURE"
+
+  : "PASS_SYNTHETIC_ACCOUNT_LIFECYCLE"
 
     }, null, 2));
 
