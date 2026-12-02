@@ -16327,7 +16327,7 @@ app.get(
 
     const wallet = await lspRunSqlTransfer(
       service =>
-        service.repository.getWallet(req.spiritUid)
+        service.repository.getWallet(req.auth.uid)
     );
 
     return res.json({
@@ -16350,7 +16350,7 @@ app.get(
 }
 
     const db = loadUsers();
-    const user = db[req.spiritUid];
+    const user = db[req.auth.uid];
 
     if (!user?.profile) {
       return res.status(404).json({
@@ -16388,6 +16388,541 @@ app.get(
     });
   }
 );
+
+
+/* SQL FINANCIAL API AUTHORITY V22.0B.3 */
+
+async function lspReadFinancialSecurity(uid) {
+
+  const r = await require("./lsp-database").query(`
+
+    SELECT
+
+      c.credential_data->>'securityCode'
+        AS security_hash,
+
+      COALESCE(
+        NULLIF(c.credential_data->>'authVersion',''),
+        'legacy'
+      ) AS auth_version
+
+    FROM lsp_accounts.credentials c
+
+    JOIN lsp_accounts.profiles p
+      ON p.uid = c.uid
+
+    WHERE c.uid = $1
+
+      AND COALESCE(
+        c.authorization_data->'profile'->'accountBlocked',
+        'false'::jsonb
+      ) = 'false'::jsonb
+
+      AND NOT EXISTS (
+
+        SELECT 1
+        FROM lsp_accounts.closures x
+        WHERE x.uid = c.uid
+
+      )
+
+      AND NOT EXISTS (
+
+        SELECT 1
+
+        FROM lsp_deletion_stage.tombstones t
+
+        WHERE t.uid_hash = encode(
+          sha256(convert_to(c.uid,'UTF8')),
+          'hex'
+        )
+
+      )
+
+  `, [uid]);
+
+  return r.rowCount === 1
+    ? r.rows[0]
+    : null;
+
+}
+
+
+async function lspSubmitSqlFinancial(
+  req,res,kind,input
+) {
+
+  res.set("Cache-Control","no-store");
+
+  const identity = req.auth;
+  const uid = identity?.uid;
+
+  const {
+    amount,
+    securityCode,
+    bank
+  } = input;
+
+  const requestId =
+    input.requestId.toLowerCase();
+
+  const fail = (status,error) =>
+
+    res.status(status).json({
+      ok:false,
+      error
+    });
+
+  const sessionValid = () => {
+
+    const latest = securityAuth.getIdentity(
+      req.headers.cookie
+    );
+
+    return (
+
+      lspSqlAccountReady() &&
+      lspSqlTransferEnabled() &&
+
+      lspLife.state === "ready" &&
+
+      !LSP_MAINTENANCE &&
+      !lspDeletionRunning &&
+
+      !lspLoginDeletionBlocked(uid) &&
+
+      !lspSqlAuthMutationPending.has(uid) &&
+
+      latest?.uid === uid &&
+
+      latest.sessionId === identity.sessionId &&
+
+      latest.authVersion === identity.authVersion
+
+    );
+
+  };
+
+  try {
+
+    if (!isLspAllowedOrigin(req.get("origin") || "")) {
+
+      return fail(403,"INVALID_ORIGIN");
+
+    }
+
+    if (
+      !lspValidLoginUid(uid) ||
+      typeof identity.authVersion !== "string" ||
+      !sessionValid()
+    ) {
+
+      return fail(503,"FINANCIAL_SQL_UNAVAILABLE");
+
+    }
+
+    if (
+      typeof securityCode !== "string" ||
+      !securityCode ||
+      Buffer.byteLength(securityCode,"utf8") > 72
+    ) {
+
+      return fail(400,"INVALID_SECURITY_CODE");
+
+    }
+
+    const initial =
+      await lspReadFinancialSecurity(uid);
+
+    if (
+      !initial ||
+      initial.auth_version !== identity.authVersion ||
+      typeof initial.security_hash !== "string" ||
+      !initial.security_hash ||
+      !sessionValid()
+    ) {
+
+      return fail(403,"ACCOUNT_UNAVAILABLE");
+
+    }
+
+    const verification =
+      await securityTransaction.verifySecurityCode(
+
+        uid,
+
+        securityCode,
+
+        initial.security_hash,
+
+        (code,hash) => bcrypt.compare(code,hash)
+
+      );
+
+    if (!verification.ok) {
+
+      if (
+        verification.error === "INVALID_SECURITY_CODE"
+      ) {
+
+        securityIDS.record(
+          "TRANSACTION_AUTH_FAILED",
+          lspIDSClientIp(req)
+        );
+
+      }
+
+      if (verification.retryAfter) {
+
+        res.setHeader(
+          "Retry-After",
+          String(verification.retryAfter)
+        );
+
+      }
+
+      return fail(
+
+        [
+          "SECURITY_CODE_LOCKED",
+          "TRANSACTION_BUSY",
+          "SECURITY_BUSY"
+        ].includes(verification.error)
+          ? 429
+          : 403,
+
+        verification.error
+
+      );
+
+    }
+
+    /* AUTHORIZATION INSIDE TRANSACTION */
+
+    const authorized = async () => {
+
+      if (!sessionValid()) return false;
+
+      const current =
+        await lspReadFinancialSecurity(uid);
+
+      return (
+
+        sessionValid() &&
+
+        current?.auth_version === initial.auth_version &&
+
+        current.security_hash === initial.security_hash
+
+      );
+
+    };
+
+    if (!await authorized()) {
+
+      return fail(403,"FINANCIAL_AUTH_DENIED");
+
+    }
+
+    /* HISTORICAL REQUEST PROTECTION */
+
+    const sha = value => crypto.createHash("sha256")
+      .update(value).digest("hex");
+
+    const archive =
+      await require("./lsp-database").query(`
+
+        SELECT receipt,payload_sha256,operation_type
+
+        FROM lsp_runtime.operations
+
+        WHERE actor_scope = 'archive:financial-requests'
+
+          AND request_id = 'financial-requests-v1'
+
+      `);
+
+    const row = archive.rows[0];
+    const data = row?.receipt;
+
+    if (
+      archive.rowCount !== 1 ||
+      row.operation_type !== "legacy.financial.requests.archive" ||
+      data?.legacyImported !== true ||
+      data.openingBalanceIncluded !== true ||
+      !Array.isArray(data.records) ||
+      data.records.length !== data.accounts ||
+      sha(JSON.stringify(data.records)) !== row.payload_sha256
+    ) {
+
+      return fail(
+        503,
+        "FINANCIAL_ARCHIVE_UNAVAILABLE"
+      );
+
+    }
+
+    const mine = data.records.find(
+      item => item[0] === sha(uid)
+    );
+
+    const previous = kind === "convert"
+
+      ? mine?.[1].find(
+          item => item[0] === requestId
+        )
+
+      : mine?.[2].find(
+          item => item[0] === uid + "_" + requestId
+        );
+
+    if (
+
+      previous &&
+
+      (
+        previous[1] !== amount ||
+
+        (
+          kind === "withdraw" &&
+          previous[2] !== sha(bank)
+        )
+      )
+
+    ) {
+
+      return fail(409,"REQUEST_PAYLOAD_CONFLICT");
+
+    }
+
+    const output = await lspRunSqlTransfer(
+
+      async service => {
+
+        const repo = service.repository;
+
+        if (!await authorized()) {
+
+          throw Object.assign(
+            new Error("FINANCIAL_AUTH_DENIED"),
+            {code:"FINANCIAL_AUTH_DENIED"}
+          );
+
+        }
+
+        let result;
+
+        /* DIAMOND CONVERSION */
+
+        if (kind === "convert") {
+
+          if (!previous) {
+
+            result = await repo.convertDiamonds({
+
+              uid,
+
+              requestId,
+
+              amount:String(amount),
+
+              assertAuthorized:authorized
+
+            });
+
+          }
+
+          const wallet = await repo.getWallet(uid);
+
+          const balance = value => {
+
+            if (
+              typeof value !== "string" ||
+              !/^\d+$/.test(value) ||
+              !Number.isSafeInteger(Number(value))
+            ) {
+
+              throw new Error("INVALID_SQL_WALLET");
+
+            }
+
+            return Number(value);
+
+          };
+
+          return {
+
+            ok:true,
+
+            requestId,
+
+            duplicate:!!previous || result.reused,
+
+            received:previous
+              ? previous[2]
+              : Number(result.receipt.received),
+
+            fee:previous
+              ? previous[3]
+              : Number(result.receipt.fee),
+
+            walletDiamonds:
+              balance(wallet.coin_received),
+
+            gameDiamonds:
+              balance(wallet.coins)
+
+          };
+
+        }
+
+        /* HISTORICAL WITHDRAWAL */
+
+        if (previous) {
+
+          return {
+
+            ok:true,
+
+            requestId,
+
+            id:previous[0],
+
+            status:previous[3],
+
+            duplicate:true
+
+          };
+
+        }
+
+        /* NEW WITHDRAWAL */
+
+        result = await repo.requestWithdrawal({
+
+          uid,
+
+          requestId,
+
+          amount:String(amount),
+
+          bank,
+
+          assertAuthorized:authorized
+
+        });
+
+        const current =
+          await repo.findWithdrawal(
+            result.receipt.holdId
+          );
+
+        if (
+          !current ||
+          current.uid !== uid ||
+          current.amount !== amount
+        ) {
+
+          throw new Error(
+            "WITHDRAWAL_STATE_UNAVAILABLE"
+          );
+
+        }
+
+        return {
+
+          ok:true,
+
+          requestId,
+
+          id:current.id,
+
+          status:current.status,
+
+          duplicate:result.reused
+
+        };
+
+      }
+
+    );
+
+    if (!await authorized()) {
+
+      return fail(401,"SESSION_EXPIRED");
+
+    }
+
+    /* POST-COMMIT NOTIFICATION */
+
+    try {
+
+      emitCoinUpdate(uid);
+
+      if (kind === "withdraw") {
+        emitWithdrawUpdate();
+      }
+
+      securityTransaction.record(
+
+        output.duplicate
+          ? "duplicateRequests"
+          : "successfulTransactions",
+
+        uid
+
+      );
+
+    } catch {}
+
+    return res.json(output);
+
+  } catch(error) {
+
+    const statuses = {
+
+      FINANCIAL_AUTH_DENIED:403,
+
+      FINANCIAL_AUTH_REQUIRED:503,
+
+      REQUEST_PAYLOAD_CONFLICT:409,
+
+      WITHDRAWAL_ALREADY_PENDING:409,
+
+      INSUFFICIENT_BALANCE:400,
+
+      INVALID_CONVERSION_AMOUNT:400,
+
+      INVALID_WITHDRAWAL_BANK:400
+
+    };
+
+    const code = error.code;
+
+    return fail(
+
+      Object.hasOwn(statuses,code)
+        ? statuses[code]
+        : 503,
+
+      code === "INSUFFICIENT_BALANCE" &&
+      kind === "withdraw"
+
+        ? "not_enough_received"
+
+        : Object.hasOwn(statuses,code)
+
+          ? code
+
+          : "TRANSACTION_UNCONFIRMED"
+
+    );
+
+  }
+
+}
+
+
 
 /* ==========================================
    CONVERT WALLET DIAMONDS
@@ -16477,6 +17012,23 @@ if (!uid || req.body?.expectedUid !== uid) {
     }
 
     try {
+
+
+      if (lspGameHistorySqlRequested()) {
+
+  return await lspSubmitSqlFinancial(
+    req,
+    res,
+    "convert",
+    {
+      amount,
+      requestId,
+      securityCode
+    }
+  );
+
+}
+
 
       // Step 1: Read the current account.
       let db = loadUsers();
@@ -16623,25 +17175,6 @@ const previous = history.find(
           });
         }
 
-/* Historical receipt: never credit twice */
-
-if (lspSqlTransferEnabled()) {
-
-  const wallet = await lspRunSqlTransfer(
-    service => service.repository.getWallet(uid)
-  );
-
-  return res.json({
-ok: true,
-duplicate: true,
-requestId: requestId.toLowerCase(),
-received: previous.received,
-    fee: previous.fee,
-    walletDiamonds: Number(wallet.coin_received),
-    gameDiamonds: Number(wallet.coins)
-  });
-
-}
 
 
         securityTransaction.record(
@@ -16664,49 +17197,6 @@ received: previous.received,
       }
 
 
-      /* ==========================================
-   SQL DIAMOND CONVERSION AUTHORITY
-========================================== */
-
-if (lspSqlTransferEnabled()) {
-
-  const result = await lspRunSqlTransfer(
-    service =>
-      service.repository.convertDiamonds({
-        uid,
-        requestId,
-        amount: String(amount)
-      })
-  );
-
-  const wallet = await lspRunSqlTransfer(
-    service => service.repository.getWallet(uid)
-  );
-
-  try {
-
-    emitCoinUpdate(uid);
-
-    if (!result.reused) {
-      securityTransaction.record(
-        "successfulTransactions",
-        uid
-      );
-    }
-
-  } catch {}
-
-  return res.json({
-    ok: true,
-    duplicate: result.reused,
-    requestId: result.receipt.requestId,
-    received: Number(result.receipt.received),
-    fee: Number(result.receipt.fee),
-    walletDiamonds: Number(wallet.coin_received),
-    gameDiamonds: Number(wallet.coins)
-  });
-
-}
 
 
       const walletDiamonds = Number(
@@ -16899,6 +17389,24 @@ if (
 }
 
   try {
+
+    if (lspGameHistorySqlRequested()) {
+
+  return await lspSubmitSqlFinancial(
+    req,
+    res,
+    "withdraw",
+    {
+      amount: amt,
+      requestId,
+      securityCode,
+      bank
+    }
+  );
+
+}
+
+
 
     let db = loadUsers();
 
@@ -17142,157 +17650,6 @@ if (hasUnrecoveredWithdrawal) {
 
 }
 
-
-/* ==========================================
-   POSTGRESQL WITHDRAWAL AUTHORITY
-========================================== */
-
-if (lspSqlTransferEnabled()) {
-
-  /* Preserve unresolved legacy holds */
-
-  const unresolved = profile.withdrawHold.some(
-    hold =>
-
-      !hold?.id ||
-
-      !list.some(item =>
-
-        item.id === hold.id &&
-
-        item.uid === uid &&
-
-        ["approved", "rejected"]
-          .includes(item.status)
-
-      )
-
-  );
-
-  if (unresolved) {
-
-    return res.status(409).json({
-
-      ok: false,
-
-      error: "WITHDRAWAL_RECOVERY_REQUIRED"
-
-    });
-
-  }
-
-  try {
-
-    const result = await lspRunSqlTransfer(
-      service =>
-
-        service.repository.requestWithdrawal({
-
-          uid,
-
-          requestId: requestId.toLowerCase(),
-
-          amount: String(amt),
-
-          bank
-
-        })
-
-    );
-
-    const current = await lspRunSqlTransfer(
-      service =>
-
-        service.repository.findWithdrawal(
-
-          result.receipt.holdId
-
-        )
-
-    );
-
-    if (!current || current.uid !== uid) {
-
-      throw Object.assign(
-        new Error("WITHDRAWAL_STATE_UNAVAILABLE"),
-        { code: "WITHDRAWAL_STATE_UNAVAILABLE" }
-      );
-
-    }
-
-    try {
-
-      emitCoinUpdate(uid);
-
-      emitWithdrawUpdate();
-
-      if (!result.reused) {
-
-        securityTransaction.record(
-          "successfulTransactions",
-          uid
-        );
-
-      }
-
-    } catch {}
-
-    return res.json({
-
-      ok: true,
-
-      id: current.id,
-
-      requestId: requestId.toLowerCase(),
-
-      status: current.status,
-
-      duplicate: result.reused
-
-    });
-
-  } catch (error) {
-
-    const errors = {
-
-      INSUFFICIENT_BALANCE: 400,
-
-      WITHDRAWAL_ALREADY_PENDING: 409,
-
-      REQUEST_PAYLOAD_CONFLICT: 409,
-
-      INVALID_WITHDRAWAL_BANK: 400
-
-    };
-
-    const known = Object.hasOwn(
-      errors,
-      error.code
-    );
-
-    return res.status(
-      known ? errors[error.code] : 503
-    ).json({
-
-      ok: false,
-
-      error:
-
-        error.code === "INSUFFICIENT_BALANCE"
-
-          ? "not_enough_received"
-
-          : known
-
-            ? error.code
-
-            : "TRANSACTION_UNCONFIRMED"
-
-    });
-
-  }
-
-}
 
 
     /* BALANCE PROTECTION */
