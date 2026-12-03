@@ -2346,6 +2346,255 @@ async function runTests(ctx, {
       }
 
 
+      /* ==========================================
+   VERIFY ACTUAL ENGINE.IO DISCONNECTION
+
+   Drain pending server packets.
+   Require the old SID to become invalid.
+
+   Never disconnect the client manually
+   to manufacture a successful test.
+========================================== */
+
+async function verifyServerDisconnect(client) {
+
+  assert.ok(
+    client.sid,
+    "ENGINE_IO_SID_REQUIRED"
+  );
+
+  const oldSid = client.sid;
+
+  let socketDisconnectReceived = false;
+
+  let engineCloseReceived = false;
+
+  let authErrorReceived = false;
+
+  function inspectPackets(packets) {
+
+    for (const packet of packets) {
+
+      if (packet === "41") {
+
+        socketDisconnectReceived = true;
+
+      }
+
+      if (packet === "1") {
+
+        engineCloseReceived = true;
+
+      }
+
+      if (
+        packet.startsWith('42["auth-error",')
+      ) {
+
+        authErrorReceived = true;
+
+      }
+
+    }
+
+  }
+
+  /* Inspect packets buffered by
+     the existing polling test client. */
+
+  inspectPackets(client.pending || []);
+
+  client.pending = [];
+
+
+  /* ======================================
+     DRAIN SERVER CLOSE PACKETS
+  ====================================== */
+
+  for (let attempt = 0; attempt < 10; attempt++) {
+
+    const url = new URL(
+      "/socket.io/",
+      baseUrl
+    );
+
+    assert.equal(
+      url.hostname,
+      "127.0.0.1"
+    );
+
+    url.searchParams.set("EIO", "4");
+
+    url.searchParams.set(
+      "transport",
+      "polling"
+    );
+
+    url.searchParams.set(
+      "sid",
+      oldSid
+    );
+
+    url.searchParams.set(
+      "t",
+      crypto.randomBytes(8)
+        .toString("hex")
+    );
+
+    const response = await fetch(
+
+      url,
+
+      {
+
+        method: "GET",
+
+        headers: {
+
+          Origin: origin,
+
+          ...(client.cookie
+
+            ? { Cookie: client.cookie }
+
+            : {})
+
+        },
+
+        redirect: "error",
+
+        signal: AbortSignal.timeout(5000)
+
+      }
+
+    );
+
+    const body = await response.text();
+
+
+    /* ====================================
+       OLD ENGINE.IO SESSION INVALIDATED
+    ==================================== */
+
+    if (response.status === 400) {
+
+      const failure = JSON.parse(body);
+
+      assert.equal(
+
+        failure.code,
+
+        1,
+
+        "UNEXPECTED_ENGINE_IO_ERROR"
+
+      );
+
+      console.log(
+
+        "[SOCKET DISCONNECT VERIFIED]",
+
+        JSON.stringify({
+
+          socketDisconnectReceived,
+
+          engineCloseReceived,
+
+          authErrorReceived,
+
+          oldSidRejected: true,
+
+          engineErrorCode: failure.code
+
+        })
+
+      );
+
+      /* Mark the local test handle closed.
+         Server already invalidated the SID. */
+
+      client.sid = null;
+
+      return;
+
+    }
+
+
+    /* A successful polling response may
+       contain buffered disconnect packets. */
+
+    assert.equal(
+
+      response.status,
+
+      200,
+
+      "UNEXPECTED_POLLING_RESPONSE"
+
+    );
+
+    const packets = body.split("\x1e");
+
+    inspectPackets(packets);
+
+    console.log(
+
+      "[SOCKET DISCONNECT DRAIN]",
+
+      JSON.stringify({
+
+        attempt: attempt + 1,
+
+        socketDisconnectReceived,
+
+        engineCloseReceived,
+
+        authErrorReceived
+
+      })
+
+    );
+
+
+    /* Respond to a ping only if the
+       server has not sent a close packet. */
+
+    if (
+
+      packets.includes("2") &&
+
+      !socketDisconnectReceived &&
+
+      !engineCloseReceived
+
+    ) {
+
+      await transport(
+
+        client,
+
+        "POST",
+
+        "3"
+
+      );
+
+    }
+
+    await sleep(100);
+
+  }
+
+  throw new Error(
+
+    "OLD_ENGINE_IO_SESSION_STILL_ACTIVE"
+
+  );
+
+}
+
+
+
       async function rel(c, event, data) {
 
         const r = await emit(
@@ -3019,48 +3268,112 @@ async function runTests(ctx, {
       await sleep(1800);
 
 
-      /* Existing Engine.IO session must close */
+       /* ====================================
+         VERIFY SERVER-INITIATED DISCONNECT
+      ==================================== */
 
-      await assert.rejects(
+      await verifyServerDisconnect(B);
 
-        transport(
+      pass("LOCKED_ACCOUNT_OLD_SOCKET_SID_REJECTED");
 
-          B,
 
-          "POST",
+      /* ====================================
+         VERIFY OLD HTTP SESSION REVOKED
+      ==================================== */
 
-          "42" + JSON.stringify([
+      const oldSession = await http(
 
-            "register-user",
+        "/api/auth/logout-all",
 
-            b
+        {},
 
-          ])
-
-        ),
-
-        /ENGINE_IO_TRANSPORT_FAILED:400/
+        cb
 
       );
-
 
       assert.equal(
 
-        (await http(
+        oldSession.status,
 
-          "/api/auth/logout-all",
+        401,
 
-          {},
-
-          cb
-
-        )).status,
-
-        401
+        "LOCKED_ACCOUNT_HTTP_SESSION_STILL_VALID"
 
       );
 
-      pass("ADMIN_LOCK_ROTATES_VERSION_DISCONNECTS_SOCKET");
+      pass("LOCKED_ACCOUNT_HTTP_SESSION_REJECTED");
+
+
+      /* ====================================
+         VERIFY STALE COOKIE CANNOT RESTORE
+         AUTHENTICATED SOCKET PRIVILEGES
+      ==================================== */
+
+      const relationshipBefore =
+        await relations(a);
+
+      const lockedAccountBefore =
+        await account(b);
+
+      const staleSocket = await connect(cb);
+
+      try {
+
+        await emit(
+
+          staleSocket,
+
+          "friend-request",
+
+          {
+
+            to: a,
+
+            uid: b,
+
+            from: b
+
+          },
+
+          null,
+
+          false
+
+        );
+
+        assert.deepEqual(
+
+          await relations(a),
+
+          relationshipBefore,
+
+          "LOCKED_SOCKET_CHANGED_RELATIONSHIP"
+
+        );
+
+        assert.deepEqual(
+
+          await account(b),
+
+          lockedAccountBefore,
+
+          "LOCKED_SOCKET_CHANGED_ACCOUNT_STATE"
+
+        );
+
+      } finally {
+
+        await disconnect(staleSocket)
+          .catch(() => {});
+
+      }
+
+      pass("LOCKED_ACCOUNT_STALE_SOCKET_WRITE_REJECTED");
+
+
+      pass(
+        "ADMIN_LOCK_ROTATES_VERSION_DISCONNECTS_SOCKET"
+      );
 
 
       /* ====================================
