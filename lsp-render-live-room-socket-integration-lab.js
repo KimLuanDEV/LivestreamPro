@@ -21,6 +21,24 @@ const Module = require("node:module");
 const vm = require("node:vm");
 const http = require("node:http");
 
+
+const net = require("node:net");
+
+const { spawnSync } =
+  require("node:child_process");
+
+const SOCKET_SOURCE_PIN =
+  "0606cedfef0e5ea7330d763c4900978a60be62ba704f0af707e8ff244a214eb8";
+
+const originalNetwork = Object.freeze({
+
+  connect: net.Socket.prototype.connect,
+
+  listen: net.Server.prototype.listen
+
+});
+
+
 const VERSION =
   "V22.0D.3B.7D.2B.2C.4D.2B.3A";
 
@@ -156,7 +174,7 @@ function section(source, start, end) {
    ACTUAL COMPOSED APPLICATION SOURCE
 ========================================== */
 
-function prepareSocketLab() {
+function prepareSocketSource() {
 
   pinned(COMPOSITION);
   pinned(WIRING);
@@ -307,6 +325,383 @@ for (const name of [
 
 
 /* ==========================================
+   OFFLINE SOURCE PROCESS ISOLATION
+
+   Do not load inherited offline controllers
+   inside the PostgreSQL parent process.
+========================================== */
+
+function assertParentNetworkRestored() {
+
+  assert.equal(
+
+    net.Socket.prototype.connect,
+
+    originalNetwork.connect,
+
+    "PARENT_SOCKET_CONNECT_CHANGED"
+
+  );
+
+  assert.equal(
+
+    net.Server.prototype.listen,
+
+    originalNetwork.listen,
+
+    "PARENT_SERVER_LISTEN_CHANGED"
+
+  );
+
+}
+
+
+function prepareSocketLab() {
+
+  assertParentNetworkRestored();
+
+  const childEnv = {
+
+    ...process.env
+
+  };
+
+  /*
+   * Remove connection credentials from
+   * the offline child environment.
+   */
+
+  for (const key of Object.keys(childEnv)) {
+
+    if (
+
+      /(?:DATABASE_URL|SQL_URL|RESTORE_URL)$/i
+        .test(key) ||
+
+      /PASSWORD|SECRET|TOKEN|API_KEY/i
+        .test(key)
+
+    ) {
+
+      delete childEnv[key];
+
+    }
+
+  }
+
+  delete childEnv.LSP_GIFT_PK_LAB_WRITER_ENABLED;
+
+  delete childEnv.NODE_OPTIONS;
+
+  delete childEnv.PGPASSFILE;
+  delete childEnv.PGSERVICE;
+  delete childEnv.PGSERVICEFILE;
+
+  const child = spawnSync(
+
+    process.execPath,
+
+    [
+
+      __filename,
+
+      "--socket-source-only"
+
+    ],
+
+    {
+
+      cwd: __dirname,
+
+      env: childEnv,
+
+      encoding: "utf8",
+
+      timeout: 120000,
+
+      maxBuffer: 16 * 1024 * 1024,
+
+      windowsHide: true
+
+    }
+
+  );
+
+  if (
+
+    child.error ||
+
+    child.signal ||
+
+    child.status !== 0
+
+  ) {
+
+    console.error(JSON.stringify({
+
+      status: "OFFLINE_SOURCE_CHILD_FAILED",
+
+      exitCode: child.status,
+
+      signal: child.signal || null,
+
+      code: child.error?.code || null
+
+    }, null, 2));
+
+    throw new Error(
+      "OFFLINE_SOURCE_CHILD_FAILED"
+    );
+
+  }
+
+  const marker = "[SOCKET SOURCE PAYLOAD] ";
+
+  const payloads = String(child.stdout || "")
+
+    .split(/\r?\n/)
+
+    .filter(line => line.startsWith(marker));
+
+  assert.equal(
+
+    payloads.length,
+
+    1,
+
+    "INVALID_SOCKET_SOURCE_CHILD_PAYLOAD"
+
+  );
+
+  const payload = JSON.parse(
+
+    payloads[0].slice(marker.length)
+
+  );
+
+  assert.equal(
+
+    payload.sha256,
+
+    SOCKET_SOURCE_PIN
+
+  );
+
+  assert.equal(
+
+    typeof payload.sourceBase64,
+
+    "string"
+
+  );
+
+  const bytes = Buffer.from(
+
+    payload.sourceBase64,
+
+    "base64"
+
+  );
+
+  assert.ok(
+
+    bytes.length > 0 &&
+
+    bytes.length <= 4 * 1024 * 1024
+
+  );
+
+  assert.equal(
+
+    hash(bytes),
+
+    SOCKET_SOURCE_PIN,
+
+    "CHILD_SOCKET_SOURCE_CHANGED"
+
+  );
+
+  sourceProgram = bytes.toString("utf8");
+
+  vm.compileFunction(sourceProgram);
+
+  assertParentNetworkRestored();
+
+  console.log(
+
+    "[OFFLINE SOURCE CHILD] PASS"
+
+  );
+
+  console.log(
+
+    "[SOCKET SOURCE SHA256]",
+
+    hash(sourceProgram)
+
+  );
+
+  console.log(
+
+    "[PARENT NETWORK RESTORATION] PASS"
+
+  );
+
+}
+
+
+/* ==========================================
+   CHILD ENTRYPOINT
+
+   Source compilation only.
+   No PostgreSQL or application startup.
+========================================== */
+
+function runSocketSourceChild() {
+
+  for (const key of [
+
+    "RESTORE_URL",
+
+    "LAB_SQL_URL",
+
+    "LSP_DATABASE_URL",
+
+    "DATABASE_URL",
+
+    "LSP_RUNTIME_WRITER_PASSWORD",
+
+    "LSP_CONTENT_WRITER_PASSWORD"
+
+  ]) {
+
+    assert.equal(
+
+      process.env[key],
+
+      undefined,
+
+      "OFFLINE_CHILD_SECRET_DENIED"
+
+    );
+
+  }
+
+  assert.equal(
+
+    process.env.RENDER_SERVICE_NAME,
+
+    "lsp-application-lab-v22"
+
+  );
+
+  assert.equal(
+
+    process.env.RENDER_SERVICE_TYPE,
+
+    "worker"
+
+  );
+
+  assert.equal(
+
+    process.env.RENDER_GIT_BRANCH,
+
+    "lsp-application-lab-v22"
+
+  );
+
+  assert.equal(
+
+    process.env.LSP_APPLICATION_LAB,
+
+    "V22_RENDER_ISOLATED"
+
+  );
+
+  assert.equal(
+
+    process.env.LSP_WALLET_AUTHORITY,
+
+    "JSON"
+
+  );
+
+  assert.equal(
+
+    process.env.LSP_RUNTIME_WRITER_ENABLED,
+
+    "false"
+
+  );
+
+  assert.equal(
+
+    process.env.LSP_PG_REQUIRED_MANIFEST,
+
+    "10"
+
+  );
+
+  /*
+   * Network remains denied for this child.
+   * No restoration is needed before exit.
+   */
+
+  function offlineDenied() {
+
+    throw new Error(
+      "SOCKET_SOURCE_CHILD_NETWORK_DENIED"
+    );
+
+  }
+
+  net.Socket.prototype.connect =
+    offlineDenied;
+
+  net.Server.prototype.listen =
+    offlineDenied;
+
+  /*
+   * Existing source loaders use --check
+   * for their offline contracts.
+   */
+
+  process.argv[2] = "--check";
+
+  prepareSocketSource();
+
+  assert.equal(
+
+    hash(sourceProgram),
+
+    SOCKET_SOURCE_PIN
+
+  );
+
+  console.log(
+
+    "[SOCKET SOURCE PAYLOAD] " +
+
+    JSON.stringify({
+
+      sha256: hash(sourceProgram),
+
+      sourceBase64: Buffer.from(
+
+        sourceProgram,
+
+        "utf8"
+
+      ).toString("base64")
+
+    })
+
+  );
+
+}
+
+/* ==========================================
    CLIENT EVENT WAITING
 ========================================== */
 
@@ -385,6 +780,22 @@ async function runSocketIntegration({
 }) {
 
   assert.ok(sourceProgram);
+
+  assertParentNetworkRestored();
+
+assert.equal(
+
+  hash(sourceProgram),
+
+  SOCKET_SOURCE_PIN
+
+);
+
+console.log(
+
+  "[SOCKET RUNTIME NETWORK GUARD] PASS"
+
+);
 
   const { Server } = require("socket.io");
 
@@ -1427,7 +1838,21 @@ source = once(
 
 try {
 
-  start();
+  if (
+
+    process.argv[2] ===
+
+    "--socket-source-only"
+
+  ) {
+
+    runSocketSourceChild();
+
+  } else {
+
+    start();
+
+  }
 
 } catch (error) {
 
