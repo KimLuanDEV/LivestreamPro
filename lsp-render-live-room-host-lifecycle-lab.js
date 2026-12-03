@@ -129,19 +129,49 @@ function pinned(name) {
 
 function once(source, before, after) {
 
-  assert.equal(
-    source.split(before).length,
-    2,
-    "OVERLAY_ANCHOR_CHANGED"
-  );
+  const occurrences =
+    source.split(before).length - 1;
+
+  if (occurrences !== 1) {
+
+    console.error(JSON.stringify({
+
+      status: "HOST_LIFECYCLE_ANCHOR_MISMATCH",
+
+      phase,
+
+      anchorSha256: hash(before),
+
+      anchorBytes:
+        Buffer.byteLength(before),
+
+      expectedOccurrences: 1,
+
+      actualOccurrences: occurrences
+
+    }, null, 2));
+
+    throw Object.assign(
+
+      new Error("OVERLAY_ANCHOR_CHANGED"),
+
+      {
+        code: "OVERLAY_ANCHOR_CHANGED"
+      }
+
+    );
+
+  }
 
   return source.replace(
+
     before,
+
     () => after
+
   );
 
 }
-
 function section(source, name, start, end) {
 
   assert.equal(
@@ -299,6 +329,7 @@ function prepareLifecycle(hostProgram) {
 
     `socket.on("live-start", ({ roomId }) => {
   if (!roomId) return;
+
   const room = getRoom(roomId);
   if (!room) return;`,
 
