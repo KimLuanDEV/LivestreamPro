@@ -49,11 +49,11 @@ const PIN = Object.freeze({
   "lsp-account-reader.js":
     "ffbef809c33ded0788ef3012cda7b3882330ef2e867165b45b30a1772698f9c9",
 
-  "lsp-profile-authority.js":
-    "7d097ee49bbf17601e9c16e82c07874955b99d3b21cbfedf10ae8ccde132b6cf",
+"lsp-profile-authority.js":
+  "69fe9f84792566c6bfb50db7972210b2945fa0a9afbb29a07a906b1f89d363df",
 
-  "lsp-social-authority.js":
-    "52786267ced0d66084dbc7d9053538413d086294ae63d9a4c428c203a5e9a1b8"
+"lsp-social-authority.js":
+  "c3a2e766b36c3ae88653a2f4037c880bc803aa048f8f7208615c17249e34a0c0"
 
 });
 
@@ -86,14 +86,29 @@ function pinned(name) {
     path.join(__dirname, name)
   );
 
-  if (hash(bytes) !== PIN[name]) {
+const actual = hash(bytes);
 
-    throw Object.assign(
-      new Error("PROVIDER_SOURCE_PIN_CHANGED"),
-      { code: "PROVIDER_SOURCE_PIN_CHANGED" }
-    );
+if (actual !== PIN[name]) {
 
-  }
+  console.error(JSON.stringify({
+
+    source: name,
+
+    expectedSha256: PIN[name],
+
+    actualSha256: actual
+
+  }, null, 2));
+
+  throw Object.assign(
+
+    new Error("PROVIDER_SOURCE_PIN_CHANGED"),
+
+    { code: "PROVIDER_SOURCE_PIN_CHANGED" }
+
+  );
+
+}
 
   return bytes.toString("utf8");
 
@@ -293,6 +308,80 @@ function loadContracts() {
     5,
     "UNEXPECTED_READER_SQL_SCOPE"
   );
+
+
+  /* ==========================================
+   INDEPENDENT APPROVED READER FINGERPRINTS
+========================================== */
+
+const approvedSql = new Set([
+
+  // SESSION ACCOUNT SNAPSHOT
+
+  "75f0a395c0a102c7eaf1280d40cb42ff80d88403d33259007d1958d0c715e541",
+
+  // ACCOUNT DIRECTORY
+
+  "f9463a3235c9988c40a26f52feacf406cf2af258b753ee2a2bb65cbf9160114b",
+
+  // VERIFIED OWN WALLET
+
+  "d113ea869c42a7b94b9893ad31f1707017bc32cb2adb506d710a535d86c25ce4",
+
+  // PROFILE SNAPSHOT
+
+  "e9942956a8e284affa310bb7f716bfa1e448481fa87be2b1ce586b400d1677d0",
+
+  // RELATIONSHIP SNAPSHOT
+
+  "133c5dd7c7d7b9dba7b397e48b61dbf0853997f4b69b2512c0060ae8a8d2c0a4"
+
+]);
+
+const actualSql = new Set();
+
+for (const sql of allowed) {
+
+  const fingerprint = hash(
+
+    sql.trim().replace(/\s+/g, " ")
+
+  );
+
+  actualSql.add(fingerprint);
+
+  if (!approvedSql.has(fingerprint)) {
+
+    console.error(
+
+      "[UNAPPROVED READER SHA256]",
+
+      fingerprint
+
+    );
+
+    throw Object.assign(
+
+      new Error("READER_SQL_FINGERPRINT_CHANGED"),
+
+      { code: "READER_SQL_FINGERPRINT_CHANGED" }
+
+    );
+
+  }
+
+}
+
+assert.deepEqual(actualSql, approvedSql);
+
+console.log(
+
+  "[LIVE ROOM SQL FINGERPRINTS]",
+
+  "5/5 VERIFIED"
+
+);
+
 
   const factories = {
 
