@@ -232,7 +232,33 @@ function loadSources() {
 
   const src = pk.loadSources();
 
-  const generated = src.auth.loadSources();
+const net = require("node:net");
+
+const connectBefore =
+  net.Socket.prototype.connect;
+
+let generated;
+
+try {
+
+  generated = src.auth.loadSources();
+
+} finally {
+
+  net.Socket.prototype.connect =
+    connectBefore;
+
+}
+
+assert.equal(
+
+  net.Socket.prototype.connect,
+
+  connectBefore,
+
+  "SOURCE_LOADER_NETWORK_NOT_RESTORED"
+
+);
 
   assert.equal(
     hash(src.runtime),
@@ -337,11 +363,21 @@ function readerQueries(src) {
 
   }
 
-  const fingerprint = hash(
-    JSON.stringify([...scope].sort())
-  );
+const fingerprint = hash(
+  JSON.stringify([...scope].sort())
+);
 
-  pass("INDEPENDENT_READER_SQL_SCOPE");
+assert.equal(
+
+  fingerprint,
+
+  "d924a6272d5335fa939ffc1e98f158f43edb01c03b2f4663f006086dcbddd9c7",
+
+  "READER_SQL_ALLOWLIST_CHANGED"
+
+);
+
+pass("INDEPENDENT_READER_SQL_SCOPE");
 
   console.log(
     "[READER SQL ALLOWLIST SHA256]",
@@ -1418,10 +1454,20 @@ async function runLab(src, queries) {
 
     pass("LEGACY_JSON_AND_EXCLUSIVE_LOCK_PRESERVED");
 
-    const executedCount =
-      provider.executedCount();
+const executedCount =
+  provider.executedCount();
 
-    await provider.repository.close();
+assert.equal(
+
+  executedCount,
+
+  8,
+
+  "UNEXPECTED_READER_SQL_EXECUTION_COUNT"
+
+);
+
+await provider.repository.close();
 
     pool = null;
 
