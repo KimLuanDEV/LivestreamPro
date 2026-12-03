@@ -1937,11 +1937,43 @@ async function main() {
       assert.equal(result.ok, true);
       assert.equal(result.committed, true);
 
-      assert.equal(provider.isReady(), false);
+/* ======================================
+   VERIFY RELATIONSHIP CACHE INVALIDATION
+====================================== */
 
-      await provider.refresh();
+const invalidated = provider.stats();
 
-      return provider.getRelationship(actor, target);
+assert.equal(
+  invalidated.ready,
+  false,
+  "RELATIONSHIP_CACHE_NOT_INVALIDATED"
+);
+
+assert.equal(
+  invalidated.activeMutations,
+  0,
+  "RELATIONSHIP_MUTATION_NOT_RELEASED"
+);
+
+/* Reload committed SQL relationship state. */
+
+await provider.refresh();
+
+const refreshed = provider.stats();
+
+assert.equal(
+  refreshed.ready,
+  true,
+  "RELATIONSHIP_CACHE_NOT_READY"
+);
+
+assert.equal(
+  refreshed.accounts,
+  2,
+  "RELATIONSHIP_CACHE_ACCOUNT_COUNT_MISMATCH"
+);
+
+return provider.getRelationship(actor, target);
 
     }
 
