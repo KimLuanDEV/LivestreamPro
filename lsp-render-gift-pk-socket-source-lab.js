@@ -799,7 +799,7 @@ function main() {
 
   };
 
-  assert.equal(checks.length, 28);
+assert.equal(checks.length, 29);
 
   console.log(
     "\n[GIFT PK SOCKET SOURCE REPORT]",
