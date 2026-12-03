@@ -33,7 +33,8 @@ const LIVE_STOP =
  * Lock this value after offline verification.
  */
 
-const CANDIDATE_PIN = null;
+const CANDIDATE_PIN =
+  "73745314620c3bcf15034a860ea3c7172a3d909acafcd9e40939d627bf7297f0";
 
 const PIN = Object.freeze({
 
