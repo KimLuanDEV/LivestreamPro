@@ -36,7 +36,8 @@ const LIFECYCLE =
  * Never enable actual integration before locking.
  */
 
-const GENERATED_SOURCE_PIN = null;
+const GENERATED_SOURCE_PIN =
+  "dbdc517cdbc0165451512f2d4e7bfc91f6dbe9bd17bc12dacb53a2fa93db294b";
 
 const PIN = Object.freeze({
 
