@@ -36,6 +36,10 @@ const PREFLIGHT =
 const PROVIDER =
   "lsp-render-live-room-readonly-provider-lab.js";
 
+  const HOST_PROFILE_SOURCE_PIN =
+  "a6fb1e7769a862746f53b4e7cd65686dd830aeadea8fdabf4ad2dbf3aec52724";
+
+
 const PIN = Object.freeze({
 
   "server.js":
@@ -550,6 +554,24 @@ socket.on(
 
   programSha = hash(program);
 
+  assert.equal(
+
+    programSha,
+
+    HOST_PROFILE_SOURCE_PIN,
+
+    "HOST_PROFILE_GENERATED_SOURCE_CHANGED"
+
+  );
+
+  console.log(
+
+    "[HOST PROFILE GENERATED SOURCE PIN]",
+
+    "VERIFIED"
+
+  );
+
   console.log(
 
     "[HOST PROFILE GENERATED SOURCE SHA256]",
@@ -580,7 +602,25 @@ async function runHostProfileTests({
 
   phase = "HOST_PROFILE_RUNTIME";
 
-  assert.equal(hash(program), programSha);
+   assert.equal(
+
+    programSha,
+
+    HOST_PROFILE_SOURCE_PIN,
+
+    "HOST_PROFILE_RUNTIME_PIN_CHANGED"
+
+  );
+
+  assert.equal(
+
+    hash(program),
+
+    HOST_PROFILE_SOURCE_PIN,
+
+    "HOST_PROFILE_RUNTIME_SOURCE_CHANGED"
+
+  );
 
   assert.equal(
 
