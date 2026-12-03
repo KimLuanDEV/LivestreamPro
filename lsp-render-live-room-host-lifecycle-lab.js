@@ -37,7 +37,8 @@ const HOST_LAB =
  * after the first offline preflight.
  */
 
-const LIFECYCLE_SOURCE_PIN = null;
+const LIFECYCLE_SOURCE_PIN =
+  "ec1f90f9bc0397840e8c011f572ffd388ba2e0160eef52da086f619c39226a1e";
 
 const PIN = Object.freeze({
 
