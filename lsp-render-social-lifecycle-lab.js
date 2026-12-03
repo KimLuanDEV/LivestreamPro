@@ -649,6 +649,510 @@ function loadModule(file, {
 
 
 /* ==========================================
+   PINNED SQL FUNCTION DEFINITIONS
+   V22 SOCIAL LIFECYCLE LAB ONLY
+========================================== */
+
+const SQL_FUNCTIONS = Object.freeze([
+
+  {
+    name: "lsp_runtime.mutate_relationship_v1",
+
+    args: "text,text,text,text",
+
+    hash:
+      "adcf67a2abb0fca144f28aec05118d8801c60c9e0ab9e29068680ab54b3752a1",
+
+    temporary:
+      "lsp_lab_mutate_relationship_v1",
+
+    guardError:
+      "SOCIAL_UNSAFE_DATABASE"
+  },
+
+  {
+    name: "lsp_runtime.write_post_v1",
+
+    args:
+      "text,text,text,text,bigint,jsonb",
+
+    hash:
+      "991729de4cb8995a458627b5a428de54f3566e9cf9d65742ceb17c4daa9534aa",
+
+    temporary:
+      "lsp_lab_write_post_v1",
+
+    guardError:
+      "CONTENT_UNSAFE_DATABASE"
+  },
+
+  {
+    name: "lsp_runtime.write_inbox_item_v1",
+
+    args:
+      "text,text,text,text,bigint,bigint,text,jsonb",
+
+    hash:
+      "bf4409fdde75300f5a5a8d4d9302176255cd505f6957baac632f9b190eff9a4b",
+
+    temporary:
+      "lsp_lab_write_inbox_item_v1",
+
+    guardError:
+      "INBOX_UNSAFE_DATABASE"
+  },
+
+  {
+    name: "lsp_accounts.set_account_block_v1",
+
+    args: "text,boolean,text,text",
+
+    hash:
+      "c573c08052c383daad3e095e02207db81ccbaab6f8d94db35c992954cb96fb09",
+
+    temporary: null,
+
+    guardError: null
+  }
+
+]);
+
+
+/* ==========================================
+   VERIFY ACTUAL SQL FUNCTION SOURCE
+========================================== */
+
+async function readPinnedSql(client, spec) {
+
+  const signature =
+    spec.name + "(" + spec.args + ")";
+
+  const result = await client.query(`
+
+    SELECT
+
+      pg_get_functiondef(p.oid)
+        AS definition,
+
+      pg_get_userbyid(p.proowner)
+        AS owner,
+
+      p.prosecdef
+        AS security_definer,
+
+      p.proconfig
+        AS configuration
+
+    FROM pg_proc p
+
+    WHERE p.oid = to_regprocedure($1)
+
+  `, [signature]);
+
+  assert.equal(
+
+    result.rowCount,
+
+    1,
+
+    "PINNED_SQL_FUNCTION_MISSING:" +
+    signature
+
+  );
+
+  const row = result.rows[0];
+
+  assert.equal(row.owner, USER);
+
+  assert.equal(
+    row.security_definer,
+    true
+  );
+
+  assert.deepEqual(
+
+    row.configuration,
+
+    ["search_path=pg_catalog, pg_temp"]
+
+  );
+
+  const actual = crypto
+    .createHash("sha256")
+    .update(row.definition)
+    .digest("hex");
+
+  assert.equal(
+
+    actual,
+
+    spec.hash,
+
+    "SQL_FUNCTION_FINGERPRINT_CHANGED:" +
+    signature
+
+  );
+
+  return row.definition;
+
+}
+
+
+async function verifyOriginalSql(client) {
+
+  for (const spec of SQL_FUNCTIONS) {
+
+    await readPinnedSql(
+      client,
+      spec
+    );
+
+  }
+
+}
+
+
+/* ==========================================
+   SESSION-LOCAL SQL FUNCTION ADAPTER
+
+   Never replace original restored functions.
+   Never execute Production DDL.
+
+   All temporary functions are explicitly
+   qualified with pg_temp.
+========================================== */
+
+async function installLabSqlFunctions(client) {
+
+  verifyMode();
+
+  await verifyConnection(client);
+
+  const definitions = new Map();
+
+  for (const spec of SQL_FUNCTIONS) {
+
+    const definition =
+      await readPinnedSql(client, spec);
+
+    definitions.set(
+      spec.name,
+      definition
+    );
+
+  }
+
+  pass("ALL_4_SQL_FUNCTION_FINGERPRINTS_VERIFIED");
+
+  const aliases = new Map();
+
+  await client.query("BEGIN");
+
+  try {
+
+    await client.query(
+      "SET LOCAL synchronous_commit = on"
+    );
+
+    /* Initialize session-local schema. */
+
+    await client.query(`
+
+      CREATE TEMP TABLE
+        lsp_social_lab_session_marker (
+
+          marker boolean NOT NULL
+
+        )
+
+      ON COMMIT DROP
+
+    `);
+
+    for (const spec of SQL_FUNCTIONS) {
+
+      if (!spec.temporary) {
+
+        console.log(
+
+          "[LAB SQL] ORIGINAL FUNCTION RETAINED",
+
+          spec.name
+
+        );
+
+        continue;
+
+      }
+
+      const original =
+        definitions.get(spec.name);
+
+      const header =
+
+        "CREATE OR REPLACE FUNCTION " +
+
+        spec.name +
+
+        "(";
+
+      assert.ok(
+
+        original.startsWith(header),
+
+        "SQL_FUNCTION_HEADER_MISMATCH:" +
+        spec.name
+
+      );
+
+      const guardPattern =
+        /IF\s+current_database\(\)\s*<>\s*'livestreampro'\s+THEN/g;
+
+      const matches = [
+        ...original.matchAll(guardPattern)
+      ];
+
+      assert.equal(
+
+        matches.length,
+
+        1,
+
+        "SQL_DATABASE_GUARD_MISMATCH:" +
+        spec.name
+
+      );
+
+      assert.ok(
+
+        original.includes(
+
+          "RAISE EXCEPTION '" +
+
+          spec.guardError +
+
+          "'"
+
+        ),
+
+        "SQL_GUARD_ERROR_MISMATCH"
+
+      );
+
+
+      /* ==================================
+         Copy function under temporary name.
+         Only target guard is changed.
+      ================================== */
+
+      let temporary =
+
+        "CREATE FUNCTION pg_temp." +
+
+        spec.temporary +
+
+        "(" +
+
+        original.slice(header.length);
+
+
+      temporary = temporary.replace(
+
+        guardPattern,
+
+        `IF current_database() <> 'lsp_integration_v22'
+
+           OR session_user <> 'lsp_restore_user'
+
+           OR current_user <> 'lsp_restore_user'
+
+         THEN`
+
+      );
+
+      assert.ok(
+
+        !temporary.includes(
+
+          "CREATE OR REPLACE FUNCTION"
+
+        )
+
+      );
+
+      await client.query(temporary);
+
+
+      /* Remove default PUBLIC execution. */
+
+      const signature =
+
+        "pg_temp." +
+
+        spec.temporary +
+
+        "(" + spec.args + ")";
+
+      await client.query(
+
+        "REVOKE ALL ON FUNCTION " +
+
+        signature +
+
+        " FROM PUBLIC"
+
+      );
+
+
+      /* Verify actual temporary function. */
+
+      const verify = await client.query(`
+
+        SELECT
+
+          p.pronamespace =
+            pg_my_temp_schema()
+            AS session_local,
+
+          pg_get_userbyid(p.proowner)
+            AS owner,
+
+          p.prosecdef
+            AS security_definer,
+
+          p.proconfig
+            AS configuration
+
+        FROM pg_proc p
+
+        WHERE p.oid = to_regprocedure($1)
+
+      `, [signature]);
+
+      assert.equal(
+        verify.rowCount,
+        1
+      );
+
+      assert.deepEqual(
+
+        verify.rows[0],
+
+        {
+
+          session_local: true,
+
+          owner: USER,
+
+          security_definer: true,
+
+          configuration: [
+            "search_path=pg_catalog, pg_temp"
+          ]
+
+        }
+
+      );
+
+      aliases.set(
+
+        spec.name,
+
+        "pg_temp." + spec.temporary
+
+      );
+
+      console.log(
+
+        "[LAB SQL] TEMPORARY FUNCTION VERIFIED",
+
+        spec.temporary
+
+      );
+
+    }
+
+    assert.equal(aliases.size, 3);
+
+    const result =
+      await client.query("COMMIT");
+
+    assert.equal(
+      result.command,
+      "COMMIT"
+    );
+
+  } catch (error) {
+
+    await client.query("ROLLBACK")
+      .catch(() => {});
+
+    throw error;
+
+  }
+
+  await verifyOriginalSql(client);
+
+  pass("THREE_SESSION_LOCAL_SQL_FUNCTIONS_READY");
+
+  pass("ORIGINAL_SQL_FUNCTIONS_UNCHANGED");
+
+  return aliases;
+
+}
+
+
+/* ==========================================
+   EXACT SQL FUNCTION ROUTING
+========================================== */
+
+function routeLabSql(text, aliases) {
+
+  const q = normalize(text);
+
+  for (const [original, temporary]
+    of aliases) {
+
+    if (
+
+      q.startsWith(
+
+        "SELECT " + original + "("
+
+      )
+
+    ) {
+
+      const needle = original + "(";
+
+      assert.equal(
+
+        text.split(needle).length - 1,
+
+        1,
+
+        "LAB_SQL_ROUTING_MISMATCH"
+
+      );
+
+      return text.replace(
+
+        needle,
+
+        temporary + "("
+
+      );
+
+    }
+
+  }
+
+  return text;
+
+}
+
+
+/* ==========================================
    MAIN INTEGRATION LAB
 ========================================== */
 
@@ -767,6 +1271,17 @@ async function main() {
     writerConnected = true;
 
     await verifyConnection(writer);
+
+
+    /* ======================================
+       SESSION-LOCAL SQL ADAPTER
+
+       SQL definitions verified before
+       creating any synthetic account.
+    ====================================== */
+
+    const labSqlAliases =
+      await installLabSqlFunctions(writer);
 
 
     /* ======================================
@@ -1223,7 +1738,29 @@ async function main() {
 
             }
 
-            return writer.query(text, params);
+
+            /* ==================================
+               ROUTE VERIFIED BUSINESS SQL ONLY
+
+               Original query allowlist and
+               synthetic UID checks already ran.
+            ================================== */
+
+            const labSql = routeLabSql(
+
+              text,
+
+              labSqlAliases
+
+            );
+
+            return writer.query(
+
+              labSql,
+
+              params
+
+            );
 
           },
 
@@ -2360,10 +2897,73 @@ async function main() {
             throw error;
 
           }
-
           await assertEmpty(observer);
 
           pass("ALL_28_TABLES_EMPTY_AFTER_CLEANUP");
+
+
+          /* Verify restored functions were
+             never modified by the Lab. */
+
+          await verifyOriginalSql(observer);
+
+          pass("ALL_4_ORIGINAL_SQL_FUNCTIONS_UNCHANGED");
+
+
+          /* Confirm temporary function cleanup
+             after writer connection closed. */
+
+          let remaining = -1;
+
+          for (let attempt = 0; attempt < 20; attempt++) {
+
+            const result = await observer.query(`
+
+              SELECT count(*)::int AS total
+
+              FROM pg_proc p
+
+              JOIN pg_namespace n
+
+                ON n.oid = p.pronamespace
+
+              WHERE left(n.nspname, 8) = 'pg_temp_'
+
+                AND p.proname = ANY($1::text[])
+
+            `, [
+
+              SQL_FUNCTIONS
+
+                .filter(spec => spec.temporary)
+
+                .map(spec => spec.temporary)
+
+            ]);
+
+            remaining = result.rows[0].total;
+
+            if (remaining === 0) break;
+
+            await new Promise(resolve =>
+
+              setTimeout(resolve, 100)
+
+            );
+
+          }
+
+          assert.equal(
+
+            remaining,
+
+            0,
+
+            "TEMPORARY_SQL_FUNCTIONS_REMAIN"
+
+          );
+
+          pass("ALL_TEMPORARY_SQL_FUNCTIONS_REMOVED");
 
         }
 
