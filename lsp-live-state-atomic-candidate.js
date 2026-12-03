@@ -1,4 +1,3 @@
-
 "use strict";
 
 // 5B.2A - candidate only; no startup or production wiring.
