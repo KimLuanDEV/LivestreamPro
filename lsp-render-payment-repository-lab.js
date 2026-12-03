@@ -50,6 +50,67 @@ const validUid = x =>
 
 const checks = [];
 
+
+/* ==========================================
+   OPTIONAL LEGACY JSON INTEGRITY
+   V22.0D.3B.5B.3A.1
+
+   Support workers without users.json.
+   Never create or modify the file.
+========================================== */
+
+function legacyJsonSnapshot(file) {
+
+  let stat;
+
+  try {
+
+    stat = fs.lstatSync(
+      file,
+      { bigint: true }
+    );
+
+  } catch (error) {
+
+    if (error.code === "ENOENT") {
+
+      return {
+        exists: false
+      };
+
+    }
+
+    throw error;
+
+  }
+
+  assert.ok(
+
+    stat.isFile() &&
+    !stat.isSymbolicLink(),
+
+    "INVALID_LEGACY_JSON_FILE"
+
+  );
+
+  return {
+
+    exists: true,
+
+    sha256: hash(fs.readFileSync(file)),
+
+    size: stat.size.toString(),
+
+    inode: stat.ino.toString(),
+
+    mtimeNs: stat.mtimeNs.toString(),
+
+    ctimeNs: stat.ctimeNs.toString()
+
+  };
+
+}
+
 function pass(name) {
 
   checks.push(name);
@@ -958,12 +1019,17 @@ async function run(src) {
     const file =
       "/opt/render/project/data/users.json";
 
-    const jsonBefore = fs.readFileSync(file);
+const jsonBefore = legacyJsonSnapshot(file);
 
-    const statBefore = fs.statSync(
-      file,{bigint:true}
-    );
+console.log(
 
+  "[LEGACY JSON BASELINE]",
+
+  jsonBefore.exists
+    ? "PRESENT_PROTECTED"
+    : "ABSENT_PROTECTED"
+
+);
 
     await writer.connect();
 
@@ -1859,25 +1925,29 @@ async function run(src) {
     pass("FOUR_REAL_PAYMENT_COMMITS_VERIFIED");
 
 
-    assert.deepEqual(
+const jsonAfter = legacyJsonSnapshot(file);
 
-      fs.readFileSync(file),
+assert.deepEqual(
 
-      jsonBefore
+  jsonAfter,
 
-    );
+  jsonBefore,
 
-    const st = fs.statSync(
+  "LEGACY_JSON_STATE_CHANGED"
 
-      file,{bigint:true}
+);
 
-    );
+console.log(
 
-    assert.equal(st.mtimeNs,statBefore.mtimeNs);
+  "[LEGACY JSON FINAL]",
 
-    assert.equal(st.ctimeNs,statBefore.ctimeNs);
+  jsonAfter.exists
+    ? "PRESENT_UNCHANGED"
+    : "ABSENT_UNCHANGED"
 
-    pass("USERS_JSON_UNCHANGED");
+);
+
+pass("USERS_JSON_UNCHANGED");
 
 
     console.log(
