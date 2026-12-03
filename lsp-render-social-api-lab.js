@@ -167,6 +167,640 @@ const postId = uid =>
 /* ==========================================
    REUSE VERIFIED SOCIAL SQL ADAPTER
 ========================================== */
+/* ==========================================
+   V22 DURABLE LIFECYCLE AUDIT IPC BROKER
+
+   Node.js Permission Model blocks fsync.
+   Parent executes the original audit writer.
+
+   No filesystem permission expansion.
+   No mocked fsync.
+========================================== */
+
+const AUDIT_FILE =
+  "/opt/render/project/data/account-lifecycle-audit.jsonl";
+
+const AUDIT_REQUEST =
+  "lsp-lifecycle-audit-v22";
+
+const AUDIT_ACK =
+  "lsp-lifecycle-audit-ack-v22";
+
+const AUDIT_START =
+  "function appendLifecycleAudit(event) {";
+
+const AUDIT_END =
+  "/* ==========================================\n   RESTRICTED LIFECYCLE WRITER";
+
+
+/* ==========================================
+   LOAD ORIGINAL DURABLE AUDIT FUNCTION
+
+   Exact pinned production source.
+   Executed only by the Lab parent.
+========================================== */
+
+function originalAuditWriter() {
+
+  const bytes = fs.readFileSync(
+
+    path.join(
+      __dirname,
+      "lsp-account-lifecycle.js"
+    )
+
+  );
+
+  assert.equal(
+
+    hash(bytes),
+
+    "a1fd25701249e759a509753ce31cf754b8ce6f850911db42840f3005d33781ff",
+
+    "LIFECYCLE_AUDIT_SOURCE_CHANGED"
+
+  );
+
+  const code = bytes.toString("utf8");
+
+  const a = code.indexOf(AUDIT_START);
+
+  const b = code.indexOf(AUDIT_END, a);
+
+  assert.ok(a >= 0 && b > a);
+
+  assert.equal(
+
+    code.split(AUDIT_START).length - 1,
+
+    1
+
+  );
+
+  return require("node:vm").compileFunction(
+
+    code.slice(a, b) +
+
+    "\nreturn appendLifecycleAudit;",
+
+    [
+
+      "fs",
+
+      "path",
+
+      "ensure",
+
+      "LIFECYCLE_AUDIT_FILE"
+
+    ]
+
+  )(
+
+    fs,
+
+    path,
+
+    (ok, code) => {
+
+      if (!ok) {
+
+        throw Object.assign(
+
+          new Error(code),
+
+          { code }
+
+        );
+
+      }
+
+    },
+
+    AUDIT_FILE
+
+  );
+
+}
+
+
+/* ==========================================
+   IN-MEMORY LIFECYCLE AUDIT TRANSPORT
+
+   Preserve actual writer transaction logic.
+   Await durable parent acknowledgment.
+========================================== */
+
+function patchLifecycleAudit(code) {
+
+  code = part(
+
+    code,
+
+    AUDIT_START,
+
+    AUDIT_END,
+
+    `async function appendLifecycleAudit(event) {
+
+  return module.labAudit(event);
+
+}
+
+`
+
+  );
+
+  assert.equal(
+
+    (
+      code.match(
+        /appendLifecycleAudit\(\{/g
+      ) || []
+    ).length,
+
+    4,
+
+    "LIFECYCLE_AUDIT_CALL_COUNT_CHANGED"
+
+  );
+
+  return code.replace(
+
+    /appendLifecycleAudit\(\{/g,
+
+    "await appendLifecycleAudit({"
+
+  );
+
+}
+
+
+/* ==========================================
+   CHILD AUDIT REQUEST
+========================================== */
+
+function requestAudit(event) {
+
+  assert.equal(
+
+    process.env.LSP_FULL_BOOT_CHILD,
+
+    "V22_RENDER_SYNTHETIC_ONLY"
+
+  );
+
+  assert.ok(
+
+    process.connected &&
+
+    typeof process.send === "function",
+
+    "LAB_AUDIT_IPC_UNAVAILABLE"
+
+  );
+
+  const id = crypto.randomUUID();
+
+  return new Promise((resolve, reject) => {
+
+    let timer;
+
+    let finished = false;
+
+    const finish = error => {
+
+      if (finished) return;
+
+      finished = true;
+
+      clearTimeout(timer);
+
+      process.off(
+        "message",
+        onMessage
+      );
+
+      process.off(
+        "disconnect",
+        onDisconnect
+      );
+
+      if (error) {
+
+        reject(error);
+
+      } else {
+
+        resolve();
+
+      }
+
+    };
+
+    const onMessage = message => {
+
+      if (
+
+        message?.kind !== AUDIT_ACK ||
+
+        message.id !== id
+
+      ) return;
+
+      finish(
+
+        message.ok === true
+
+          ? null
+
+          : new Error(
+              "LAB_AUDIT_BROKER_REJECTED"
+            )
+
+      );
+
+    };
+
+    const onDisconnect = () =>
+
+      finish(
+
+        new Error(
+          "LAB_AUDIT_IPC_DISCONNECTED"
+        )
+
+      );
+
+    process.on(
+
+      "message",
+
+      onMessage
+
+    );
+
+    process.once(
+
+      "disconnect",
+
+      onDisconnect
+
+    );
+
+    timer = setTimeout(
+
+      () => finish(
+
+        new Error(
+          "LAB_AUDIT_ACK_TIMEOUT"
+        )
+
+      ),
+
+      5000
+
+    );
+
+    try {
+
+      process.send({
+
+        kind: AUDIT_REQUEST,
+
+        id,
+
+        event
+
+      }, error => {
+
+        if (error) finish(error);
+
+      });
+
+    } catch (error) {
+
+      finish(error);
+
+    }
+
+  });
+
+}
+
+
+/* ==========================================
+   PARENT DURABLE AUDIT BROKER
+
+   Fixed audit destination.
+   Synthetic actor and target only.
+   Strict operation state machine.
+
+   ACK only after real fsync completes.
+========================================== */
+
+function bindAuditBroker(child, ctx) {
+
+  assert.equal(
+
+    process.env.LSP_APPLICATION_LAB,
+
+    "V22_RENDER_ISOLATED"
+
+  );
+
+  assert.equal(
+
+    process.env.RENDER_SERVICE_NAME,
+
+    "lsp-application-lab-v22"
+
+  );
+
+  assert.ok(child.connected);
+
+  assert.equal(
+
+    fs.existsSync(AUDIT_FILE),
+
+    false,
+
+    "LAB_AUDIT_FILE_ALREADY_EXISTS"
+
+  );
+
+  const [, target, admin] = ids(ctx.uid);
+
+  const append = originalAuditWriter();
+
+  const seen = new Set();
+
+  let pending = null;
+
+  let completed = 0;
+
+  let failed = false;
+
+
+  child.on("message", message => {
+
+    if (
+
+      message?.kind !== AUDIT_REQUEST
+
+    ) return;
+
+    let ok = false;
+
+    try {
+
+      assert.equal(failed, false);
+
+      assert.match(
+
+        message.id,
+
+        /^[a-f0-9-]{36}$/
+
+      );
+
+      assert.ok(
+
+        !seen.has(message.id) &&
+
+        seen.size < 8
+
+      );
+
+      seen.add(message.id);
+
+      const event = message.event;
+
+      assert.ok(
+
+        event &&
+
+        typeof event === "object" &&
+
+        !Array.isArray(event)
+
+      );
+
+      /* Synthetic account isolation */
+
+      assert.equal(event.uid, target);
+
+      assert.equal(event.by, admin);
+
+      assert.equal(
+
+        event.reason,
+
+        "Synthetic lifecycle"
+
+      );
+
+      assert.match(
+
+        event.operationId,
+
+        /^[a-f0-9-]{36}$/
+
+      );
+
+      assert.ok(completed < 2);
+
+      assert.equal(
+
+        event.action,
+
+        completed === 0
+
+          ? "lock"
+
+          : "unlock"
+
+      );
+
+
+      /* Strict event fields */
+
+      const keys = [
+
+        "operationId",
+
+        "uid",
+
+        "by",
+
+        "action",
+
+        "reason",
+
+        "status"
+
+      ];
+
+      if (event.status === "committed") {
+
+        keys.push(
+
+          "changed",
+
+          "blocked"
+
+        );
+
+      }
+
+      assert.deepEqual(
+
+        Object.keys(event).sort(),
+
+        keys.sort()
+
+      );
+
+
+      /* Operation state machine */
+
+      if (event.status === "pending") {
+
+        assert.equal(pending, null);
+
+      } else {
+
+        assert.ok([
+
+          "committed",
+
+          "aborted",
+
+          "unknown"
+
+        ].includes(event.status));
+
+        assert.equal(
+
+          event.operationId,
+
+          pending
+
+        );
+
+      }
+
+      if (event.status === "committed") {
+
+        assert.equal(
+
+          event.changed,
+
+          true
+
+        );
+
+        assert.equal(
+
+          event.blocked,
+
+          event.action === "lock"
+
+        );
+
+      }
+
+
+      /* ==================================
+         ORIGINAL DURABLE JOURNAL WRITER
+
+         File fsync and directory fsync.
+         Never acknowledge before success.
+      ================================== */
+
+      append(event);
+
+
+      if (event.status === "pending") {
+
+        pending = event.operationId;
+
+      } else {
+
+        pending = null;
+
+        if (event.status === "committed") {
+
+          completed++;
+
+        } else {
+
+          failed = true;
+
+        }
+
+      }
+
+      ok = true;
+
+      console.log(
+
+        "[LAB AUDIT FSYNC]",
+
+        event.action,
+
+        event.status,
+
+        "PASS"
+
+      );
+
+    } catch (error) {
+
+      failed = true;
+
+      console.error(
+
+        "[LAB AUDIT BROKER FAIL]",
+
+        error.code || error.name
+
+      );
+
+    }
+
+    if (child.connected) {
+
+      child.send({
+
+        kind: AUDIT_ACK,
+
+        id: message.id,
+
+        ok
+
+      }, error => {
+
+        if (error) {
+
+          console.error(
+
+            "[LAB AUDIT ACK FAIL]",
+
+            error.code || error.name
+
+          );
+
+        }
+
+      });
+
+    }
+
+  });
+
+}
+
 
 function helperSource() {
 
@@ -212,6 +846,30 @@ function helperSource() {
 
   );
 
+
+    /* ======================================
+     PATCH LIFECYCLE MODULE IN MEMORY ONLY
+  ====================================== */
+
+  s = one(
+
+    s,
+
+    "  loaded.labPool = pool;",
+
+    `  loaded.labPool = pool;
+
+  if (file === "lsp-account-lifecycle.js") {
+
+    code = module.labPatchLifecycle(code);
+
+    loaded.labAudit = module.labAudit;
+
+  }`
+
+  );
+
+
   return s +
 
     "\nmodule.exports = { verifySources, installLabSqlFunctions, verifyOriginalSql, routeLabSql, extractQueries, loadModule };\n";
@@ -227,12 +885,28 @@ function helpers(guard) {
 
     helperSource(),
 
-    { labVerify: guard }
+    {
+
+      labVerify: guard,
+
+      labPatchLifecycle:
+        patchLifecycleAudit,
+
+      labAudit: async event => {
+
+        guard();
+
+        await requestAudit(event);
+
+        guard();
+
+      }
+
+    }
 
   );
 
 }
-
 
 /* ==========================================
    STRICT SOCIAL SQL ROUTING
@@ -828,10 +1502,49 @@ const base = compile(
 /* ==========================================
    ACTUAL APPLICATION BOOT
 ========================================== */
-
 function bootSource() {
 
   let s = base.bootSource();
+
+
+  /* ======================================
+     DEDICATED PARENT-CHILD IPC CHANNEL
+
+     Preserve existing --permission flags.
+     No additional outbound network access.
+  ====================================== */
+
+  s = one(
+
+    s,
+
+    'stdio: [\n          "ignore",\n          "pipe",\n          "pipe"\n        ]',
+
+    'stdio: ["ignore", "pipe", "pipe", "ipc"]'
+
+  );
+
+
+  /* Attach the verified audit broker
+     to the existing application child. */
+
+  s = one(
+
+    s,
+
+    "    function collect(chunk) {",
+
+    `    accountApi.bindAuditBroker(
+
+      child,
+
+      accountContext
+
+    );
+
+    function collect(chunk) {`
+
+  );
 
   s = one(
 
@@ -2569,6 +3282,8 @@ function verifyCommits(logTail) {
 
 module.exports = {
 
+  bindAuditBroker,
+
   openParent,
 
   prepareChild: base.prepareChild,
@@ -2610,7 +3325,22 @@ if (require.main === module) {
 
       boot: bootSource(),
 
-      application: base.applicationSource()
+         application: base.applicationSource(),
+
+      lifecycleAudit: patchLifecycleAudit(
+
+        fs.readFileSync(
+
+          path.join(
+            __dirname,
+            "lsp-account-lifecycle.js"
+          ),
+
+          "utf8"
+
+        )
+
+      )
 
     })) {
 
