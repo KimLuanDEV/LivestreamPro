@@ -1691,6 +1691,51 @@ function bootSource() {
 
   let s = source("lsp-render-full-boot.js");
 
+  /* ======================================
+     ISOLATION VERIFIER ENVIRONMENT
+     EXPLICIT ALLOWLIST
+     NO DATABASE CREDENTIALS
+     NO PRODUCTION CONFIGURATION
+  ====================================== */
+
+  s = once(
+
+    s,
+
+    `const setupEnv = {
+
+  ...process.env
+
+};`,
+
+    `const setupEnv = {
+
+  PATH: process.env.PATH,
+
+  RENDER: process.env.RENDER,
+
+  RENDER_SERVICE_ID:
+    process.env.RENDER_SERVICE_ID,
+
+  RENDER_EXTERNAL_URL:
+    process.env.RENDER_EXTERNAL_URL || "",
+
+  RENDER_SERVICE_NAME:
+    process.env.RENDER_SERVICE_NAME,
+
+  RENDER_SERVICE_TYPE:
+    process.env.RENDER_SERVICE_TYPE,
+
+  RENDER_GIT_BRANCH:
+    process.env.RENDER_GIT_BRANCH,
+
+  LSP_APPLICATION_LAB:
+    process.env.LSP_APPLICATION_LAB
+
+};`
+
+  );
+
   s = once(
 
     s,
