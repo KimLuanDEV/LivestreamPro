@@ -96,16 +96,39 @@ function pinned(name) {
 
 function once(source, before, after) {
 
-  assert.equal(
-    source.split(before).length,
-    2,
-    "OVERLAY_ANCHOR_CHANGED"
+  const occurrences =
+    source.split(before).length - 1;
+
+  if (occurrences !== 1) {
+
+    console.error(JSON.stringify({
+
+      status: "OVERLAY_ANCHOR_MISMATCH",
+
+      anchor: before,
+
+      expectedOccurrences: 1,
+
+      actualOccurrences: occurrences
+
+    }, null, 2));
+
+    throw Object.assign(
+
+      new Error("OVERLAY_ANCHOR_CHANGED"),
+
+      { code: "OVERLAY_ANCHOR_CHANGED" }
+
+    );
+
+  }
+
+  return source.replace(
+    before,
+    () => after
   );
 
-  return source.replace(before, () => after);
-
 }
-
 
 function section(source, start, end) {
 
@@ -1346,18 +1369,17 @@ function start() {
 
   );
 
-  source = once(
+source = once(
 
-    source,
+  source,
 
-    "main().catch(error => {",
+  "\nmain().catch(error => {",
 
-    `main()
-      .then(() => module.finishSocketLab())
-      .catch(error => {`
+  `\nmain()
+    .then(() => module.finishSocketLab())
+    .catch(error => {`
 
-  );
-
+);
   new vm.Script(Module.wrap(source));
 
   const filename =
