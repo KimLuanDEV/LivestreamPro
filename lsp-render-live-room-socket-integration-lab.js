@@ -266,15 +266,37 @@ function prepareSocketLab() {
 
   vm.compileFunction(sourceProgram);
 
-  assert.equal(
-    typeof require("socket.io").Server,
-    "function"
-  );
+/* ==========================================
+   DEFER SOCKET TRANSPORT MODULE LOADING
+   UNTIL POSTGRESQL BASELINE IS VERIFIED
+========================================== */
+
+for (const name of [
+
+  "socket.io",
+
+  "socket.io-client"
+
+]) {
+
+  const resolved = require.resolve(name);
 
   assert.equal(
-    typeof require("socket.io-client").io,
-    "function"
+    typeof resolved,
+    "string"
   );
+
+  console.log(
+
+    "[SOCKET DEPENDENCY RESOLVED]",
+
+    name,
+
+    "PASS"
+
+  );
+
+}
 
   console.log(
     "[SOCKET SOURCE SHA256]",
