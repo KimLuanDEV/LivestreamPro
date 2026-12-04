@@ -84,6 +84,13 @@ const fs = require("fs");
 const lspStorageAudit =
   require("./lsp-storage-audit");
 
+/* ==========================================
+   LSP STORAGE ENGINE V1.2A
+   READ-ONLY RAM CACHE
+========================================== */
+
+const lspUsersCache =
+  require("./lsp-users-cache");
 
 
 
@@ -1783,7 +1790,7 @@ function settleWheel8Double(uid, action) {
 
 // Tự động trả phần lãi khi người chơi không lựa chọn
 setInterval(() => {
-  const users = loadUsers();
+  const users = loadUsersReadOnly();
   const expired = [];
 
   for (const [uid, user] of Object.entries(users)) {
@@ -10039,10 +10046,10 @@ function runTransferAutoApproval() {
   if (!transferAutoSettings.enabled) return;
   if (transferAutoProcessing) return;
 
-  transferAutoProcessing = true;
+transferAutoProcessing = true;
 
-  try {
-    const users = loadUsers();
+try {
+  const users = loadUsersReadOnly();
     const now = Date.now();
     const expired = [];
 
@@ -11674,6 +11681,20 @@ function loadUsers() {
 
 }
 
+/* ==========================================
+   LSP STORAGE ENGINE V1.2A
+   READ-ONLY USER ACCESS
+========================================== */
+
+function loadUsersReadOnly() {
+
+  return lspUsersCache.read(
+    USERS_FILE,
+    loadUsers
+  );
+
+}
+
 function lspLoadUsersRaw() {
 
   if (!fs.existsSync(USERS_FILE)) return {};
@@ -11711,15 +11732,46 @@ function lspLoadUsersRaw() {
    STORAGE AUDIT - USER WRITE
 ========================================== */
 
+
+/* ==========================================
+   LSP STORAGE ENGINE V1.2A
+   SAFE CACHE INVALIDATION
+========================================== */
+
 function saveUsers(db) {
 
-  return lspStorageAudit.measure(
-    "write",
-    lspSaveUsersRaw,
-    db
-  );
+  // Không cho phép ghi snapshot chỉ đọc.
+
+  if (lspUsersCache.isSnapshot(db)) {
+
+    throw new Error(
+      "READ_ONLY_SNAPSHOT_WRITE_REJECTED"
+    );
+
+  }
+
+  // Xóa cache trước khi ghi.
+
+  lspUsersCache.invalidate();
+
+  try {
+
+    return lspStorageAudit.measure(
+      "write",
+      lspSaveUsersRaw,
+      db
+    );
+
+  } finally {
+
+    // Xóa cache kể cả khi ghi thất bại.
+
+    lspUsersCache.invalidate();
+
+  }
 
 }
+
 
 function lspSaveUsersRaw(db) {
   lspDeletionGuardUserSave(db);
@@ -20809,7 +20861,7 @@ app.get(
   securityAuth.requireSelf,
   (req, res) => {
   const uid = req.auth.uid;
-  const db = loadUsers();
+  const db = loadUsersReadOnly();
   const me = db[uid];
   if (!me) return res.json({ friends: [], requests: [] });
 
@@ -28366,7 +28418,14 @@ server.listen(PORT, () => {
      STORAGE PERFORMANCE AUDIT V1.0A
   ======================================== */
 
-  lspStorageAudit.start(USERS_FILE);
+ lspStorageAudit.start(USERS_FILE);
+
+/* ==========================================
+   STORAGE ENGINE V1.2A
+   START RAM CACHE MONITOR
+========================================== */
+
+lspUsersCache.start();
 
   console.log(
     `Server running on http://localhost:${PORT}`
