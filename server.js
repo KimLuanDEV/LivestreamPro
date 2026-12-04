@@ -12175,112 +12175,558 @@ sendPushToUser(targetUid, {
 });
 
 
-
-app.post("/api/register", async (req,res)=>{
-  lspDeletionAsyncInFlight++;
-  try {
-
-
-const { username, password, securityCode } = req.body;
-
-if (!username || !password || !securityCode) {
-  return res.json({ error: "missing" });
-}
-
 /* ==========================================
-   PREVENT DELETED UID REUSE
+   LIVESTREAM PRO
+   DEVICE REGISTRATION PROTECTION V1.0
 ========================================== */
 
-if (
+const LSP_REG_DEVICE_SECRET =
+  process.env.LSP_REG_DEVICE_SECRET || "";
 
-  typeof username !== "string" ||
+const LSP_REG_COOKIE =
+  "__Host-lsp_reg_device";
 
-  !username ||
+// Tối đa tài khoản trên mỗi mã thiết bị
+const LSP_REG_MAX = 2;
 
-  username.length > 256
+// Tối đa tài khoản trên mỗi IP trong 24h
+const LSP_REG_IP_MAX = 6;
 
-) {
+const LSP_REG_DAY = 86400000;
 
-  return res.status(400).json({
+const LSP_REG_FILE = path.join(
+  path.dirname(USERS_FILE),
+  "lsp-registration-devices.json"
+);
 
-    error: "invalid"
 
-  });
+/* ==========================================
+   DEVICE HASH
+========================================== */
 
+function lspRegHash(value) {
+
+  if (LSP_REG_DEVICE_SECRET.length < 32) {
+    throw new Error("REG_DEVICE_SECRET_MISSING");
+  }
+
+  return crypto
+    .createHmac("sha256", LSP_REG_DEVICE_SECRET)
+    .update(value)
+    .digest("hex");
 }
 
 
-if (
+/* ==========================================
+   VERIFY SIGNED DEVICE COOKIE
+========================================== */
 
-  Object.hasOwn(loadUsers(), username) ||
+function lspRegToken(req) {
 
-  readAccountDeleteRequest(username)
+  const match = String(
+    req.headers.cookie || ""
+  ).match(
+    /(?:^|;\s*)__Host-lsp_reg_device=([a-f0-9]{64})\.([a-f0-9]{64})(?:;|$)/
+  );
 
-) {
+  if (!match) return null;
 
-  return res.json({
+  const expected = lspRegHash(
+    "cookie:" + match[1]
+  );
 
-    error: "exists"
+  if (
+    !crypto.timingSafeEqual(
+      Buffer.from(match[2], "hex"),
+      Buffer.from(expected, "hex")
+    )
+  ) {
+    return null;
+  }
 
-  });
-
+  return match[1];
 }
 
 
-const hash =
-  await bcrypt.hash(password, 10);
+/* ==========================================
+   REGISTRATION DEVICE CONTEXT
+========================================== */
 
-const secHash =
-  await bcrypt.hash(securityCode, 10);
+function lspRegContext(req) {
 
+  const id = lspRegToken(req);
 
-// Reload database after asynchronous hashing
+  if (!id) return null;
 
-const db = loadUsers();
+  // Sử dụng IP đã xác thực qua Cloudflare
+  const ip = lspIDSClientIp(req);
 
+  return {
 
-if (
+    device: lspRegHash("device:" + id),
 
-  Object.hasOwn(db, username) ||
+    ipHash: ip
+      ? lspRegHash("ip:" + ip)
+      : null
 
-  readAccountDeleteRequest(username)
-
-) {
-
-  return res.json({
-
-    error: "exists"
-
-  });
-
-}
-
-db[username] = {
-  password: hash,
-  securityCode: secHash,
-profile: {
-    uid: username,
-    name: "User",
-    avatar: DEFAULT_AVATAR,
-    cover: "",
-    bio: "",
-      bio: "",  
-      coins:0,
-      coinDeposit:0,
-      level:1,
-      exp:0,
-      coinSent:0,
-      coinReceived:0,
-      showTopName:false 
-    }
   };
 
-  saveUsers(db);
-  res.json({ok:true});
+}
 
-  } finally { lspDeletionAsyncInFlight--; }
+
+/* ==========================================
+   LOAD REGISTRATION DATABASE
+========================================== */
+
+function lspRegLoad() {
+
+  let rows;
+
+  try {
+
+    rows = JSON.parse(
+      fs.readFileSync(LSP_REG_FILE, "utf8")
+    );
+
+  } catch (err) {
+
+    if (err.code === "ENOENT") return [];
+
+    throw err;
+
+  }
+
+  const hashPattern = /^[a-f0-9]{64}$/;
+
+  if (
+    !Array.isArray(rows) ||
+    rows.some(row =>
+      !row ||
+      typeof row.device !== "string" ||
+      !hashPattern.test(row.device) ||
+      !Number.isSafeInteger(row.at) ||
+      row.at <= 0 ||
+      !(
+        row.ipHash === null ||
+        (
+          typeof row.ipHash === "string" &&
+          hashPattern.test(row.ipHash)
+        )
+      )
+    )
+  ) {
+
+    throw new Error("REG_DEVICE_STORE_INVALID");
+
+  }
+
+  return rows;
+
+}
+
+
+/* ==========================================
+   ATOMIC REGISTRATION DATABASE SAVE
+========================================== */
+
+function lspRegSave(rows) {
+
+  const tmp =
+    LSP_REG_FILE +
+    "." +
+    crypto.randomUUID() +
+    ".tmp";
+
+  let fd;
+
+  try {
+
+    fd = fs.openSync(tmp, "wx", 0o600);
+
+    fs.writeFileSync(
+      fd,
+      JSON.stringify(rows),
+      "utf8"
+    );
+
+    fs.fsyncSync(fd);
+    fs.closeSync(fd);
+
+    fd = undefined;
+
+    fs.renameSync(tmp, LSP_REG_FILE);
+
+    const dir = fs.openSync(
+      path.dirname(LSP_REG_FILE),
+      "r"
+    );
+
+    try {
+      fs.fsyncSync(dir);
+    } finally {
+      fs.closeSync(dir);
+    }
+
+  } finally {
+
+    if (fd !== undefined) {
+      try {
+        fs.closeSync(fd);
+      } catch {}
+    }
+
+    try {
+      fs.unlinkSync(tmp);
+    } catch {}
+
+  }
+
+}
+
+
+/* ==========================================
+   DEVICE & NETWORK REGISTRATION LIMIT
+========================================== */
+
+function lspRegLimit(rows, ctx, now) {
+
+  const deviceCount = rows.filter(
+    row => row.device === ctx.device
+  ).length;
+
+  if (deviceCount >= LSP_REG_MAX) {
+    return "DEVICE_ACCOUNT_LIMIT";
+  }
+
+  const networkCount = rows.filter(
+    row =>
+      ctx.ipHash &&
+      row.ipHash === ctx.ipHash &&
+      row.at > now - LSP_REG_DAY
+  ).length;
+
+  if (
+    ctx.ipHash &&
+    networkCount >= LSP_REG_IP_MAX
+  ) {
+    return "NETWORK_REGISTRATION_LIMIT";
+  }
+
+  return null;
+
+}
+
+
+/* ==========================================
+   ISSUE SECURE DEVICE COOKIE
+========================================== */
+
+app.post("/api/register-device", (req, res) => {
+
+  res.set("Cache-Control", "no-store");
+
+  if (!isLspAllowedOrigin(req.get("origin"))) {
+    return res.status(403).json({
+      error: "invalid"
+    });
+  }
+
+  try {
+
+    const id =
+      lspRegToken(req) ||
+      crypto.randomBytes(32).toString("hex");
+
+    const token =
+      id + "." + lspRegHash("cookie:" + id);
+
+    res.cookie(LSP_REG_COOKIE, token, {
+
+      httpOnly: true,
+      secure: true,
+      sameSite: "strict",
+      path: "/",
+
+      maxAge: 365 * LSP_REG_DAY
+
+    });
+
+    return res.json({
+      ok: true
+    });
+
+  } catch (err) {
+
+    console.error(
+      "[REG DEVICE]",
+      err.message
+    );
+
+    return res.status(503).json({
+      error: "REGISTRATION_UNAVAILABLE"
+    });
+
+  }
+
 });
 
+
+/* ==========================================
+   SECURE ACCOUNT REGISTRATION V2.0
+========================================== */
+
+app.post("/api/register", async (req, res) => {
+
+  lspDeletionAsyncInFlight++;
+
+  res.set("Cache-Control", "no-store");
+
+  try {
+
+    /* ================================
+       01. VERIFY REQUEST ORIGIN
+    ================================ */
+
+    if (!isLspAllowedOrigin(req.get("origin"))) {
+
+      return res.status(403).json({
+        error: "invalid"
+      });
+
+    }
+
+
+    /* ================================
+       02. VERIFY DEVICE
+    ================================ */
+
+    const ctx = lspRegContext(req);
+
+    if (!ctx) {
+
+      return res.status(403).json({
+        error: "DEVICE_REQUIRED"
+      });
+
+    }
+
+
+    /* ================================
+       03. VALIDATE REGISTRATION
+    ================================ */
+
+    const {
+      username,
+      password,
+      securityCode
+    } = req.body || {};
+
+    if (!username || !password || !securityCode) {
+
+      return res.status(400).json({
+        error: "missing"
+      });
+
+    }
+
+    if (
+      typeof username !== "string" ||
+      !/^[a-zA-Z0-9_]{6,256}$/.test(username) ||
+      username === "__proto__" ||
+      typeof password !== "string" ||
+      typeof securityCode !== "string"
+    ) {
+
+      return res.status(400).json({
+        error: "invalid"
+      });
+
+    }
+
+
+    /* ================================
+       04. EARLY DEVICE LIMIT CHECK
+    ================================ */
+
+    let limit = lspRegLimit(
+      lspRegLoad(),
+      ctx,
+      Date.now()
+    );
+
+    if (limit) {
+
+      return res.status(429).json({
+        error: limit
+      });
+
+    }
+
+
+    /* ================================
+       05. PREVENT DUPLICATE ACCOUNT
+    ================================ */
+
+    if (
+      Object.hasOwn(loadUsers(), username) ||
+      readAccountDeleteRequest(username)
+    ) {
+
+      return res.json({
+        error: "exists"
+      });
+
+    }
+
+
+    /* ================================
+       06. PASSWORD SECURITY
+    ================================ */
+
+    const hash =
+      await bcrypt.hash(password, 10);
+
+    const secHash =
+      await bcrypt.hash(securityCode, 10);
+
+
+    /* ================================
+       07. RELOAD ACCOUNT DATABASE
+    ================================ */
+
+    const db = loadUsers();
+
+    if (
+      Object.hasOwn(db, username) ||
+      readAccountDeleteRequest(username)
+    ) {
+
+      return res.json({
+        error: "exists"
+      });
+
+    }
+
+
+    /* ================================
+       08. FINAL DEVICE LIMIT CHECK
+       Prevent concurrent registration
+    ================================ */
+
+    const now = Date.now();
+
+    const rows = lspRegLoad();
+
+    limit = lspRegLimit(rows, ctx, now);
+
+    if (limit) {
+
+      return res.status(429).json({
+        error: limit
+      });
+
+    }
+
+
+    /* ================================
+       09. REMOVE EXPIRED IP HASHES
+    ================================ */
+
+    for (const row of rows) {
+
+      if (row.at <= now - LSP_REG_DAY) {
+        row.ipHash = null;
+      }
+
+    }
+
+
+    /* ================================
+       10. RESERVE DEVICE ACCOUNT SLOT
+    ================================ */
+
+    rows.push({
+
+      device: ctx.device,
+
+      ipHash: ctx.ipHash,
+
+      at: now
+
+    });
+
+    lspRegSave(rows);
+
+
+    /* ================================
+       11. CREATE ACCOUNT
+    ================================ */
+
+    db[username] = {
+
+      password: hash,
+
+      securityCode: secHash,
+
+      profile: {
+
+        uid: username,
+
+        name: "User",
+
+        avatar: DEFAULT_AVATAR,
+
+        cover: "",
+
+        bio: "",
+
+        coins: 0,
+
+        coinDeposit: 0,
+
+        level: 1,
+
+        exp: 0,
+
+        coinSent: 0,
+
+        coinReceived: 0,
+
+        showTopName: false
+
+      }
+
+    };
+
+
+    /* ================================
+       12. COMMIT ACCOUNT
+    ================================ */
+
+    saveUsers(db);
+
+    return res.json({
+      ok: true
+    });
+
+  } catch (err) {
+
+    console.error(
+      "[REGISTRATION]",
+      err.message
+    );
+
+    return res.status(503).json({
+      error: "REGISTRATION_UNAVAILABLE"
+    });
+
+  } finally {
+
+    lspDeletionAsyncInFlight--;
+
+  }
+
+});
 
 app.post("/api/prelogin", async (req,res)=>{
   lspDeletionAsyncInFlight++;

@@ -1387,7 +1387,6 @@ function hideRegisterStatus() {
   ).classList.add("hidden");
 
 }
-
 function getRegisterError(error) {
 
   switch (error) {
@@ -1398,13 +1397,27 @@ function getRegisterError(error) {
     case "missing":
       return "Please fill in all required fields.";
 
+    case "invalid":
+      return "Invalid registration information.";
+
+    case "DEVICE_ACCOUNT_LIMIT":
+      return "This device has reached the maximum limit of 2 registered accounts.";
+
+    case "NETWORK_REGISTRATION_LIMIT":
+      return "Too many accounts have been registered from this network. Please try again later.";
+
+    case "DEVICE_REQUIRED":
+      return "Device verification failed. Please enable cookies and try again.";
+
+    case "REGISTRATION_UNAVAILABLE":
+      return "Registration is temporarily unavailable. Please try again later.";
+
     default:
       return "Unable to create your account. Please try again.";
 
   }
 
 }
-
 /* ==========================================
    ACCOUNT REGISTRATION - SECURE FLOW
 ========================================== */
@@ -1487,6 +1500,52 @@ async function register() {
   }, 20000);
 
   try {
+
+    /* ================================
+       SECURE DEVICE INITIALIZATION
+    ================================ */
+
+    const deviceRes = await fetch(
+      "/api/register-device",
+      {
+
+        method: "POST",
+
+        credentials: "same-origin",
+
+        cache: "no-store",
+
+        signal: controller.signal
+
+      }
+    );
+
+    const deviceData =
+      await deviceRes.json();
+
+    if (
+      !deviceRes.ok ||
+      deviceData?.ok !== true
+    ) {
+
+      showRegisterStatus(
+
+        "error",
+
+        getRegisterError(
+          deviceData?.error
+        )
+
+      );
+
+      return;
+
+    }
+
+
+    /* ================================
+       ACCOUNT REGISTRATION
+    ================================ */
 
     const res = await fetch("/api/register", {
 
