@@ -77,6 +77,13 @@ const {
 
 const fs = require("fs");
 
+/* ==========================================
+   LIVESTREAM PRO STORAGE AUDIT V1.0A
+========================================== */
+
+const lspStorageAudit =
+  require("./lsp-storage-audit");
+
 
 
 
@@ -11541,7 +11548,20 @@ function rewardDailySocialPost(user, postId) {
 
 
 
+/* ==========================================
+   STORAGE AUDIT - USER READ
+========================================== */
+
 function loadUsers() {
+
+  return lspStorageAudit.measure(
+    "read",
+    lspLoadUsersRaw
+  );
+
+}
+
+function lspLoadUsersRaw() {
 
   if (!fs.existsSync(USERS_FILE)) return {};
 
@@ -11574,7 +11594,21 @@ function loadUsers() {
 
 
 
+/* ==========================================
+   STORAGE AUDIT - USER WRITE
+========================================== */
+
 function saveUsers(db) {
+
+  return lspStorageAudit.measure(
+    "write",
+    lspSaveUsersRaw,
+    db
+  );
+
+}
+
+function lspSaveUsersRaw(db) {
   lspDeletionGuardUserSave(db);
 
   const tempFile =
@@ -28200,6 +28234,12 @@ setInterval(
 const PORT = process.env.PORT || 3000;
 
 server.listen(PORT, () => {
+
+  /* ========================================
+     STORAGE PERFORMANCE AUDIT V1.0A
+  ======================================== */
+
+  lspStorageAudit.start(USERS_FILE);
 
   console.log(
     `Server running on http://localhost:${PORT}`
