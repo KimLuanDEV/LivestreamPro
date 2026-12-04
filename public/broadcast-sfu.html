@@ -12129,6 +12129,110 @@ body.sfu-role-viewer #sfuPkPeerMedia {
 }
 
 
+/* ==========================================
+   PK RESULT V4.0 - LUXURY IMAGE
+========================================== */
+
+.sfu-pk-frame-emblem {
+
+  left: 50%;
+  bottom: 12%;
+
+  width: 88%;
+  max-width: 190px;
+
+  padding: 0;
+  gap: 0;
+
+  background: transparent;
+  border: none;
+
+  transform: translateX(-50%);
+
+  animation: pkLuxuryResultReveal .65s
+    cubic-bezier(.16,1,.3,1) both;
+
+}
+
+
+.sfu-pk-result-image {
+
+  display: block;
+
+  width: 100%;
+  height: auto;
+
+  aspect-ratio: 3 / 2;
+  object-fit: contain;
+
+  pointer-events: none;
+  user-select: none;
+
+  filter: drop-shadow(
+    0 4px 10px rgba(0,0,0,.35)
+  );
+
+}
+
+
+/* VICTORY - GOLD GLOW */
+
+.sfu-pk-frame-result[data-result="victory"]
+.sfu-pk-result-image {
+
+  filter:
+    drop-shadow(0 3px 6px rgba(0,0,0,.4))
+    drop-shadow(0 0 12px rgba(255,195,70,.4));
+
+}
+
+
+/* REMOVE OLD PANEL GRADIENT */
+
+.sfu-pk-frame-result::before {
+
+  display: none;
+
+}
+
+
+/* RESULT REVEAL */
+
+@keyframes pkLuxuryResultReveal {
+
+  0% {
+    opacity: 0;
+    transform:
+      translateX(-50%)
+      scale(.55);
+  }
+
+  70% {
+    opacity: 1;
+    transform:
+      translateX(-50%)
+      scale(1.06);
+  }
+
+  100% {
+    opacity: 1;
+    transform:
+      translateX(-50%)
+      scale(1);
+  }
+
+}
+
+
+@media (prefers-reduced-motion: reduce) {
+
+  .sfu-pk-frame-emblem {
+    animation: none !important;
+  }
+
+}
+
+
 </style>
 
 
@@ -23156,126 +23260,19 @@ const pkFrameResultRight =
    PREMIUM SVG RESULT ICONS
 ========================================== */
 
-const PK_FRAME_RESULT_ICONS = {
+/* ==========================================
+   PK RESULT V4.0 - PREMIUM IMAGE ASSETS
+========================================== */
 
-  victory: `
-    <svg viewBox="0 0 64 64"
-         aria-hidden="true">
+const PK_FRAME_RESULT_IMAGES = {
 
-      <!-- TROPHY CUP -->
+  victory: "/assets/pk/pk-victory.png",
 
-      <path
-        d="M19 10H45V24
-           C45 34 39 40 32 40
-           C25 40 19 34 19 24Z"
-        fill="rgba(255,210,100,.2)"
-      />
+  defeat: "/assets/pk/pk-defeat.png",
 
-      <!-- TROPHY HANDLES -->
-
-      <path d="M19 15H10V21
-               C10 28 14 32 21 32"/>
-
-      <path d="M45 15H54V21
-               C54 28 50 32 43 32"/>
-
-      <!-- TROPHY BASE -->
-
-      <path d="M32 40V51"/>
-      <path d="M23 52H41"/>
-      <path d="M19 57H45"/>
-
-      <!-- GOLD STAR -->
-
-      <path
-        d="M32 15
-           L34.5 21
-           L41 21.5
-           L36 26
-           L37.5 32
-           L32 28.5
-           L26.5 32
-           L28 26
-           L23 21.5
-           L29.5 21Z"
-        fill="currentColor"
-        stroke="none"
-      />
-
-      <!-- SPARKLES -->
-
-      <path d="M8 7V13M5 10H11"/>
-      <path d="M56 5V11M53 8H59"/>
-
-    </svg>
-  `,
-
-
-  defeat: `
-    <svg viewBox="0 0 64 64"
-         aria-hidden="true">
-
-      <!-- SILVER SHIELD -->
-
-      <path
-        d="M32 6
-           L53 15V30
-           C53 43 45 53 32 59
-           C19 53 11 43 11 30V15Z"
-        fill="rgba(180,190,210,.12)"
-      />
-
-      <path d="M32 13L46 20V30
-               C46 40 40 47 32 51
-               C24 47 18 40 18 30V20Z"
-            opacity=".5"/>
-
-      <!-- DEFEAT SYMBOL -->
-
-      <path
-        d="M24 24L40 40M40 24L24 40"
-        stroke-width="3.5"
-      />
-
-    </svg>
-  `,
-
-
-  draw: `
-    <svg viewBox="0 0 64 64"
-         aria-hidden="true">
-
-      <!-- BALANCE SCALE -->
-
-      <circle
-        cx="32"
-        cy="32"
-        r="27"
-        opacity=".35"
-      />
-
-      <path d="M32 10V50"/>
-      <path d="M20 53H44"/>
-
-      <path d="M12 20H52"/>
-
-      <path d="M18 20L9 38H27Z"
-            fill="rgba(200,175,255,.15)"/>
-
-      <path d="M46 20L37 38H55Z"
-            fill="rgba(200,175,255,.15)"/>
-
-      <path d="M9 38Q18 49 27 38"/>
-      <path d="M37 38Q46 49 55 38"/>
-
-      <circle cx="32" cy="16" r="3"
-              fill="currentColor"/>
-
-    </svg>
-  `
+  draw: "/assets/pk/pk-draw.png"
 
 };
-
 
 const PK_FRAME_RESULT_LABELS = {
 
@@ -23314,7 +23311,7 @@ function clearPkFrameResults() {
 
 
 /* ==========================================
-   RENDER INDIVIDUAL FRAME RESULT
+   PK - RENDER PREMIUM RESULT IMAGE
 ========================================== */
 
 function renderPkFrameResult(
@@ -23325,25 +23322,19 @@ function renderPkFrameResult(
 
   if (!frame) return;
 
-  if (
-    !Object.hasOwn(
-      PK_FRAME_RESULT_ICONS,
-      result
-    )
-  ) return;
+  if (!Object.hasOwn(
+    PK_FRAME_RESULT_IMAGES,
+    result
+  )) return;
 
 
-  /* PREVENT REPEATED ANIMATION */
+  // Prevent repeated animation.
 
   if (
     frame.dataset.result === result &&
     frame.dataset.roundKey === roundKey &&
     !frame.classList.contains("hidden")
-  ) {
-
-    return;
-
-  }
+  ) return;
 
 
   frame.dataset.result = result;
@@ -23352,32 +23343,44 @@ function renderPkFrameResult(
 
   const emblem = document.createElement("div");
 
-  emblem.className =
-    "sfu-pk-frame-emblem";
-
-  // Only fixed SVG icons defined above.
-  emblem.innerHTML =
-    PK_FRAME_RESULT_ICONS[result];
+  emblem.className = "sfu-pk-frame-emblem";
 
 
-  const label = document.createElement("strong");
+  const image = document.createElement("img");
 
-  label.className =
-    "sfu-pk-frame-label";
+  image.className = "sfu-pk-result-image";
 
-  label.textContent =
-    PK_FRAME_RESULT_LABELS[result];
+  image.src = PK_FRAME_RESULT_IMAGES[result];
+
+  image.alt = PK_FRAME_RESULT_LABELS[result];
+
+  image.decoding = "async";
+  image.draggable = false;
 
 
-  emblem.appendChild(label);
+  // Fallback if the image fails to load.
+
+  image.onerror = () => {
+
+    const label = document.createElement("strong");
+
+    label.className = "sfu-pk-frame-label";
+
+    label.textContent =
+      PK_FRAME_RESULT_LABELS[result];
+
+    emblem.replaceChildren(label);
+
+  };
+
+
+  emblem.appendChild(image);
 
   frame.replaceChildren(emblem);
 
   frame.classList.remove("hidden");
 
 }
-
-
 /* ==========================================
    SHOW RESULT ON BOTH LIVE FRAMES
 ========================================== */
