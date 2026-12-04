@@ -10861,6 +10861,656 @@ body.sfu-role-host #sfuPinnedContent.dragging {
 
 
 
+/* ==========================================
+   LIVESTREAM PRO
+   PK BATTLE V4 - NEON BLUE & PINK
+========================================== */
+
+.studio.sfu-pk-active #sfuPkBoard {
+
+  --pk-bar-height: 34px;
+
+  position: absolute;
+
+  top: calc(var(--pk-top) - 28px);
+  left: 50%;
+
+  transform: translateX(-50%);
+
+  z-index: 11;
+
+  width: calc(100% - 30px);
+  max-width: 720px;
+
+  height: var(--pk-bar-height);
+
+  padding: 0;
+  margin: 0;
+
+  border: none;
+  border-radius: 999px;
+
+  background: transparent;
+
+  overflow: visible;
+  pointer-events: none;
+
+  box-shadow: none;
+}
+
+
+/* ==========================================
+   01. NEON SCORE TRACK
+========================================== */
+
+#sfuPkBoard .sfu-pk-bars {
+
+  position: absolute;
+  inset: 0;
+
+  display: flex;
+
+  width: 100%;
+  height: 100%;
+
+  padding: 0;
+  margin: 0;
+
+  overflow: hidden;
+  isolation: isolate;
+
+  border: 1px solid rgba(235,220,255,.9);
+  border-radius: 999px;
+
+  background: #141421;
+
+  box-shadow:
+    -5px 0 15px rgba(53,99,255,.45),
+     5px 0 15px rgba(255,51,128,.45),
+     0 4px 15px rgba(0,0,0,.5);
+}
+
+
+/* ==========================================
+   02. BLUE TEAM
+========================================== */
+
+#sfuPkBoard #sfuPkBarA {
+
+  position: relative;
+
+  flex: 0 0 auto;
+
+  width: 50%;
+  height: 100%;
+
+  overflow: hidden;
+
+  background: linear-gradient(
+    180deg,
+    #3979FF 0%,
+    #2045BD 18%,
+    #151F73 52%,
+    #2143BB 80%,
+    #4F83FF 100%
+  );
+
+  box-shadow:
+    inset 0 2px 5px rgba(170,215,255,.5),
+    inset 0 -2px 5px rgba(80,160,255,.6);
+
+  transition: width .45s ease;
+}
+
+
+/* ==========================================
+   03. PINK TEAM
+========================================== */
+
+#sfuPkBoard #sfuPkBarB {
+
+  position: relative;
+
+  flex: 0 0 auto;
+
+  width: 50%;
+  height: 100%;
+
+  overflow: hidden;
+
+  background: linear-gradient(
+    180deg,
+    #FF619B 0%,
+    #CC2868 18%,
+    #751338 52%,
+    #BD225A 80%,
+    #FF5F98 100%
+  );
+
+  box-shadow:
+    inset 0 2px 5px rgba(255,190,220,.5),
+    inset 0 -2px 5px rgba(255,100,160,.6);
+
+  transition: width .45s ease;
+}
+
+
+/* ==========================================
+   04. ENERGY TEXTURE
+========================================== */
+
+#sfuPkBoard #sfuPkBarA::before,
+#sfuPkBoard #sfuPkBarB::before {
+
+  content: "";
+
+  position: absolute;
+  inset: 0;
+
+  pointer-events: none;
+
+  background:
+    repeating-linear-gradient(
+      125deg,
+      transparent 0px,
+      transparent 25px,
+      rgba(255,255,255,.14) 27px,
+      transparent 29px,
+      transparent 48px
+    ),
+
+    radial-gradient(
+      ellipse at 50% 100%,
+      rgba(255,255,255,.28),
+      transparent 65%
+    );
+
+  opacity: .7;
+}
+
+
+/* LIGHT REFLECTION */
+
+#sfuPkBoard #sfuPkBarA::after,
+#sfuPkBoard #sfuPkBarB::after {
+
+  content: "";
+
+  position: absolute;
+
+  top: 0;
+  left: 0;
+  right: 0;
+
+  height: 45%;
+
+  background: linear-gradient(
+    to bottom,
+    rgba(255,255,255,.24),
+    transparent
+  );
+
+  pointer-events: none;
+}
+
+
+/* ==========================================
+   05. MOVING SCORE DIVIDER
+========================================== */
+
+.studio.sfu-pk-active
+#sfuPkBoard .sfu-pk-bars::after {
+
+  content: "";
+
+  position: absolute;
+
+  top: 0;
+  bottom: 0;
+
+  left: var(--pk-split,50%);
+
+  width: 3px;
+
+  transform: translateX(-50%);
+
+  background: #FFF5D2;
+
+  filter: none;
+
+  box-shadow:
+    0 0 7px #FFFFFF,
+    0 0 14px #FFE0A1;
+
+  transition: left .45s ease;
+
+  pointer-events: none;
+}
+
+
+/* ==========================================
+   06. SCORE NUMBERS
+========================================== */
+
+#sfuPkBoard .sfu-pk-scores {
+
+  position: absolute;
+  inset: 0;
+
+  z-index: 3;
+
+  display: grid;
+
+  grid-template-columns:
+    minmax(0,1fr)
+    76px
+    minmax(0,1fr);
+
+  align-items: center;
+
+  gap: 3px;
+
+  width: 100%;
+  height: 100%;
+
+  margin: 0;
+  padding: 0 13px;
+
+  background: transparent;
+}
+
+
+/* TEAM LAYOUT */
+
+#sfuPkBoard .pk-team-a,
+#sfuPkBoard .pk-team-b {
+
+  display: flex;
+
+  align-items: center;
+
+  gap: 6px;
+
+  min-width: 0;
+}
+
+#sfuPkBoard .pk-team-a {
+
+  justify-content: flex-start;
+}
+
+#sfuPkBoard .pk-team-b {
+
+  justify-content: flex-end;
+}
+
+
+/* Keep host name IDs for existing JavaScript */
+
+#sfuPkBoard #sfuPkNameA,
+#sfuPkBoard #sfuPkNameB {
+
+  display: none;
+}
+
+
+/* ACTUAL PK SCORE */
+
+#sfuPkBoard #sfuPkScoreA,
+#sfuPkBoard #sfuPkScoreB {
+
+  min-width: 0;
+
+  font-size: clamp(11px,3.7vw,18px);
+  font-weight: 900;
+
+  line-height: 1;
+
+  color: #FFFFFF;
+
+  white-space: nowrap;
+
+  font-variant-numeric: tabular-nums;
+
+  text-shadow:
+    0 1px 3px rgba(0,0,0,.85),
+    0 0 8px rgba(255,255,255,.25);
+}
+
+
+/* ==========================================
+   07. TEAM FLAME ICONS
+========================================== */
+
+#sfuPkBoard .pk-flame {
+
+  display: block;
+
+  width: 16px;
+  height: 19px;
+
+  flex-shrink: 0;
+}
+
+#sfuPkBoard .pk-team-a .pk-flame {
+
+  color: #8ED8FF;
+
+  filter: drop-shadow(
+    0 0 4px rgba(65,164,255,.9)
+  );
+}
+
+#sfuPkBoard .pk-team-b .pk-flame {
+
+  color: #FFA0CA;
+
+  filter: drop-shadow(
+    0 0 4px rgba(255,75,151,.9)
+  );
+}
+
+
+/* ==========================================
+   08. PREMIUM GOLD PK EMBLEM
+========================================== */
+
+.studio.sfu-pk-active
+#sfuPkBoard .pk-neon-emblem {
+
+  position: relative;
+
+  display: flex;
+
+  align-items: center;
+  justify-content: center;
+
+  height: 42px;
+
+  margin-top: -5px;
+
+  font-family: Arial, sans-serif;
+  font-style: italic;
+  font-size: 30px;
+  font-weight: 1000;
+
+  letter-spacing: -2px;
+
+  color: #FFE4A4;
+
+  background: linear-gradient(
+    180deg,
+    #FFFFFF,
+    #FFE7AE 25%,
+    #FFC66A 65%,
+    #BA7424 100%
+  );
+
+  -webkit-background-clip: text;
+  background-clip: text;
+
+  -webkit-text-fill-color: transparent;
+
+  text-shadow: none;
+
+  filter: drop-shadow(
+    0 0 7px rgba(255,179,62,.85)
+  );
+}
+
+
+/* GOLD DECORATIVE WINGS */
+
+#sfuPkBoard .pk-neon-emblem::before,
+#sfuPkBoard .pk-neon-emblem::after {
+
+  position: absolute;
+
+  top: 50%;
+
+  font-size: 20px;
+  font-style: normal;
+
+  color: #F6D99A;
+
+  -webkit-text-fill-color: #F6D99A;
+
+  transform: translateY(-50%);
+}
+
+#sfuPkBoard .pk-neon-emblem::before {
+
+  content: "❧";
+
+  left: -1px;
+}
+
+#sfuPkBoard .pk-neon-emblem::after {
+
+  content: "☙";
+
+  right: -1px;
+}
+
+
+/* ==========================================
+   09. GOLD COUNTDOWN TIMER
+========================================== */
+
+.studio.sfu-pk-active
+#sfuPkBoard .sfu-pk-top {
+
+  position: absolute;
+
+  top: calc(var(--pk-bar-height) - 4px);
+
+  left: 50%;
+
+  transform: translateX(-50%);
+
+  z-index: 5;
+
+  display: flex;
+
+  justify-content: center;
+  align-items: center;
+
+  gap: 5px;
+
+  min-width: 76px;
+  height: 24px;
+
+  margin: 0;
+  padding: 0 10px;
+
+  border: 1px solid #D9B77E;
+  border-radius: 999px;
+
+  background: linear-gradient(
+    180deg,
+    #302821,
+    #100E0D
+  );
+
+  box-shadow:
+    0 3px 12px rgba(0,0,0,.6),
+    inset 0 1px rgba(255,255,255,.08);
+}
+
+
+#sfuPkBoard .sfu-pk-top strong {
+
+  display: none;
+}
+
+
+#sfuPkBoard .pk-clock-icon {
+
+  width: 13px;
+  height: 13px;
+
+  flex-shrink: 0;
+
+  color: #F6DCA8;
+}
+
+
+#sfuPkBoard #sfuPkTimer {
+
+  color: #FFF0D0;
+
+  font-size: 12px;
+  font-weight: 850;
+
+  letter-spacing: .5px;
+
+  font-variant-numeric: tabular-nums;
+
+  white-space: nowrap;
+}
+
+
+/* Show round information after battle ends */
+
+.studio.pk-round-finished
+#sfuPkBoard .sfu-pk-top strong {
+
+  display: block;
+
+  font-size: 8px;
+  color: #F5CA7E;
+}
+
+
+/* ==========================================
+   10. MOBILE OPTIMIZATION
+========================================== */
+
+@media (max-width: 480px) {
+
+  .studio.sfu-pk-active #sfuPkBoard {
+
+    --pk-bar-height: 32px;
+
+    width: calc(100% - 26px);
+  }
+
+  #sfuPkBoard .sfu-pk-scores {
+
+    padding: 0 10px;
+
+    grid-template-columns:
+      minmax(0,1fr)
+      70px
+      minmax(0,1fr);
+  }
+
+  .studio.sfu-pk-active
+  #sfuPkBoard .pk-neon-emblem {
+
+    font-size: 28px;
+  }
+
+  #sfuPkBoard .pk-flame {
+
+    width: 14px;
+    height: 17px;
+  }
+}
+
+
+@media (max-width: 360px) {
+
+  .studio.sfu-pk-active #sfuPkBoard {
+
+    width: calc(100% - 18px);
+  }
+
+  #sfuPkBoard .sfu-pk-scores {
+
+    padding: 0 8px;
+
+    grid-template-columns:
+      minmax(0,1fr)
+      60px
+      minmax(0,1fr);
+  }
+
+  #sfuPkBoard .pk-flame {
+
+    width: 12px;
+  }
+
+  #sfuPkBoard .pk-neon-emblem::before,
+  #sfuPkBoard .pk-neon-emblem::after {
+
+    font-size: 15px;
+  }
+}
+
+
+/* ==========================================
+   11. REDUCED MOTION
+========================================== */
+
+@media (prefers-reduced-motion: reduce) {
+
+  #sfuPkBoard #sfuPkBarA,
+  #sfuPkBoard #sfuPkBarB,
+  #sfuPkBoard .sfu-pk-bars::after {
+
+    transition: none;
+  }
+}
+
+
+
+/* PK - SYNC VIDEO FRAME COLORS */
+
+.studio.sfu-pk-active .video-area {
+
+  border-top: 1px solid rgba(65,150,255,.65);
+
+  border-bottom: 1px solid rgba(65,150,255,.4);
+
+  box-shadow:
+    inset 0 0 0 1px rgba(65,150,255,.2);
+}
+
+.studio.sfu-pk-active .sfu-pk-peer {
+
+  border-top: 1px solid rgba(255,75,145,.65);
+
+  border-bottom: 1px solid rgba(255,75,145,.4);
+
+  border-left-color: rgba(255,100,165,.4);
+
+  box-shadow:
+    inset 0 0 0 1px rgba(255,75,145,.2);
+}
+
+/* PINK ENERGY EDGE */
+
+.studio.sfu-pk-active .sfu-pk-peer::before {
+
+  background: linear-gradient(
+    to bottom,
+    #FF7EB5,
+    #FF3281,
+    #FF7EB5
+  );
+
+  box-shadow: 0 0 10px rgba(255,50,129,.6);
+}
+
+.studio.sfu-pk-active .sfu-pk-peer::after {
+
+  background: linear-gradient(
+    to right,
+    rgba(255,50,129,.25),
+    transparent
+  );
+}
 
 
 </style>
@@ -11145,35 +11795,101 @@ body.sfu-role-host #sfuPinnedContent.dragging {
 
 
 
-<!-- SFU PK - SCOREBOARD -->
+<!-- ==========================================
+     SFU PK - NEON SCOREBOARD V4
+========================================== -->
+
 <div id="sfuPkBoard" class="sfu-pk-board hidden">
 
-  <div class="sfu-pk-top">
-    <strong>PK BATTLE</strong>
-    <span id="sfuPkTimer">03:00</span>
-  </div>
-
-  <div class="sfu-pk-scores">
-    <div>
-      <small id="sfuPkNameA">HOST A</small>
-      <strong id="sfuPkScoreA">0</strong>
-    </div>
-
-    <b>VS</b>
-
-    <div>
-      <small id="sfuPkNameB">HOST B</small>
-      <strong id="sfuPkScoreB">0</strong>
-    </div>
-  </div>
+  <!-- DYNAMIC SCORE BACKGROUND -->
 
   <div class="sfu-pk-bars">
+
     <div id="sfuPkBarA"></div>
     <div id="sfuPkBarB"></div>
+
+  </div>
+
+  <!-- SCORES -->
+
+  <div class="sfu-pk-scores">
+
+    <!-- BLUE TEAM -->
+
+    <div class="pk-team-a">
+
+      <svg class="pk-flame"
+        viewBox="0 0 24 24"
+        aria-hidden="true">
+
+        <path fill="currentColor"
+          d="M12 2c2 5-3 7-1 11
+          2-1 4-4 4-6
+          4 3 6 6 6 9
+          a9 8 0 0 1-18 0
+          c0-4 3-8 9-14Z"/>
+
+      </svg>
+
+      <small id="sfuPkNameA">HOST A</small>
+
+      <strong id="sfuPkScoreA">0</strong>
+
+    </div>
+
+    <!-- GOLD PK EMBLEM -->
+
+    <b class="pk-neon-emblem">PK</b>
+
+    <!-- PINK TEAM -->
+
+    <div class="pk-team-b">
+
+      <small id="sfuPkNameB">HOST B</small>
+
+      <strong id="sfuPkScoreB">0</strong>
+
+      <svg class="pk-flame"
+        viewBox="0 0 24 24"
+        aria-hidden="true">
+
+        <path fill="currentColor"
+          d="M12 2c2 5-3 7-1 11
+          2-1 4-4 4-6
+          4 3 6 6 6 9
+          a9 8 0 0 1-18 0
+          c0-4 3-8 9-14Z"/>
+
+      </svg>
+
+    </div>
+
+  </div>
+
+  <!-- COUNTDOWN TIMER -->
+
+  <div class="sfu-pk-top">
+
+    <strong>PK BATTLE</strong>
+
+    <svg class="pk-clock-icon"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      stroke-width="2"
+      stroke-linecap="round"
+      aria-hidden="true">
+
+      <circle cx="12" cy="12" r="9"/>
+      <path d="M12 7v5l3 2"/>
+
+    </svg>
+
+    <span id="sfuPkTimer">03:00</span>
+
   </div>
 
 </div>
-
 
 
 <!-- ==========================================
