@@ -152,7 +152,7 @@ function getAdminWheel8Data(users){
 
   users = users ?? (
     wheel8Round.bets.length
-      ? loadUsers()
+      ? loadUsersReadOnly()
       : {}
   );
   const slotPool = [0,0,0,0,0,0,0,0]
@@ -2477,7 +2477,7 @@ function getAdminDtpBetList(users){
 
   if (!dtpRound.bets.length) return [];
 
-  users = users ?? loadUsers();
+  users = users ?? loadUsersReadOnly();
 
 const map = {};
 
@@ -3111,7 +3111,7 @@ function emitTimeRacePlayers(users){
 
   users = users ?? (
     timeRaceRound.bets.length
-      ? loadUsers()
+      ? loadUsersReadOnly()
       : {}
   );
 
@@ -4156,8 +4156,8 @@ socket.on("dtp-get-my-history", () => {
     return;
   }
 
-  const users = loadUsers();
-  const user = users[uid];
+const users = loadUsersReadOnly();
+const user = users[uid];
 
   if (!user) {
     socket.emit("dtp-my-history", []);
@@ -4369,8 +4369,8 @@ socket.on("time-race-get-my-history", () => {
     return;
   }
 
-  const users = loadUsers();
-  const me = users[uid];
+const users = loadUsersReadOnly();
+const me = users[uid];
 
   if (!me) {
     socket.emit("time-race-my-history", []);
@@ -11323,7 +11323,7 @@ const lpPosts = loadSocial();
 function emitAgentStatus(uid, online) {
   if (!uid) return;
 
-  const db = loadUsers();
+  const db = loadUsersReadOnly();
   const acc = db[uid];
   if (!acc) return;
 
@@ -11542,7 +11542,8 @@ function emitActiveUsers(){
 
 
 function emitAllUsers(){
-  const db = loadUsers();
+
+  const db = loadUsersReadOnly();
   const list = [];
 
   for(const uid in db){
@@ -12246,9 +12247,11 @@ function emitCoinUpdate(uid, committedUsers) {
 
   // Ưu tiên dữ liệu vừa được lưu thành công.
 
-  const db = committedUsers === undefined
-    ? loadUsers()
-    : committedUsers;
+/* STORAGE V1.2B - WALLET READ CACHE */
+
+const db = committedUsers === undefined
+  ? loadUsersReadOnly()
+  : committedUsers;
 
   const profile = db[uid]?.profile;
 
@@ -14266,9 +14269,9 @@ if (
 
 
 
-
 app.get("/api/all-users", (req,res)=>{
-  const db = loadUsers();
+
+  const db = loadUsersReadOnly();
   const list = [];
 
   for(const uid in db){
