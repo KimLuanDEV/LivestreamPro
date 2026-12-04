@@ -10980,7 +10980,12 @@ if (room?.passwordHash) {
 
 
 
+/* ==========================================
+   PK - SERVER AUTHORITATIVE CLOCK
+========================================== */
+
 function pkPublicState(match) {
+
   return {
     id: match.id,
 
@@ -10991,12 +10996,14 @@ function pkPublicState(match) {
 
     endAt: match.endAt,
 
+    serverNow: Date.now(),
+
     phase: match.phase,
     round: match.round,
     winnerRoom: match.winnerRoom
   };
-}
 
+}
 
 
 function pkBroadcast(match, event, data) {

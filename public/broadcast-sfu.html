@@ -22997,6 +22997,213 @@ let pkInvite = null;
 let pkRematchInvite = null;
 
 let pkTimerInterval = null;
+/* ==========================================
+   SFU PK CLOCK SYNC V2.0
+========================================== */
+
+const PK_CLOCK_SYNC_INTERVAL = 20000;
+const PK_CLOCK_RETRY_INTERVAL = 5000;
+const PK_CLOCK_MAX_RTT = 2000;
+
+let pkClockAnchor = null;
+let pkClockSyncTask = null;
+let pkClockNextSyncAt = 0;
+
+
+/* ESTIMATED SERVER TIME */
+
+function pkGetServerNow() {
+
+  if (!pkClockAnchor) {
+    return null;
+  }
+
+  return (
+    pkClockAnchor.serverNow +
+    performance.now() -
+    pkClockAnchor.localNow
+  );
+
+}
+
+
+/* INITIAL CLOCK FROM SERVER EVENT */
+
+function pkSeedClock(state) {
+
+  if (pkClockAnchor) return;
+
+  if (!Number.isFinite(state?.serverNow)) {
+    return;
+  }
+
+  pkClockAnchor = {
+
+    serverNow: state.serverNow,
+
+    localNow: performance.now()
+
+  };
+
+}
+
+
+/* RESET CLOCK */
+
+function pkResetClock() {
+
+  pkClockAnchor = null;
+
+  pkClockSyncTask = null;
+
+  pkClockNextSyncAt = 0;
+
+}
+
+
+/* SYNCHRONIZE WITH SERVER */
+
+async function pkSyncClock() {
+
+  if (
+    !socket.connected ||
+    !pkMatch ||
+    pkMatch.phase !== "playing" ||
+    pkClockSyncTask ||
+    document.hidden
+  ) return;
+
+
+  const task = {};
+
+  pkClockSyncTask = task;
+
+  const matchId = pkMatch.id;
+
+  const socketId = socket.id;
+
+  const sentAt = performance.now();
+
+
+  try {
+
+    const response = await pkRequest(
+      "sfu:pk:state",
+      { roomId }
+    );
+
+    const receivedAt = performance.now();
+
+    const rtt = receivedAt - sentAt;
+
+
+    /* IGNORE EXPIRED REQUESTS */
+
+    if (
+      pkClockSyncTask !== task ||
+      !socket.connected ||
+      socket.id !== socketId ||
+      pkMatch?.id !== matchId
+    ) return;
+
+
+    const state = response?.match;
+
+
+    if (
+      !response?.ok ||
+      state?.id !== matchId ||
+      !Number.isFinite(state.serverNow) ||
+      rtt > PK_CLOCK_MAX_RTT
+    ) return;
+
+
+    /* COMPENSATE NETWORK LATENCY */
+
+    pkClockAnchor = {
+
+      serverNow: state.serverNow + rtt / 2,
+
+      localNow: receivedAt
+
+    };
+
+
+    pkClockNextSyncAt =
+      receivedAt + PK_CLOCK_SYNC_INTERVAL;
+
+
+    pkUpdateTimer();
+
+  } catch {
+
+    // Keep the previous calibrated clock.
+
+  } finally {
+
+    if (pkClockSyncTask === task) {
+
+      pkClockSyncTask = null;
+
+      pkClockNextSyncAt = Math.max(
+
+        pkClockNextSyncAt,
+
+        performance.now() +
+        PK_CLOCK_RETRY_INTERVAL
+
+      );
+
+    }
+
+  }
+
+}
+
+
+/* START / RESTART COUNTDOWN */
+
+function pkStartCountdown(state) {
+
+  pkSeedClock(state);
+
+  clearInterval(pkTimerInterval);
+
+  pkClockNextSyncAt = 0;
+
+  pkTimerInterval = setInterval(
+    pkUpdateTimer,
+    100
+  );
+
+  pkUpdateTimer();
+
+}
+
+
+
+/* ==========================================
+   PK CLOCK - MOBILE APP RESUME
+========================================== */
+
+document.addEventListener(
+  "visibilitychange",
+  () => {
+
+    if (
+      document.hidden ||
+      !pkMatch ||
+      !socket.connected
+    ) return;
+
+
+    pkClockNextSyncAt = 0;
+
+    pkUpdateTimer();
+
+  }
+);
+
 let pkConnecting = false;
 let pkAudioEnabled = false;
 let pkConnectEpoch = 0;
@@ -23076,33 +23283,111 @@ function pkDraw(state) {
 
 
 
+/* ==========================================
+   PK - SYNCHRONIZED COUNTDOWN
+========================================== */
+
 function pkUpdateTimer() {
 
   if (!pkMatch) return;
 
   const timer = $("sfuPkTimer");
 
+  if (!timer) return;
+
+
+  /* ROUND FINISHED */
+
   if (pkMatch.phase === "finished") {
+
     timer.textContent = "00:00";
+
     return;
+
   }
 
-  const seconds = Math.max(
+
+  /* CONNECTION LOST */
+
+  if (!socket.connected) {
+
+    timer.textContent = "RECONNECTING";
+
+    return;
+
+  }
+
+
+  /* PERIODIC CLOCK SYNC */
+
+  if (
+    !pkClockSyncTask &&
+    !document.hidden &&
+    performance.now() >= pkClockNextSyncAt
+  ) {
+
+    void pkSyncClock();
+
+  }
+
+
+  /* USE SERVER CLOCK */
+
+  const serverNow = pkGetServerNow();
+
+  if (
+    serverNow === null ||
+    !Number.isFinite(pkMatch.endAt)
+  ) {
+
+    timer.textContent = "--:--";
+
+    return;
+
+  }
+
+
+  const remainingMs = Math.max(
+
     0,
-    Math.ceil(
-      (pkMatch.endAt - Date.now()) / 1000
-    )
+
+    pkMatch.endAt - serverNow
+
   );
 
+
+  const seconds = Math.ceil(
+
+    remainingMs / 1000
+
+  );
+
+
   const minutes = String(
+
     Math.floor(seconds / 60)
+
   ).padStart(2, "0");
+
 
   const remain = String(
+
     seconds % 60
+
   ).padStart(2, "0");
 
-  timer.textContent = `${minutes}:${remain}`;
+
+  const text = `${minutes}:${remain}`;
+
+
+  /* AVOID UNNECESSARY DOM UPDATES */
+
+  if (timer.textContent !== text) {
+
+    timer.textContent = text;
+
+  }
+
 }
 
 
@@ -23765,8 +24050,8 @@ async function pkBegin(state) {
 
   pkDraw(state);
 
+pkStartCountdown(state);
 
-pkUpdateTimer();
 pkUpdateRoundUI();
 
 // Enter shared chat only when joining a new PK.
@@ -23799,9 +24084,7 @@ pkEndBtn.disabled = isViewer;
 
 pkAudioBtn.classList.remove("hidden");
 
-  if (pkTimerInterval) clearInterval(pkTimerInterval);
 
-  pkTimerInterval = setInterval(pkUpdateTimer, 1000);
 
   if (!sameMatch || !pkPeerRoom) {
     await pkConnectPeer(state);
@@ -23865,8 +24148,11 @@ pkAudioBtn.classList.add("hidden");
 pkEndBtn.classList.add("hidden");
 pkRematchBtn.classList.add("hidden");
 
-  clearInterval(pkTimerInterval);
-  pkTimerInterval = null;
+clearInterval(pkTimerInterval);
+
+pkTimerInterval = null;
+
+pkResetClock();
 
   if (pkPeerRoom) {
     const oldRoom = pkPeerRoom;
@@ -23935,6 +24221,16 @@ socket.on("sfu:pk:round-ended", state => {
     return;
   }
 
+  /* IGNORE OLD ROUND END EVENT */
+
+if (
+  Number(state.round) !== Number(pkMatch.round)
+) {
+
+  return;
+
+}
+
   // Avoid showing the same round result twice.
   if (
     pkMatch.phase === "finished" &&
@@ -23964,68 +24260,154 @@ socket.on("sfu:pk:round-ended", state => {
    PK - REMATCH STARTED
 ========================================== */
 
+/* ==========================================
+   PK - SYNCHRONIZED REMATCH
+========================================== */
+
 socket.on("sfu:pk:rematch-started", state => {
 
   if (!state?.rooms?.includes(roomId)) return;
 
+
+  /* IGNORE OUTDATED ROUND */
+
+  if (
+    pkMatch?.id === state.id &&
+    Number(state.round) <= Number(pkMatch.round)
+  ) {
+
+    return;
+
+  }
+
+
   closePkResultModal();
+
   pkRematchInvite = null;
+
   pkCloseDialog();
 
-  // An existing PK connection does not need
-  // to reconnect LiveKit or clear shared chat.
+
+  /* KEEP EXISTING LIVEKIT CONNECTION */
+
   if (pkMatch?.id === state.id) {
 
     pkMatch = state;
 
+
+    /* RESTART SYNCHRONIZED TIMER */
+
+    pkStartCountdown(state);
+
+
     pkDraw(state);
-    pkUpdateTimer();
+
     pkUpdateRoundUI();
+
 
     showMessage(
       `PK ROUND ${state.round} STARTED!`
     );
 
     return;
+
   }
 
-  // Recovered viewer / host state.
-  void pkBegin(state);
-});
 
+  /* RECOVER MISSING PK STATE */
+
+  void pkBegin(state);
+
+});
 
 
 socket.on("sfu:pk:score", data => {
 
-  if (pkMatch?.id !== data?.id) return;
+  if (!pkMatch || pkMatch.id !== data?.id) {
+    return;
+  }
+
+
+  /* IGNORE PREVIOUS ROUND DATA */
+
+  if (
+    Number(data.round) !== Number(pkMatch.round)
+  ) {
+
+    return;
+
+  }
+
+
+  if (pkMatch.phase === "finished") {
+    return;
+  }
+
 
   pkMatch = data;
 
   pkDraw(data);
+
   pkUpdateTimer();
+
   pkUpdateRoundUI();
+
 });
 
 socket.on("sfu:pk:ended", pkEnd);
 
 async function syncPK() {
+
   if (!socket.connected) return;
 
+  const previousMatch = pkMatch;
+
+  const previousSocketId = socket.id;
+
   try {
+
     const response = await pkRequest(
       "sfu:pk:state",
       { roomId }
     );
 
-    if (response?.ok && response.match) {
-      await pkBegin(response.match);
-    } else if (pkMatch) {
-      await pkEnd({ reason: "state_reset" });
+
+    /* IGNORE STALE RESPONSES */
+
+    if (
+      !socket.connected ||
+      socket.id !== previousSocketId ||
+      pkMatch !== previousMatch
+    ) {
+
+      return;
+
     }
+
+
+    if (!response?.ok) return;
+
+
+    if (response.match) {
+
+      await pkBegin(response.match);
+
+    } else if (pkMatch) {
+
+      await pkEnd({
+        reason: "state_reset"
+      });
+
+    }
+
   } catch {
+
     // Connection may be reconnecting.
+
   }
+
 }
+
 
 socket.on("connect", () => {
 
@@ -24041,6 +24423,8 @@ socket.on("connect", () => {
 socket.on("disconnect", () => {
 
   if (!pkMatch) return;
+
+  pkResetClock();
 
   $("sfuPkTimer").textContent = "RECONNECTING";
 
