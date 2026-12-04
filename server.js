@@ -141,7 +141,13 @@ console.error("❌ Save wheel8 user history failed",e)
    ADMIN SNAPSHOT REUSE
 ========================================== */
 
-function getAdminWheel8Data(users = loadUsers()){
+function getAdminWheel8Data(users){
+
+  users = users ?? (
+    wheel8Round.bets.length
+      ? loadUsers()
+      : {}
+  );
   const slotPool = [0,0,0,0,0,0,0,0]
 
   const map = {}
@@ -1803,13 +1809,21 @@ setInterval(() => {
 // ================================
 setInterval(()=>{
 
-const users = loadUsers()
+/* ==========================================
+   LSP STORAGE ENGINE V1.1C
+   WHEEL8 IDLE STORAGE GUARD
+========================================== */
+
+const hasWheel8Bets =
+  wheel8Round.bets.length > 0;
+
+const users = hasWheel8Bets
+  ? loadUsers()
+  : {};
 
 
 // ==========================================
 // USE PREPARED RESULT
-// ==========================================
-
 // Dự phòng khi timer bị trễ
 if (!wheel8Round.finalStop) {
   w8PrepareFinalStop(wheel8Round);
@@ -1982,8 +1996,14 @@ for (const [uid, totals] of wheel8Totals) {
 cleanWheel8UserHistory(true)
 
 
-// lưu user
-saveUsers(users)
+// STORAGE V1.1C
+// Chỉ lưu khi phiên có giao dịch người chơi.
+
+if (hasWheel8Bets) {
+
+  saveUsers(users);
+
+}
 
 
 // Thông báo riêng cho từng người chơi có lãi
@@ -2623,7 +2643,17 @@ let dtpRound = {
 
 setInterval(()=>{
 
-  const users = loadUsers();
+  /* ==========================================
+     LSP STORAGE ENGINE V1.1C
+     DTP IDLE STORAGE GUARD
+  ========================================== */
+
+  const hasDtpBets =
+    dtpRound.bets.length > 0;
+
+  const users = hasDtpBets
+    ? loadUsers()
+    : {};
 
 const winner = dtpRound.secretResult || pickDtpWinner();
 
@@ -2710,7 +2740,13 @@ me.dtpHistory = me.dtpHistory.slice(0,30);
 
   
 
-saveUsers(users);
+/* STORAGE V1.1C */
+
+if (hasDtpBets) {
+
+  saveUsers(users);
+
+}
 
 /* ==========================================
    STORAGE V1.1B - UNIQUE WALLET SYNC
@@ -3148,9 +3184,24 @@ if(multiplier >= timeRaceRound.crashPoint){
     timeRaceHistory
   );
 
-  const users = loadUsers();
+  /* ==========================================
+     LSP STORAGE ENGINE V1.1C
+     TIME RACE IDLE STORAGE GUARD
+  ========================================== */
+
+  const hasUnsettled =
+    timeRaceRound.bets.some(
+      b => !timeRaceRound.stopped.includes(b.uid)
+    );
+
+  const users = hasUnsettled
+    ? loadUsers()
+    : {};
+
+  let historyChanged = false;
 
   // 🔥 xử lý tất cả người chơi
+
   timeRaceRound.bets.forEach(b=>{
 
     const me = users[b.uid];
@@ -3187,7 +3238,7 @@ me.timeRaceHistory.unshift({
 me.timeRaceHistory =
   filterTimeRaceHistoryToday(me.timeRaceHistory);
 
-      
+     historyChanged = true; 
 
       // 🔥 cập nhật realtime cho user
       emitToUser(
@@ -3199,7 +3250,13 @@ me.timeRaceHistory =
 
   });
 
-  saveUsers(users);
+  /* STORAGE V1.1C */
+
+  if (historyChanged) {
+
+    saveUsers(users);
+
+  }
 
 
 const displayCrash =
@@ -12117,18 +12174,25 @@ function emitMarketUpdate(action, boothId){
 
 
 
-
 /* ==========================================
-   LSP STORAGE ENGINE V1.1A
-   REALTIME WALLET SNAPSHOT
+   LSP STORAGE ENGINE V1.1C
+   REALTIME WALLET SYNC
+   OFFLINE READ ELIMINATION
 ========================================== */
 
 function emitCoinUpdate(uid, committedUsers) {
 
   if (!uid) return;
 
-  // Tái sử dụng dữ liệu đã lưu thành công.
-  // Nếu không truyền dữ liệu, sử dụng cơ chế cũ.
+  // Không có người nhận thì không cần đọc dữ liệu.
+
+  const sockets = activeUsers.get(uid);
+
+  if (!sockets || sockets.size === 0) {
+    return;
+  }
+
+  // Ưu tiên dữ liệu vừa được lưu thành công.
 
   const db = committedUsers === undefined
     ? loadUsers()
@@ -12137,8 +12201,6 @@ function emitCoinUpdate(uid, committedUsers) {
   const profile = db[uid]?.profile;
 
   if (!profile) return;
-
-  // Chỉ tạo payload, không sửa object dữ liệu.
 
   const payload = {
 
@@ -12166,10 +12228,6 @@ function emitCoinUpdate(uid, committedUsers) {
     )
 
   };
-
-  const sockets = activeUsers.get(uid);
-
-  if (!sockets) return;
 
   for (const sid of sockets) {
 
@@ -26958,7 +27016,7 @@ app.get("/api/spirit/state", spiritAuth, (req, res) => {
 
     if (result.changed) {
       saveUsers(db);
-      if (result.earned) emitCoinUpdate(req.spiritUid);
+      if (result.earned) emitCoinUpdate(req.spiritUid, db);
     }
 
     res.json({
@@ -27000,7 +27058,7 @@ if (tickResult.changed) {
   saveUsers(db);
 
   if (tickResult.earned > 0) {
-    emitCoinUpdate(req.spiritUid);
+    emitCoinUpdate(req.spiritUid, db);
   }
 }
 
@@ -27050,7 +27108,7 @@ careActions: {
     });
 
     saveUsers(db);
-    emitCoinUpdate(req.spiritUid);
+    emitCoinUpdate(req.spiritUid, db);
 
     res.json({
       ok: true,
@@ -27119,7 +27177,7 @@ app.post("/api/spirit/release", spiritAuth, (req, res) => {
         saveUsers(db);
 
         if (tickResult.earned > 0) {
-          emitCoinUpdate(uid);
+          emitCoinUpdate(uid, db);
         }
       }
 
@@ -27137,7 +27195,7 @@ app.post("/api/spirit/release", spiritAuth, (req, res) => {
 
     // Notify balance change only if pending rewards were added
     if (tickResult.earned > 0) {
-      emitCoinUpdate(uid);
+      emitCoinUpdate(uid, db);
     }
 
     console.log(
@@ -27189,7 +27247,7 @@ app.post("/api/spirit/care", spiritAuth, (req, res) => {
 
     if (!pet) {
       if (result.changed) saveUsers(db);
-      if (result.earned) emitCoinUpdate(req.spiritUid);
+      if (result.earned) emitCoinUpdate(req.spiritUid, db);
       return res.status(404).json({
         ok: false, message: "Beast not found."
       });
@@ -27197,7 +27255,7 @@ app.post("/api/spirit/care", spiritAuth, (req, res) => {
 
     if (pet.dead) {
       if (result.changed) saveUsers(db);
-      if (result.earned) emitCoinUpdate(req.spiritUid);
+      if (result.earned) emitCoinUpdate(req.spiritUid, db);
       return res.status(400).json({
         ok: false,
         message: "This spirit beast has died."
@@ -27234,7 +27292,7 @@ const remaining =
 if (lastActionAt > 0 && remaining > 0) {
 
   if (result.changed) saveUsers(db);
-  if (result.earned) emitCoinUpdate(req.spiritUid);
+  if (result.earned) emitCoinUpdate(req.spiritUid, db);
 
   return res.status(400).json({
     ok: false,
@@ -27257,7 +27315,7 @@ pet[field] = now;
 
 
     saveUsers(db);
-    if (result.earned) emitCoinUpdate(req.spiritUid);
+    if (result.earned) emitCoinUpdate(req.spiritUid, db);
 
     res.json({
       ok: true,
@@ -27296,7 +27354,7 @@ setInterval(() => {
       saveUsers(db);
 
       for (const uid of credited) {
-        emitCoinUpdate(uid);
+        emitCoinUpdate(uid, db);
       }
     }
 
