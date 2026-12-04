@@ -2,7 +2,7 @@
 <html lang="vi">
 <head>
 <meta charset="UTF-8">
-<title>MILITARY</title>
+<title>FRUIT</title>
 
 <!-- BROWSER ICON -->
 <link rel="icon"
@@ -7806,27 +7806,27 @@ body.w8-theme-titanium .w8-scratch-under strong {
       SELECT GAME THEME
     </div>
 
-    <button
-      type="button"
-      class="w8-theme-option"
-      data-theme="military"
-      onclick="w8SetTheme('military')"
-    >
-      <span class="w8-theme-preview military"></span>
-      <span>MILITARY</span>
-      <span class="w8-theme-state"></span>
-    </button>
+<button
+  type="button"
+  class="w8-theme-option"
+  data-theme="titanium"
+  onclick="w8SetTheme('titanium')"
+>
+  <span class="w8-theme-preview titanium"></span>
+  <span>FRUIT</span>
+  <span class="w8-theme-state"></span>
+</button>
 
-    <button
-      type="button"
-      class="w8-theme-option"
-      data-theme="titanium"
-      onclick="w8SetTheme('titanium')"
-    >
-      <span class="w8-theme-preview titanium"></span>
-      <span>FRUIT</span>
-      <span class="w8-theme-state"></span>
-    </button>
+<button
+  type="button"
+  class="w8-theme-option"
+  data-theme="military"
+  onclick="w8SetTheme('military')"
+>
+  <span class="w8-theme-preview military"></span>
+  <span>MILITARY</span>
+  <span class="w8-theme-state"></span>
+</button>
 
   </div>
 
@@ -12475,9 +12475,9 @@ socket.on("w8share:comment", (data) => {
 
 const W8_BASE_DIR = "/assets/police/";
 const W8_ALT_DIR = "/assets/police/theme-titanium-v2/";
-const W8_THEME_STORE = "w8_image_theme";
+const W8_THEME_STORE = "w8_image_theme_v2";
 
-let w8ActiveTheme = "military";
+let w8ActiveTheme = "titanium";
 let w8ArtLoadingStarted = false;
 
 /* CSS BACKGROUND IMAGE MAPPING */
@@ -12775,9 +12775,14 @@ function w8ToggleThemeMenu() {
 function w8SetTheme(theme) {
 
   w8ActiveTheme =
-    theme === "titanium"
-      ? "titanium"
-      : "military";
+    theme === "military"
+      ? "military"
+      : "titanium";
+
+  document.title =
+    w8ActiveTheme === "titanium"
+      ? "FRUIT"
+      : "MILITARY";
 
   // Kích hoạt CSS tương ứng
   document.body.classList.toggle(
@@ -12973,15 +12978,23 @@ document.addEventListener(
   }
 );
 
-/* RESTORE LAST SELECTED THEME */
+/* ==========================================
+   WHEEL8 - FRUIT DEFAULT THEME V2.0
+========================================== */
 
-let w8SavedTheme = "military";
+let w8SavedTheme = "titanium";
 
 try {
 
-  w8SavedTheme =
-    localStorage.getItem(W8_THEME_STORE) ||
-    "military";
+  const savedTheme =
+    localStorage.getItem(W8_THEME_STORE);
+
+  if (
+    savedTheme === "military" ||
+    savedTheme === "titanium"
+  ) {
+    w8SavedTheme = savedTheme;
+  }
 
 } catch (_) {}
 
