@@ -2441,9 +2441,16 @@ function getDtpPool(){
 }
 
 
-function getAdminDtpBetList(){
+/* ==========================================
+   LSP STORAGE ENGINE V1.1B
+   DTP SNAPSHOT REUSE
+========================================== */
 
-const users = loadUsers();
+function getAdminDtpBetList(users){
+
+  if (!dtpRound.bets.length) return [];
+
+  users = users ?? loadUsers();
 
 const map = {};
 
@@ -2476,19 +2483,18 @@ total:p.dragon + p.tiger + p.phoenix
 
 
 
-function emitAdminDtpBets() {
+function emitAdminDtpBets(users) {
 
   emitToDtpAdmins(
     "admin-dtp-bets-update",
     {
       round: dtpRound.id,
       pool: getDtpPool(),
-      bets: getAdminDtpBetList()
+      bets: getAdminDtpBetList(users)
     }
   );
 
 }
-
 
 
 setInterval(()=>{
@@ -2704,11 +2710,21 @@ me.dtpHistory = me.dtpHistory.slice(0,30);
 
   
 
-  saveUsers(users);
+saveUsers(users);
 
-  dtpRound.bets.forEach(o=>{
-    emitCoinUpdate(o.uid);
-  });
+/* ==========================================
+   STORAGE V1.1B - UNIQUE WALLET SYNC
+========================================== */
+
+for (
+  const uid of new Set(
+    dtpRound.bets.map(o => o.uid)
+  )
+) {
+
+  emitCoinUpdate(uid, users);
+
+}
 
   io.emit("dtp-result",{
     roundId: dtpRound.id,
@@ -3043,9 +3059,18 @@ let timeRaceRound = createTimeRaceRound();
 // Tạo bot ngay cho vòng đầu tiên khi server khởi động
 startFakeBotFlow();
 
-function emitTimeRacePlayers(){
+/* ==========================================
+   LSP STORAGE ENGINE V1.1B
+   TIME RACE SNAPSHOT REUSE
+========================================== */
 
-  const users = loadUsers();
+function emitTimeRacePlayers(users){
+
+  users = users ?? (
+    timeRaceRound.bets.length
+      ? loadUsers()
+      : {}
+  );
 
   const list = timeRaceRound.bets.map(b=>{
     const me = users[b.uid];
@@ -4162,10 +4187,15 @@ socket.on("dtp-bet", ({ side, bet }) => {
     bet
   });
 
-  emitAdminDtpBets();
-  saveUsers(users);
-  emitCoinUpdate(uid);
+ /* ==========================================
+   STORAGE V1.1B - COMMITTED SNAPSHOT
+========================================== */
 
+saveUsers(users);
+
+emitAdminDtpBets(users);
+
+emitCoinUpdate(uid, users);
   // =====================
   // UPDATE POOL (REAL + FAKE)
   // =====================
@@ -4332,9 +4362,10 @@ socket.on("time-race-bet", data=>{
   // =========================
   // 💸 TRỪ COIN
   // =========================
-  me.profile.coins -= bet;
-  saveUsers(users);
-  emitCoinUpdate(uid);
+me.profile.coins -= bet;
+saveUsers(users);
+
+emitCoinUpdate(uid, users);
 
   // =========================
   // 📥 LƯU BET
@@ -4346,8 +4377,9 @@ socket.on("time-race-bet", data=>{
   // =========================
 
 
-  // (giữ lại nếu bạn đang dùng UI cũ)
-  emitTimeRacePlayers();
+// STORAGE V1.1B - SNAPSHOT REUSE
+
+emitTimeRacePlayers(users);
 
   socket.emit("time-race-bet-ok");
 
@@ -4371,14 +4403,19 @@ if(
 if(timeRaceRound.stopped.includes(uid)) return;
 
 timeRaceRound.stopped.push(uid);
-emitTimeRacePlayers();
 
-  const win = Math.floor(
-    bet.bet * timeRaceRound.currentMultiplier
-  );
+/* STORAGE V1.1B */
 
-  const users = loadUsers();
-  const me = users[uid];
+const users = loadUsers();
+
+emitTimeRacePlayers(users);
+
+const win = Math.floor(
+  bet.bet * timeRaceRound.currentMultiplier
+);
+
+const me = users[uid];
+
   if(!me?.profile) return;
 
   me.profile.coins = Math.floor(
@@ -4415,10 +4452,11 @@ socket.emit("time-race-my-history",
 
 
 
-  saveUsers(users);
-  emitCoinUpdate(uid);
+saveUsers(users);
 
-  socket.emit("time-race-stopped",{
+emitCoinUpdate(uid, users);
+
+socket.emit("time-race-stopped",{
     multiplier: timeRaceRound.currentMultiplier,
     win
   });
