@@ -1,0 +1,433 @@
+
+"use strict";
+
+/* ==========================================
+   LSP STORAGE ENGINE V1.3A.1
+   WRITE VERSION LAB
+   SYNTHETIC DATA ONLY
+========================================== */
+
+const fs = require("node:fs");
+const os = require("node:os");
+const path = require("node:path");
+const crypto = require("node:crypto");
+const vm = require("node:vm");
+const assert = require("node:assert/strict");
+
+process.env.LSP_WRITE_VERSION_OBSERVE = "true";
+process.env.LSP_USERS_CACHE_ENABLED = "true";
+process.env.LSP_STORAGE_AUDIT_ENABLED = "true";
+
+const version =
+  require("./lsp-write-version");
+
+const cache =
+  require("./lsp-users-cache");
+
+const audit =
+  require("./lsp-storage-audit");
+
+const source = fs.readFileSync(
+  path.join(__dirname, "server.js"),
+  "utf8"
+);
+
+function section(a, b) {
+
+  const i = source.indexOf(a);
+
+  const j = source.indexOf(
+    b,
+    i + a.length
+  );
+
+  assert.ok(
+    i >= 0 && j > i,
+    "SOURCE_ANCHOR_MISSING"
+  );
+
+  return source.slice(i, j);
+
+}
+
+const dir = fs.mkdtempSync(
+  path.join(os.tmpdir(), "lsp-version-lab-")
+);
+
+const file = path.join(dir, "users.json");
+
+const disk = Object.create(fs);
+
+let passed = 0;
+
+function test(name, fn) {
+
+  fn();
+
+  passed++;
+
+  console.log("[PASS]", name);
+
+}
+
+
+try {
+
+  const ctx = vm.createContext({
+
+    fs: disk,
+    path,
+    crypto,
+    console,
+
+    USERS_FILE: file,
+
+    DEFAULT_AVATAR:
+      "/icons/icon-192.png",
+
+    LEGACY_DEFAULT_AVATAR:
+      "/assets/default-cover.png",
+
+    lspUsersCache: cache,
+
+    lspStorageAudit: audit,
+
+    lspWriteVersion: version,
+
+    lspDeletionTombstones: new Set(),
+
+    securityAuth: {
+      syncAccounts() {},
+      invalidateCache() {}
+    }
+
+  });
+
+  vm.runInContext(
+
+    section(
+      "function lspDeletionGuardUserSave(db) {",
+      "const MAX_VIEWERS"
+    ) +
+
+    section(
+      "function loadUsers() {",
+      "function saveLinkedGiftUsers(db) {"
+    ),
+
+    ctx
+
+  );
+
+  const {
+
+    loadUsers: load,
+
+    loadUsersReadOnly: read,
+
+    saveUsers: save
+
+  } = ctx;
+
+  function replace(n) {
+
+    fs.writeFileSync(
+
+      file + ".new",
+
+      JSON.stringify({
+
+        alice: {
+          profile: {
+            coins: n
+          }
+        }
+
+      })
+
+    );
+
+    fs.renameSync(
+      file + ".new",
+      file
+    );
+
+  }
+
+  replace(100);
+
+
+  /* TEST 01 */
+
+  test("FRESH_WRITE", () => {
+
+    const d = load();
+
+    d.alice.profile.coins = 110;
+
+    save(d);
+
+    assert.equal(
+      version.getStats().fresh,
+      1
+    );
+
+    assert.equal(
+      read().alice.profile.coins,
+      110
+    );
+
+  });
+
+
+  /* TEST 02 */
+
+  test("STALE_WRITE_DETECTED_OBSERVE", () => {
+
+    const a = load();
+
+    const b = load();
+
+    a.alice.profile.coins = 120;
+
+    save(a);
+
+    b.alice.profile.name = "Stale";
+
+    save(b);
+
+    assert.equal(
+      version.getStats().stale,
+      1
+    );
+
+    // Observe mode detects but does not block.
+
+    assert.equal(
+      read().alice.profile.coins,
+      110
+    );
+
+  });
+
+
+  /* TEST 03 */
+
+  test("REPEATED_SAVE_REBINDS_VERSION", () => {
+
+    const d = load();
+
+    const n = version.getStats().fresh;
+
+    save(d);
+
+    save(d);
+
+    assert.equal(
+      version.getStats().fresh,
+      n + 2
+    );
+
+  });
+
+
+  /* TEST 04 */
+
+  test("EXTERNAL_RENAME_DETECTED", () => {
+
+    const d = load();
+
+    const n = version.getStats().stale;
+
+    replace(150);
+
+    save(d);
+
+    assert.equal(
+      version.getStats().stale,
+      n + 1
+    );
+
+  });
+
+
+  /* TEST 05 */
+
+  test("UNTRACKED_WRITE_DETECTED", () => {
+
+    save({
+
+      alice: {
+
+        profile: {
+          coins: 160
+        }
+
+      }
+
+    });
+
+    assert.equal(
+      version.getStats().untracked,
+      1
+    );
+
+  });
+
+
+  /* TEST 06 */
+
+  test("FAILED_RENAME_NO_COMMIT", () => {
+
+    const d = load();
+
+    d.alice.profile.coins = 999;
+
+    const n = version.getStats().commits;
+
+    disk.renameSync = () => {
+
+      throw Error("LAB_RENAME_FAIL");
+
+    };
+
+    try {
+
+      assert.throws(
+
+        () => save(d),
+
+        /LAB_RENAME_FAIL/
+
+      );
+
+    } finally {
+
+      delete disk.renameSync;
+
+    }
+
+    assert.equal(
+      version.getStats().commits,
+      n
+    );
+
+    assert.equal(
+      version.getStats().failures,
+      1
+    );
+
+    assert.equal(
+      read().alice.profile.coins,
+      160
+    );
+
+  });
+
+
+  /* TEST 07 */
+
+  test("POST_RENAME_FAILURE_DETECTED", () => {
+
+    const d = load();
+
+    d.alice.profile.coins = 170;
+
+    let n = 0;
+
+    disk.fsyncSync = fd => {
+
+      if (++n === 2) {
+
+        throw Error("LAB_FSYNC_FAIL");
+
+      }
+
+      fs.fsyncSync(fd);
+
+    };
+
+    try {
+
+      assert.throws(
+
+        () => save(d),
+
+        /LAB_FSYNC_FAIL/
+
+      );
+
+    } finally {
+
+      delete disk.fsyncSync;
+
+    }
+
+    assert.equal(
+      read().alice.profile.coins,
+      170
+    );
+
+    const s = version.getStats().stale;
+
+    save(d);
+
+    assert.equal(
+      version.getStats().stale,
+      s + 1
+    );
+
+  });
+
+
+  /* TEST 08 */
+
+  test("READ_ONLY_WRITE_STILL_REJECTED", () => {
+
+    assert.throws(
+
+      () => save(read()),
+
+      /READ_ONLY_SNAPSHOT_WRITE_REJECTED/
+
+    );
+
+  });
+
+
+  /* TEST 09 */
+
+  test("MISSING_FILE_DETECTED", () => {
+
+    const d = load();
+
+    fs.unlinkSync(file);
+
+    const n = version.getStats().unavailable;
+
+    save(d);
+
+    assert.equal(
+      version.getStats().unavailable,
+      n + 1
+    );
+
+  });
+
+
+  console.log(
+    `[LSP VERSION LAB] ${passed}/9 PASS (observe only)`
+  );
+
+
+} finally {
+
+  fs.rmSync(dir, {
+
+    recursive: true,
+
+    force: true
+
+  });
+
+}

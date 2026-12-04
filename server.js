@@ -92,6 +92,13 @@ const lspStorageAudit =
 const lspUsersCache =
   require("./lsp-users-cache");
 
+/* ==========================================
+   STORAGE ENGINE V1.3A.1
+   WRITE VERSION MONITOR
+========================================== */
+
+const lspWriteVersion =
+  require("./lsp-write-version");
 
 
 
@@ -11673,15 +11680,28 @@ function rewardDailySocialPost(user, postId) {
    STORAGE AUDIT - USER READ
 ========================================== */
 
+/* ==========================================
+   STORAGE ENGINE V1.3A.1
+   VERSION TRACKED READ
+========================================== */
+
 function loadUsers() {
 
   return lspStorageAudit.measure(
+
     "read",
-    lspLoadUsersRaw
+
+    () => lspWriteVersion.read(
+
+      USERS_FILE,
+
+      lspLoadUsersRaw
+
+    )
+
   );
 
 }
-
 /* ==========================================
    LSP STORAGE ENGINE V1.2A
    READ-ONLY USER ACCESS
@@ -11734,14 +11754,13 @@ function lspLoadUsersRaw() {
 ========================================== */
 
 
+
 /* ==========================================
-   LSP STORAGE ENGINE V1.2A
-   SAFE CACHE INVALIDATION
+   STORAGE ENGINE V1.3A.1
+   VERSION MONITOR + CACHE INVALIDATION
 ========================================== */
 
 function saveUsers(db) {
-
-  // Không cho phép ghi snapshot chỉ đọc.
 
   if (lspUsersCache.isSnapshot(db)) {
 
@@ -11751,21 +11770,29 @@ function saveUsers(db) {
 
   }
 
-  // Xóa cache trước khi ghi.
-
   lspUsersCache.invalidate();
 
   try {
 
     return lspStorageAudit.measure(
+
       "write",
-      lspSaveUsersRaw,
+
+      value => lspWriteVersion.write(
+
+        USERS_FILE,
+
+        value,
+
+        lspSaveUsersRaw
+
+      ),
+
       db
+
     );
 
   } finally {
-
-    // Xóa cache kể cả khi ghi thất bại.
 
     lspUsersCache.invalidate();
 
@@ -28429,6 +28456,13 @@ server.listen(PORT, () => {
 ========================================== */
 
 lspUsersCache.start();
+
+/* ==========================================
+   STORAGE ENGINE V1.3A.1
+   START WRITE VERSION MONITOR
+========================================== */
+
+lspWriteVersion.start();
 
   console.log(
     `Server running on http://localhost:${PORT}`

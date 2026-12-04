@@ -32,6 +32,7 @@ const source = fs.readFileSync(
 
 process.env.LSP_USERS_CACHE_ENABLED = "true";
 process.env.LSP_STORAGE_AUDIT_ENABLED = "true";
+process.env.LSP_WRITE_VERSION_OBSERVE = "false";
 
 const cachePath = path.join(
   root,
@@ -128,6 +129,9 @@ try {
     lspUsersCache: cache,
 
     lspStorageAudit: audit,
+
+    lspWriteVersion:
+    require("./lsp-write-version"),
 
     lspDeletionTombstones: tombstones,
 
