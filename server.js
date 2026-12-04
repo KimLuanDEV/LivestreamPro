@@ -136,11 +136,12 @@ console.error("❌ Save wheel8 user history failed",e)
 }
 
 
+/* ==========================================
+   LSP STORAGE ENGINE V1.1A
+   ADMIN SNAPSHOT REUSE
+========================================== */
 
-function getAdminWheel8Data(){
-
-  const users = loadUsers()
-
+function getAdminWheel8Data(users = loadUsers()){
   const slotPool = [0,0,0,0,0,0,0,0]
 
   const map = {}
@@ -1998,10 +1999,20 @@ for (const item of wheel8NewOffers) {
 // 💎 REALTIME COIN UPDATE
 // =======================
 
-wheel8Round.bets.forEach(o=>{
-emitCoinUpdate(o.uid)
-})
+/* ==========================================
+   LSP STORAGE ENGINE V1.1A
+   UNIQUE WALLET UPDATE
+========================================== */
 
+for (
+  const uid of new Set(
+    wheel8Round.bets.map(o => o.uid)
+  )
+) {
+
+  emitCoinUpdate(uid, users);
+
+}
 
 // =======================
 // 🏆 TOP WINNERS
@@ -2018,9 +2029,8 @@ wheel8Round.bets.forEach(o=>{
     win = o.bet * slotMulti
   }
 
-  if(win > 0){
+if(win > 0){
 
-const users = loadUsers()
 const user = users[o.uid]
 
 let displayName = "???"
@@ -2302,7 +2312,10 @@ setTimeout(()=>{
 },5000)
 
 
-emitWheel8Admin("admin-wheel8-bets-update", getAdminWheel8Data())
+emitWheel8Admin(
+  "admin-wheel8-bets-update",
+  getAdminWheel8Data(users)
+)
 
 },35000)
 
@@ -3963,9 +3976,11 @@ saveUsers(users)
 
 
 // =====================
-// 💰 UPDATE COIN
+// STORAGE V1.1A
+// REUSE COMMITTED DATA
 // =====================
-emitCoinUpdate(uid)
+
+emitCoinUpdate(uid, users)
 
 
 // =====================
@@ -3989,7 +4004,10 @@ socket.emit("wheel8-my-bets",
 
 
 
-emitWheel8Admin("admin-wheel8-bets-update", getAdminWheel8Data())
+emitWheel8Admin(
+  "admin-wheel8-bets-update",
+  getAdminWheel8Data(users)
+)
 
 })
 
@@ -12062,55 +12080,68 @@ function emitMarketUpdate(action, boothId){
 
 
 
-// 🔥 REALTIME COIN SYNC (ANTI FLOAT SAFE)
-function emitCoinUpdate(uid) {
+/* ==========================================
+   LSP STORAGE ENGINE V1.1A
+   REALTIME WALLET SNAPSHOT
+========================================== */
+
+function emitCoinUpdate(uid, committedUsers) {
+
   if (!uid) return;
 
-  const db = loadUsers();
-  const user = db[uid];
-  if (!user || !user.profile) return;
+  // Tái sử dụng dữ liệu đã lưu thành công.
+  // Nếu không truyền dữ liệu, sử dụng cơ chế cũ.
 
-  // 🔒 ÉP SỐ NGUYÊN & CHỐNG NaN
-  user.profile.coins = Math.floor(
-    Number(user.profile.coins || 0)
-  );
+  const db = committedUsers === undefined
+    ? loadUsers()
+    : committedUsers;
 
-  user.profile.coinSent = Math.floor(
-    Number(user.profile.coinSent || 0)
-  );
+  const profile = db[uid]?.profile;
 
-  user.profile.coinReceived = Math.floor(
-    Number(user.profile.coinReceived || 0)
-  );
+  if (!profile) return;
 
-  user.profile.level = Math.floor(
-    Number(user.profile.level || 1)
-  );
+  // Chỉ tạo payload, không sửa object dữ liệu.
 
-  user.profile.exp = Math.floor(
-    Number(user.profile.exp || 0)
-  );
+  const payload = {
 
-  // 🔒 Không cho coin âm
-  if (user.profile.coins < 0) {
-    user.profile.coins = 0;
-  }
+    coins: Math.max(
+      0,
+      Math.floor(Number(profile.coins || 0))
+    ),
 
-const payload = {
-  coins: user.profile.coins,
-  coinSent: user.profile.coinSent,
-  coinReceived: user.profile.coinReceived,
-  coinDeposit: user.profile.coinDeposit || 0,
-  level: user.profile.level,
-  exp: user.profile.exp
-};
+    coinSent: Math.floor(
+      Number(profile.coinSent || 0)
+    ),
+
+    coinReceived: Math.floor(
+      Number(profile.coinReceived || 0)
+    ),
+
+    coinDeposit: profile.coinDeposit || 0,
+
+    level: Math.floor(
+      Number(profile.level || 1)
+    ),
+
+    exp: Math.floor(
+      Number(profile.exp || 0)
+    )
+
+  };
 
   const sockets = activeUsers.get(uid);
+
   if (!sockets) return;
 
   for (const sid of sockets) {
-    io.to(sid).emit("coin-update", payload);
+
+    io.to(sid).emit(
+      "coin-update",
+      payload
+    );
+
   }
+
 }
 
 
