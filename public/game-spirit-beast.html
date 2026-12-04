@@ -3338,343 +3338,53 @@ function countdown(ms) {
     .join(":");
 }
 
-/* ==========================================
-   SPIRIT PERSISTENT REQUEST PROTECTION
-   V21F.9C
-========================================== */
-
-let spiritViewerUid = null;
-
 async function request(url, data) {
-
-  const isWrite = data !== undefined;
-
-  const headers = {
-
-    "Content-Type": "application/json",
-
-    "x-lsp-spirit-runtime": "sql-v1"
-
+  const options = {
+    credentials: "same-origin",
+    headers: {
+      "Content-Type": "application/json"
+    }
   };
 
-  async function send(target, payload) {
-
-    const options = {
-
-      credentials: "same-origin",
-
-      cache: "no-store",
-
-      headers,
-
-      signal: AbortSignal.timeout(30000)
-
-    };
-
-    if (payload !== undefined) {
-
-      options.method = "POST";
-
-      options.body = JSON.stringify(payload);
-
-    }
-
-    const response = await fetch(
-      target,
-      options
-    );
-
-    const result = await response.json();
-
-    return {
-      response,
-      result
-    };
-
+  if (data !== undefined) {
+    options.method = "POST";
+    options.body = JSON.stringify(data);
   }
 
-  /* READ STATE */
+  const response = await fetch(url, options);
 
-  if (!isWrite) {
+  const contentType =
+    response.headers.get("content-type") || "";
 
-    const { response, result } =
-      await send(url);
+  let result = null;
 
-    if (
-      !response.ok ||
-      !result.ok ||
-      typeof result.viewerUid !== "string"
-    ) {
-
-      throw new Error(
-
-        result.message ||
-        "Spirit Realm is temporarily unavailable."
-
-      );
-
-    }
-
-    if (
-
-      spiritViewerUid &&
-
-      spiritViewerUid !== result.viewerUid
-
-    ) {
-
-      throw new Error(
-        "Account changed. Please reload the game."
-      );
-
-    }
-
-    spiritViewerUid = result.viewerUid;
-
-    return result;
-
+  if (contentType.includes("application/json")) {
+    result = await response.json();
   }
 
-  /* MUTATION */
 
-  const uid = spiritViewerUid;
-
-  if (
-    !uid ||
-    !navigator.locks ||
-    !crypto.randomUUID
-  ) {
-
-    throw new Error(
-      "Secure request is unavailable."
-    );
-
-  }
-
-  const key =
-    "lsp-spirit-pending-v1:" +
-    encodeURIComponent(uid);
-
-  return navigator.locks.request(
-
-    key,
-
-    { ifAvailable: true },
-
-    async lock => {
-
-      if (!lock) {
-
-        throw new Error(
-          "Another Spirit action is processing."
-        );
-
-      }
-
-      let pending = JSON.parse(
-
-        localStorage.getItem(key) || "null"
-
-      );
-
-      if (pending) {
-
-        const allowed = [
-
-          "/api/spirit/buy",
-          "/api/spirit/care",
-          "/api/spirit/release"
-
-        ];
-
-        if (
-
-          pending.uid !== uid ||
-
-          !allowed.includes(pending.url)
-
-        ) {
-
-          throw new Error(
-            "Invalid pending Spirit request."
-          );
-
-        }
-
-        const confirmed = window.confirm(
-
-          "A previous Spirit request is " +
-          "unconfirmed. Retry that request?"
-
-        );
-
-        if (!confirmed) {
-
-          throw new Error(
-            "Previous request must be resolved first."
-          );
-
-        }
-
-      } else {
-
-        const payload = { ...data };
-
-        if (url === "/api/spirit/buy") {
-
-          payload.expectedPrice =
-            gameState?.types?.[data.type]?.price;
-
-          if (
-
-            !Number.isSafeInteger(
-              payload.expectedPrice
-            )
-
-          ) {
-
-            throw new Error(
-              "Beast price unavailable."
-            );
-
-          }
-
-        }
-
-        pending = {
-
-          uid,
-
-          url,
-
-          payload,
-
-          requestId: crypto.randomUUID()
-
-        };
-
-        localStorage.setItem(
-
-          key,
-
-          JSON.stringify(pending)
-
-        );
-
-      }
-
-      const { response, result } = await send(
-
-        pending.url,
-
-        {
-
-          ...pending.payload,
-
-          expectedActorUid: uid,
-
-          requestId: pending.requestId
-
-        }
-
-      );
-
-      if (
-
-        result.confirmed !== true ||
-
-        result.requestId !== pending.requestId ||
-
-        result.viewerUid !== uid
-
-      ) {
-
-        throw new Error(
-
-          "Request unconfirmed. Retry the same action."
-
-        );
-
-      }
-
-      localStorage.removeItem(key);
-
-      if (!response.ok || !result.ok) {
-
-        // Rewards may have been settled even
-        // when the requested action was rejected.
-
-        if (Array.isArray(result.pets)) {
-
-          applyState(result);
-
-        }
-
-        throw new Error(
-
-          result.message ||
-          "Spirit operation rejected."
-
-        );
-
-      }
-
-      return result;
-
-    }
-
+if (response.status === 503) {
+  throw new Error(
+    result?.error === "GAME_NOT_CONFIGURED"
+      ? "The game is not configured on the server."
+      : "The server is temporarily unavailable."
   );
+}
 
+if (!response.ok || !result?.ok) {
+  throw new Error(
+    result?.message ||
+    `Unable to connect to the server (${response.status}).`
+  );
 }
 
 
+  return result;
+}
+
+
+
 function applyState(result) {
-
-  if (
-    !result ||
-    !Array.isArray(result.pets) ||
-    !Number.isSafeInteger(result.spiritRevision) ||
-    !/^[0-9]+$/.test(
-      String(result.walletRevision)
-    )
-  ) {
-    return;
-  }
-
-  if (
-    spiritViewerUid &&
-    result.viewerUid !== spiritViewerUid
-  ) {
-    return;
-  }
-
-  if (gameState) {
-
-    const oldSpirit =
-      gameState.spiritRevision ?? -1;
-
-    const oldWallet = BigInt(
-      gameState.walletRevision ?? "0"
-    );
-
-    if (
-
-      result.spiritRevision < oldSpirit ||
-
-      BigInt(result.walletRevision) < oldWallet ||
-
-      (
-        result.spiritRevision === oldSpirit &&
-        BigInt(result.walletRevision) === oldWallet &&
-        result.serverTime < gameState.serverTime
-      )
-
-    ) {
-      return;
-    }
-
-  }
-
   gameState = result;
   serverOffset = result.serverTime - Date.now();
 
@@ -4425,9 +4135,6 @@ el("exitBtn").onclick = () => {
 };
 
 async function refresh() {
-
-  if (busy) return;
-
   try {
     const result = await request("/api/spirit/state");
     applyState(result);

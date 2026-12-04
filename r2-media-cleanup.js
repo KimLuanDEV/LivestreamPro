@@ -34,8 +34,7 @@ const KINDS = new Set([
   "post-image",
   "post-video",
   "chat-image",
-  "chat-video",
-  "product-image",
+  "chat-video"
 ]);
 
 
@@ -141,28 +140,20 @@ function ownerHash(uid) {
 
 
 /* ==========================================
-   SECURE R2 REQUEST V1.5.1
+   03. SECURE R2 REQUEST
 ========================================== */
 
-async function send(
-  command,
-  timeoutMs = 15000
-) {
+async function send(command) {
 
   return getConfig().client.send(
-
     command,
-
     {
-
-      abortSignal:
-        AbortSignal.timeout(timeoutMs)
-
+      abortSignal: AbortSignal.timeout(15000)
     }
-
   );
 
 }
+
 
 /* ==========================================
    04. UPLOAD OWNED MEDIA
@@ -228,9 +219,7 @@ async function upload(uid, kind, file) {
 
       }
 
-    }),
-
-    60000
+    })
 
   );
 
@@ -238,8 +227,6 @@ async function upload(uid, kind, file) {
   return `${publicUrl}/${key}`;
 
 }
-
-
 
 
 /* ==========================================
@@ -395,7 +382,7 @@ async function cleanup(uid, isReferenced) {
 
       head.Metadata?.["lsp-schema"] !== "v31" ||
 
-      await isReferenced(key)
+      isReferenced(key)
 
     ) {
 
@@ -451,416 +438,10 @@ async function cleanup(uid, isReferenced) {
 
 
 /* ==========================================
-   DATABASE ENGINE V3.0
-   V21C.2 - PROFILE MEDIA OWNERSHIP
-========================================== */
-
-function profileMediaKey(uid, kind, value) {
-
-  const owner = ownerHash(uid);
-
-  if (kind !== "avatar" && kind !== "cover") {
-
-    throw new Error("PROFILE_MEDIA_KIND_DENIED");
-
-  }
-
-  if (
-    typeof value !== "string" ||
-    !value ||
-    value.length > 2048 ||
-    value !== value.trim()
-  ) {
-
-    throw new Error("PROFILE_MEDIA_URL_INVALID");
-
-  }
-
-  const { publicUrl } = getConfig();
-
-  let parsed;
-
-  try {
-
-    parsed = new URL(value);
-
-  } catch {
-
-    throw new Error("PROFILE_MEDIA_URL_INVALID");
-
-  }
-
-  if (
-    parsed.protocol !== "https:" ||
-    parsed.origin !== publicUrl ||
-    parsed.username ||
-    parsed.password ||
-    parsed.search ||
-    parsed.hash
-  ) {
-
-    throw new Error("PROFILE_MEDIA_ORIGIN_DENIED");
-
-  }
-
-  const prefix = `${PREFIX}${owner}/${kind}/`;
-
-  const key = parsed.pathname.slice(1);
-
-  if (!key.startsWith(prefix)) {
-
-    throw new Error("PROFILE_MEDIA_OWNER_DENIED");
-
-  }
-
-  const filename = key.slice(prefix.length);
-
-  const validFilename =
-    /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}\.(jpg|png|webp|gif)$/;
-
-  if (!validFilename.test(filename)) {
-
-    throw new Error("PROFILE_MEDIA_KEY_INVALID");
-
-  }
-
-  if (value !== `${publicUrl}/${key}`) {
-
-    throw new Error("PROFILE_MEDIA_URL_INVALID");
-
-  }
-
-  return {
-    owner,
-    key,
-    url: value,
-    kind
-  };
-
-}
-
-
-/* ==========================================
-   VERIFY PHYSICAL R2 OBJECT
-========================================== */
-
-async function verifyProfileMedia(uid, kind, value) {
-
-  const media = profileMediaKey(
-    uid,
-    kind,
-    value
-  );
-
-  const { bucket } = getConfig();
-
-  let head;
-
-  try {
-
-    head = await send(
-
-      new HeadObjectCommand({
-
-        Bucket: bucket,
-
-        Key: media.key
-
-      }),
-
-      10000
-
-    );
-
-  } catch (error) {
-
-    if (
-      error?.$metadata?.httpStatusCode === 404 ||
-      error?.name === "NotFound" ||
-      error?.name === "NoSuchKey"
-    ) {
-
-      throw new Error("PROFILE_MEDIA_NOT_FOUND");
-
-    }
-
-    throw new Error("PROFILE_MEDIA_VERIFY_UNAVAILABLE");
-
-  }
-
-  if (
-    head.Metadata?.["lsp-owner"] !== media.owner ||
-    head.Metadata?.["lsp-schema"] !== "v31"
-  ) {
-
-    throw new Error("PROFILE_MEDIA_METADATA_DENIED");
-
-  }
-
-  const expectedTypes = {
-
-    jpg: "image/jpeg",
-
-    png: "image/png",
-
-    webp: "image/webp",
-
-    gif: "image/gif"
-
-  };
-
-  const extension =
-    media.key.split(".").pop();
-
-  if (
-
-    head.ContentType !== expectedTypes[extension] ||
-
-    !Number.isSafeInteger(head.ContentLength) ||
-
-    head.ContentLength <= 0
-
-  ) {
-
-    throw new Error("PROFILE_MEDIA_CONTENT_DENIED");
-
-  }
-
-  return Object.freeze({
-
-    verified: true,
-
-    uid,
-
-    kind: media.kind,
-
-    key: media.key,
-
-    url: media.url
-
-  });
-
-}
-
-
-/* ==========================================
-   V21F.5D - VERIFIED OWNED MEDIA
-   SOCIAL POST / CHAT MEDIA
-========================================== */
-
-async function verifyOwnedMedia(uid, kind, url) {
-
-  if (
-    !KINDS.has(kind) ||
-    typeof url !== "string" ||
-    url.length > 2048
-  ) {
-    throw new Error("INVALID_MEDIA_URL");
-  }
-
-  const owner = ownerHash(uid);
-
-  const { bucket, publicUrl } = getConfig();
-
-  const prefix =
-    `${publicUrl}/${PREFIX}${owner}/${kind}/`;
-
-  if (!url.startsWith(prefix)) {
-    throw new Error("MEDIA_OWNER_MISMATCH");
-  }
-
-  const filename = url.slice(prefix.length);
-
-  if (
-    !/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}\.(jpg|png|webp|gif|mp4|webm|mov)$/
-      .test(filename)
-  ) {
-    throw new Error("INVALID_MEDIA_FILENAME");
-  }
-
-  const key =
-    `${PREFIX}${owner}/${kind}/${filename}`;
-
-  const result = await send(
-
-    new HeadObjectCommand({
-
-      Bucket: bucket,
-
-      Key: key
-
-    }),
-
-    5000
-
-  );
-
-  const mime = result.ContentType;
-
-  const ext = Object.hasOwn(TYPES, mime)
-    ? TYPES[mime]
-    : null;
-
-  if (
-    !ext ||
-    !filename.endsWith("." + ext) ||
-    result.Metadata?.["lsp-owner"] !== owner ||
-    result.Metadata?.["lsp-schema"] !== "v31" ||
-    !Number.isSafeInteger(result.ContentLength) ||
-    result.ContentLength <= 0 ||
-    result.ContentLength > 30 * 1024 * 1024 ||
-    (
-      kind.endsWith("video")
-        ? !mime.startsWith("video/")
-        : !mime.startsWith("image/")
-    )
-  ) {
-    throw new Error("MEDIA_VERIFICATION_FAILED");
-  }
-
-  return url;
-
-}
-
-
-
-
-/* ==========================================
-   PRODUCT MEDIA OWNERSHIP VERIFICATION
-========================================== */
-
-async function verifyProductMedia(uid, value) {
-
-  const owner = ownerHash(uid);
-
-  if (
-
-    typeof value !== "string" ||
-    value.length > 2048 ||
-    value !== value.trim()
-
-  ) {
-
-    throw new Error("PRODUCT_MEDIA_URL_INVALID");
-
-  }
-
-  const { bucket, publicUrl } = getConfig();
-
-  const parsed = new URL(value);
-
-  const prefix =
-    `${PREFIX}${owner}/product-image/`;
-
-  const key = parsed.pathname.slice(1);
-
-  if (
-
-    parsed.protocol !== "https:" ||
-
-    parsed.origin !== publicUrl ||
-
-    parsed.username ||
-
-    parsed.password ||
-
-    parsed.search ||
-
-    parsed.hash ||
-
-    !key.startsWith(prefix) ||
-
-    value !== `${publicUrl}/${key}`
-
-  ) {
-
-    throw new Error("PRODUCT_MEDIA_OWNER_DENIED");
-
-  }
-
-  const filename = key.slice(prefix.length);
-
-  if (
-
-    !/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}\.(jpg|png|webp|gif)$/
-      .test(filename)
-
-  ) {
-
-    throw new Error("PRODUCT_MEDIA_KEY_INVALID");
-
-  }
-
-  const head = await send(
-
-    new HeadObjectCommand({
-
-      Bucket: bucket,
-
-      Key: key
-
-    }),
-
-    5000
-
-  );
-
-  const types = {
-
-    jpg: "image/jpeg",
-
-    png: "image/png",
-
-    webp: "image/webp",
-
-    gif: "image/gif"
-
-  };
-
-  const extension = filename.split(".").pop();
-
-  if (
-
-    head.Metadata?.["lsp-owner"] !== owner ||
-
-    head.Metadata?.["lsp-schema"] !== "v31" ||
-
-    head.ContentType !== types[extension] ||
-
-    !Number.isSafeInteger(head.ContentLength) ||
-
-    head.ContentLength <= 0 ||
-
-    head.ContentLength > 5 * 1024 * 1024
-
-  ) {
-
-    throw new Error("PRODUCT_MEDIA_CONTENT_DENIED");
-
-  }
-
-  return true;
-
-}
-
-/* ==========================================
    EXPORT MODULE
 ========================================== */
 
-
-
 module.exports = {
-
   upload,
-
-  cleanup,
-
-  profileMediaKey,
-
-  verifyProfileMedia,
-
-  verifyOwnedMedia,
-  
-  verifyProductMedia,
-
+  cleanup
 };

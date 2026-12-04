@@ -97,8 +97,6 @@ function daysLeft(ts){
 ========================================== */
 
 let marketAdminVerified = false;
-let marketAdminActorUid = null;
-
 
 function isAdmin() {
   return marketAdminVerified;
@@ -119,22 +117,9 @@ async function checkMarketAdminSession() {
 
     const data = await response.json();
 
-    authorized =
-
-  response.ok &&
-
-  data.ok === true &&
-
-  typeof data.actorUid === "string" &&
-
-  data.actorUid.length > 0;
-
-marketAdminActorUid =
-  authorized ? data.actorUid : null;
+    authorized = response.ok && data.ok === true;
 
   } catch (error) {
-    marketAdminActorUid = null;
-
     console.error("Market admin session:", error);
   }
 
@@ -219,35 +204,6 @@ async function loadMarketFromServer(){
     if(!data.ok) return;
 
     const market = data.market || {};
-
-
-    const me = JSON.parse(
-
-  localStorage.getItem("user_profile") || "{}"
-
-);
-
-if (
-
-  me.uid &&
-
-  data.viewerUid === me.uid &&
-
-  typeof data.hasUsedTrial === "boolean"
-
-) {
-
-  me.hasUsedTrial = data.hasUsedTrial;
-
-  localStorage.setItem(
-
-    "user_profile",
-
-    JSON.stringify(me)
-
-  );
-
-}
 
     // xác định số gian (tối thiểu 12)
     const totalSlots = Math.max(12, Object.keys(market).length);
@@ -776,7 +732,7 @@ const uid = me.uid;
 try{
   const api = "/api/market/rent";
 
-  const res = await lspMarketRequest(api,{
+  const res = await fetch(api,{
     method:"POST",
     headers:{
       "Content-Type":"application/json",
@@ -925,16 +881,6 @@ async function marketAdminAction(id, action, lock = false) {
 
   const isRevoke = action === "revoke";
 
-const adminActorUid = marketAdminActorUid;
-
-const expectedOwnerUid = booths.find(
-  booth => String(booth.id) === String(id)
-)?.owner?.uid;
-
-if (!adminActorUid || !expectedOwnerUid) {
-  return;
-}
-
 
   // ACTION TITLE
   const title = isRevoke
@@ -969,41 +915,30 @@ if (!adminActorUid || !expectedOwnerUid) {
     : "/api/admin/market/lock";
 
 
-const payload = {
+  const payload = isRevoke
+    ? { boothId: id }
+    : {
+        boothId: id,
+        lock: Boolean(lock)
+      };
 
-  boothId: id,
-
-  expectedOwnerUid,
-
-  ...(!isRevoke ? {
-    lock: Boolean(lock)
-  } : {})
-
-};
 
   try {
 
-const response = await lspMarketRequest(
+    const response = await fetch(url, {
 
-  url,
+      method: "POST",
 
-  {
+      credentials: "same-origin",
 
-    method: "POST",
+      headers: {
+        "Content-Type": "application/json"
+      },
 
-    credentials: "same-origin",
+      body: JSON.stringify(payload)
 
-    headers: {
-      "Content-Type": "application/json"
-    },
+    });
 
-    body: JSON.stringify(payload)
-
-  },
-
-  adminActorUid
-
-);
 
     const data = await response.json().catch(() => ({}));
 

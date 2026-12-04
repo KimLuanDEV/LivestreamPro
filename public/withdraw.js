@@ -122,104 +122,6 @@ let withdrawRequestId = null;
 let withdrawSubmitting = false;
 let withdrawRequestPayload = null;
 
-/* ==========================================
-   PERSISTENT WITHDRAWAL REQUEST V2.0
-========================================== */
-
-function wdRequestStorageKey(uid) {
-  return "lsp-withdraw-request-v2:" +
-    encodeURIComponent(uid);
-}
-
-async function wdPayloadFingerprint(payload) {
-
-  const bytes = new TextEncoder().encode(
-    JSON.stringify(payload)
-  );
-
-  const digest = await crypto.subtle.digest(
-    "SHA-256",
-    bytes
-  );
-
-  return Array.from(new Uint8Array(digest))
-    .map(value =>
-      value.toString(16).padStart(2, "0")
-    )
-    .join("");
-
-}
-
-async function wdGetPersistentRequest(
-  uid,
-  amount,
-  bank
-) {
-
-  const key = wdRequestStorageKey(uid);
-
-  const fingerprint =
-    await wdPayloadFingerprint([
-      uid,
-      amount,
-      bank
-    ]);
-
-  const stored = JSON.parse(
-    localStorage.getItem(key) || "null"
-  );
-
-  if (stored) {
-
-    if (
-      !/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i
-        .test(stored.requestId || "")
-    ) {
-      throw new Error(
-        "Invalid saved transaction. Contact support."
-      );
-    }
-
-    if (stored.fingerprint !== fingerprint) {
-      throw new Error(
-        "An unconfirmed withdrawal already exists. " +
-        "Retry using the original amount and bank details."
-      );
-    }
-
-    return stored.requestId;
-
-  }
-
-  const requestId = crypto.randomUUID();
-
-  localStorage.setItem(
-    key,
-    JSON.stringify({
-      requestId,
-      fingerprint
-    })
-  );
-
-  return requestId;
-
-}
-
-function wdClearPersistentRequest(uid, requestId) {
-
-  const key = wdRequestStorageKey(uid);
-
-  const saved = JSON.parse(
-    localStorage.getItem(key) || "null"
-  );
-
-  if (saved?.requestId === requestId) {
-    localStorage.removeItem(key);
-  }
-
-}
-
-
 const params = new URLSearchParams(location.search);
 let received = Math.max(
   0,
@@ -229,7 +131,7 @@ let received = Math.max(
 // 🔁 TỶ GIÁ (bạn chỉnh tùy ý)
 const RATE = 0.00773; // 1 kim cương = 0.00773 / giá đô $
 // ⛔ RÚT TỐI THIỂU
-const MIN_WITHDRAW = 5000; // 💎 tối thiểu để được rút
+const MIN_WITHDRAW = 3000; // 💎 tối thiểu để được rút
 
 
 const receivedVal = document.getElementById("receivedVal");
@@ -440,36 +342,40 @@ async function submitWithdraw(securityCode) {
   const bank =
     `${bankName} | STK: ${bankAccount} | ${bankOwner}`;
 
-/* ==========================================
-   RECOVER PERSISTENT REQUEST ID
-========================================== */
+  const payloadKey = JSON.stringify({
+    uid: me.uid,
+    amount,
+    bank
+  });
 
-withdrawSubmitting = true;
 
-try {
+  /* PREVENT DUPLICATE WITHDRAWALS */
 
-  withdrawRequestId =
-    await wdGetPersistentRequest(
-      me.uid,
-      amount,
-      bank
+  if (
+    withdrawRequestId &&
+    withdrawRequestPayload !== payloadKey
+  ) {
+
+    showNotifyModal(
+      "A previous withdrawal has not been confirmed. Retry the original request before changing its details.",
+      "warn",
+      "Pending Transaction"
     );
 
-} catch (error) {
+    return;
 
-  withdrawSubmitting = false;
+  }
 
-  updateMoney();
+  if (!withdrawRequestId) {
 
-  showNotifyModal(
-    error.message,
-    "warn",
-    "Transaction Verification"
-  );
+    withdrawRequestId =
+      crypto.randomUUID();
 
-  return;
+    withdrawRequestPayload =
+      payloadKey;
 
-}
+  }
+
 
   withdrawSubmitting = true;
 
@@ -494,9 +400,6 @@ try {
 
         cache: "no-store",
 
-        signal: AbortSignal.timeout(15000),
-
-
         headers: {
           "Content-Type": "application/json",
           "x-uid": me.uid
@@ -510,9 +413,7 @@ try {
 
           securityCode,
 
-          requestId: withdrawRequestId,
-
-expectedUid: me.uid
+          requestId: withdrawRequestId
 
         })
 
@@ -524,24 +425,9 @@ expectedUid: me.uid
 
     /* TRANSACTION SUCCESS */
 
-if (res.ok && data.ok) {
+    if (res.ok && data.ok) {
 
-  try {
-
-    wdClearPersistentRequest(
-      me.uid,
-      withdrawRequestId
-    );
-
-  } catch {
-
-    console.warn(
-      "[WITHDRAW] Unable to clear saved request"
-    );
-
-  }
-
-  withdrawRequestId = null;
+      withdrawRequestId = null;
 
       withdrawRequestPayload = null;
 
@@ -739,64 +625,6 @@ async function loadWithdrawHistory(
     withdrawCache = Array.isArray(data.list)
       ? data.list
       : [];
-
-     /* ==========================================
-   CONFIRM UNACKNOWLEDGED REQUEST
-   USING VERIFIED SERVER HISTORY
-========================================== */
-
-try {
-
-  const saved = JSON.parse(
-
-    localStorage.getItem(
-      wdRequestStorageKey(me.uid)
-    ) || "null"
-
-  );
-
-  if (saved?.requestId) {
-
-    const confirmed = withdrawCache.some(item =>
-
-      item.uid === me.uid &&
-
-      (
-        item.requestId === saved.requestId ||
-
-        item.id ===
-          me.uid + "_" +
-          saved.requestId.toLowerCase()
-      )
-
-    );
-
-    if (confirmed) {
-
-      wdClearPersistentRequest(
-        me.uid,
-        saved.requestId
-      );
-
-      if (
-        withdrawRequestId === saved.requestId
-      ) {
-        withdrawRequestId = null;
-        withdrawRequestPayload = null;
-      }
-
-    }
-
-  }
-
-} catch {
-
-  console.warn(
-    "[WITHDRAW] Request recovery unavailable"
-  );
-
-}
-
 
     const totalPages = Math.max(
       1,
@@ -1268,64 +1096,6 @@ let wdConvertGameBalance = 0;
 let wdConvertPending = false;
 let wdConvertRequestId = null;
 
-
-/* PERSISTENT CONVERSION V22.0B.2 */
-
-let wdConvertRequestAmount = null;
-let wdConvertBalanceReady = false;
-
-function wdConvertKey() {
-
-  if (!me?.uid) {
-    throw new Error("Sign in required.");
-  }
-
-  return "lsp-convert-request-v1:" +
-    encodeURIComponent(me.uid);
-
-}
-
-function wdConvertSaved() {
-
-  const raw = localStorage.getItem(
-    wdConvertKey()
-  );
-
-  if (raw === null) return null;
-
-  const item = JSON.parse(raw);
-
-  if (
-    !item ||
-    !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
-      .test(item.requestId) ||
-    !Number.isSafeInteger(item.amount) ||
-    item.amount < 2 ||
-    item.amount > 1000000000
-  ) {
-
-    throw new Error(
-      "Invalid saved conversion. Contact support."
-    );
-
-  }
-
-  return item;
-
-}
-
-function wdConvertValidBalances(data) {
-
-  return [
-    data.walletDiamonds,
-    data.gameDiamonds
-  ].every(n =>
-    Number.isSafeInteger(n) && n >= 0
-  );
-
-}
-
-
 const wdConvertFormat = n =>
   Number(n || 0).toLocaleString("en-US");
 
@@ -1342,44 +1112,12 @@ function wdConvertCalculate(amount) {
 
 function wdConvertUpdatePreview() {
 
-let saved;
+  const amount = Number(wdConvertAmount.value);
 
-try {
-
-  saved = wdConvertSaved();
-
-} catch (error) {
-
-  wdConvertStatus.textContent = error.message;
-  wdConvertButton.disabled = true;
-  return;
-
-}
-
-wdConvertAmount.readOnly = !!saved;
-
-if (saved) {
-  wdConvertAmount.value = saved.amount;
-}
-
-const amount = Number(wdConvertAmount.value);
-
-const valid =
-
-  Number.isSafeInteger(amount) &&
-
-  amount >= 2 &&
-
-  amount <= 1000000000 &&
-
-  (
-    saved
-
-      ? saved.amount === amount
-
-      : wdConvertBalanceReady &&
-        amount <= received
-  );
+  const valid =
+    Number.isSafeInteger(amount) &&
+    amount > 0 &&
+    amount <= received;
 
   const safeAmount = valid ? amount : 0;
 
@@ -1437,9 +1175,8 @@ async function wdConvertLoadBalance() {
     const response = await fetch(
       "/api/diamonds/convert/state",
       {
-credentials: "same-origin",
-cache: "no-store",
-headers: { "x-uid": me.uid }
+        credentials: "same-origin",
+        cache: "no-store"
       }
     );
 
@@ -1451,35 +1188,21 @@ headers: { "x-uid": me.uid }
       );
     }
 
-if (!wdConvertValidBalances(data)) {
-  throw new Error("Invalid wallet balance.");
-}
+    wdConvertSyncBalances(
+      data.walletDiamonds,
+      data.gameDiamonds
+    );
 
-wdConvertBalanceReady = true;
-
-wdConvertSyncBalances(
-  data.walletDiamonds,
-  data.gameDiamonds
-);
-
-wdConvertStatus.textContent = wdConvertSaved()
-
-  ? "Unconfirmed conversion. Retry the saved request."
-
-  : "";
+    wdConvertStatus.textContent = "";
 
   } catch (error) {
 
     wdConvertStatus.textContent =
       error.message || "Unable to load wallet.";
 
-    wdConvertBalanceReady = false;
-
-wdConvertUpdatePreview();
+    wdConvertButton.disabled = true;
   }
 }
-
-
 
 function wdConvertCloseModal() {
 
@@ -1492,80 +1215,50 @@ function wdConvertCloseModal() {
   ).value = "";
 
   wdConvertRequestId = null;
-  wdConvertRequestAmount = null;
-
 }
-
 
 function wdConvertOpenModal() {
 
-  if (wdConvertPending) return;
+  const amount = Number(wdConvertAmount.value);
 
-  try {
+  const valid =
+    Number.isSafeInteger(amount) &&
+    amount > 0 &&
+    amount <= received;
 
-    const saved = wdConvertSaved();
-
-    const amount =
-      saved?.amount ??
-      Number(wdConvertAmount.value);
-
-    if (
-      !Number.isSafeInteger(amount) ||
-      amount < 2 ||
-      amount > 1000000000 ||
-      (
-        !saved &&
-        (
-          !wdConvertBalanceReady ||
-          amount > received
-        )
-      )
-    ) return;
-
-    const { receive, fee } =
-      wdConvertCalculate(amount);
-
-    wdConvertRequestId =
-      saved?.requestId ?? crypto.randomUUID();
-
-    wdConvertRequestAmount = amount;
-
-    document.getElementById(
-      "wdConvertConfirmText"
-    ).textContent =
-
-      (saved
-        ? "Retry saved conversion: "
-        : "Convert ") +
-
-      `${wdConvertFormat(amount)} wallet diamonds ` +
-      `into ${wdConvertFormat(receive)} game diamonds? ` +
-      `Fee: ${wdConvertFormat(fee)}.`;
-
-    wdConvertModal.classList.remove("hidden");
-
-    const input = document.getElementById(
-      "wdConvertSecurityCode"
-    );
-
-    input.value = "";
-    input.focus();
-
-  } catch (error) {
-
-    wdConvertStatus.textContent = error.message;
-
+  if (!valid || wdConvertPending) {
+    return;
   }
 
-}
+  const { receive, fee } =
+    wdConvertCalculate(amount);
 
+  if (receive < 1) return;
+
+  wdConvertRequestId = crypto.randomUUID();
+
+  document.getElementById(
+    "wdConvertConfirmText"
+  ).textContent =
+    `Convert ${wdConvertFormat(amount)} wallet diamonds ` +
+    `into ${wdConvertFormat(receive)} game diamonds? ` +
+    `A fee of ${wdConvertFormat(fee)} diamonds applies.`;
+
+  wdConvertModal.classList.remove("hidden");
+
+  const input = document.getElementById(
+    "wdConvertSecurityCode"
+  );
+
+  input.value = "";
+  input.focus();
+}
 
 async function wdConvertConfirm() {
 
-  if (
-    wdConvertPending ||
-    !wdConvertRequestId
-  ) return;
+  if (wdConvertPending || !wdConvertRequestId) {
+    return;
+  }
 
   const codeInput = document.getElementById(
     "wdConvertSecurityCode"
@@ -1574,214 +1267,96 @@ async function wdConvertConfirm() {
   const securityCode = codeInput.value;
 
   if (!securityCode) {
-
     showNotifyModal(
       "Please enter your security code.",
       "warn",
       "Security Code Required"
     );
-
     return;
-
   }
 
-  const amount = wdConvertRequestAmount;
+  const amount = Number(wdConvertAmount.value);
   const requestId = wdConvertRequestId;
+
+  wdConvertPending = true;
+  wdConvertButton.disabled = true;
 
   const confirmButton = document.getElementById(
     "wdConvertConfirm"
   );
 
-  wdConvertPending = true;
-  wdConvertButton.disabled = true;
   confirmButton.disabled = true;
 
   try {
 
-    if (!navigator.locks?.request) {
+    const response = await fetch(
+      "/api/diamonds/convert",
+      {
+        method: "POST",
+        credentials: "same-origin",
+        headers: {
+          "Content-Type": "application/json"
+        },
+        body: JSON.stringify({
+          amount,
+          requestId,
+          securityCode
+        })
+      }
+    );
 
+    const data = await response.json();
+
+    if (!response.ok || !data.ok) {
       throw new Error(
-        "Use an updated browser to convert diamonds safely."
+        data.message || "Conversion failed."
       );
-
     }
 
-    await navigator.locks.request(
+    wdConvertSyncBalances(
+      data.walletDiamonds,
+      data.gameDiamonds
+    );
 
-      wdConvertKey(),
+    wdConvertAmount.value = "";
 
-      async () => {
+    wdConvertModal.classList.add("hidden");
+    codeInput.value = "";
+    wdConvertRequestId = null;
 
-        const current = JSON.parse(
-          localStorage.getItem("user_profile") || "{}"
-        );
+    wdConvertStatus.textContent =
+      "Conversion completed successfully.";
 
-        if (current.uid !== me.uid) {
+    wdConvertUpdatePreview();
 
-          throw new Error(
-            "Account changed. Sign in again."
-          );
-
-        }
-
-        const saved = wdConvertSaved();
-
-        if (
-          saved &&
-          (
-            saved.requestId !== requestId ||
-            saved.amount !== amount
-          )
-        ) {
-
-          throw new Error(
-            "Another conversion is pending. Close and reopen this dialog."
-          );
-
-        }
-
-        /* PERSIST BEFORE NETWORK REQUEST */
-
-        localStorage.setItem(
-
-          wdConvertKey(),
-
-          JSON.stringify({
-            requestId,
-            amount
-          })
-
-        );
-
-        const response = await fetch(
-
-          "/api/diamonds/convert",
-
-          {
-
-            method: "POST",
-
-            credentials: "same-origin",
-
-            cache: "no-store",
-
-            signal: AbortSignal.timeout(15000),
-
-            headers: {
-              "Content-Type": "application/json",
-              "x-uid": me.uid
-            },
-
-            body: JSON.stringify({
-
-              amount,
-
-              requestId,
-
-              securityCode,
-
-              expectedUid: me.uid
-
-            })
-
-          }
-
-        );
-
-        const data = await response.json();
-
-        if (
-          !response.ok ||
-          data.ok !== true
-        ) {
-
-          throw new Error(
-
-            data.message ||
-            data.error ||
-            "Conversion unconfirmed."
-
-          );
-
-        }
-
-        const expected =
-          wdConvertCalculate(amount);
-
-        if (
-          data.requestId !== requestId ||
-          data.received !== expected.receive ||
-          data.fee !== expected.fee ||
-          !wdConvertValidBalances(data)
-        ) {
-
-          throw new Error(
-            "Invalid confirmation. Retry the saved request."
-          );
-
-        }
-
-        /* CLEAR ONLY CONFIRMED TRANSACTION */
-
-        if (
-          wdConvertSaved()?.requestId === requestId
-        ) {
-
-          localStorage.removeItem(
-            wdConvertKey()
-          );
-
-        }
-
-        wdConvertAmount.value = "";
-
-        wdConvertBalanceReady = true;
-
-        wdConvertSyncBalances(
-          data.walletDiamonds,
-          data.gameDiamonds
-        );
-
-        wdConvertStatus.textContent =
-          "Conversion completed successfully.";
-
-        wdConvertRequestId = null;
-        wdConvertRequestAmount = null;
-
-        wdConvertModal.classList.add("hidden");
-
-      }
-
+    showNotifyModal(
+      `${wdConvertFormat(data.received)} game diamonds added to your balance.`,
+      "success",
+      "Conversion Successful"
     );
 
   } catch (error) {
 
     wdConvertStatus.textContent =
-
-      error.message ||
-      "Conversion unconfirmed. Retry the saved request.";
+      "Conversion was not confirmed. " +
+      "Please check your balance before retrying.";
 
     showNotifyModal(
-
-      wdConvertStatus.textContent,
-
+      error.message || "Conversion failed.",
       "error",
-
       "Conversion Status"
-
     );
+
+    // Keep requestId for retrying the same operation.
+    await wdConvertLoadBalance();
 
   } finally {
 
-    codeInput.value = "";
-
     wdConvertPending = false;
     confirmButton.disabled = false;
-
     wdConvertUpdatePreview();
 
   }
-
 }
 
 wdConvertAmount.addEventListener(
@@ -1808,8 +1383,8 @@ document.getElementById(
   wdConvertConfirm
 );
 
-wdConvertUpdatePreview();
 wdConvertLoadBalance();
+
 
 /* ==========================================
    WITHDRAW HISTORY - AUTO REFRESH

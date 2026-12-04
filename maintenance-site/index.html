@@ -1,824 +1,411 @@
+
 <!DOCTYPE html>
 <html lang="en">
-
 <head>
-
 <meta charset="UTF-8">
-
 <meta name="viewport"
-      content="width=device-width,
-               initial-scale=1,
-               viewport-fit=cover">
-
-<meta name="theme-color" content="#FAF6E9">
-
-<meta name="apple-mobile-web-app-capable"
-      content="yes">
-
-<meta name="apple-mobile-web-app-status-bar-style"
-      content="default">
-
-<meta name="robots" content="noindex, nofollow">
-
+ content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#080d18">
 <title>System Maintenance | Livestream Pro</title>
 
-<link rel="icon"
-      type="image/png"
-      href="https://livestream-pro-maintenance.onrender.com/maintenance-dragon.png">
+<!-- MAINTENANCE SEO PROTECTION -->
+<meta name="robots" content="noindex, nofollow">
+
+
+<link
+  rel="icon"
+  href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23080d18'/%3E%3Ctext x='50%25' y='54%25' font-size='30' fill='%23e7c38a' text-anchor='middle' dominant-baseline='middle'%3ELP%3C/text%3E%3C/svg%3E"
+>
+
 
 <style>
-
-/* ==========================================
-   LIVESTREAM PRO
-   MAINTENANCE V2.0
-   CHAMPAGNE GOLD & WHITE
-========================================== */
-
 :root {
-  color-scheme: light;
-
-  --bg: #FAF6E9;
-  --card: #FFFFFF;
-  --cream: #FCFAF5;
-  --champagne: #F8EBC9;
-
-  --gold: #947025;
-  --gold-dark: #70531D;
-  --gold-light: #C9A75D;
-
-  --text: #29251D;
-  --muted: #857960;
-  --line: #EAE0C8;
-
-  --gradient:
-    linear-gradient(135deg,#F5E4B5,#E3C47C);
+  color-scheme: dark;
+  --gold: #e7c38a;
+  --text: #f5f1e9;
+  --muted: #9aa4b4;
 }
 
-
-/* ==========================================
-   01. GLOBAL RESET
-========================================== */
-
-*,
-*::before,
-*::after {
+* {
+  margin: 0;
+  padding: 0;
   box-sizing: border-box;
 }
 
-html,
-body {
-  width: 100%;
+html, body {
   min-height: 100%;
-
-  margin: 0;
-  padding: 0;
-
-  background: var(--bg);
+  background: #080d18;
 }
 
 body {
-  font-family:
-    system-ui,
-    -apple-system,
-    BlinkMacSystemFont,
-    "Segoe UI",
-    sans-serif;
-
+  font-family: -apple-system, BlinkMacSystemFont,
+    "Segoe UI", Arial, sans-serif;
   color: var(--text);
-
   -webkit-font-smoothing: antialiased;
-  -webkit-text-size-adjust: 100%;
 }
 
-button {
-  font: inherit;
-  cursor: pointer;
-
-  -webkit-tap-highlight-color: transparent;
-}
-
-
-/* ==========================================
-   02. PAGE BACKGROUND
-========================================== */
+/* BACKGROUND */
 
 .page {
   position: relative;
-
   isolation: isolate;
-
-  width: 100%;
-
   min-height: 100vh;
   min-height: 100dvh;
-
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-
-  overflow: hidden;
-
   padding:
-    calc(22px + env(safe-area-inset-top,0px))
-    18px
-    calc(20px + env(safe-area-inset-bottom,0px));
-
+    max(26px,env(safe-area-inset-top))
+    22px
+    max(24px,env(safe-area-inset-bottom));
+  overflow: hidden;
   background:
-    radial-gradient(
-      ellipse at 50% 35%,
-      rgba(235,211,153,.45),
-      transparent 48%
-    ),
-
-    linear-gradient(
-      165deg,
-      #FFFDF9,
-      #FAF6E9 55%,
-      #F3E6C5
-    );
+    radial-gradient(ellipse at 50% 30%,
+      rgba(72,92,138,.22),transparent 58%),
+    radial-gradient(ellipse at 50% 75%,
+      rgba(159,111,53,.09),transparent 60%),
+    #080d18;
 }
-
-
-/* DECORATIVE BACKGROUND */
 
 .page::before {
-  content: "";
-
   position: absolute;
-
-  z-index: -1;
-
-  width: 580px;
-  height: 580px;
-
-  top: -390px;
-  right: -270px;
-
-  border: 1px solid rgba(201,167,93,.28);
-  border-radius: 50%;
-
-  box-shadow:
-    0 0 0 26px rgba(201,167,93,.05),
-    0 0 0 55px rgba(201,167,93,.035);
-
-  pointer-events: none;
-}
-
-.page::after {
   content: "";
-
-  position: absolute;
-
+  inset: 0;
   z-index: -1;
-
-  width: 620px;
-  height: 620px;
-
-  left: -410px;
-  bottom: -450px;
-
-  border: 1px solid rgba(201,167,93,.3);
-  border-radius: 50%;
-
-  box-shadow:
-    0 0 0 28px rgba(201,167,93,.05),
-    0 0 0 58px rgba(201,167,93,.04);
-
   pointer-events: none;
+  opacity: .35;
+  background-image:
+    linear-gradient(#ffffff07 1px,transparent 1px),
+    linear-gradient(90deg,#ffffff07 1px,transparent 1px);
+  background-size: 55px 55px;
+  mask-image: radial-gradient(
+    ellipse at center,#000,transparent 80%
+  );
 }
-
-
-/* ==========================================
-   03. MAIN CONTAINER
-========================================== */
 
 .container {
-  position: relative;
-
   width: 100%;
-  max-width: 394px;
-
+  max-width: 440px;
   margin: auto 0;
-
   text-align: center;
+  animation: appear .6s ease both;
 }
 
-
-/* ==========================================
-   04. BRAND
-========================================== */
+/* HEADER */
 
 .brand {
-  margin: 0;
-
-  color: var(--gold-dark);
-
-  font-family:
-    Georgia,
-    "Times New Roman",
-    serif;
-
-  font-size: clamp(21px,6vw,27px);
+  color: #f0d29d;
+  font-family: Georgia,serif;
+  font-size: clamp(21px,5vw,27px);
   font-weight: 700;
-
-  letter-spacing: 1.2px;
-
-  line-height: 1.3;
+  letter-spacing: 2.8px;
+  text-shadow: 0 2px 22px #dfab5c28;
 }
 
 .brand-sub {
-  margin-top: 7px;
-
-  color: var(--muted);
-
+  margin-top: 8px;
   font-size: 9px;
-  font-weight: 650;
-
-  letter-spacing: 2px;
+  letter-spacing: 3px;
+  color: #8d97a7;
 }
 
+/* MAINTENANCE ILLUSTRATION */
 
-/* ==========================================
-   05. DRAGON HERO
-========================================== */
-
-.dragon-stage {
+.hero {
   position: relative;
-
-  display: grid;
-  place-items: center;
-
-  width: min(100%,310px);
-  aspect-ratio: 1 / 1;
-
-  margin: 10px auto 8px;
-}
-
-
-/* GOLDEN HALO */
-
-.dragon-halo {
-  position: absolute;
-
-  inset: 12%;
-
-  border-radius: 50%;
-
-  background:
-    radial-gradient(
-      circle,
-      rgba(241,214,149,.38),
-      rgba(248,235,201,.25) 48%,
-      transparent 73%
-    );
-
-  pointer-events: none;
-}
-
-
-/* ORBIT RINGS */
-
-.dragon-orbit {
-  position: absolute;
-
-  inset: 8%;
-
-  border: 1px solid rgba(201,167,93,.28);
-  border-radius: 50%;
-
-  pointer-events: none;
-}
-
-.dragon-orbit::before {
-  content: "";
-
-  position: absolute;
-
-  inset: -10px;
-
-  border: 1px solid rgba(201,167,93,.13);
-  border-radius: 50%;
-}
-
-
-/* MASCOT IMAGE */
-
-.dragon-image {
-  position: relative;
-  z-index: 2;
-
-  display: block;
-
   width: 100%;
-  height: 100%;
-
-  object-fit: contain;
-
-  background: transparent;
-
-  filter:
-    drop-shadow(
-      0 14px 15px rgba(112,85,28,.13)
-    );
-
-  user-select: none;
-
-  -webkit-user-drag: none;
-
-  animation:
-    dragonFloat 5s ease-in-out infinite;
+  max-width: 420px;
+  margin: 19px auto 23px;
 }
 
-
-/* DECORATIVE STARS */
-
-.dragon-spark {
+.hero::before {
+  content: "";
   position: absolute;
-
-  z-index: 1;
-
-  color: #C9A75D;
-
-  font-size: 24px;
-
+  inset: 18% 12%;
+  border-radius: 50%;
+  background: rgba(209,153,78,.1);
+  filter: blur(45px);
   pointer-events: none;
-
-  animation: sparkle 3s ease-in-out infinite;
 }
 
-.spark-1 {
-  top: 17%;
-  left: 5%;
+.hero img {
+  position: relative;
+  display: block;
+  width: 100%;
+  height: auto;
+  object-fit: contain;
+  mask-image: radial-gradient(
+    ellipse at center,
+    #000 59%,
+    rgba(0,0,0,.9) 72%,
+    transparent 100%
+  );
+  filter: drop-shadow(
+    0 10px 22px rgba(194,141,64,.13)
+  );
+  animation: float 5s ease-in-out infinite;
 }
 
-.spark-2 {
-  top: 32%;
-  right: 1%;
-
-  font-size: 17px;
-
-  animation-delay: 1s;
-}
-
-.spark-3 {
-  bottom: 16%;
-  left: 8%;
-
-  font-size: 14px;
-
-  animation-delay: 1.5s;
-}
-
-.spark-4 {
-  bottom: 8%;
-  right: 9%;
-
-  font-size: 22px;
-
-  animation-delay: .6s;
-}
-
-
-/* ==========================================
-   06. MAINTENANCE MESSAGE
-========================================== */
+/* MAIN MESSAGE */
 
 .eyebrow {
   color: var(--gold);
-
   font-size: 10px;
-  font-weight: 750;
-
-  letter-spacing: 2px;
-}
-
-.hero-title {
-  margin: 11px 0 12px;
-
-  color: var(--text);
-
-  font-family:
-    Georgia,
-    "Times New Roman",
-    serif;
-
-  font-size: clamp(28px,8vw,36px);
   font-weight: 700;
-
-  line-height: 1.2;
-
-  letter-spacing: -.7px;
+  letter-spacing: 2.5px;
 }
 
-.hero-title span {
-  color: var(--gold);
+h1 {
+  margin: 15px 0 15px;
+  font-size: clamp(32px,7.8vw,43px);
+  letter-spacing: -1.4px;
+  line-height: 1.18;
+  font-weight: 700;
+}
+
+h1 span {
+  display: block;
+  background: linear-gradient(
+    100deg,#b3864c,#fff0ce,#d6a96d
+  );
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
 }
 
 .description {
-  max-width: 310px;
-
+  max-width: 350px;
   margin: 0 auto;
-
-  color: var(--muted);
-
   font-size: 13px;
-
-  line-height: 1.7;
+  line-height: 1.8;
+  color: var(--muted);
 }
 
-
-/* ==========================================
-   07. STATUS PANEL
-========================================== */
+/* STATUS PANEL */
 
 .status-panel {
-  margin-top: 24px;
-
-  padding: 17px;
-
-  border: 1px solid var(--line);
-  border-radius: 20px;
-
-  background: rgba(255,255,255,.94);
-
-  box-shadow:
-    0 8px 30px rgba(112,85,28,.07);
+  margin-top: 30px;
+  padding: 19px;
+  border: 1px solid #e4b97e30;
+  border-radius: 18px;
+  background: linear-gradient(
+    135deg,
+    rgba(255,255,255,.055),
+    rgba(255,255,255,.012)
+  );
+  box-shadow: 0 14px 45px #0003;
 }
 
 .status-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
-
-  gap: 10px;
+  gap: 12px;
 }
 
 .status-title {
   display: flex;
   align-items: center;
-
-  gap: 8px;
-
-  color: var(--text);
-
-  font-size: 13px;
+  gap: 9px;
+  font-size: 11px;
   font-weight: 700;
+  letter-spacing: 1px;
 }
 
 .status-dot {
-  width: 8px;
-  height: 8px;
-
+  width: 7px;
+  height: 7px;
   flex-shrink: 0;
-
   border-radius: 50%;
-
-  background: var(--gold-light);
-
-  box-shadow:
-    0 0 0 4px rgba(201,167,93,.14);
-
-  animation: statusPulse 2s infinite;
+  background: #efbf77;
+  box-shadow: 0 0 12px #dfac64;
+  animation: pulse 1.6s infinite;
 }
 
 .status-badge {
-  flex-shrink: 0;
-
   padding: 6px 10px;
-
-  border: 1px solid #E5D1A0;
+  border: 1px solid #d7aa6b4d;
   border-radius: 20px;
-
-  background: #FFF8E7;
-
-  color: var(--gold-dark);
-
-  font-size: 10px;
+  background: #bf894817;
+  color: var(--gold);
+  font-size: 9px;
+  letter-spacing: 1px;
   font-weight: 700;
 }
 
-
-/* ==========================================
-   08. PROGRESS BAR
-========================================== */
-
 .progress {
+  height: 4px;
   position: relative;
-
-  height: 5px;
-
-  margin: 18px 0;
-
+  margin: 20px 0 14px;
   overflow: hidden;
-
-  border-radius: 20px;
-
-  background: #F2EBDD;
+  border-radius: 10px;
+  background: #303440;
 }
 
 .progress-fill {
   position: absolute;
-
-  left: -40%;
-  top: 0;
-
-  width: 40%;
+  width: 35%;
   height: 100%;
-
+  background: linear-gradient(
+    90deg,transparent,#bc8b4d,#ffe1ac
+  );
   border-radius: inherit;
-
-  background:
-    linear-gradient(
-      90deg,
-      transparent,
-      #C9A75D,
-      #EED69A
-    );
-
-  animation:
-    progressLoading 2.3s ease-in-out infinite;
+  animation: loading 2.8s ease-in-out infinite;
 }
 
+.status-bottom {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 10px;
+  color: #8d97a6;
+}
 
-/* ==========================================
-   09. AUTO RECONNECTION
-========================================== */
+.status-bottom span:last-child {
+  color: #d1ac77;
+}
+
+/* CONNECTION */
+
+.connection {
+  margin-top: 25px;
+}
 
 .connection-text {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-
-  gap: 6px;
-
-  margin: 0;
-
-  color: var(--muted);
-
+  color: #9aa3b2;
   font-size: 12px;
-
-  line-height: 1.6;
 }
 
-.connection-text svg {
-  width: 15px;
-  height: 15px;
-
-  flex-shrink: 0;
-
-  color: var(--gold);
-
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.7;
-
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-
-#countdown {
-  min-width: 17px;
-
-  color: var(--gold-dark);
-
-  font-weight: 800;
-  font-size: 14px;
-
+.connection-text strong {
+  display: inline-block;
+  min-width: 21px;
   font-variant-numeric: tabular-nums;
+  color: var(--gold);
 }
-
-
-/* ==========================================
-   10. CHECK CONNECTION BUTTON
-========================================== */
 
 .retry-btn {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-
+  margin-top: 17px;
   width: 100%;
-
-  min-height: 47px;
-
-  margin-top: 15px;
-  padding: 10px;
-
-  border: 1px solid #DFC382;
+  height: 48px;
+  border: 1px solid #e3ba7c69;
   border-radius: 12px;
-
-  background: var(--gradient);
-
-  color: #4D3915;
-
-  font-size: 13px;
-  font-weight: 750;
-
-  transition:
-    transform .15s ease,
-    opacity .15s ease;
+  color: #f1d19d;
+  background: linear-gradient(
+    110deg,#c796511e,#d4a56c0c
+  );
+  font-family: inherit;
+  font-weight: 700;
+  font-size: 11px;
+  letter-spacing: 1.6px;
+  cursor: pointer;
+  transition: background .2s;
 }
 
-.retry-btn:not(:disabled):active {
-  transform: scale(.98);
-}
-
-.retry-btn:focus-visible {
-  outline: 2px solid var(--gold);
-  outline-offset: 3px;
+.retry-btn:hover {
+  background: #c9975138;
 }
 
 .retry-btn:disabled {
   opacity: .65;
-  cursor: not-allowed;
+  cursor: default;
 }
 
-
-/* ==========================================
-   11. FOOTER
-========================================== */
+/* FOOTER */
 
 .footer {
   width: 100%;
-  max-width: 394px;
-
-  margin-top: 24px;
-  padding-top: 15px;
-
-  border-top: 1px solid var(--line);
-
-  text-align: center;
-}
-
-.footer-brand {
-  color: var(--muted);
-
-  font-size: 10px;
-
+  max-width: 440px;
+  margin-top: 28px;
+  padding-top: 17px;
+  border-top: 1px solid #e8c79320;
+  color: #788395;
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 9px;
   letter-spacing: 1px;
 }
 
-.footer-domain {
-  display: block;
-
-  margin-top: 6px;
-
-  color: var(--gold);
-
-  font-size: 11px;
-  font-weight: 600;
+.footer span:last-child {
+  color: #b0936c;
 }
 
+/* ANIMATIONS */
 
-/* ==========================================
-   12. ANIMATIONS
-========================================== */
+@keyframes float {
+  0%,100% { transform: translateY(0); }
+  50% { transform: translateY(-5px); }
+}
 
-@keyframes dragonFloat {
+@keyframes pulse {
+  50% { opacity: .3; }
+}
 
-  0%, 100% {
+@keyframes loading {
+  from { left: -35%; }
+  to { left: 100%; }
+}
+
+@keyframes appear {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+  to {
+    opacity: 1;
     transform: translateY(0);
   }
-
-  50% {
-    transform: translateY(-6px);
-  }
-
 }
 
-@keyframes sparkle {
+/* SMALL PHONE */
 
-  0%, 100% {
-    opacity: .45;
-    transform: scale(.85);
-  }
-
-  50% {
-    opacity: 1;
-    transform: scale(1.1);
-  }
-
-}
-
-@keyframes statusPulse {
-
-  50% {
-    box-shadow:
-      0 0 0 7px rgba(201,167,93,.08);
-  }
-
-}
-
-@keyframes progressLoading {
-
-  from {
-    left: -40%;
-  }
-
-  to {
-    left: 100%;
-  }
-
-}
-
-
-/* ==========================================
-   13. SMALL MOBILE
-========================================== */
-
-@media (max-width: 375px) {
-
-  .page {
-    padding-left: 14px;
-    padding-right: 14px;
-  }
-
-  .dragon-stage {
-    max-width: 270px;
-  }
-
-  .brand {
-    font-size: 22px;
+@media (max-width: 480px) {
+  .hero {
+    max-width: 370px;
+    margin: 16px auto 19px;
   }
 
   .status-panel {
-    padding: 14px;
+    margin-top: 25px;
   }
 
+  .footer {
+    font-size: 8px;
+    letter-spacing: .6px;
+  }
 }
 
+/* SHORT SCREEN */
 
-/* ==========================================
-   14. SHORT MOBILE SCREEN
-========================================== */
-
-@media (max-height: 780px) {
-
-  .dragon-stage {
-    max-width: 250px;
-    margin-top: 8px;
-    margin-bottom: 5px;
+@media (max-height: 750px) {
+  .hero {
+    max-width: 290px;
+    margin: 12px auto;
   }
 
   .status-panel {
     margin-top: 18px;
   }
 
+  .connection {
+    margin-top: 16px;
+  }
+
   .footer {
-    margin-top: 17px;
+    margin-top: 20px;
   }
-
 }
-
-@media (max-height: 650px) {
-
-  .dragon-stage {
-    max-width: 180px;
-  }
-
-  .hero-title {
-    font-size: 28px;
-  }
-
-  .description {
-    font-size: 12px;
-  }
-
-  .page {
-    padding-top:
-      calc(12px + env(safe-area-inset-top,0px));
-
-    padding-bottom:
-      calc(12px + env(safe-area-inset-bottom,0px));
-  }
-
-}
-
-
-/* ==========================================
-   15. REDUCED MOTION
-========================================== */
 
 @media (prefers-reduced-motion: reduce) {
-
   *,
   *::before,
   *::after {
     animation: none !important;
-    transition: none !important;
   }
-
-  .progress-fill {
-    left: 30%;
-  }
-
 }
-
 </style>
-
 </head>
-
 
 <body>
 
@@ -826,12 +413,8 @@ button {
 
   <div class="container">
 
-    <!-- ======================================
-         BRAND
-    ======================================= -->
-
+    <!-- BRAND -->
     <header>
-
       <div class="brand">
         LIVESTREAM PRO
       </div>
@@ -839,177 +422,94 @@ button {
       <div class="brand-sub">
         PREMIUM DIGITAL EXPERIENCE
       </div>
-
     </header>
 
-
-    <!-- ======================================
-         DRAGON MASCOT
-    ======================================= -->
-
-    <div class="dragon-stage">
-
-      <div class="dragon-halo"
-           aria-hidden="true"></div>
-
-      <div class="dragon-orbit"
-           aria-hidden="true"></div>
-
-      <span class="dragon-spark spark-1"
-            aria-hidden="true">✦</span>
-
-      <span class="dragon-spark spark-2"
-            aria-hidden="true">✦</span>
-
-      <span class="dragon-spark spark-3"
-            aria-hidden="true">✦</span>
-
-      <span class="dragon-spark spark-4"
-            aria-hidden="true">✦</span>
-
+    <!-- SINGLE MAINTENANCE IMAGE -->
+    <div class="hero">
+ 
 <img
-  class="dragon-image"
-  src="https://livestream-pro-maintenance.onrender.com/maintenance-dragon.png"
-  alt="Livestream Pro Maintenance Dragon"
-  width="512"
-  height="512"
+  src="https://livestream-pro-maintenance.onrender.com/maintenance-hero.png"
+  alt="Livestream Pro maintenance illustration"
   loading="eager"
   decoding="async"
-  draggable="false"
+  width="787"
+  height="399"
 >
 
     </div>
 
-
-    <!-- ======================================
-         MAIN MESSAGE
-    ======================================= -->
-
+    <!-- MESSAGE -->
     <section class="message">
-
       <div class="eyebrow">
-        SYSTEM MAINTENANCE
+        PLATFORM MAINTENANCE
       </div>
 
-      <h1 class="hero-title">
-        We'll Be <span>Back Soon.</span>
+      <h1>
+        We'll Be
+        <span>Back Soon.</span>
       </h1>
 
       <p class="description">
-        We're upgrading your experience.
-        Thank you for your patience.
+        We're performing a system upgrade to improve
+        stability, performance and your overall
+        experience. Thank you for your patience.
       </p>
-
     </section>
 
-
-    <!-- ======================================
-         SYSTEM STATUS
-    ======================================= -->
-
-    <section
-      class="status-panel"
-      aria-label="System maintenance status">
+    <!-- STATUS -->
+    <section class="status-panel"
+             aria-label="System maintenance status">
 
       <div class="status-header">
-
         <div class="status-title">
-
-          <span
-            class="status-dot"
-            aria-hidden="true">
-          </span>
-
-          System Status
-
+          <span class="status-dot"></span>
+          SYSTEM STATUS
         </div>
 
         <span class="status-badge">
-          Updating
+          MAINTENANCE
         </span>
-
       </div>
 
-
-      <!-- PROGRESS -->
-
-      <div
-        class="progress"
-        aria-hidden="true">
-
+      <div class="progress" aria-hidden="true">
         <div class="progress-fill"></div>
-
       </div>
 
+      <div class="status-bottom">
+        <span>Temporarily unavailable</span>
+        <span>UPDATING</span>
+      </div>
+    </section>
 
-      <!-- COUNTDOWN -->
-
-      <p class="connection-text">
-
-        <svg
-          viewBox="0 0 24 24"
-          aria-hidden="true">
-
-          <path d="M20 11a8 8 0 1 0-2 6"/>
-          <path d="M20 4v7h-7"/>
-
-        </svg>
-
-        <span>Reconnecting in</span>
-
+    <!-- RECONNECTION -->
+    <section class="connection">
+      <p class="connection-text" aria-live="polite">
+        Checking availability in
         <strong id="countdown">15</strong>
-
-        <span>s</span>
-
+        seconds
       </p>
-
-
-      <!-- CHECK CONNECTION -->
 
       <button
         id="retryButton"
         class="retry-btn"
         type="button">
-
-        Check Connection
-
+        CHECK CONNECTION NOW
       </button>
-
     </section>
 
   </div>
 
-
-  <!-- ======================================
-       FOOTER
-  ======================================= -->
-
+  <!-- FOOTER -->
   <footer class="footer">
-
-    <div class="footer-brand">
-      © 2026 LIVESTREAM PRO
-    </div>
-
-    <span class="footer-domain">
-      livestreampro.tv
-    </span>
-
+    <span>© LIVESTREAM PRO</span>
+    <span>ENGINEERED FOR EXCELLENCE</span>
   </footer>
 
 </main>
 
-
 <script>
-
-/* ==========================================
-   MAINTENANCE - AUTO RECONNECTION
-========================================== */
-
 (() => {
-
-  "use strict";
-
-  const APP_URL =
+const APP_URL =
     "https://livestreampro.tv/";
 
   const RETRY_SECONDS = 15;
@@ -1021,70 +521,36 @@ button {
     document.getElementById("retryButton");
 
   let remaining = RETRY_SECONDS;
-
   let connecting = false;
 
-
-  /* RECONNECT */
-
   function reconnect() {
-
     if (connecting) return;
 
     connecting = true;
-
     button.disabled = true;
-
-    button.textContent =
-      "Connecting...";
+    button.textContent = "CONNECTING...";
 
     window.location.replace(APP_URL);
-
   }
 
-
-  /* MANUAL CHECK */
-
-  button.addEventListener(
-    "click",
-    reconnect
-  );
-
-
-  /* AUTOMATIC RECONNECTION */
+  button.addEventListener("click", reconnect);
 
   const timer = setInterval(() => {
-
     if (connecting) {
-
       clearInterval(timer);
-
       return;
-
     }
 
-    remaining = Math.max(
-      0,
-      remaining - 1
-    );
-
-    counter.textContent =
-      remaining;
+    remaining = Math.max(0, remaining - 1);
+    counter.textContent = remaining;
 
     if (remaining === 0) {
-
       clearInterval(timer);
-
       reconnect();
-
     }
-
   }, 1000);
-
 })();
-
 </script>
 
 </body>
-
 </html>

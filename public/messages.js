@@ -22,162 +22,6 @@ let currentUploadMsgId = null;
 const renderedMsgIds = new Set();
 
 
-/* ==========================================
-   MESSAGING PROTOCOL V2
-   V21E.6C.2B
-========================================== */
-
-let lspMessagingMode = null;
-
-let lspMessageSending = false;
-
-let lspPendingText = null;
-
-
-socket.on("disconnect", () => {
-
-  lspMessagingMode = null;
-
-});
-
-
-async function lspSendChatText(to, text, msgId) {
-
-  if (
-
-    !socket.connected ||
-
-    !auth?.uid ||
-
-    !to ||
-
-    lspMessagingMode === null
-
-  ) {
-
-    return {
-
-      ok: false,
-
-      error: "INBOX_CONNECTION_UNAVAILABLE"
-
-    };
-
-  }
-
-  return new Promise(resolve => {
-
-    socket.timeout(15000).emit(
-
-      "private-message",
-
-      {
-
-        to,
-
-        text,
-
-        msgId
-
-      },
-
-      (error, response) => {
-
-        if (error) {
-
-          return resolve({
-
-            ok: false,
-
-            error: "CONTENT_COMMIT_OUTCOME_UNKNOWN"
-
-          });
-
-        }
-
-        resolve(response || {
-
-          ok: false,
-
-          error: "INBOX_SEND_FAILED"
-
-        });
-
-      }
-
-    );
-
-  });
-
-}
-
-
-function lspApplyCommittedMessage(message) {
-
-  if (
-
-    !message?.id ||
-
-    message.from !== auth.uid ||
-
-    typeof message.to !== "string" ||
-
-    !Number.isSafeInteger(message.time)
-
-  ) {
-
-    return;
-
-  }
-
-  saveChat({
-
-    ...message,
-
-    peer: message.to,
-
-    seen: true
-
-  });
-
-  if (
-
-    currentTargetUID === message.to &&
-
-    !chatModal.classList.contains("hidden")
-
-  ) {
-
-    pushMsg(
-
-      "You",
-
-      message.text,
-
-      true,
-
-      message.id,
-
-      "✓",
-
-      auth.avatar,
-
-      message.time
-
-    );
-
-  }
-
-}
-
-
-socket.on(
-
-  "message-committed",
-
-  lspApplyCommittedMessage
-
-);
 
 
 
@@ -336,73 +180,26 @@ function saveChat(msg) {
     m => m.id === msg.id
   );
 
-if (exist) {
+  if (exist) {
 
-  // Do not merge unrelated messages.
-  if (
+    if (
+      msg.revoked ||
+      msg.text === "__REVOKED__"
+    ) {
 
-    exist.from !== msg.from ||
+      exist.text = "__REVOKED__";
+      exist.revoked = true;
 
-    exist.to !== msg.to
+      localStorage.setItem(
+        key,
+        JSON.stringify(arr)
+      );
 
-  ) {
+    }
 
     return;
 
   }
-
-  if (Number.isSafeInteger(msg.time)) {
-
-    exist.time = msg.time;
-
-  }
-
-  if (msg.seen === true) {
-
-    exist.seen = true;
-
-  }
-
-  if (msg.delivered === true) {
-
-    exist.delivered = true;
-
-  }
-
-  if (msg.read === true) {
-
-  exist.read = true;
-
-  exist.delivered = true;
-
-}
-
-
-  if (
-
-    msg.revoked ||
-
-    msg.text === "__REVOKED__"
-
-  ) {
-
-    exist.text = "__REVOKED__";
-
-    exist.revoked = true;
-
-  }
-
-  localStorage.setItem(
-
-    key,
-
-    JSON.stringify(arr)
-
-  );
-
-  return;
-
-}
 
   arr.push(msg);
 
@@ -415,125 +212,34 @@ if (exist) {
 
 // 🔄 SYNC INBOX TỪ SERVER (CHỐNG MẤT TIN)
 async function syncInboxFromServer() {
+  if (!auth?.uid) return;
 
-  if (!auth?.uid) return false;
+  const res = await fetch("/api/inbox", {
+    headers: { "x-uid": auth.uid }
+  });
 
-  try {
+  const data = await res.json();
+  if (!data.ok || !Array.isArray(data.list)) return;
 
-    const res = await fetch("/api/inbox", {
+  data.list.forEach(m => {
+    if (!m.id || !m.from || !m.to) return;
 
-      credentials: "same-origin",
+    const peer = m.from === auth.uid ? m.to : m.from;
 
-      cache: "no-store"
-
+    saveChat({
+      id: m.id,
+      from: m.from,
+      to: m.to,
+      text: m.text,
+      time: m.time,
+      peer,
+      seen: false,
+      revoked: m.text === "__REVOKED__"
     });
-
-    if (!res.ok) return false;
-
-    const data = await res.json();
-
-    if (
-
-      !data.ok ||
-
-      !Array.isArray(data.list)
-
-    ) {
-
-      return false;
-
-    }
-
-    lspMessagingMode =
-
-      data.authority === "POSTGRESQL"
-
-        ? "POSTGRESQL"
-
-        : "JSON";
-
-
-    const messages = data.list
-
-      .filter(m =>
-
-        m?.id &&
-
-        m.from &&
-
-        m.to &&
-
-        typeof m.text === "string" &&
-
-        (
-          m.from === auth.uid ||
-          m.to === auth.uid
-        )
-
-      )
-
-      .sort((a, b) =>
-
-        Number(a.time || 0) -
-
-        Number(b.time || 0)
-
-      );
-
-
-    for (const m of messages) {
-
-      const peer =
-
-        m.from === auth.uid
-
-          ? m.to
-
-          : m.from;
-
-      saveChat({
-
-        id: m.id,
-
-        from: m.from,
-
-        to: m.to,
-
-        text: m.text,
-
-        time: m.time,
-
-        peer,
-
-        seen:
-
-          m.from === auth.uid ||
-
-          m.seen === true,
-
-        delivered: m.delivered === true,
-
-read: m.read === true,
-
-        revoked:
-
-          m.revoked === true ||
-
-          m.text === "__REVOKED__"
-
-      });
-
-    }
-
-    return true;
-
-  } catch {
-
-    return false;
-
-  }
-
+  });
 }
+
+
 
 
 function loadChat(){
@@ -568,15 +274,7 @@ arr.forEach(m => {
   }
 });
 
-arr = [...map.values()].sort(
-
-  (a, b) =>
-
-    Number(a.time || 0) -
-
-    Number(b.time || 0)
-
-);
+arr = [...map.values()];
 
 // 🔥 ghi ngược lại localStorage (dọn rác)
 localStorage.setItem(key, JSON.stringify(arr));
@@ -592,16 +290,7 @@ pushMsg(
   text,
   isMe,
   m.id,
-
-  isMe
-    ? (
-        m.read === true
-          ? "👁"
-          : m.delivered === true
-            ? "✓"
-            : ""
-      )
-    : "",
+  "",
   isMe ? auth.avatar : currentTarget.avatar,
   m.time
 );
@@ -721,202 +410,49 @@ showToast(
 
 
 
-document.getElementById("sendBtn").onclick = async () => {
 
-  if (
+document.getElementById("sendBtn").onclick = () => {
+  if (currentUploadXHR) return; // ⛔ đang upload → không gửi
+  const input = document.getElementById("msgInput");
+  const txt = input.value.trim();
+  if(!txt || !currentTarget) return;
 
-    currentUploadXHR ||
+  const msgId = Date.now() + "_" + Math.random().toString(36).slice(2);
 
-    lspMessageSending ||
+ socket.emit("private-message", {
+  to: currentTarget.uid,   // 🔥 GỬI THEO UID
+  text: txt,
+  msgId
+});
 
-    !currentTargetUID
+  pushMsg("You", txt, true, msgId, "⏳");
 
-  ) {
+saveChat({
+  id: msgId,  
+  from: auth.uid,
+  to: currentTargetUID,
+  text: txt,
+  time: Date.now(),
+  peer: currentTargetUID,   // 🔥 QUAN TRỌNG
+  seen: true
+});
 
-    return;
 
-  }
+input.value = "";
 
-  const input =
-    document.getElementById("msgInput");
+input.style.height = "42px";
 
-  const button =
-    document.getElementById("sendBtn");
+input.dispatchEvent(new Event("input"));
 
-  const original = input.value;
-
-  const text = original.trim();
-
-  if (!text) return;
-
-  const peer = currentTargetUID;
-
-  if (
-
-    lspPendingText &&
-
-    (
-      lspPendingText.to !== peer ||
-
-      lspPendingText.text !== text
-    )
-
-  ) {
-
-    await showModal(
-
-      "A previous message has not been confirmed. " +
-
-      "Check the original conversation before sending another message."
-
-    );
-
-    return;
-
-  }
-
-
-  /* Reuse request ID when retrying same message */
-
-  if (!lspPendingText) {
-
-    lspPendingText = {
-
-      to: peer,
-
-      text,
-
-      msgId:
-
-        Date.now() + "_" +
-
-        crypto.randomUUID()
-
-    };
-
-  }
-
-
-  lspMessageSending = true;
-
-  button.disabled = true;
-
-  try {
-
-    const result = await lspSendChatText(
-
-      lspPendingText.to,
-
-      lspPendingText.text,
-
-      lspPendingText.msgId
-
-    );
-
-    if (!result.ok) {
-
-      if (
-
-        result.error ===
-          "CONTENT_COMMIT_OUTCOME_UNKNOWN"
-
-      ) {
-
-        await syncInboxFromServer();
-
-        await showModal(
-
-          "Message confirmation was interrupted. " +
-
-          "Check your conversation before retrying."
-
-        );
-
-      } else {
-
-        lspPendingText = null;
-
-        await showModal(
-
-          "Unable to send this message."
-
-        );
-
-      }
-
-      return;
-
-    }
-
-
-    /* Save only the server-confirmed message */
-
-    lspApplyCommittedMessage(
-      result.message
-    );
-
-    lspPendingText = null;
-
-
-    if (
-
-      currentTargetUID === peer &&
-
-      input.value === original
-
-    ) {
-
-      input.value = "";
-
-      input.style.height = "42px";
-
-      input.dispatchEvent(
-        new Event("input")
-      );
-
-      input.focus({
-        preventScroll: true
-      });
-
-    }
-
-  } finally {
-
-    lspMessageSending = false;
-
-    button.disabled = false;
-
-  }
-
+input.focus({
+  preventScroll: true
+});
 };
-
 
 
 socket.on("private-message", ({ from, text, msgId, time }) => {
 
   const peer = from.uid;
-
-  if (!peer || !msgId) return;
-
-saveChat({
-
-  id: msgId,
-
-  from: peer,
-
-  to: auth.uid,
-
-  text,
-
-  time,
-
-  peer,
-
-  seen: false
-
-});
-
-
 
   // Chặn tin nhắn cũ được gửi lại
   if (
@@ -1003,78 +539,14 @@ if (chatModal.classList.contains("hidden")) {
 
 
 
-/* ==========================================
-   MESSAGE STATUS CACHE
-   V21E.6C.2C
-========================================== */
+socket.on("msg-status", ({ msgId, status }) => {
+  const el = document.querySelector(`[data-msg-id="${msgId}"] .msg-status`);
+  if(!el) return;
 
-socket.on("msg-status", ({ msgId, status, peer }) => {
-
-  if (
-    typeof msgId !== "string" ||
-    !["delivered", "seen"].includes(status)
-  ) {
-    return;
-  }
-
-for (const line of chatBox.children) {
-
-  // Chỉ cập nhật giao diện của cuộc trò chuyện đang mở
-  if (peer && peer !== currentTargetUID) break;
-
-  if (line.dataset.msgId !== msgId) {
-    continue;
-  }
-
-  const el = line.querySelector(".msg-status");
-
-    if (!el) continue;
-
-    if (status === "seen") {
-
-      el.textContent = "👁";
-
-    } else if (el.textContent !== "👁") {
-
-      el.textContent = "✓";
-
-    }
-
-  }
-
-  // Save status in the current conversation.
-
- const key = peer
-
-  ? getChatKeyByUID(peer)
-
-  : chatKey();
-
-  if (!key) return;
-
-  const messages = JSON.parse(
-    localStorage.getItem(key) || "[]"
-  );
-
-  const message = messages.find(m =>
-    m.id === msgId &&
-    m.from === auth.uid
-  );
-
-  if (!message) return;
-
-  message.delivered = true;
-
-  if (status === "seen") {
-    message.read = true;
-  }
-
-  localStorage.setItem(
-    key,
-    JSON.stringify(messages)
-  );
-
+  if(status === "delivered") el.textContent = "✓";
+  if(status === "seen") el.textContent = "👁";
 });
+
 
 
 
@@ -1882,251 +1354,92 @@ function closeImgZoom() {
 }
 
 
-/* ==========================================
-   CONFIRMED MESSAGE REVOCATION
-   V21E.6C.2D
-========================================== */
-
-const lspRevokePending = new Set();
-
 async function confirmRevoke(msgId) {
 
-  const peer = currentTargetUID;
-
-  if (!peer || !msgId) return;
-
   const ok = await showModal(
-
     "Unsend this message?",
-
     "Unsend",
-
     "Cancel"
-
   );
 
   if (!ok) return;
 
-  await revokeMessage(msgId, peer);
-
+  revokeMessage(msgId);
 }
 
 
-async function revokeMessage(msgId, peer) {
+function revokeMessage(msgId) {
+  // 1️⃣ cập nhật localStorage
+  Object.keys(localStorage)
+    .filter(k => k.startsWith("chat_"))
+    .forEach(key => {
+      const arr = JSON.parse(localStorage.getItem(key) || "[]");
+      let changed = false;
 
-  if (
-
-    !socket.connected ||
-
-    lspMessagingMode === null ||
-
-    !peer ||
-
-    lspRevokePending.has(msgId)
-
-  ) {
-
-    return;
-
-  }
-
-  lspRevokePending.add(msgId);
-
-  try {
-
-    const result = await new Promise(resolve => {
-
-      socket.timeout(15000).emit(
-
-        "revoke-message",
-
-        {
-
-          msgId,
-
-          peer
-
-        },
-
-        (error, response) => {
-
-          resolve(
-
-            error
-
-              ? {
-
-                  ok: false,
-
-                  error: "CONTENT_COMMIT_OUTCOME_UNKNOWN"
-
-                }
-
-              : response || { ok: false }
-
-          );
-
+      arr.forEach(m => {
+        if (m.id === msgId && m.from === auth.uid) {
+          m.text = "__REVOKED__";
+          m.revoked = true;
+          changed = true;
         }
+      });
 
-      );
-
+      if (changed) {
+        localStorage.setItem(key, JSON.stringify(arr));
+      }
     });
 
-    if (!result.ok) {
+  // 2️⃣ update UI ngay
+  const el = document.querySelector(
+    `[data-msg-id="${msgId}"]`
+  );
+  if (el) {
+    el.innerHTML = `
+      <div class="msg-revoked">
+        🚫 This message was unsent
+      </div>
+    `;
+  }
 
-      await syncInboxFromServer();
+  // 3️⃣ báo cho người kia
+  socket.emit("revoke-message", { msgId });
+}
 
-      if (
 
-        currentTargetUID === peer &&
+// 🔥 NHẬN TIN THU HỒI TỪ NGƯỜI KHÁC
+socket.on("revoke-message", ({ msgId }) => {
+  if (!msgId) return;
 
-        !chatModal.classList.contains("hidden")
+  // 1️⃣ update UI nếu đang hiển thị
+  const el = document.querySelector(`[data-msg-id="${msgId}"]`);
+  if (el) {
+    el.innerHTML = `
+      <div class="msg-revoked">
+        🚫 This message was unsent
+      </div>
+    `;
+  }
 
-      ) {
+  // 2️⃣ update localStorage (KHÔNG CHECK auth.uid)
+  Object.keys(localStorage)
+    .filter(k => k.startsWith("chat_"))
+    .forEach(key => {
+      const arr = JSON.parse(localStorage.getItem(key) || "[]");
+      let changed = false;
 
-        loadChat();
+      arr.forEach(m => {
+        if (m.id === msgId) {
+          m.text = "__REVOKED__";
+          m.revoked = true;
+          changed = true;
+        }
+      });
 
+      if (changed) {
+        localStorage.setItem(key, JSON.stringify(arr));
       }
-
-      await showModal(
-
-        result.error === "CONTENT_COMMIT_OUTCOME_UNKNOWN"
-
-          ? "Result unknown. Please check the conversation."
-
-          : "Unable to unsend this message."
-
-      );
-
-      return;
-
-    }
-
-    lspApplyRevokedMessage(result);
-
-  } finally {
-
-    lspRevokePending.delete(msgId);
-
-  }
-
-}
-
-
-/* ==========================================
-   APPLY VERIFIED REVOCATION
-========================================== */
-
-function lspApplyRevokedMessage(data) {
-
-  const {
-
-    msgId,
-
-    fromUid,
-
-    toUid
-
-  } = data || {};
-
-  if (
-
-    !msgId ||
-
-    !fromUid ||
-
-    !toUid ||
-
-    (
-
-      fromUid !== auth.uid &&
-
-      toUid !== auth.uid
-
-    )
-
-  ) {
-
-    return;
-
-  }
-
-  const peer = fromUid === auth.uid
-
-    ? toUid
-
-    : fromUid;
-
-  const key = getChatKeyByUID(peer);
-
-  if (!key) return;
-
-  const messages = JSON.parse(
-
-    localStorage.getItem(key) || "[]"
-
-  );
-
-  let changed = false;
-
-  for (const message of messages) {
-
-    if (
-
-      message.id === msgId &&
-
-      message.from === fromUid &&
-
-      message.to === toUid
-
-    ) {
-
-      message.text = "__REVOKED__";
-
-      message.revoked = true;
-
-      changed = true;
-
-    }
-
-  }
-
-  if (!changed) return;
-
-  localStorage.setItem(
-
-    key,
-
-    JSON.stringify(messages)
-
-  );
-
-  if (currentTargetUID === peer) {
-
-    for (const line of chatBox.children) {
-
-      if (line.dataset.msgId !== msgId) continue;
-
-      line.innerHTML = `
-        <div class="msg-revoked">
-          🚫 This message was unsent
-        </div>
-      `;
-
-    }
-
-  }
-
-}
-
-
-socket.on(
-
-  "revoke-message",
-
-  lspApplyRevokedMessage
-
-);
+    });
+});
 
 
 
@@ -2209,6 +1522,44 @@ function clearMyMessages(peer) {
 
 }
 
+
+socket.on("peer-cleared-my-messages", ({ by }) => {
+  // 🔥 NẾU CHÍNH MÌNH LÀ NGƯỜI BẤM CLEAR → BỎ QUA
+  if (by === auth.uid) return;
+
+  const me = auth.uid;
+  if(!me || !by) return;
+
+  const key =
+    me < by ? `chat_${me}_${by}` : `chat_${by}_${me}`;
+
+  let arr = JSON.parse(localStorage.getItem(key) || "[]");
+
+  // ❌ xóa tin của người kia
+  arr = arr.filter(m => m.from !== by);
+  localStorage.setItem(key, JSON.stringify(arr));
+
+  // ❌ chỉ render nếu đang mở chat
+  if (currentTargetUID === by) {
+    renderedMsgIds.clear();
+    chatBox.innerHTML = "";
+
+    arr.forEach(m => {
+      const isMe = m.from === me;
+pushMsg(
+  isMe ? "You" : currentTarget.name,
+  m.revoked ? "__REVOKED__" : m.text,
+  isMe,
+  m.id,
+  "",
+  isMe ? auth.avatar : currentTarget.avatar,
+  m.time
+);
+    });
+  }
+
+  renderUserList();
+});
 
 
 
@@ -2294,9 +1645,6 @@ const btnImage = document.getElementById("btnImage");
 const imgInput = document.getElementById("imgInput");
 
 btnImage.onclick = () => {
-
-  if (!lspLegacyChatActionAllowed()) return;
-
   if (currentUploadXHR) {
     currentUploadXHR.abort(); // ❌ huỷ upload
 
@@ -2318,9 +1666,6 @@ btnImage.onclick = () => {
 
 
 imgInput.onchange = async e => {
-
-  if (!lspLegacyChatActionAllowed()) return;
-
   if (!currentTarget) return;
 
   const files = Array.from(e.target.files);
@@ -2378,8 +1723,6 @@ const btnVideo = document.getElementById("btnVideo");
 const videoInput = document.getElementById("videoInput");
 
 btnVideo.onclick = () => {
-  if (!lspLegacyChatActionAllowed()) return;
-
   if (currentUploadXHR) {
     currentUploadXHR.abort(); // ❌ huỷ upload
 
@@ -2401,8 +1744,6 @@ btnVideo.onclick = () => {
 
 
 videoInput.onchange = async e => {
-
-  if (!lspLegacyChatActionAllowed()) return;
   if (!currentTarget) return;
 
   const file = e.target.files[0];
@@ -2462,8 +1803,6 @@ p => {
 const btnLocation = document.getElementById("btnLocation");
 
 btnLocation.onclick = () => {
-
-  if (!lspLegacyChatActionAllowed()) return;
   if (!currentTarget) return;
 
   setToolLoading(btnLocation, true);
@@ -3064,23 +2403,4 @@ document.addEventListener(
 
   }
 );
-
-
-function lspLegacyChatActionAllowed() {
-
-  if (lspMessagingMode !== "JSON") {
-
-    void showModal(
-
-      "This feature is temporarily unavailable."
-
-    );
-
-    return false;
-
-  }
-
-  return true;
-
-}
 

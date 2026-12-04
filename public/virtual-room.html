@@ -677,25 +677,18 @@ const lgFormat = value =>
 
 // Restore an unconfirmed transaction after reload.
 
-let lgPendingKey = null;
-let lgSenderUid = null;
+const lgPendingKey =
+  "lsp_linked_gift_pending_" + roomId;
 
-function restoreLinkedGiftRequest(uid) {
-
-  const key =
-    "lsp-linked-gift-v2:" +
-    encodeURIComponent(
-      JSON.stringify([uid, roomId])
-    );
-
-  if (lgPendingKey === key) return;
+try {
 
   lgPending = JSON.parse(
-    sessionStorage.getItem(key) || "null"
+    sessionStorage.getItem(lgPendingKey) || "null"
   );
 
-  lgPendingKey = key;
-  lgSenderUid = uid;
+} catch {
+
+  lgPending = null;
 
 }
 
@@ -1008,51 +1001,6 @@ function loadLgCatalog() {
 
       lgEnabled = Boolean(reply.enabled);
 
-if (
-  reply.authenticated &&
-  reply.senderUid
-) {
-
-  try {
-
-    const legacyPending = sessionStorage.getItem(
-      "lsp_linked_gift_pending_" + roomId
-    );
-
-    if (legacyPending) {
-
-      throw new Error(
-        "An older unconfirmed gift requires verification."
-      );
-
-    }
-
-    restoreLinkedGiftRequest(reply.senderUid);
-
-  } catch (error) {
-
-    lgEnabled = false;
-    lgPending = null;
-    lgPendingKey = null;
-    lgSenderUid = null;
-
-    lg("lgMessage").textContent = error.message;
-
-    updateLgSend();
-
-    return;
-
-  }
-
-} else {
-
-  lgEnabled = false;
-  lgPending = null;
-  lgPendingKey = null;
-  lgSenderUid = null;
-
-}
-
       lgSelected = lgCatalog.find(
         gift => gift.id === lgSelected?.id
       ) || lgCatalog[0] || null;
@@ -1166,8 +1114,6 @@ lg("lgSend").onclick = () => {
   ) return;
 
 
-if (!lgSenderUid || !lgPendingKey) return;
-
   if (!lgPending) {
 
     if (
@@ -1193,8 +1139,6 @@ if (!lgSenderUid || !lgPendingKey) return;
 
       expectedOwnerUid: lgOwner.uid,
 
-      expectedSenderUid: lgSenderUid,
-
       expectedCost: total,
 
       requestId: crypto.randomUUID()
@@ -1215,6 +1159,7 @@ if (!lgSenderUid || !lgPendingKey) return;
 
   } catch {
 
+    lgPending = null;
 
     lg("lgMessage").textContent =
       "Unable to secure transaction. Please retry.";
@@ -1260,7 +1205,12 @@ if (!lgSenderUid || !lgPendingKey) return;
       }
 
 
-if (!reply.ok) {
+      lgPending = null;
+
+      sessionStorage.removeItem(lgPendingKey);
+
+
+      if (!reply.ok) {
 
         lg("lgMessage").textContent =
           reply.error || "Unable to send gift.";
@@ -1271,26 +1221,6 @@ if (!reply.ok) {
 
       }
 
-      if (
-  reply.transactionId !== lgPending?.requestId
-) {
-
-  lg("lgMessage").textContent =
-    "Unable to verify gift receipt.";
-
-  updateLgSend();
-
-  return;
-
-}
-
-try {
-
-  sessionStorage.removeItem(lgPendingKey);
-
-} catch {}
-
-lgPending = null;
 
       lgCoins = Number(reply.coins || 0);
 

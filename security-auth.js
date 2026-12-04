@@ -12,18 +12,6 @@ function createAuth(options = {}) {
 
   const secret = String(options.secret || "");
   const loadUsers = options.loadUsers;
-
-  /* ==========================================
-   EXTERNAL AUTHORITY PROVIDER V21D.3
-========================================== */
-
-const getSessionAccount =
-
-  typeof options.getSessionAccount === "function"
-
-    ? options.getSessionAccount
-
-    : null;
   const allowedOrigins = new Set(
     options.allowedOrigins || []
   );
@@ -54,21 +42,6 @@ const authStats = {
 ========================================== */
 
 function syncAccounts(users) {
-
-  /* ==========================================
-   SQL AUTHORITY CACHE ISOLATION
-========================================== */
-
-if (getSessionAccount) {
-
-  // External provider owns session identity.
-  // Never rebuild SQL auth cache from JSON.
-
-  return;
-
-}
-
-
 
   if (
     !users ||
@@ -130,52 +103,6 @@ function invalidateCache() {
 
 function getCachedAccount(uid) {
 
-
-  /* ==========================================
-   EXTERNAL SESSION AUTHORITY
-   FAIL CLOSED - NO JSON FALLBACK
-========================================== */
-
-if (getSessionAccount) {
-
-  try {
-
-    const account = getSessionAccount(uid);
-
-    if (
-
-      !account ||
-
-      account.uid !== uid ||
-
-      typeof account.role !== "string" ||
-
-      typeof account.blocked !== "boolean" ||
-
-      typeof account.authVersion !== "string"
-
-    ) {
-
-      authStats.denied++;
-
-      return null;
-
-    }
-
-    authStats.hits++;
-
-    return account;
-
-  } catch {
-
-    authStats.errors++;
-
-    return null;
-
-  }
-
-}
-
   if (
     !authCacheReady ||
     Date.now() >= authCacheExpiresAt
@@ -222,16 +149,6 @@ function getStats() {
     version: "1.1.0",
 
     status: "ACTIVE",
-
-
-    authority:
-
-  getSessionAccount
-
-    ? "EXTERNAL_PROVIDER"
-
-    : "JSON",
-
 
     cachedAccounts: authCache.size,
 
@@ -394,13 +311,18 @@ function verifyAccount(session) {
 
   }
 
-return {
-  uid: session.uid,
-  role: account.role,
-  authVersion: sessionVersion,
-  expiresAt: session.expiresAt,
-  sessionId: session.sessionId
-};
+  return {
+
+    uid: session.uid,
+
+    role: account.role,
+
+    expiresAt: session.expiresAt,
+
+    sessionId: session.sessionId
+
+  };
+
 }
 
 
@@ -554,22 +476,6 @@ return {
   ========================================== */
 
   function revokeAccount(account) {
-
-    if (getSessionAccount) {
-
-  throw Object.assign(
-
-    new Error("SQL_AUTH_REVOCATION_REQUIRED"),
-
-    {
-      code: "SQL_AUTH_REVOCATION_REQUIRED"
-    }
-
-  );
-
-}
-
-
 
     if (!account) {
       throw new Error("Account required");

@@ -13063,12 +13063,6 @@ socket.on("connect", () => {
 
 let lkRoom = null;
 
-/* ==========================================
-   CONNECTION RECOVERY STATE V1.6.1
-========================================== */
-
-let sfuRecoveryPending = false;
-
 let started = false;
 let sfuStarting = false;
 let sfuConnecting = false;
@@ -14770,48 +14764,6 @@ let selectedLiveGift = null;
 let liveGiftSending = false;
 let liveGiftBalanceValue = null;
 let pendingLiveGiftRequest = null;
-
-let liveGiftContext = null;
-let liveGiftPendingKey = null;
-
-function restoreSfuGiftRequest(context) {
-
-  const key = "lsp-sfu-gift-v2:" +
-    encodeURIComponent(
-      JSON.stringify([
-        context.senderUid,
-        roomId
-      ])
-    );
-
-  if (liveGiftPendingKey === key) return;
-
-  pendingLiveGiftRequest = JSON.parse(
-    sessionStorage.getItem(key) || "null"
-  );
-
-  liveGiftPendingKey = key;
-
-  if (pendingLiveGiftRequest) {
-
-    selectedLiveGift =
-      pendingLiveGiftRequest.giftId;
-
-    selectedGiftQuantity =
-      pendingLiveGiftRequest.quantity;
-
-    document.querySelectorAll(".sfu-gift-card")
-      .forEach(card => {
-        card.classList.toggle(
-          "selected",
-          card.dataset.giftId === selectedLiveGift
-        );
-      });
-
-  }
-
-}
-
 let giftAnnouncementTimer = null;
 
 
@@ -14911,45 +14863,7 @@ function refreshLiveGiftBalance() {
         return;
       }
 
-      try {
-
-  if (
-    !result.senderUid ||
-    !result.ownerUid ||
-    !result.liveSession
-  ) {
-    throw new Error("Invalid gift context");
-  }
-
-  const context = {
-    senderUid: result.senderUid,
-    ownerUid: result.ownerUid,
-    liveSession: result.liveSession
-  };
-
-  restoreSfuGiftRequest(context);
-
-  liveGiftContext = context;
-
-  setLiveGiftBalance(result.coins);
-
-  if (pendingLiveGiftRequest) {
-
-    giftFeedback.textContent =
-      "Previous gift unconfirmed. Retry the same request.";
-
-  }
-
-} catch {
-
-  liveGiftContext = null;
-
-  giftFeedback.textContent =
-    "Unable to restore gift transaction.";
-
-}
-
-updateLiveGiftButton();
+      setLiveGiftBalance(result.coins);
     }
   );
 }
@@ -14969,7 +14883,6 @@ function updateLiveGiftButton() {
   const total = gift ? gift.cost * quantity : 0;
 
   giftConfirm.disabled =
-    !liveGiftContext ||
     !gift ||
     liveGiftSending ||
     !sfuChatLive ||
@@ -15074,45 +14987,13 @@ giftConfirm.addEventListener("click", () => {
   }
 
   // Giữ cùng ID và số lượng khi retry.
-if (!liveGiftContext || !liveGiftPendingKey) {
-  refreshLiveGiftBalance();
-  return;
-}
-
-if (!pendingLiveGiftRequest) {
-
-  pendingLiveGiftRequest = {
-    requestId: crypto.randomUUID(),
-    roomId,
-    giftId: selectedLiveGift,
-    quantity,
-    expectedSenderUid:
-      liveGiftContext.senderUid,
-    expectedOwnerUid:
-      liveGiftContext.ownerUid,
-    expectedLiveSession:
-      liveGiftContext.liveSession,
-    expectedCost:
-      gift.cost * quantity
-  };
-
-}
-
-try {
-
-  sessionStorage.setItem(
-    liveGiftPendingKey,
-    JSON.stringify(pendingLiveGiftRequest)
-  );
-
-} catch {
-
-  giftFeedback.textContent =
-    "Unable to preserve gift request.";
-
-  return;
-
-}
+  if (!pendingLiveGiftRequest) {
+    pendingLiveGiftRequest = {
+      requestId: crypto.randomUUID(),
+      giftId: selectedLiveGift,
+      quantity
+    };
+  }
 
   liveGiftSending = true;
   giftFeedback.textContent = "";
@@ -15121,7 +15002,12 @@ try {
 
   socket.timeout(10000).emit(
     "sfu:gift:send",
-{ ...pendingLiveGiftRequest },
+    {
+      roomId,
+      giftId: pendingLiveGiftRequest.giftId,
+      quantity: pendingLiveGiftRequest.quantity,
+      requestId: pendingLiveGiftRequest.requestId
+    },
     (error, response) => {
 
       liveGiftSending = false;
@@ -15139,7 +15025,7 @@ try {
         giftFeedback.textContent =
           response?.error || "Unable to send gift combo.";
 
-      
+        pendingLiveGiftRequest = null;
 
         if (typeof response?.coins === "number") {
           setLiveGiftBalance(response.coins);
@@ -15151,29 +15037,7 @@ try {
         return;
       }
 
-      if (
-  response.transactionId !==
-    pendingLiveGiftRequest?.requestId
-) {
-
-  giftFeedback.textContent =
-    "Gift receipt could not be verified.";
-
-  updateLiveGiftButton();
-
-  return;
-
-}
-
-try {
-
-  sessionStorage.removeItem(
-    liveGiftPendingKey
-  );
-
-} catch {}
-
-pendingLiveGiftRequest = null;
+      pendingLiveGiftRequest = null;
 
       setLiveGiftBalance(response.coins);
 
@@ -17391,81 +17255,38 @@ function showSfuLiveEndedModal() {
 
 
 
-/* ==========================================
-   SAFE SOCKET WAIT V1.6.1
-========================================== */
-
 function waitSocket() {
-
   return new Promise((resolve, reject) => {
-
-    if (socket.connected) {
-      return resolve();
-    }
-
-    // Không tự khôi phục phiên đã bị ngắt chủ động.
-    if (!socket.active) {
-
-      return reject(
-        new Error("Socket session is inactive.")
-      );
-
-    }
+    if (socket.connected) return resolve();
 
     const timeout = setTimeout(() => {
-
       cleanup();
-
-      reject(
-        new Error("Socket connection timed out.")
-      );
-
+      reject(new Error("Socket connection timed out."));
     }, 10000);
 
-
     function cleanup() {
-
       clearTimeout(timeout);
-
       socket.off("connect", onConnect);
-
       socket.off("connect_error", onError);
-
     }
-
 
     function onConnect() {
-
       cleanup();
-
       resolve();
-
     }
-
 
     function onError(err) {
-
       cleanup();
-
       reject(err);
-
     }
 
-
     socket.once("connect", onConnect);
-
     socket.once("connect_error", onError);
-
   });
-
 }
 
-
 async function joinSignalingRoom() {
-
   await waitSocket();
-
-  const joiningSocketId = socket.id;
 
   if (isViewer) {
     socket.emit("viewer-join", {
@@ -17490,22 +17311,7 @@ async function joinSignalingRoom() {
   });
 
 if (!response?.ok) {
-
-  throw new Error(
-    "Room access was not authorized."
-  );
-
-}
-
-if (
-  !socket.connected ||
-  socket.id !== joiningSocketId
-) {
-
-  throw new Error(
-    "Connection changed during room join."
-  );
-
+  throw new Error("Room access was not authorized.");
 }
 
 
@@ -19227,9 +19033,6 @@ function showHostRecovery(message) {
   }
 
 
-  sfuRecoveryPending = true;
-
-
   // Keep the video visible if SFU is still connected.
 if (hostLiveKitOK()) {
 
@@ -19260,10 +19063,6 @@ if (hostLiveKitOK()) {
 }
 
 function hideHostRecovery() {
-
-  sfuRecoveryPending = false;
-
-
   $("sfuRecoveryOverlay").classList.add("hidden");
 
   if (hostRecoveryTimer) {
@@ -19280,10 +19079,8 @@ function scheduleHostRecovery(delay = 3000) {
     isViewer ||
     !started ||
     stopping ||
-    hostSessionEnded ||
-    !navigator.onLine
+    hostSessionEnded
   ) return;
-
 
   if (hostRecoveryTimer) {
 
@@ -19351,13 +19148,9 @@ async function recoverHostConnection() {
 
   try {
 
-await waitSocket();
+    await waitSocket();
 
-const recoverySocketId = socket.id;
-
-// Verify that this host still owns
-
-
+    // Verify that this host still owns
     // an existing, active livestream.
     const resume = await new Promise((resolve, reject) => {
 
@@ -19491,26 +19284,9 @@ await syncCameraFacingToServer();
     loadSfuChatHistory();
     await syncPK();
 
-/* VERIFY FINAL RECOVERY STATE */
+    hideHostRecovery();
 
-if (
-  !socket.connected ||
-  socket.id !== recoverySocketId ||
-  !hostLiveKitOK() ||
-  stopping ||
-  hostSessionEnded
-) {
-
-  throw new Error(
-    "Connection changed during host recovery."
-  );
-
-}
-
-hideHostRecovery();
-
-setStatus("LIVE", true);
-
+    setStatus("LIVE", true);
     setHostButtons(true);
 
     $("videoBadge").textContent = "LIVE · SFU";
@@ -19622,13 +19398,9 @@ setInterval(() => {
     hostRecoveryBusy
   ) return;
 
-if (
-  socket.connected &&
-  hostLiveKitOK() &&
-  !sfuRecoveryPending
-) {
-  return;
-}
+  if (socket.connected && hostLiveKitOK()) {
+    return;
+  }
 
   showHostRecovery(
     "Livestream connection interrupted. Reconnecting..."
@@ -20282,35 +20054,16 @@ async function joinAsViewer() {
   setPlaceholder(true, "Connecting to host");
 
   try {
-await joinSignalingRoom();
+    await joinSignalingRoom();
+    await connectSFU();
 
-const initialSocketId = socket.id;
-
-await connectSFU();
-
-for (const participant of lkRoom.remoteParticipants.values()) {
-
-
+    for (const participant of lkRoom.remoteParticipants.values()) {
       for (const publication of participant.trackPublications.values()) {
         if (publication.track) {
           addRemoteTrack(publication.track);
         }
       }
     }
-
-
-    if (
-  !socket.connected ||
-  socket.id !== initialSocketId ||
-  viewerLeaving ||
-  sfuEndStarted
-) {
-
-  throw new Error(
-    "Connection changed during viewer join."
-  );
-
-}
 
 
 
@@ -20376,8 +20129,6 @@ function showViewerRecovery(message) {
     return;
   }
 
-sfuRecoveryPending = true;
-
 // Do not cover an active livestream.
 if (viewerLiveKitConnected()) {
 
@@ -20416,9 +20167,6 @@ if (viewerLiveKitConnected()) {
 }
 
 function hideViewerRecovery() {
-
-  sfuRecoveryPending = false;
-
   const overlay = $("sfuRecoveryOverlay");
 
   overlay?.classList.add("hidden");
@@ -20441,10 +20189,8 @@ function scheduleViewerRecovery(delay = 3000) {
   if (
     !isViewer ||
     viewerLeaving ||
-    sfuEndStarted ||
-    !navigator.onLine
+    sfuEndStarted
   ) return;
-
 
   if (viewerRecoveryTimer) {
 
@@ -20493,9 +20239,10 @@ async function recoverViewerConnection() {
       throw new Error("No internet connection.");
     }
 
-await waitSocket();
-
-const recoverySocketId = socket.id;
+    if (!socket.connected) {
+      socket.connect();
+      throw new Error("Connecting to server...");
+    }
 
     // If LiveKit is still connected, only
     // restore Socket.IO room membership.
@@ -20538,19 +20285,11 @@ const recoverySocketId = socket.id;
 
     // A successful video connection alone
     // is not enough. Signaling must also work.
-if (
-  !socket.connected ||
-  socket.id !== recoverySocketId ||
-  !viewerLiveKitConnected() ||
-  viewerLeaving ||
-  sfuEndStarted
-) {
-
-  throw new Error(
-    "Connection changed during viewer recovery."
-  );
-
-}
+    if (!socket.connected) {
+      throw new Error(
+        "Signaling connection was lost."
+      );
+    }
 
     viewerConnected = true;
     viewerHadSession = true;
@@ -20653,14 +20392,9 @@ setInterval(() => {
   const socketOK = socket.connected;
   const livekitOK = viewerLiveKitConnected();
 
-if (
-  socketOK &&
-  livekitOK &&
-  viewerConnected &&
-  !sfuRecoveryPending
-) {
-  return;
-}
+  if (socketOK && livekitOK && viewerConnected) {
+    return;
+  }
 
   showViewerRecovery(
     "Connection interrupted. Restoring livestream..."
@@ -20761,127 +20495,6 @@ $("sfuRecoveryExit").addEventListener(
 
   }
 );
-
-
-
-/* ==========================================
-   SFU MOBILE LIFECYCLE RECOVERY V1.6.1
-========================================== */
-
-function resumeSfuPage() {
-
-  if (
-    !sfuRoomIdValid ||
-    !navigator.onLine ||
-    document.hidden
-  ) return;
-
-
-  /* VIEWER RECOVERY */
-
-  if (isViewer) {
-
-    if (
-      viewerLeaving ||
-      sfuEndStarted ||
-      viewerRecoveryBusy ||
-      viewerConnecting
-    ) return;
-
-    if (
-      !socket.connected ||
-      !viewerLiveKitConnected() ||
-      !viewerConnected ||
-      sfuRecoveryPending
-    ) {
-
-      scheduleViewerRecovery(0);
-
-    }
-
-    return;
-
-  }
-
-
-  /* HOST RECOVERY */
-
-  if (
-    !started ||
-    stopping ||
-    hostSessionEnded ||
-    hostRecoveryBusy ||
-    sfuStarting
-  ) return;
-
-
-  if (
-    !socket.connected ||
-    !hostLiveKitOK() ||
-    sfuRecoveryPending
-  ) {
-
-    scheduleHostRecovery(0);
-
-  }
-
-}
-
-
-window.addEventListener(
-  "pageshow",
-  resumeSfuPage
-);
-
-
-document.addEventListener(
-  "visibilitychange",
-  resumeSfuPage
-);
-
-
-/* ==========================================
-   SERVER DISCONNECT PROTECTION
-========================================== */
-
-socket.on("disconnect", reason => {
-
-  // Không khôi phục phiên bị server chủ động ngắt.
-  if (reason !== "io server disconnect") {
-    return;
-  }
-
-  hostSessionEnded = true;
-
-  viewerLeaving = true;
-
-  clearTimeout(hostRecoveryTimer);
-
-  clearTimeout(viewerRecoveryTimer);
-
-  hostRecoveryTimer = null;
-
-  viewerRecoveryTimer = null;
-
-  setChatReady(false);
-
-  giftConfirm.disabled = true;
-
-  giftToggle.disabled = true;
-
-  const oldRoom = lkRoom;
-
-  lkRoom = null;
-
-  if (oldRoom) {
-
-    void oldRoom.disconnect().catch(() => {});
-
-  }
-
-  goLobby();
-
-});
 
 
 // A genuinely closed live must not reconnect.
@@ -22721,7 +22334,15 @@ async function syncPK() {
   }
 }
 
+socket.on("connect", () => {
 
+  // Rejoin the signaling room before checking PK.
+  if (pkMatch) {
+    joinSignalingRoom().catch(() => {
+      syncPK();
+    });
+  }
+});
 
 
 socket.on("disconnect", () => {

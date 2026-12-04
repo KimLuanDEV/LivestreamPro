@@ -138,240 +138,29 @@ module.exports = function runDeletionEngine(dir, financialCheck, options) {
   }
 };
 
-/* ==========================================
-   TOMBSTONE SOURCE PROTECTION V4.2
-
-   STRICT SOURCE VALIDATION
-   FAIL CLOSED ON MISSING USERS
-   ANTI-RESURRECTION GUARD
-========================================== */
-
-module.exports.loadTombstones =
-function loadTombstones(dir) {
-
-  const fs = require("node:fs");
-  const path = require("node:path");
-  const crypto = require("node:crypto");
-
-  const folder = path.join(
-    dir,
-    "account-deletion-requests"
-  );
-
-  const usersFile = path.join(
-    dir,
-    "users.json"
-  );
-
+// Permanent UID guard for ordinary user saves; request records stay outside public/.
+module.exports.loadTombstones = function loadTombstones(dir) {
+  const fs = require("fs");
+  const path = require("path");
+  const crypto = require("crypto");
+  const folder = path.join(dir, "account-deletion-requests");
   const result = new Set();
-
-
-  /* ======================================
-     REQUIRE EXISTING USERS DATABASE
-  ====================================== */
-
-  let fd;
-
-  try {
-
-    fd = fs.openSync(
-      usersFile,
-      fs.constants.O_RDONLY |
-      (fs.constants.O_NOFOLLOW || 0)
-    );
-
-  } catch (error) {
-
-    if (error.code === "ENOENT") {
-      throw new Error("USERS_SOURCE_MISSING");
-    }
-
-    throw error;
-
-  }
-
-
-  let users;
-
-  try {
-
-    const stat = fs.fstatSync(fd);
-
-    if (!stat.isFile()) {
-      throw new Error("INVALID_USERS_SOURCE");
-    }
-
-    users = JSON.parse(
-      fs.readFileSync(fd, "utf8")
-    );
-
-    if (
-      !users ||
-      typeof users !== "object" ||
-      Array.isArray(users)
-    ) {
-      throw new Error("INVALID_USERS_SOURCE");
-    }
-
-  } finally {
-
-    fs.closeSync(fd);
-
-  }
-
-
-  /* ======================================
-     LOAD DELETION RECORDS
-  ====================================== */
-
   let files;
-
-  try {
-
-    const folderStat = fs.lstatSync(folder);
-
-    if (
-      !folderStat.isDirectory() ||
-      folderStat.isSymbolicLink()
-    ) {
-      throw new Error(
-        "INVALID_TOMBSTONE_DIRECTORY"
-      );
-    }
-
-    files = fs.readdirSync(folder);
-
-  } catch (error) {
-
-    if (error.code === "ENOENT") {
-      return result;
-    }
-
-    throw error;
-
+  try { files = fs.readdirSync(folder); } catch (err) {
+    if (err.code === "ENOENT") return result;
+    throw err;
   }
-
-
-  const records = files.filter(
-    name => /^[a-f0-9]{64}\.json$/.test(name)
-  );
-
-
-  /* ======================================
-     VALIDATE TOMBSTONE RECORDS
-  ====================================== */
-
-  for (const name of records) {
-
-    const filename = path.join(
-      folder,
-      name
-    );
-
-    const recordFd = fs.openSync(
-      filename,
-      fs.constants.O_RDONLY |
-      (fs.constants.O_NOFOLLOW || 0)
-    );
-
-    let record;
-
-    try {
-
-      if (!fs.fstatSync(recordFd).isFile()) {
-        throw new Error(
-          "INVALID_DELETION_SOURCE"
-        );
-      }
-
-      record = JSON.parse(
-        fs.readFileSync(recordFd, "utf8")
-      );
-
-    } finally {
-
-      fs.closeSync(recordFd);
-
+  const usersFile = path.join(dir, "users.json");
+  const users = fs.existsSync(usersFile) ? JSON.parse(fs.readFileSync(usersFile, "utf8")) : {};
+  for (const name of files.filter(n => /^[a-f0-9]{64}\.json$/.test(n))) {
+    const r = JSON.parse(fs.readFileSync(path.join(folder, name), "utf8"));
+    if (typeof r.uid !== "string" || crypto.createHash("sha256").update(r.uid).digest("hex") + ".json" !== name) throw new Error("Invalid deletion record");
+    if (r.status === "completed" || r.engineState === "local_done") {
+      if (Object.hasOwn(users, r.uid)) throw new Error("Deleted UID found in restored users database; reconcile backup before starting");
+      result.add(r.uid);
+    } else if (r.engineState === "purging" && r.coreWriteReady && !Object.hasOwn(users, r.uid)) {
+      result.add(r.uid);
     }
-
-
-    if (
-      !record ||
-      typeof record !== "object" ||
-      Array.isArray(record) ||
-      typeof record.uid !== "string" ||
-      !record.uid ||
-      typeof record.requestId !== "string" ||
-      !record.requestId ||
-      !["pending", "completed"]
-        .includes(record.status)
-    ) {
-      throw new Error(
-        "INVALID_DELETION_RECORD"
-      );
-    }
-
-
-    const expectedName = crypto
-      .createHash("sha256")
-      .update(record.uid)
-      .digest("hex") + ".json";
-
-
-    if (expectedName !== name) {
-      throw new Error(
-        "INVALID_DELETION_RECORD_FILENAME"
-      );
-    }
-
-
-    const accountExists = Object.hasOwn(
-      users,
-      record.uid
-    );
-
-
-    /* ====================================
-       COMPLETED DELETION GUARD
-    ==================================== */
-
-    if (
-      record.status === "completed" ||
-      record.engineState === "local_done"
-    ) {
-
-      if (accountExists) {
-
-        throw new Error(
-          "Deleted UID found in restored users database; reconcile backup before starting"
-        );
-
-      }
-
-      result.add(record.uid);
-
-      continue;
-
-    }
-
-
-    /* ====================================
-       INTERRUPTED DELETION RECOVERY
-    ==================================== */
-
-    if (
-      record.engineState === "purging" &&
-      record.coreWriteReady === true &&
-      !accountExists
-    ) {
-
-      result.add(record.uid);
-
-    }
-
   }
-
-
   return result;
-
 };

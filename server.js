@@ -1,343 +1,4 @@
 /* ==========================================
-   LIVESTREAM PRO
-   CRASH PROTECTION ENGINE V1.7
-========================================== */
-
-/* ==========================================
-   WALLET AUTHORITY STARTUP GUARD V1.0
-========================================== */
-
-const lspWalletAuthority =
-  require("./lsp-wallet-authority");
-
-lspWalletAuthority.assertStartup();
-
-
-/* ==========================================
-   PROFILE AUTHORITY CUTOVER GUARD
-   V21C.4
-========================================== */
-
-/* ==========================================
-   ACCOUNT AUTHORITY CUTOVER GUARD
-   V21D.3
-========================================== */
-
-if (
-
-  [
-
-    "LSP_PROFILE_SQL_READ_ENABLED",
-
-    "LSP_PROFILE_SQL_WRITER_ENABLED",
-
-    "LSP_ACCOUNT_SQL_REGISTRATION_ENABLED",
-
-    "LSP_AUTH_SQL_ENABLED",
-
-"LSP_AUTH_SQL_WRITER_ENABLED",
-
-"LSP_ACCOUNT_LIFECYCLE_SQL_ENABLED",
-
-
-"LSP_ACCOUNT_CLOSURE_SQL_ENABLED",
-
-"LSP_SOCIAL_SQL_ENABLED",
-
-"LSP_CONTENT_SQL_ENABLED"
-
-
-
-  ].some(
-
-    key => process.env[key] === "true"
-
-  )
-
-) {
-
-  throw new Error(
-
-    "ACCOUNT_AUTHORITY_CUTOVER_NOT_READY"
-
-  );
-
-}
-/* ==========================================
-   PRODUCTION DIAMOND TRANSFER PROVIDER
-   LAZY INITIALIZATION
-========================================== */
-
-let lspRuntimeTransferService = null;
-
-
-/* ==========================================
-   WHEEL8 PERSISTENT HISTORY PROVIDER
-========================================== */
-
-let lspWheel8HistoryService = null;
-
-function getWheel8HistoryService() {
-
-  if (!lspWheel8HistoryService) {
-
-    const database =
-      require("./lsp-database");
-
-    const history =
-      require("./lsp-wheel8-history-runtime");
-
-    lspWheel8HistoryService =
-      history.createHistoryRuntime(
-
-        () => history.loadVerifiedArchive(
-          database.getPool()
-        )
-
-      );
-
-  }
-
-  return lspWheel8HistoryService;
-
-}
-
-
-
-function getRuntimeTransferService() {
-
-  const status = lspWalletAuthority.status();
-
-  if (
-
-    status.authority !== "POSTGRESQL" ||
-
-    status.sqlAuthoritative !== true ||
-
-    status.runtimeWriterEnabled !== true ||
-
-    status.cutoverReady !== true
-
-  ) {
-
-    const error = new Error(
-
-      "SQL_TRANSFER_AUTHORITY_NOT_READY"
-
-    );
-
-    error.code =
-
-      "SQL_TRANSFER_AUTHORITY_NOT_READY";
-
-    throw error;
-
-  }
-
-  if (!lspRuntimeTransferService) {
-
-    const repository = require(
-
-      "./lsp-runtime-transaction"
-
-    ).createProductionRepository();
-
-    const adapter = require(
-
-      "./lsp-diamond-transfer-adapter"
-
-    ).createAdapter(repository);
-
-lspRuntimeTransferService = Object.freeze({
-
-  repository,
-
-  adapter,
-
-  pk: require("./lsp-pk-runtime")
-    .createPkRuntime(repository)
-
-});
-
-  }
-
-  return lspRuntimeTransferService;
-
-}
-
-const fs = require("fs");
-
-const USERS_FILE =
-  "/opt/render/project/data/users.json";
-
-
-const lspLife = {
-
-  state: "starting",
-
-  httpActive: 0
-
-};
-
-
-/* ==========================================
-   SAFE LIFECYCLE LOGGER
-========================================== */
-
-function lspLifeLog(event, detail = {}) {
-
-  try {
-
-    fs.writeSync(
-
-      2,
-
-      "[LSP CRASH V1.7] " +
-
-      JSON.stringify({
-
-        event,
-
-        at: new Date().toISOString(),
-
-        ...detail
-
-      }) + "\n"
-
-    );
-
-  } catch {}
-
-}
-
-
-/* ==========================================
-   FATAL EXCEPTION MONITOR
-========================================== */
-
-process.on(
-  "uncaughtExceptionMonitor",
-  (_error, origin) => {
-
-    lspLifeLog(
-
-      "FATAL_EXCEPTION",
-
-      { origin }
-
-    );
-
-  }
-);
-
-
-/* ==========================================
-   DATABASE STRUCTURE VALIDATION
-========================================== */
-
-function lspAssertUsersObject(db) {
-
-  if (
-
-    !db ||
-
-    typeof db !== "object" ||
-
-    Array.isArray(db)
-
-  ) {
-
-    throw new Error(
-      "INVALID_USERS_DATABASE"
-    );
-
-  }
-
-}
-
-
-/* ==========================================
-   VERIFIED DATABASE READ
-========================================== */
-
-function lspReadUsersFile() {
-
-  lspAssertJsonReadAllowed();
-
-  const db = JSON.parse(
-
-    fs.readFileSync(
-      USERS_FILE,
-      "utf8"
-    )
-
-  );
-
-  lspAssertUsersObject(db);
-
-  return db;
-
-}
-
-
-/* ==========================================
-   FATAL STORAGE PROTECTION
-========================================== */
-
-function lspFatalStorage(stage, error) {
-
-  lspLifeLog("STORAGE_FATAL", {
-
-    stage,
-
-    code:
-      /^[A-Z0-9_]{1,40}$/.test(
-        error?.code || ""
-      )
-
-        ? error.code
-
-        : "INVALID_OR_UNAVAILABLE"
-
-  });
-
-  process.exit(1);
-
-}
-
-
-/* ==========================================
-   DATABASE STARTUP PREFLIGHT
-========================================== */
-
-/* STARTUP STORAGE AUTHORITY V21F.11E.2 */
-
-if (
-  process.env.LSP_WALLET_AUTHORITY !== "POSTGRESQL"
-) {
-
-  try {
-
-    const db = lspReadUsersFile();
-
-    lspLifeLog("DATABASE_PREFLIGHT_OK", {
-
-      authority: "JSON",
-
-      accounts: Object.keys(db).length
-
-    });
-
-  } catch (error) {
-
-    lspFatalStorage("startup", error);
-
-  }
-
-}
-
-
-/* ==========================================
    ACCOUNT DELETION ENGINE V3.0 - ONLINE
    Single Node.js writer only.
 ========================================== */
@@ -414,15 +75,10 @@ const {
 
 
 
+const fs = require("fs");
 
 
 
-/* ==========================================
-   LIVESTREAM PRO PERFORMANCE ENGINE V1.0
-========================================== */
-
-const lspPerformance =
-  require("./lsp-performance");
 
 
 
@@ -435,33 +91,7 @@ const lspPerformance =
 const WHEEL8_USER_HISTORY_FILE =
 "/opt/render/project/data/wheel8_user_history.json"
 
-
-/* ==========================================
-   GAME STORAGE FREEZE V21F.10B
-========================================== */
-
-function lspGameStorageFrozen() {
-
-  return (
-
-    process.env.LSP_LEGACY_GAMES_DISABLED === "true" ||
-
-    process.env.LSP_MAINTENANCE === "true" ||
-
-    process.env.LSP_WALLET_AUTHORITY === "POSTGRESQL" ||
-
-    process.env.LSP_AUTH_SQL_ENABLED === "true" ||
-
-    process.env.LSP_PROFILE_SQL_READ_ENABLED === "true"
-
-  );
-
-}
-
-
 function loadWheel8UserHistory(){
-
-  if (lspGameStorageFrozen()) return {};
 
 try{
 
@@ -483,10 +113,6 @@ return {}
 
 function saveWheel8UserHistory(db){
 
-  if (lspGameStorageFrozen()) {
-  return;
-}
-
 try{
 
 fs.writeFileSync(
@@ -506,10 +132,7 @@ console.error("❌ Save wheel8 user history failed",e)
 
 function getAdminWheel8Data(){
 
-  const users =
-    wheel8Round.bets.length > 0
-      ? loadUsers()
-      : {};
+  const users = loadUsers()
 
   const slotPool = [0,0,0,0,0,0,0,0]
 
@@ -581,15 +204,6 @@ const WHEEL8_ROUND_FILE =
 
 function loadWheel8Round(){
 
-  if (lspGameStorageFrozen()) {
-
-    return {
-      dayTs: getTodayStartTsVN(),
-      count: 0
-    };
-
-  }
-
 try{
 
 if(!fs.existsSync(WHEEL8_ROUND_FILE)){
@@ -618,10 +232,6 @@ count: 0
 
 function saveWheel8Round(data){
 
-if (lspGameStorageFrozen()) {
-  return;
-}  
-
 try{
 
 fs.writeFileSync(
@@ -642,9 +252,6 @@ const MAX_WHEEL8_HISTORY = 500
 
 
 function loadWheel8History(){
-
-  if (lspGameStorageFrozen()) return [];
-
   try{
     if(!fs.existsSync(WHEEL8_HISTORY_FILE)) return []
     return JSON.parse(
@@ -657,12 +264,6 @@ function loadWheel8History(){
 }
 
 function saveWheel8History(list){
-
-  if (lspGameStorageFrozen()) {
-  return;
-}
-
-
   try{
     fs.writeFileSync(
       WHEEL8_HISTORY_FILE,
@@ -723,121 +324,6 @@ function getTodayStartTsVN() {
    Vietnam Time GMT+7
 ========================================== */
 
-/* ==========================================
-   TIME RACE HISTORY AUTHORITY V21F.10F.1
-========================================== */
-
-function lspGameHistorySqlRequested() {
-
-  return (
-    process.env.LSP_WALLET_AUTHORITY === "POSTGRESQL" ||
-    lspSqlAccountReadRequested() ||
-    lspSqlTransferEnabled()
-  );
-
-}
-
-async function lspGameHistoryAccountValid(identity) {
-
-  if (
-    !identity ||
-    !lspSqlAccountReady() ||
-    lspDeletionRunning ||
-    lspLoginDeletionBlocked(identity.uid) ||
-    lspSqlAuthMutationPending.has(identity.uid) ||
-    typeof identity.authVersion !== "string"
-  ) return false;
-
-  const accounts =
-    await lspReadSqlGiftAccounts([identity.uid]);
-
-  return (
-
-    accounts.get(identity.uid)?.auth_version
-      === identity.authVersion &&
-
-    lspSqlAccountReady() &&
-    !lspDeletionRunning &&
-    !lspLoginDeletionBlocked(identity.uid) &&
-    !lspSqlAuthMutationPending.has(identity.uid)
-
-  );
-
-}
-
-
-
-/* ==========================================
-   SQL GAME HISTORY READER V21F.10A
-========================================== */
-
-async function lspReadSqlGameHistory(uid, game) {
-
-  if (
-    !lspSqlAccountReady() ||
-    !lspValidLoginUid(uid) ||
-    lspLoginDeletionBlocked(uid) ||
-    lspSqlAuthMutationPending.has(uid)
-  ) {
-    throw new Error("GAME_HISTORY_UNAVAILABLE");
-  }
-
-  const fields = {
-
-    dtp: "dtpHistory",
-
-    "time-race": "timeRaceHistory"
-
-  };
-
-  if (!Object.hasOwn(fields, game)) {
-    throw new Error("INVALID_GAME_HISTORY_TYPE");
-  }
-
-  const result = await require("./lsp-database").query(`
-
-    SELECT receipt
-
-    FROM lsp_runtime.operations
-
-    WHERE actor_scope = $1
-
-      AND request_id = 'game-history-v1'
-
-      AND operation_type = 'legacy.game.history.archive'
-
-  `, ["archive:game-history:" + uid]);
-
-  if (!result.rowCount) {
-    return [];
-  }
-
-  const receipt = result.rows[0].receipt;
-
-  if (
-
-    result.rowCount !== 1 ||
-
-    receipt.ownerUid !== uid ||
-
-    receipt.legacyImported !== true ||
-
-    !Array.isArray(receipt[fields[game]])
-
-  ) {
-
-    throw new Error("GAME_HISTORY_INTEGRITY_ERROR");
-
-  }
-
-  return filterTimeRaceHistoryToday(
-    receipt[fields[game]]
-  );
-
-}
-
-
-
 function filterTimeRaceHistoryToday(list) {
 
   const todayStart = getTodayStartTsVN();
@@ -886,62 +372,6 @@ const r2MediaCleanup =
   require("./r2-media-cleanup");
 
 const R2_PUBLIC_URL = process.env.R2_PUBLIC_URL || "";
-
-/* ==========================================
-   DATABASE ENGINE V3.0
-   V21C.2 - PROFILE SQL PROVIDER
-========================================== */
-
-const lspProfileRuntime =
-  require("./lsp-profile-runtime");
-
-  /* ==========================================
-   UNIFIED PROFILE AUTHORITY V21C.4
-========================================== */
-
-const lspProfileAuthority =
-  require("./lsp-profile-authority");
-
-const lspProfileProvider =
-
-  lspProfileAuthority.createProfileProvider();
-
-const lspProfileWriter =
-
-  lspProfileAuthority.createProfileWriter(
-
-    lspProfileProvider
-
-  );
-
-const LSP_PROFILE_SQL_WRITER_ENABLED =
-
-  process.env.LSP_PROFILE_SQL_WRITER_ENABLED
-    === "true";
-
-
-
-const LSP_PROFILE_SQL_READ_ENABLED =
-
-  process.env.LSP_PROFILE_SQL_READ_ENABLED
-    === "true";
-
-console.log(
-
-  "[LSP PROFILE SQL]",
-
-  {
-
-    readEnabled:
-      LSP_PROFILE_SQL_READ_ENABLED,
-
-    productionWriterEnabled: false
-
-  }
-
-);
-
-
 
 /* ==========================================
    LIVESTREAM PRO
@@ -1063,355 +493,6 @@ function lspImageFilter(req, file, cb) {
 
 }
 
-
-/* ==========================================
-   LIVESTREAM PRO
-   MEDIA UPLOAD MEMORY GUARD V1.5
-========================================== */
-
-const LSP_UPLOAD_MAX_ACTIVE = 4;
-
-const LSP_UPLOAD_MAX_PER_UID = 2;
-
-const lspUploadJobs = new Map();
-
-const lspUploadCounters = {
-
-  accepted: 0,
-
-  rejectedBusy: 0,
-
-  rejectedMemory: 0,
-
-  succeeded: 0,
-
-  failed: 0,
-
-  aborted: 0,
-
-  peakActive: 0
-
-};
-
-
-/* ==========================================
-   DETECT SERVER RAM LIMIT
-========================================== */
-
-function lspUploadRamLimit() {
-
-  const configured =
-    Number(process.env.LSP_RAM_LIMIT_MB) *
-    1024 * 1024;
-
-  const constrained =
-    process.constrainedMemory?.();
-
-  const limits = [
-
-    configured,
-
-    constrained
-
-  ].filter(
-
-    n => Number.isFinite(n) && n > 0
-
-  );
-
-  return limits.length
-
-    ? Math.min(...limits)
-
-    : 0;
-
-}
-
-
-/* ==========================================
-   GUARDED UPLOAD PIPELINE
-========================================== */
-
-function lspGuardedUpload(parser, handler) {
-
-  return async (req, res, next) => {
-
-    const uid = String(
-
-      req.auth?.uid ||
-
-      req.spiritUid ||
-
-      ""
-
-    );
-
-    if (!uid) {
-
-      return res.status(401).json({
-
-        ok: false,
-
-        error: "NOT_LOGIN"
-
-      });
-
-    }
-
-    if (req.aborted || res.destroyed) return;
-
-
-    /* ==========================================
-       COUNT ACTIVE USER UPLOADS
-    ========================================== */
-
-    let perUid = 0;
-
-    for (const job of lspUploadJobs.values()) {
-
-      if (job.uid === uid) perUid++;
-
-    }
-
-
-    /* ==========================================
-       RAM PRESSURE PROTECTION
-    ========================================== */
-
-    const limit = lspUploadRamLimit();
-
-    const highMemory =
-
-      limit > 0 &&
-
-      process.memoryUsage.rss() >=
-        limit * 0.75;
-
-    if (highMemory) {
-
-      lspUploadCounters.rejectedMemory++;
-
-      res.set("Retry-After", "10");
-
-      return res.status(503).json({
-
-        ok: false,
-
-        error: "UPLOAD_MEMORY_PRESSURE",
-
-        message:
-          "Server busy. Please try again later."
-
-      });
-
-    }
-
-
-    /* ==========================================
-       CONCURRENT UPLOAD PROTECTION
-    ========================================== */
-
-    if (
-
-      lspUploadJobs.size >=
-        LSP_UPLOAD_MAX_ACTIVE ||
-
-      perUid >= LSP_UPLOAD_MAX_PER_UID
-
-    ) {
-
-      lspUploadCounters.rejectedBusy++;
-
-      res.set("Retry-After", "5");
-
-      return res.status(429).json({
-
-        ok: false,
-
-        error: "UPLOAD_BUSY",
-
-        message:
-          "Too many uploads. Please try again later."
-
-      });
-
-    }
-
-
-    /* ==========================================
-       RESERVE UPLOAD SLOT
-    ========================================== */
-
-    const token = Symbol();
-
-    lspUploadJobs.set(token, {
-
-      uid,
-
-      startedAt: Date.now()
-
-    });
-
-    lspUploadCounters.accepted++;
-
-    lspUploadCounters.peakActive = Math.max(
-
-      lspUploadCounters.peakActive,
-
-      lspUploadJobs.size
-
-    );
-
-    // Bảo vệ Account Deletion Engine
-    lspDeletionAsyncInFlight++;
-
-    let outcome = "failed";
-
-
-    try {
-
-      /* RECEIVE FILE */
-
-      await new Promise((resolve, reject) => {
-
-        parser(req, res, err =>
-
-          err ? reject(err) : resolve()
-
-        );
-
-      });
-
-
-      /* CLIENT DISCONNECTED */
-
-      if (req.aborted || res.destroyed) {
-
-        outcome = "aborted";
-
-        return;
-
-      }
-
-
-      /* WAIT FOR R2 UPLOAD */
-
-      await handler(req, res);
-
-
-      outcome =
-
-        req.aborted ||
-
-        (
-          res.destroyed &&
-          !res.writableFinished
-        )
-
-          ? "aborted"
-
-          : res.statusCode >= 200 &&
-            res.statusCode < 300
-
-            ? "succeeded"
-
-            : "failed";
-
-
-    } catch (err) {
-
-      if (
-
-        req.aborted ||
-
-        (
-          res.destroyed &&
-          !res.writableFinished
-        )
-
-      ) {
-
-        outcome = "aborted";
-
-      } else {
-
-        next(err);
-
-      }
-
-
-    } finally {
-
-      /* ==========================================
-         RELEASE UPLOAD RESOURCES
-      ========================================== */
-
-      delete req.file;
-
-      lspUploadJobs.delete(token);
-
-      lspDeletionAsyncInFlight--;
-
-      lspUploadCounters[outcome]++;
-
-    }
-
-  };
-
-}
-
-
-/* ==========================================
-   MEDIA UPLOAD STATISTICS V1.5
-========================================== */
-
-function lspUploadStats() {
-
-  let oldestMs = 0;
-
-  const now = Date.now();
-
-  for (const job of lspUploadJobs.values()) {
-
-    oldestMs = Math.max(
-
-      oldestMs,
-
-      now - job.startedAt
-
-    );
-
-  }
-
-  return {
-
-    ...lspUploadCounters,
-
-    active:
-      lspUploadJobs.size,
-
-    maxActive:
-      LSP_UPLOAD_MAX_ACTIVE,
-
-    maxPerUid:
-      LSP_UPLOAD_MAX_PER_UID,
-
-    oldestMs,
-
-    rssMB:
-
-      Math.round(
-
-        process.memoryUsage.rss() /
-        1048576 * 10
-
-      ) / 10
-
-  };
-
-}
-
-
 const chatUpload = multer({
 
   storage: multer.memoryStorage(),
@@ -1480,25 +561,7 @@ MEDIA_DIRS.forEach(dir=>{
 
 const INBOX_FILE = "/opt/render/project/data/inbox.json";
 
-/* CONTENT STORAGE ISOLATION V21F.11F.3 */
-
-function lspContentStorageSqlSelected() {
-
-  return (
-    process.env.LSP_WALLET_AUTHORITY === "POSTGRESQL" ||
-    process.env.LSP_CONTENT_SQL_ENABLED === "true" ||
-    process.env.LSP_AUTH_SQL_ENABLED === "true" ||
-    process.env.LSP_PROFILE_SQL_READ_ENABLED === "true" ||
-    lspWalletAuthority.status().sqlAuthoritative === true
-  );
-
-}
-
 function loadInbox(){
-
-  if (lspContentStorageSqlSelected()) {
-    throw new Error("LEGACY_INBOX_READ_BLOCKED");
-  }
   try{
     if(!fs.existsSync(INBOX_FILE)) return {};
     const raw = fs.readFileSync(INBOX_FILE,"utf8");
@@ -1521,98 +584,12 @@ function loadInbox(){
 
 const MARKET_FILE = "/opt/render/project/data/market_booths.json";
 
-
-/* ==========================================
-   MARKET RENTAL POLICY V21F.8A
-========================================== */
-
-const LSP_MARKET_RENT_PLANS = Object.freeze({
-
-  7: 1000,
-
-  30: 3500,
-
-  90: 9000
-
-});
-
-function lspValidMarketRent(days, price, trial = false) {
-
-  if (
-    !Number.isSafeInteger(days) ||
-    days < 1 ||
-    days > 180 ||
-    !Number.isSafeInteger(price)
-  ) {
-    return false;
-  }
-
-  if (trial === true) {
-    return days === 30 && price === 0;
-  }
-
-  return (
-
-    price > 0 &&
-
-    (
-      price === LSP_MARKET_RENT_PLANS[days] ||
-      price === days * 150
-    )
-
-  );
-
+function loadMarket(){
+  if(!fs.existsSync(MARKET_FILE)) return {};
+  return JSON.parse(fs.readFileSync(MARKET_FILE,"utf8"));
 }
-
-function lspMarketSqlRequested() {
-
-  return (
-    lspSqlAccountReadRequested() ||
-    lspSqlTransferEnabled()
-  );
-
-}
-
-/* ==========================================
-   MARKET LEGACY STORAGE GUARD
-   V21F.8C.3
-========================================== */
-
-function loadMarket() {
-
-  if (lspMarketSqlRequested()) {
-
-    throw new Error(
-      "LEGACY_MARKET_READ_FORBIDDEN"
-    );
-
-  }
-
-  if (!fs.existsSync(MARKET_FILE)) {
-    return {};
-  }
-
-  return JSON.parse(
-    fs.readFileSync(MARKET_FILE, "utf8")
-  );
-
-}
-
-function saveMarket(db) {
-
-  if (lspMarketSqlRequested()) {
-
-    throw new Error(
-      "LEGACY_MARKET_WRITE_FORBIDDEN"
-    );
-
-  }
-
-  fs.writeFileSync(
-    MARKET_FILE,
-    JSON.stringify(db, null, 2)
-  );
-
+function saveMarket(db){
+  fs.writeFileSync(MARKET_FILE, JSON.stringify(db,null,2));
 }
 
 
@@ -1648,55 +625,27 @@ if (blockIfBoothLockedById(boothId, uid)) {
 
 
 
-function cleanupExpiredBooths() {
-
-  // Preserve the migration snapshot.
-  if (
-    LSP_MAINTENANCE ||
-    lspMarketSqlRequested()
-  ) {
-    return;
-  }
-
+function cleanupExpiredBooths(){
   const market = loadMarket();
-
   let changed = false;
-
   const now = Date.now();
 
-  for (const [id, booth] of Object.entries(market)) {
+  Object.keys(market).forEach(id=>{
+    const booth = market[id];
+    if(!booth) return;
 
-    if (!booth) continue;
-
-    if (
-      !booth.expireAt ||
-      booth.expireAt >= now
-    ) {
-      continue;
+    if(booth.expireAt && booth.expireAt < now){
+      console.log("⏱ Booth expired:", id);
+      market[id] = null;
+      changed = true;
     }
+  });
 
-    // Never delete historical or unresolved orders.
-    if (
-      booth.orders != null &&
-      (
-        !Array.isArray(booth.orders) ||
-        booth.orders.length > 0
-      )
-    ) {
-      continue;
-    }
-
-    market[id] = null;
-
-    changed = true;
-
-  }
-
-  if (changed) {
+  if(changed){
     saveMarket(market);
   }
-
 }
+
 
 
 
@@ -1807,107 +756,13 @@ function saveWithdraws(list) {
 
 
 function saveInbox(db){
-
-  if (lspContentStorageSqlSelected()) {
-    throw new Error("LEGACY_INBOX_WRITE_BLOCKED");
-  }
   fs.writeFileSync(INBOX_FILE, JSON.stringify(db,null,2));
 }
 
-let userInbox = new Map(Object.entries(
-  lspContentStorageSqlSelected() ? {} : loadInbox()
-));
+let userInbox = new Map(Object.entries(loadInbox()));
 
 
-/* ==========================================
-   UNIFIED NOTIFICATION REPOSITORY
-   V21E.6C.3
-========================================== */
 
-function lspAppendLegacyNotification(uid, payload) {
-
-  // Never write legacy inbox under SQL authority.
-  if (
-    lspContentSqlRequested() ||
-    lspSqlAccountReadRequested()
-  ) {
-
-    console.error(
-      "[NOTIFICATION] SQL_RUNTIME_REQUIRED"
-    );
-
-    return false;
-
-  }
-
-  if (
-    !lspValidLoginUid(uid) ||
-    lspLoginDeletionBlocked(uid) ||
-    !payload ||
-    typeof payload !== "object" ||
-    Array.isArray(payload) ||
-    typeof payload.type !== "string" ||
-    typeof payload.text !== "string"
-  ) {
-
-    return false;
-
-  }
-
-  const previous = userInbox.get(uid);
-
-  const notification = {
-
-    ...payload,
-
-    time: payload.time ?? payload.ts ?? Date.now(),
-
-    read: false,
-
-    seen: false
-
-  };
-
-  const updated = [
-
-    notification,
-
-    ...(Array.isArray(previous) ? previous : [])
-
-  ];
-
-  userInbox.set(uid, updated);
-
-  try {
-
-    saveInbox(
-      Object.fromEntries(userInbox)
-    );
-
-    return true;
-
-  } catch (error) {
-
-    if (previous === undefined) {
-
-      userInbox.delete(uid);
-
-    } else {
-
-      userInbox.set(uid, previous);
-
-    }
-
-    console.error(
-      "[NOTIFICATION] PERSISTENCE_FAILED",
-      error.code || error.name
-    );
-
-    return false;
-
-  }
-
-}
 
 
 
@@ -1932,10 +787,6 @@ function saveLiveState(state) {
 }
 
 function loadSocial(){
-
-  if (lspContentStorageSqlSelected()) {
-    throw new Error("LEGACY_SOCIAL_READ_BLOCKED");
-  }
   try{
     if(!fs.existsSync(SOCIAL_FILE)) return [];
     return JSON.parse(fs.readFileSync(SOCIAL_FILE,"utf8"));
@@ -1947,10 +798,6 @@ function loadSocial(){
 
 
 function saveSocial() {
-
-  if (lspContentStorageSqlSelected()) {
-    throw new Error("LEGACY_SOCIAL_WRITE_BLOCKED");
-  }
   try {
     fs.writeFileSync(
       SOCIAL_FILE,
@@ -2027,39 +874,6 @@ console.log("[LSP DOMAIN] Allowed:", [...LSP_ALLOWED_ORIGINS]);
 
 const app = express();
 const server = http.createServer(app);
-
-
-/* ==========================================
-   RENDER HEALTH CHECK V1.7
-========================================== */
-
-app.get("/healthz", (req, res) => {
-
-  res.set(
-    "Cache-Control",
-    "no-store"
-  );
-
-  const ready =
-    lspLife.state === "ready";
-
-  return res
-
-    .status(ready ? 200 : 503)
-
-    .send(ready ? "OK" : "NOT_READY");
-
-});
-
-/* ==========================================
-   HTTP PERFORMANCE MONITOR
-========================================== */
-
-app.use(
-  "/api",
-  lspPerformance.http
-);
-
 
 /* ==========================================
    LIVESTREAM PRO - SECURITY FIREWALL
@@ -2271,73 +1085,6 @@ console.log(
 
 console.log("[FIREWALL] HTTP protection enabled");
 
-
-/* ==========================================
-   HTTP DRAIN PROTECTION V1.7
-========================================== */
-
-app.use((req, res, next) => {
-
-  if (lspLife.state !== "ready") {
-
-    res.set(
-      "Cache-Control",
-      "no-store"
-    );
-
-    res.set(
-      "Retry-After",
-      "10"
-    );
-
-    return res.status(503).json({
-
-      ok: false,
-
-      ready: false,
-
-      maintenance: false,
-
-      error: "SERVER_UNAVAILABLE"
-
-    });
-
-  }
-
-
-  /* TRACK ACTIVE REQUESTS */
-
-  lspLife.httpActive++;
-
-  let released = false;
-
-
-  function release() {
-
-    if (released) return;
-
-    released = true;
-
-    lspLife.httpActive--;
-
-  }
-
-
-  res.once(
-    "finish",
-    release
-  );
-
-  res.once(
-    "close",
-    release
-  );
-
-  next();
-
-});
-
-
 /* ==========================================
    SOCKET.IO - DOMAIN CONFIGURATION
 ========================================== */
@@ -2360,25 +1107,6 @@ const io = new Server(server, {
 pingTimeout: 45000,
 
 allowRequest: (req, callback) => {
-
-  /* LSP CONNECTION ADMISSION V1.7 */
-
-if (
-
-  lspLife.state !== "ready" ||
-
-  LSP_MAINTENANCE
-
-) {
-
-  return callback(
-    "SERVER_UNAVAILABLE",
-    false
-  );
-
-}
-
-
 
   // Cloudflare Edge Authentication
   if (
@@ -2482,137 +1210,7 @@ io.engine.on("connection_error", err => {
 
 const activeUsers = new Map();
 
-const lspTopupNoticeCooldown = new Map();
-/* ==========================================
-   LIVESTREAM PRO
-   CONNECTION MONITOR V1.6
-========================================== */
 
-const lspConnectionCounters = {
-
-  opened: 0,
-
-  authenticated: 0,
-
-  pingTimeout: 0,
-
-  transportClose: 0,
-
-  transportError: 0,
-
-  serverDisconnect: 0,
-
-  clientDisconnect: 0,
-
-  other: 0
-
-};
-
-
-io.on("connection", socket => {
-
-  lspConnectionCounters.opened++;
-
-
-  /* ==========================================
-   SOCKET DRAIN PROTECTION V1.7
-========================================== */
-
-socket.use((packet, next) => {
-
-  if (
-
-    lspLife.state === "ready" &&
-
-    !LSP_MAINTENANCE
-
-  ) {
-
-    return next();
-
-  }
-
-
-  const ack =
-    packet[packet.length - 1];
-
-
-  if (typeof ack === "function") {
-
-    ack({
-
-      ok: false,
-
-      error: "SERVER_UNAVAILABLE"
-
-    });
-
-  }
-
-
-  return next(
-
-    new Error("SERVER_UNAVAILABLE")
-
-  );
-
-});
-
-  if (socket.data.authenticated === true) {
-
-    lspConnectionCounters.authenticated++;
-
-  }
-
-
-  socket.once("disconnect", reason => {
-
-    switch (reason) {
-
-      case "ping timeout":
-
-        lspConnectionCounters.pingTimeout++;
-
-        break;
-
-
-      case "transport close":
-
-        lspConnectionCounters.transportClose++;
-
-        break;
-
-
-      case "transport error":
-
-        lspConnectionCounters.transportError++;
-
-        break;
-
-
-      case "server namespace disconnect":
-
-        lspConnectionCounters.serverDisconnect++;
-
-        break;
-
-
-      case "client namespace disconnect":
-
-        lspConnectionCounters.clientDisconnect++;
-
-        break;
-
-
-      default:
-
-        lspConnectionCounters.other++;
-
-    }
-
-  });
-
-});
 
 
 /* =========================================
@@ -2623,13 +1221,6 @@ socket.use((packet, next) => {
 let wheel8HistoryDayTs = null;
 
 function cleanWheel8UserHistory(forceSave = false) {
-
-
-  if (lspGameStorageFrozen()) {
-  return;
-}
-
-
 
   const todayStart = getTodayStartTsVN();
   const todayEnd = todayStart + 86400000;
@@ -2811,33 +1402,6 @@ function emitWheel8Admin(event, data) {
 
 
 function createWheel8Round(){
-
-
-/* ==========================================
-   WHEEL8 PAUSED ROUND V21F.10B
-========================================== */
-
-if (lspGameStorageFrozen()) {
-
-  return {
-    id: wheel8RoundCounter,
-    startAt: 0,
-    endAt: 0,
-    paused: true,
-    bets: [],
-    slotPool: [0,0,0,0,0,0,0,0],
-    hotSlot: null,
-    hotSlotEmitted: false,
-    finalStop: null,
-
-    secret: {
-      slot: null,
-      multiplier: null,
-      hash: null
-    }
-  };
-
-}
 
   const todayStart = getTodayStartTsVN()
 
@@ -3046,9 +1610,6 @@ io.emit("wheel8-final-stop", {
 let w8LastTimerValue = null;
 
 setInterval(() => {
-
-  if (lspLegacyGameBlocked()) return;
-
   const remainingMs =
     Math.max(0, wheel8Round.endAt - Date.now());
 
@@ -3125,41 +1686,8 @@ function generateWheel8Prediction(){
 
 const W8_DOUBLE_TIMEOUT = 60000;
 
-
-/* ==========================================
-   LEGACY GAME AUTHORITY GUARD V21F.10A
-========================================== */
-
-function lspLegacyGameBlocked() {
-
-  return (
-
-    lspGameStorageFrozen() ||
-
-    lspLife.state !== "ready" ||
-
-    lspDeletionRunning
-
-  );
-
-}
-
-
 // Thanh toán một lời mời nhân đôi
 function settleWheel8Double(uid, action) {
-
-
-  if (lspLegacyGameBlocked()) {
-
-  return {
-    ok: false,
-    message: "Wheel8 reward migration required",
-    code: "WHEEL8_DOUBLE_SQL_NOT_READY"
-  };
-
-}
-
-
   const users = loadUsers();
   const user = users[uid];
 
@@ -3222,7 +1750,7 @@ function settleWheel8Double(uid, action) {
   offer.completedAt = Date.now();
 
   saveUsers(users);
-  emitCoinUpdate(uid, users);
+  emitCoinUpdate(uid);
 
   const result = {
     ok: true,
@@ -3239,15 +1767,9 @@ function settleWheel8Double(uid, action) {
   return result;
 }
 
-// WHEEL8 LEGACY REWARD WORKER GUARD
-// V21F.10E.4
-
+// Tự động trả phần lãi khi người chơi không lựa chọn
 setInterval(() => {
-
-  if (lspLegacyGameBlocked()) return;
-
   const users = loadUsers();
-
   const expired = [];
 
   for (const [uid, user] of Object.entries(users)) {
@@ -3269,18 +1791,11 @@ setInterval(() => {
 
 
 // ================================
-// WHEEL8 AUTO ROUND - V1.4
+// 🎡 WHEEL8 AUTO ROUND
 // ================================
 setInterval(()=>{
 
-  if (lspLegacyGameBlocked()) return;
-
-  
-
-const users =
-  wheel8Round.bets.length > 0
-    ? loadUsers()
-    : {};
+const users = loadUsers()
 
 
 // ==========================================
@@ -3459,15 +1974,9 @@ for (const [uid, totals] of wheel8Totals) {
 cleanWheel8UserHistory(true)
 
 
-/* ==========================================
-   SKIP EMPTY DATABASE WRITE V1.4
-========================================== */
+// lưu user
+saveUsers(users)
 
-if (wheel8Round.bets.length > 0) {
-
-  saveUsers(users);
-
-}
 
 // Thông báo riêng cho từng người chơi có lãi
 for (const item of wheel8NewOffers) {
@@ -3482,19 +1991,9 @@ for (const item of wheel8NewOffers) {
 // 💎 REALTIME COIN UPDATE
 // =======================
 
-/* ==========================================
-   WHEEL8 - DEDUPLICATED WALLET SYNC
-========================================== */
-
-for (
-  const playerUid of new Set(
-    wheel8Round.bets.map(o => o.uid)
-  )
-) {
-
-  emitCoinUpdate(playerUid, users);
-
-}
+wheel8Round.bets.forEach(o=>{
+emitCoinUpdate(o.uid)
+})
 
 
 // =======================
@@ -3512,8 +2011,9 @@ wheel8Round.bets.forEach(o=>{
     win = o.bet * slotMulti
   }
 
-if(win > 0){
+  if(win > 0){
 
+const users = loadUsers()
 const user = users[o.uid]
 
 let displayName = "???"
@@ -3786,8 +2286,6 @@ roundId: wheel8Round.id
 // 🎯 gửi gợi ý sau 5 giây
 setTimeout(()=>{
 
-  if (lspLegacyGameBlocked()) return;
-
   const prediction = generateWheel8Prediction()
 
   io.emit("wheel8-prediction",{
@@ -3925,10 +2423,7 @@ function getDtpPool(){
 
 function getAdminDtpBetList(){
 
-  const users =
-    dtpRound.bets.length > 0
-      ? loadUsers()
-      : {};
+const users = loadUsers();
 
 const map = {};
 
@@ -3978,8 +2473,6 @@ function emitAdminDtpBets() {
 
 setInterval(()=>{
 
-  if (lspLegacyGameBlocked()) return;
-
   const remain =
     Math.floor((dtpRound.endAt - Date.now())/1000);
 
@@ -4010,8 +2503,6 @@ const MAX_DTP_HISTORY = 8;
 
 
 function loadDtpHistory(){
-
-  if (lspGameStorageFrozen()) return [];
   try{
     if(!fs.existsSync(DTP_HISTORY_FILE)) return [];
     return JSON.parse(
@@ -4024,11 +2515,6 @@ function loadDtpHistory(){
 }
 
 function saveDtpHistory(list){
-
-if (lspGameStorageFrozen()) {
-  return;
-}
-
   try{
     fs.writeFileSync(
       DTP_HISTORY_FILE,
@@ -4041,13 +2527,6 @@ if (lspGameStorageFrozen()) {
 
 
 function loadDtpRoundCount(){
-
-  if (lspGameStorageFrozen()) {
-    return {
-      dayTs: getTodayStartTsVN(),
-      count: 0
-    };
-  }
   try{
     if(!fs.existsSync(DTP_ROUND_FILE)){
       return {
@@ -4067,503 +2546,11 @@ function loadDtpRoundCount(){
 }
 
 function saveDtpRoundCount(data){
-
-if (lspGameStorageFrozen()) {
-  return;
-}
-
   fs.writeFileSync(
     DTP_ROUND_FILE,
     JSON.stringify(data,null,2)
   );
 }
-
-
-
-/* ==========================================
-   DTP SQL SERVICE BRIDGE V21F.10D.2
-========================================== */
-
-let lspDtpSqlService = null;
-
-
-/* ==========================================
-   DTP SQL SOCKET CONTROLLER V21F.10D.3
-========================================== */
-
-function lspDtpSqlRequested() {
-
-  return (
-
-    process.env.LSP_DTP_SQL_ENABLED === "true" ||
-
-    lspSqlAccountReadRequested() ||
-
-    lspSqlTransferEnabled()
-
-  );
-
-}
-
-function lspDtpSessionValid(socket, identity) {
-
-  const latest =
-    lspVerifiedSocketIdentity(socket);
-
-  return Boolean(
-
-    identity &&
-
-    lspDtpSqlReady() &&
-
-    socket.connected &&
-
-    latest?.uid === identity.uid &&
-
-    latest.sessionId === identity.sessionId &&
-
-    latest.authVersion === identity.authVersion &&
-
-    !lspLoginDeletionBlocked(identity.uid) &&
-
-    !lspSqlAuthMutationPending.has(identity.uid)
-
-  );
-
-}
-
-async function lspDtpAuthorized(socket, identity) {
-
-  if (!lspDtpSessionValid(socket, identity)) {
-    return false;
-  }
-
-  const accounts = await lspReadSqlGiftAccounts([
-    identity.uid
-  ]);
-
-  return (
-
-    accounts.get(identity.uid)?.auth_version ===
-      identity.authVersion &&
-
-    lspDtpSessionValid(socket, identity)
-
-  );
-
-}
-
-
-/* READ STATE */
-
-async function lspHandleDtpSqlState(socket, ack) {
-
-  if (typeof ack !== "function") return;
-
-  if (!lspDtpSqlRequested()) {
-
-    return ack({
-      ok: true,
-      mode: "legacy"
-    });
-
-  }
-
-  const identity =
-    lspVerifiedSocketIdentity(socket);
-
-  try {
-
-    if (!await lspDtpAuthorized(socket, identity)) {
-      throw new Error("DTP_AUTHORIZATION_DENIED");
-    }
-
-    const result = await lspRunSqlTransfer(
-      async service => {
-
-        const runtime =
-          service.repository.dtpRuntime;
-
-        if (!runtime) {
-          throw new Error("DTP_REPOSITORY_NOT_READY");
-        }
-
-return runtime.getDtpSnapshot(
-  identity.uid
-);
-
-      }
-    );
-
-    if (!await lspDtpAuthorized(socket, identity)) {
-      throw new Error("DTP_SESSION_CHANGED");
-    }
-
-    return ack({
-
-      ok: true,
-
-      mode: "sql",
-
-      viewerUid: identity.uid,
-
-      ...result
-
-    });
-
-  } catch (error) {
-
-    return ack({
-
-      ok: false,
-
-      mode: "sql",
-
-      error: "DTP_STATE_UNAVAILABLE"
-
-    });
-
-  }
-
-}
-
-
-/* ATOMIC RESERVATION */
-
-async function lspHandleDtpSqlReserve(
-  socket,
-  data,
-  ack
-) {
-
-  if (typeof ack !== "function") return;
-
-  const identity =
-    lspVerifiedSocketIdentity(socket);
-
-  const requestId = data?.requestId;
-
-  const reply = payload => ack({
-
-    requestId,
-
-    viewerUid: identity?.uid || null,
-
-    ...payload
-
-  });
-
-  if (
-
-    !identity ||
-
-    data?.expectedActorUid !== identity.uid ||
-
-    !lspDtpSessionValid(socket, identity)
-
-  ) {
-
-    return reply({
-
-      ok: false,
-
-      confirmed: false,
-
-      error: "DTP_SESSION_UNAVAILABLE"
-
-    });
-
-  }
-
-  if (
-
-    !["dragon", "tiger", "phoenix"]
-      .includes(data.side) ||
-
-    !Number.isSafeInteger(data.bet) ||
-
-    data.bet <= 0 ||
-
-    typeof requestId !== "string" ||
-
-    !/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/
-      .test(requestId)
-
-  ) {
-
-    return reply({
-
-      ok: false,
-
-      confirmed: false,
-
-      error: "INVALID_DTP_REQUEST"
-
-    });
-
-  }
-
-  try {
-
-    const result = await lspRunSqlTransfer(
-      () => lspGetDtpSqlService().reserve({
-
-        uid: identity.uid,
-
-        roundId: data.roundId,
-
-        requestId,
-
-        selection: data.side,
-
-        amount: String(data.bet),
-
-        assertAuthorized: async (_client, uid) => {
-
-          return (
-
-            uid === identity.uid &&
-
-            await lspDtpAuthorized(
-              socket,
-              identity
-            )
-
-          );
-
-        }
-
-      })
-    );
-
-    const receipt = result.receipt;
-
-    if (
-
-      receipt.uid !== identity.uid ||
-
-      receipt.requestId !== requestId ||
-
-      receipt.roundId !== data.roundId ||
-
-      receipt.selection !== data.side ||
-
-      receipt.amount !== String(data.bet)
-
-    ) {
-
-      throw new Error("DTP_RECEIPT_MISMATCH");
-
-    }
-
-    emitCoinUpdate(identity.uid);
-
-    if (!lspDtpSessionValid(socket, identity)) {
-      throw new Error("DTP_SESSION_CHANGED");
-    }
-
-    return reply({
-
-      ok: true,
-
-      confirmed: true,
-
-      reused: result.reused === true,
-
-      roundId: receipt.roundId
-
-    });
-
-  } catch (error) {
-
-    const code = error.code || error.message;
-
-const rejected = [
-
-  "INSUFFICIENT_BALANCE",
-
-  "GAME_BETTING_CLOSED",
-
-  "GAME_ROUND_ALREADY_RESOLVED",
-
-  "GAME_ROUND_CANCELLED",
-
-  "DTP_ROUND_CAPACITY"
-
-].includes(code);
-
-    return reply({
-
-      ok: false,
-
-      confirmed:
-        rejected &&
-        lspDtpSessionValid(socket, identity),
-
-      error: rejected
-        ? code
-        : "DTP_REQUEST_UNCONFIRMED"
-
-    });
-
-  }
-
-}
-
-
-function lspDtpSqlReady() {
-
-  return (
-
-    process.env.LSP_DTP_SQL_ENABLED === "true" &&
-
-    lspSqlAccountReady() &&
-
-    lspSqlLifecycleReady() &&
-
-    lspSqlTransferEnabled() &&
-
-    lspLife.state === "ready" &&
-
-    !LSP_MAINTENANCE &&
-
-    !lspDeletionRunning
-
-  );
-
-}
-
-function lspGetDtpSqlService() {
-
-  if (!lspDtpSqlReady()) {
-
-    throw new Error(
-      "DTP_SQL_RUNTIME_NOT_READY"
-    );
-
-  }
-
-  if (!lspDtpSqlService) {
-
-    const runtime =
-      getRuntimeTransferService()
-        .repository.dtpRuntime;
-
-    if (!runtime) {
-
-      throw new Error(
-        "DTP_REPOSITORY_NOT_AVAILABLE"
-      );
-
-    }
-
-    lspDtpSqlService =
-      require("./lsp-dtp-round-service")
-        .createDtpRoundService(
-
-          runtime,
-
-          process.env.LSP_DTP_RESULT_SECRET
-
-        );
-
-  }
-
-  return lspDtpSqlService;
-
-}
-
-
-
-/* ==========================================
-   DTP SQL SCHEDULER V21F.10D.4
-========================================== */
-
-let lspDtpWorkerBusy = false;
-
-let lspDtpLastRoundId = null;
-
-async function lspRunDtpWorker() {
-
-  if (
-
-    !lspDtpSqlReady() ||
-
-    lspDtpWorkerBusy
-
-  ) return;
-
-  lspDtpWorkerBusy = true;
-
-  try {
-
-    const result = await lspRunSqlTransfer(
-
-      () => lspGetDtpSqlService().advance()
-
-    );
-
-    if (result.completed) {
-
-      const users = new Set(
-
-        result.completed.settlements.map(
-          row => row.uid
-        )
-
-      );
-
-      for (const uid of users) {
-
-        emitCoinUpdate(uid);
-
-      }
-
-      lspDtpLastRoundId = null;
-
-      io.emit("dtp-sql-refresh");
-
-    } else if (
-
-      result.state &&
-
-      result.state.roundId !== lspDtpLastRoundId
-
-    ) {
-
-      lspDtpLastRoundId =
-        result.state.roundId;
-
-      io.emit("dtp-sql-refresh");
-
-    }
-
-  } catch (error) {
-
-    console.error(
-
-      "[DTP SQL WORKER]",
-
-      error.code || error.name
-
-    );
-
-  } finally {
-
-    lspDtpWorkerBusy = false;
-
-  }
-
-}
-
-setInterval(
-
-  () => void lspRunDtpWorker(),
-
-  1000
-
-).unref();
-
 
 
 function pickDtpWinner(){
@@ -4591,64 +2578,26 @@ let dtpRoundDayTs =
 // 🐉🐯🔥 DRAGON TIGER PHOENIX ROUND
 // ================================
 
-let dtpRound;
+dtpRoundCount++;
 
-if (lspGameStorageFrozen()) {
+saveDtpRoundCount({
+  dayTs: dtpRoundDayTs,
+  count: dtpRoundCount
+});
 
-  dtpRound = {
-
-    id: dtpRoundCount,
-
-    startAt: 0,
-
-    endAt: 0,
-
-    paused: true,
-
-    bets: [],
-
-    secretResult: null
-
-  };
-
-} else {
-
-  dtpRoundCount++;
-
-  saveDtpRoundCount({
-
-    dayTs: dtpRoundDayTs,
-
-    count: dtpRoundCount
-
-  });
-
-  dtpRound = {
-
-    id: dtpRoundCount,
-
-    startAt: Date.now(),
-
-    endAt: Date.now() + 35000,
-
-    bets: [],
-
-    secretResult: pickDtpWinner()
-
-  };
-
-}
+let dtpRound = {
+  id: dtpRoundCount,
+  startAt: Date.now(),
+  endAt: Date.now() + 35000,
+  bets: [],
+  secretResult: pickDtpWinner()
+};
 
 
 
 setInterval(()=>{
 
-  if (lspLegacyGameBlocked()) return;
-
-  const users =
-    dtpRound.bets.length > 0
-      ? loadUsers()
-      : {};
+  const users = loadUsers();
 
 const winner = dtpRound.secretResult || pickDtpWinner();
 
@@ -4735,29 +2684,11 @@ me.dtpHistory = me.dtpHistory.slice(0,30);
 
   
 
-/* ==========================================
-   DTP DATABASE WRITE OPTIMIZATION V1.4
-========================================== */
-
-if (dtpRound.bets.length > 0) {
-
   saveUsers(users);
 
-}
-
-/* ==========================================
-   DTP - DEDUPLICATED WALLET SYNC
-========================================== */
-
-for (
-  const playerUid of new Set(
-    dtpRound.bets.map(o => o.uid)
-  )
-) {
-
-  emitCoinUpdate(playerUid, users);
-
-}
+  dtpRound.bets.forEach(o=>{
+    emitCoinUpdate(o.uid);
+  });
 
   io.emit("dtp-result",{
     roundId: dtpRound.id,
@@ -4829,8 +2760,6 @@ emitAdminDtpBets();
 
 setInterval(()=>{
 
-  if (lspLegacyGameBlocked()) return;
-
   const remain =
     Math.max(
       0,
@@ -4853,13 +2782,6 @@ const TIME_RACE_ROUND_FILE =
   "/opt/render/project/data/time_race_round_count.json";
 
 function loadTimeRaceRoundCount(){
-
-  if (lspGameStorageFrozen()) {
-    return {
-      dayTs: getTodayStartTsVN(),
-      count: 0
-    };
-  }
   try{
     if(!fs.existsSync(TIME_RACE_ROUND_FILE)){
       return {
@@ -4879,11 +2801,6 @@ function loadTimeRaceRoundCount(){
 }
 
 function saveTimeRaceRoundCount(data){
-
-if (lspGameStorageFrozen()) {
-  return;
-}
-
   try{
     fs.writeFileSync(
       TIME_RACE_ROUND_FILE,
@@ -4898,9 +2815,6 @@ if (lspGameStorageFrozen()) {
 ========================================== */
 
 function startFakeBotFlow() {
-
-  if (lspGameStorageFrozen()) return;
-
 
   if (!timeRaceRound) return;
 
@@ -4950,10 +2864,6 @@ const availableTime = Math.max(
   let botIndex = 0;
 
   function spawnOne() {
-
-    if (lspLegacyGameBlocked()) return;
-
-
 
     // Không tạo bot cho phiên đã kết thúc
     if (timeRaceRound !== round) return;
@@ -5032,8 +2942,6 @@ const TIME_RACE_HISTORY_FILE =
 const MAX_TIME_RACE_HISTORY = 20;
 
 function loadTimeRaceHistory(){
-
-  if (lspGameStorageFrozen()) return [];
   try{
     if(!fs.existsSync(TIME_RACE_HISTORY_FILE)) return [];
     return JSON.parse(
@@ -5046,12 +2954,6 @@ function loadTimeRaceHistory(){
 }
 
 function saveTimeRaceHistory(list){
-
-  if (lspGameStorageFrozen()) {
-  return;
-}
-
-
   try{
     fs.writeFileSync(
       TIME_RACE_HISTORY_FILE,
@@ -5092,39 +2994,6 @@ if(r < 0.01){
 
 function createTimeRaceRound(){
 
-if (lspGameStorageFrozen()) {
-
-  return {
-
-    id: timeRaceRoundCount,
-
-    startAt: 0,
-
-    betEndAt: 0,
-
-    endAt: 0,
-
-    paused: true,
-
-    crashPoint: null,
-
-    currentMultiplier: 1,
-
-    bets: [],
-
-    stopped: [],
-
-    crashed: true,
-
-    overridden: false,
-
-    bots: []
-
-  };
-
-}
-
-
   const todayStart = getTodayStartTsVN();
   if(todayStart !== timeRaceRoundDayTs){
     timeRaceRoundCount = 0;
@@ -5156,10 +3025,7 @@ startFakeBotFlow();
 
 function emitTimeRacePlayers(){
 
-  const users =
-    timeRaceRound.bets.length > 0
-      ? loadUsers()
-      : {};
+  const users = loadUsers();
 
   const list = timeRaceRound.bets.map(b=>{
     const me = users[b.uid];
@@ -5181,9 +3047,6 @@ function emitTimeRacePlayers(){
 
 // 🔔 Emit secret round đầu tiên cho admin
 io.on("connection", socket => {
-
-  if (lspLegacyGameBlocked()) return;
-
   const usersNow = loadUsers();
   const uid = socket.data?.uid;
   if (!uid) return;
@@ -5203,9 +3066,6 @@ io.on("connection", socket => {
 
 
 setInterval(()=>{
-
-
-  if (lspLegacyGameBlocked()) return;
 
   const now = Date.now();
 
@@ -5243,17 +3103,10 @@ if(multiplier >= timeRaceRound.crashPoint){
     timeRaceHistory
   );
 
-/* ==========================================
-   TIME RACE DATABASE OPTIMIZATION V1.4
-========================================== */
+  const users = loadUsers();
 
-const users =
-  timeRaceRound.bets.length > 0
-    ? loadUsers()
-    : {};
-
-// 🔥 xử lý tất cả người chơi
-timeRaceRound.bets.forEach(b=>{
+  // 🔥 xử lý tất cả người chơi
+  timeRaceRound.bets.forEach(b=>{
 
     const me = users[b.uid];
     if(!me?.profile) return;
@@ -5301,11 +3154,7 @@ me.timeRaceHistory =
 
   });
 
-if (timeRaceRound.bets.length > 0) {
-
   saveUsers(users);
-
-}
 
 
 const displayCrash =
@@ -5317,9 +3166,7 @@ io.emit("time-race-crash",{
   crashPoint: displayCrash
 });
 
-setTimeout(()=>{
-
-    if (lspLegacyGameBlocked()) return;
+  setTimeout(()=>{
 
     timeRaceRoundCount++;
 
@@ -5339,6 +3186,14 @@ io.emit("time-race-bet-list", []);
 
 
     emitTimeRacePlayers();
+
+    io.emit("admin-time-race-secret-update", {
+      roundId: timeRaceRound.id,
+      crashPoint: timeRaceRound.crashPoint,
+      betEndAt: timeRaceRound.betEndAt,
+      endAt: timeRaceRound.endAt,
+      crashed: false
+    });
 
     io.emit("time-race-round-count",{
       roundCountToday: timeRaceRoundCount
@@ -5487,30 +3342,6 @@ socket.on("dtp-admin-get-state", (_data, callback) => {
 // =======================================
 
 socket.on("dtp-admin-override", (data, callback) => {
-
-  if (
-
-  lspDtpSqlRequested() ||
-
-  lspLegacyGameBlocked()
-
-) {
-
-  if (typeof callback === "function") {
-
-    callback({
-
-      ok: false,
-
-      code: "DTP_LEGACY_DISABLED"
-
-    });
-
-  }
-
-  return;
-
-}
 
   const reply = typeof callback === "function"
     ? callback
@@ -5779,8 +3610,6 @@ socket.on("admin-wheel8-override", (data, callback) => {
 
 socket.on("toggle-top-name", ()=>{
 
-  if (lspLegacyGameBlocked()) return;
-
   const uid = socket.data.uid
   if(!uid) return
 
@@ -5805,8 +3634,6 @@ socket.on("toggle-top-name", ()=>{
 ========================================== */
 
 socket.on("wheel8-double-get", () => {
-
-  if (lspLegacyGameBlocked()) return;
   const uid = socket.data.uid;
   if (!uid) return;
 
@@ -5856,198 +3683,20 @@ socket.on("wheel8-double-select", (data, callback) => {
 
 
 socket.on("wheel8-get-history",()=>{
+socket.emit("wheel8-history",wheel8History)
+})
 
-  if (lspLegacyGameBlocked()) return;
 
-  socket.emit("wheel8-history", wheel8History);
+socket.emit("wheel8-round-info",{
+  roundId: wheel8Round.id,
+  endAt: wheel8Round.endAt
+})
 
-});
-
-
-/* ==========================================
-   WHEEL8 VERIFIED SQL ARCHIVE HISTORY
-========================================== */
-
-socket.on("wheel8-archive:get", async (data, ack) => {
-
-  if (typeof ack !== "function") return;
-
-  if (
-    process.env.LSP_WHEEL8_ARCHIVE_READ_ENABLED
-      !== "true"
-  ) {
-
-    return ack({
-      ok: false,
-      code: "ARCHIVE_READER_DISABLED"
-    });
-
-  }
-
-async function authorizedIdentity() {
-
-  const identity =
-    lspVerifiedSocketIdentity(socket);
-
-  if (
-    !identity ||
-    !socket.connected ||
-    lspLife.state !== "ready" ||
-    LSP_MAINTENANCE ||
-    lspLoginDeletionBlocked(identity.uid)
-  ) return null;
-
-  if (
-    lspSqlAccountReadRequested() ||
-    lspSqlTransferEnabled()
-  ) {
-
-    if (!lspSqlAccountReady()) return null;
-
-    const accounts =
-      await lspReadSqlGiftAccounts([
-        identity.uid
-      ]);
-
-    if (
-      accounts.get(identity.uid)?.auth_version
-        !== identity.authVersion
-    ) return null;
-
-  } else {
-
-    const account = loadUsers()[identity.uid];
-
-    if (
-      !account?.profile ||
-      account.profile.accountBlocked
-    ) return null;
-
-  }
-
-  const latest =
-    lspVerifiedSocketIdentity(socket);
-
-  if (
-    !socket.connected ||
-    lspLife.state !== "ready" ||
-    LSP_MAINTENANCE ||
-    latest?.uid !== identity.uid ||
-    latest.sessionId !== identity.sessionId ||
-    latest.authVersion !== identity.authVersion ||
-    lspLoginDeletionBlocked(identity.uid)
-  ) return null;
-
-  return identity;
-
-}
-
-try {
-
-  const identity = await authorizedIdentity();
-
-  if (!identity) {
-
-    return ack({
-      ok: false,
-      code: "AUTHENTICATION_REQUIRED"
-    });
-
-  }
-
-  const uid = identity.uid;
-
-    const kind = data?.kind;
-
-    const offset = data?.offset ?? 0;
-
-    const limit = data?.limit ?? 50;
-
-    const history =
-      getWheel8HistoryService();
-
-    const result = await history.readPage({
-
-      kind,
-
-      // Never accept UID from client payload.
-
-      uid,
-
-      offset,
-
-      limit
-
-    });
-
-    // Recheck session after asynchronous SQL read.
-
-    const latest = await authorizedIdentity();
-
-if (
-  !latest ||
-  latest.uid !== uid ||
-  latest.sessionId !== identity.sessionId ||
-  latest.authVersion !== identity.authVersion
-) {
-
-      return ack({
-
-        ok: false,
-
-        code: "SESSION_CHANGED"
-
-      });
-
-    }
-
-    return ack({
-
-      ok: true,
-
-      ...result
-
-    });
-
-  } catch (error) {
-
-    console.warn(
-
-      "[WHEEL8 ARCHIVE]",
-
-      error.code || error.name
-
-    );
-
-    return ack({
-
-      ok: false,
-
-      code: "HISTORY_UNAVAILABLE"
-
-    });
-
-  }
-
-});
-
-
-
-if (!lspLegacyGameBlocked()) {
-
-  socket.emit("wheel8-round-info", {
-    roundId: wheel8Round.id,
-    endAt: wheel8Round.endAt
-  });
-
-}
 // ================================
 // 📜 SEND USER BET HISTORY
 // ================================
 
 socket.on("wheel8-get-my-history", () => {
-
-  if (lspLegacyGameBlocked()) return;
 
   const uid = socket.data.uid;
   if (!uid) return;
@@ -6068,9 +3717,6 @@ socket.on("wheel8-get-my-history", () => {
 
 
 // gửi round hiện tại khi user vào game
-
-if (!lspLegacyGameBlocked()) {
-
 socket.emit("wheel8-round-new",{
 roundId: wheel8Round.id
 })
@@ -6105,8 +3751,6 @@ wheel8Round.bets
 
 socket.emit("wheel8-my-bets", myWheelBets);
 
-}
-
 
 
 // 🔥 gửi danh sách cược hiện tại cho admin
@@ -6128,15 +3772,11 @@ if (
 
 
 
-/* FINANCIAL AUTHORITY V21F.10E.2 */
 
-const gameSqlRequested =
-  lspGameHistorySqlRequested();
+  const usersNow = loadUsers();
+  const meNow = usersNow[uid];
 
-const usersNow =
-  gameSqlRequested ? null : loadUsers();
 
-const meNow = usersNow?.[uid];
 
 
 
@@ -6145,32 +3785,22 @@ const meNow = usersNow?.[uid];
 // ================================
 // 💎 SEND DIAMOND WHEN CONNECT
 // ================================
-/* ==========================================
-   UNIFIED WALLET SYNC ON CONNECTION
-========================================== */
+if (meNow?.profile) {
 
-if (
-  socket.data.authenticated === true &&
-  activeUsers.get(uid)?.has(socket.id)
-) {
+  meNow.profile.diamonds = Math.floor(
+    Number(meNow.profile.diamonds || 0)
+  );
 
-  if (
-    lspSqlTransferEnabled() &&
-    lspSqlAccountReady()
-  ) {
+    meNow.profile.coins = Math.floor(
+    Number(meNow.profile.coins || 0)
+  );
 
-    emitCoinUpdate(uid);
 
-  } else if (
-    !gameSqlRequested &&
-    meNow?.profile
-  ) {
-
-    emitCoinUpdate(uid, usersNow);
-
-  }
-
+socket.emit("coin-update", {
+  coins: meNow.profile.coins
+});
 }
+
 
 
 
@@ -6194,7 +3824,10 @@ if (meNow?.role === "admin" && timeRaceRound) {
 
 
   // 🔥 GỬI COIN NGAY KHI CONNECT (QUAN TRỌNG)
-const me = meNow;
+  const users = loadUsers();
+  const me = users[uid];
+
+  const coins = Number(me?.profile?.coins || 0);
 
 
 
@@ -6207,20 +3840,6 @@ const me = meNow;
 const betCooldown = new Map()
 
 socket.on("wheel8-bet",({slot,bet})=>{
-
-
-  if (lspLegacyGameBlocked()) {
-
-  socket.emit("notify", {
-    type: "bad",
-    message: "Game temporarily unavailable."
-  });
-
-  return;
-
-}
-
-
 
 const uid = socket.data.uid
 if(!uid) return
@@ -6336,9 +3955,10 @@ wheel8Round.slotPool[slot-1] += bet
 saveUsers(users)
 
 
+// =====================
 // 💰 UPDATE COIN
 // =====================
-emitCoinUpdate(uid, users)
+emitCoinUpdate(uid)
 
 
 // =====================
@@ -6413,80 +4033,7 @@ dtpRound.bets.forEach(b=>{
    DTP - GET TODAY'S BET HISTORY
 ========================================== */
 
-socket.on("dtp-get-my-history", async () => {
-
-  if (lspGameHistorySqlRequested()) {
-
-    try {
-
-      const identity =
-        lspVerifiedSocketIdentity(socket);
-
-      if (!identity) return;
-
-const archived = await lspReadSqlGameHistory(
-  identity.uid,
-  "dtp"
-);
-
-let current = [];
-
-if (lspDtpSqlReady()) {
-
-  if (!await lspDtpAuthorized(socket, identity)) {
-    throw new Error("DTP_AUTHORIZATION_DENIED");
-  }
-
-  current = await lspRunSqlTransfer(
-    service =>
-      service.repository.dtpRuntime
-        .getDtpHistory(identity.uid)
-  );
-
-  if (!await lspDtpAuthorized(socket, identity)) {
-    throw new Error("DTP_SESSION_CHANGED");
-  }
-
-}
-
-const list = [...current, ...archived]
-
-  .sort((a, b) => b.ts - a.ts)
-
-  .slice(0, 30);
-
-      const latest =
-        lspVerifiedSocketIdentity(socket);
-
-      if (
-
-        !socket.connected ||
-
-        latest?.uid !== identity.uid ||
-
-        latest.sessionId !== identity.sessionId ||
-
-        latest.authVersion !== identity.authVersion
-
-      ) return;
-
-      socket.emit("dtp-my-history", list);
-
-    } catch {
-
-      socket.emit("notify", {
-        type: "bad",
-        message: "Game history unavailable."
-      });
-
-    }
-
-    return;
-
-  }
-
-  if (lspLegacyGameBlocked()) return;
-
+socket.on("dtp-get-my-history", () => {
 
   const uid = socket.data.uid;
 
@@ -6525,60 +4072,20 @@ const list = [...current, ...archived]
 });
 
 
-if (!lspDtpSqlRequested() && !lspLegacyGameBlocked()) {
 
-  socket.emit("dtp-round-new", {
-    roundId: dtpRound.id
-  });
-
-  socket.emit("dtp-history-update", dtpHistory);
-
-  socket.emit("dtp-bet-update", betSummary);
-
-  socket.emit("dtp-my-bet", myBetRestore);
-
-}
-
-
-/* ==========================================
-   DTP SQL SOCKET EVENTS V21F.10D.3
-========================================== */
-
-socket.on("dtp-sql-state", (_data, ack) => {
-
-  void lspHandleDtpSqlState(socket, ack);
-
+socket.emit("dtp-round-new",{
+  roundId: dtpRound.id
 });
 
-socket.on("dtp-sql-reserve", (data, ack) => {
+socket.emit("dtp-history-update", dtpHistory);
 
-  void lspHandleDtpSqlReserve(
-    socket,
-    data,
-    ack
-  );
+socket.emit("dtp-bet-update", betSummary);
 
-});
+// restore cược user
+socket.emit("dtp-my-bet", myBetRestore);
 
-
-/* LEGACY DTP EVENT */
 
 socket.on("dtp-bet", ({ side, bet }) => {
-
-  if (lspDtpSqlRequested()) return;
-
-
-  if (lspLegacyGameBlocked()) {
-
-  socket.emit("notify", {
-    type: "bad",
-    message: "Game temporarily unavailable."
-  });
-
-  return;
-
-}
-
 
   const uid = socket.data.uid;
   if (!uid) return;
@@ -6632,7 +4139,7 @@ socket.on("dtp-bet", ({ side, bet }) => {
 
   emitAdminDtpBets();
   saveUsers(users);
-  emitCoinUpdate(uid, users);
+  emitCoinUpdate(uid);
 
   // =====================
   // UPDATE POOL (REAL + FAKE)
@@ -6672,11 +4179,13 @@ socket.on("dtp-bet", ({ side, bet }) => {
 
 
 
+socket.emit("coin-update", { coins });
+
+
+
 // ================================
 // 🔄 RESTORE TIME RACE STATE
 // ================================
-
-if (!gameSqlRequested && !lspLegacyGameBlocked()) {
 
 if(timeRaceRound){
 
@@ -6727,101 +4236,49 @@ socket.emit(
   )
 );
 
-} // End Legacy Time Race initial state
 
 /* ==========================================
    TIME RACE - GET TODAY'S HISTORY
 ========================================== */
 
-socket.on("time-race-get-my-history", async () => {
+socket.on("time-race-get-my-history", () => {
 
-  try {
+  const uid = socket.data.uid;
 
-    const identity =
-      lspVerifiedSocketIdentity(socket);
-
-    if (!identity || !socket.connected) return;
-
-    if (lspGameHistorySqlRequested()) {
-
-      if (!await lspGameHistoryAccountValid(identity)) {
-        throw new Error("HISTORY_UNAVAILABLE");
-      }
-
-      const history = await lspReadSqlGameHistory(
-        identity.uid,
-        "time-race"
-      );
-
-      if (!await lspGameHistoryAccountValid(identity)) {
-        return;
-      }
-
-      const latest =
-        lspVerifiedSocketIdentity(socket);
-
-      if (
-        !socket.connected ||
-        latest?.uid !== identity.uid ||
-        latest.sessionId !== identity.sessionId ||
-        latest.authVersion !== identity.authVersion
-      ) return;
-
-      socket.emit("time-race-my-history", history);
-
-      return;
-
-    }
-
-    if (lspLegacyGameBlocked()) return;
-
-    const user = loadUsers()[identity.uid];
-
-    socket.emit(
-      "time-race-my-history",
-      filterTimeRaceHistoryToday(
-        user?.timeRaceHistory
-      )
-    );
-
-  } catch {
-
-    socket.emit("time-race-error", {
-      message: "HISTORY_UNAVAILABLE"
-    });
-
+  if (!socket.data.authenticated || !uid) {
+    socket.emit("time-race-my-history", []);
+    return;
   }
+
+  const users = loadUsers();
+  const me = users[uid];
+
+  if (!me) {
+    socket.emit("time-race-my-history", []);
+    return;
+  }
+
+  const history = filterTimeRaceHistoryToday(
+    me.timeRaceHistory
+  );
+
+  socket.emit("time-race-my-history", history);
 
 });
 
 
-if (!gameSqlRequested && !lspLegacyGameBlocked()) {
 
-  socket.emit("time-race-round-count", {
-    roundCountToday: timeRaceRoundCount + 1
-  });
+socket.emit("time-race-round-count",{
+  roundCountToday: timeRaceRoundCount + 1
+});
 
-}
+
 
 
 
 
 
 socket.on("time-race-bet", data=>{
-
-if (lspLegacyGameBlocked()) {
-
-  socket.emit("notify", {
-    type: "bad",
-    message: "Game temporarily unavailable."
-  });
-
-  return;
-
-}
-
-
-
   const uid = socket.data.uid;
   if(!uid) return;
 
@@ -6852,7 +4309,7 @@ if (lspLegacyGameBlocked()) {
   // =========================
   me.profile.coins -= bet;
   saveUsers(users);
-  emitCoinUpdate(uid, users);
+  emitCoinUpdate(uid);
 
   // =========================
   // 📥 LƯU BET
@@ -6873,19 +4330,6 @@ if (lspLegacyGameBlocked()) {
 });
 
 socket.on("time-race-stop", ()=>{
-
-  if (lspLegacyGameBlocked()) {
-
-  socket.emit("notify", {
-    type: "bad",
-    message: "Game temporarily unavailable."
-  });
-
-  return;
-
-}
-
-
   const uid = socket.data.uid;
   if(!uid) return;
 
@@ -6947,7 +4391,7 @@ socket.emit("time-race-my-history",
 
 
   saveUsers(users);
-  emitCoinUpdate(uid, users);
+  emitCoinUpdate(uid);
 
   socket.emit("time-race-stopped",{
     multiplier: timeRaceRound.currentMultiplier,
@@ -6956,7 +4400,31 @@ socket.emit("time-race-my-history",
 });
 
 
+  
 
+
+
+
+
+
+
+
+
+
+
+
+  socket.on("disconnect", () => {
+    const uid = socket.data.uid;
+    if (!uid) return;
+
+    const set = activeUsers.get(uid);
+    if (set) {
+      set.delete(socket.id);
+      if (set.size === 0) {
+        activeUsers.delete(uid);
+      }
+    }
+  });
 });
 
 
@@ -7025,28 +4493,24 @@ function emitToUser(uid, event, data) {
    SECURE SOCKET USER BINDING
 ========================================== */
 
-/* ==========================================
-   UNIFIED SOCKET USER BINDING V21D.7D
-========================================== */
-
 function bindSocketToUser(uid, socket) {
 
-  const identity =
-    lspVerifiedSocketIdentity(socket);
+  const verifiedUid = socket.data.uid;
 
-  if (!identity) {
-
+  // Only authenticated sockets may bind
+  if (
+    !socket.data.authenticated ||
+    !verifiedUid
+  ) {
     socket.emit("auth-error", {
       message: "Authentication required."
     });
 
     return false;
-
   }
 
-  const verifiedUid = identity.uid;
-
-  if (String(uid) !== verifiedUid) {
+  // Prevent binding to another account
+  if (String(uid) !== String(verifiedUid)) {
 
     console.warn(
       "[SECURITY] UID mismatch:",
@@ -7058,47 +4522,62 @@ function bindSocketToUser(uid, socket) {
     });
 
     return false;
+  }
 
+  const db = loadUsers();
+  const account = db[verifiedUid];
+
+  if (
+    !account?.profile ||
+    account.profile.accountBlocked
+  ) {
+    socket.emit("auth-error", {
+      message: "Account unavailable."
+    });
+
+    return false;
   }
 
 
-  /* Synchronize verified account role */
+  
+// Reject invalid identity
+if (!socket.data.sessionId) {
+  socket.emit("auth-error", {
+    message: "Invalid login session."
+  });
+  return false;
+}
 
-  lspApplySocketAccountRole(
-    socket,
-    identity.role
-  );
+// Only apply session policy on first binding
+let set = activeUsers.get(verifiedUid);
+
+if (set?.has(socket.id)) {
+  return true;
+}
+
+// Disconnect older independent sessions first
+kickOldSessions(verifiedUid, socket);
+
+// Create active user entry if necessary
+set = activeUsers.get(verifiedUid);
+
+if (!set) {
+  set = new Set();
+  activeUsers.set(verifiedUid, set);
+}
+
+set.add(socket.id);
 
 
-  /* Already bound */
+  socket.data.role =
+    account.role ||
+    account.profile.role ||
+    "user";
 
-  let set = activeUsers.get(verifiedUid);
-
-  if (set?.has(socket.id)) {
-    return true;
-  }
-
-
-  /* Preserve existing session policy */
-
-  kickOldSessions(verifiedUid, socket);
-
-
-  set = activeUsers.get(verifiedUid);
-
-  if (!set) {
-
-    set = new Set();
-
-    activeUsers.set(verifiedUid, set);
-
-  }
-
-  set.add(socket.id);
 
   return true;
-
 }
+
 
 
 
@@ -7129,8 +4608,17 @@ app.get("/api/lsp-status", (req, res) => {
   });
 });
 
+// Render HTTP health check
+// Only reports success when maintenance is disabled
+app.get("/healthz", (req, res) => {
+  res.set("Cache-Control", "no-store");
 
+  if (LSP_MAINTENANCE) {
+    return res.status(503).send("MAINTENANCE");
+  }
 
+  return res.status(200).send("OK");
+});
 
 // Block HTTP requests during manual maintenance
 app.use((req, res, next) => {
@@ -7184,1607 +4672,13 @@ const SPIRIT_SECRET = process.env.SPIRIT_SESSION_SECRET;
 /* ==========================================
    LIVESTREAM PRO - AUTH SECURITY
 ========================================== */
-/* ==========================================
-   SQL ACCOUNT AUTHORITY V21D.7B
-========================================== */
-
-const LSP_AUTH_SQL_ENABLED =
-  process.env.LSP_AUTH_SQL_ENABLED === "true";
-
-const lspSqlSessionProvider =
-  LSP_AUTH_SQL_ENABLED
-
-    ? require("./lsp-auth-runtime")
-        .createSessionProvider()
-
-    : null;
-
-
-    /* ==========================================
-   ACCOUNT SESSION MUTATION GUARD
-   V21D.7C
-========================================== */
-
-const lspSqlAuthMutationPending = new Set();
-
-function lspSqlMutationRequested() {
-
-  return (
-    LSP_AUTH_SQL_ENABLED ||
-    process.env.LSP_AUTH_SQL_WRITER_ENABLED === "true"
-  );
-
-}
-
-
-
-let lspSqlAuthWriter = null;
-let lspSqlLifecycleWriter = null;
-let lspSqlRegistration = null;
-let lspSqlSessionTimer = null;
-
-
-/* ==========================================
-   SQL ACCOUNT AUTHORITY GUARD
-========================================== */
-
-/* ==========================================
-   UNIFIED ACCOUNT READER V21D.7E
-========================================== */
-
-
-/* ==========================================
-   UNIFIED SOCIAL RELATIONSHIP HANDLER
-   V21E.2
-========================================== */
-
-/* ==========================================
-   SOCIAL SQL AUTHORITY INTEGRATION
-   V21E.5
-========================================== */
-
-const lspSocialAuthority =
-  require("./lsp-social-authority");
-
-const lspRelationshipProvider =
-  lspSocialAuthority.createRelationshipProvider({
-    ttlMs: 3000
-  });
-
-let lspSqlSocialWriter = null;
-let lspSocialRefreshTimer = null;
-
-
-
-/* ==========================================
-   PERSISTENT CONTENT AUTHORITY
-   V21E.6C.1
-========================================== */
-
-const lspContentReader =
-  require("./lsp-content-reader");
-
-const lspPostMutation =
-  require("./lsp-post-mutation");
-
-let lspSqlContentWriter = null;
-
-function lspContentSqlRequested() {
-
-  return (
-    process.env.LSP_CONTENT_SQL_ENABLED
-      === "true"
-  );
-
-}
-
-function lspContentRuntimeReady() {
-
-  return (
-
-    lspContentSqlRequested() &&
-
-    lspSocialRuntimeReady() &&
-
-    Number(
-      process.env.LSP_PG_REQUIRED_MANIFEST
-    ) >= 9
-
-  );
-
-}
-
-function getSqlContentWriter() {
-
-  if (!lspContentRuntimeReady()) {
-    throw new Error(
-      "CONTENT_SQL_RUNTIME_NOT_READY"
-    );
-  }
-
-  if (!lspSqlContentWriter) {
-
-    lspSqlContentWriter = require(
-      "./lsp-content-writer"
-    ).createContentWriter({
-
-      isRuntimeReady:
-        lspContentRuntimeReady
-
-    });
-
-  }
-
-  return lspSqlContentWriter;
-
-}
-
-
-
-/* ==========================================
-   UNIFIED CONTENT SOCKET ROUTER
-========================================== */
-
-
-/* ==========================================
-   SQL PRIVATE MESSAGE ROUTER
-   V21E.6C.2B
-========================================== */
-
-async function lspRunSqlPrivateMessage(
-  socket,
-  data,
-  ack
-) {
-
-  lspDeletionAsyncInFlight++;
-
-  let result;
-  let identity;
-
-  function respond(payload) {
-
-    if (typeof ack === "function") {
-
-      ack(payload);
-
-    } else if (!payload.ok) {
-
-      socket.emit("inbox-error", payload);
-
-    }
-
-  }
-
-  try {
-
-    if (!lspContentRuntimeReady()) {
-
-      throw new Error(
-        "CONTENT_SQL_RUNTIME_NOT_READY"
-      );
-
-    }
-
-    identity =
-      lspVerifiedSocketIdentity(socket);
-
-    if (!identity || !data) {
-
-      throw new Error("INBOX_AUTH_REQUIRED");
-
-    }
-
-    const to = data.to;
-
-    if (
-
-      !lspValidLoginUid(to) ||
-
-      identity.uid === to ||
-
-      lspLoginDeletionBlocked(to) ||
-
-      data.media != null ||
-
-      (
-        data.type != null &&
-        data.type !== "text"
-      )
-
-    ) {
-
-      throw new Error(
-        "INBOX_INVALID_MESSAGE_TARGET"
-      );
-
-    }
-
-
-    function authorized() {
-
-      const latest =
-        lspVerifiedSocketIdentity(socket);
-
-      return (
-
-        lspContentRuntimeReady() &&
-
-        socket.connected === true &&
-
-        latest?.uid === identity.uid &&
-
-        latest.sessionId === identity.sessionId &&
-
-        latest.authVersion === identity.authVersion &&
-
-        !lspLoginDeletionBlocked(identity.uid) &&
-
-        !lspLoginDeletionBlocked(to) &&
-
-        !lspSqlAuthMutationPending.has(to)
-
-      );
-
-    }
-
-
-    result = await getSqlContentWriter()
-      .sendPrivateMessage({
-
-        actorUid: identity.uid,
-
-        authVersion: identity.authVersion,
-
-        targetUid: to,
-
-        requestId: data.msgId,
-
-        text: data.text,
-
-        assertAuthorized: authorized
-
-      });
-
-  } catch (error) {
-
-    const code = error.code || error.message;
-
-    respond({
-
-      ok: false,
-
-      error:
-
-        /^(INBOX|CONTENT)_[A-Z0-9_]+$/.test(code)
-
-          ? code
-
-          : "INBOX_SEND_FAILED"
-
-    });
-
-    return;
-
-  } finally {
-
-    lspDeletionAsyncInFlight--;
-
-  }
-
-
-  /* ======================================
-     CONFIRM DURABLE MESSAGE
-  ====================================== */
-
-  const message = result.message;
-
-  respond({
-
-    ok: true,
-
-    message,
-
-    replayed: result.replayed
-
-  });
-
-
-  // Do not send duplicate realtime events.
-  if (result.replayed) return;
-
-
-  /* ======================================
-     POST-COMMIT REALTIME DELIVERY
-  ====================================== */
-
-  const fromProfile = {
-
-    uid: identity.uid,
-
-    name: String(
-
-      socket.data.profile?.name ||
-      identity.uid
-
-    ).slice(0, 50),
-
-    avatar: normalizeAvatar(
-      socket.data.profile?.avatar
-    ),
-
-    verified:
-      socket.data.profile?.verified === true
-
-  };
-
-  try {
-
-    const targets =
-      activeUsers.get(message.to);
-
-    if (targets) {
-
-      for (const sid of targets) {
-
-        const client =
-          io.sockets.sockets.get(sid);
-
-        if (!client) continue;
-
-        const verified =
-          lspVerifiedSocketIdentity(client);
-
-        if (verified?.uid !== message.to) {
-          continue;
-        }
-
-        client.emit("private-message", {
-
-          from: fromProfile,
-
-          text: message.text,
-
-          msgId: message.id,
-
-          time: message.time
-
-        });
-
-        client.emit("inbox-new");
-
-      }
-
-    }
-
-
-    /* Notify other sender devices */
-
-    const senderSockets =
-      activeUsers.get(identity.uid);
-
-    if (senderSockets) {
-
-      for (const sid of senderSockets) {
-
-        if (sid === socket.id) continue;
-
-        const client =
-          io.sockets.sockets.get(sid);
-
-        if (
-
-          client &&
-
-          lspVerifiedSocketIdentity(client)?.uid
-            === identity.uid
-
-        ) {
-
-          client.emit(
-            "message-committed",
-            message
-          );
-
-        }
-
-      }
-
-    }
-
-
-    /* Best-effort notification after COMMIT */
-
-    void sendPushToUser(message.to, {
-
-      title: `💬 ${fromProfile.name}`,
-
-      body: message.text.slice(0, 160),
-
-      tag: message.id,
-
-      data: {
-
-        type: "chat",
-
-        fromUid: identity.uid,
-
-        msgId: message.id
-
-      },
-
-      url:
-
-        "/messages.html?openChat=" +
-
-        encodeURIComponent(identity.uid)
-
-    }).catch(() => {});
-
-  } catch (error) {
-
-    console.error(
-
-      "[SQL CHAT DELIVERY]",
-
-      error.code || error.name
-
-    );
-
-  }
-
-}
-
-
-async function lspRunSqlPostAction(
-  socket,
-  event,
-  data,
-  ack
-) {
-
-  lspDeletionAsyncInFlight++;
-
-  let committed = false;
-  let result;
-
-  function respond(payload) {
-
-    if (typeof ack === "function") {
-      ack(payload);
-    } else if (!payload.ok) {
-      socket.emit("content-error", payload);
-    }
-
-  }
-
-  try {
-
-    if (!lspContentRuntimeReady()) {
-
-      throw new Error(
-        "CONTENT_SQL_RUNTIME_NOT_READY"
-      );
-
-    }
-
-    const identity =
-      lspVerifiedSocketIdentity(socket);
-
-    if (
-      !identity ||
-      !data ||
-      typeof data.postId !== "string"
-    ) {
-
-      throw new Error(
-        "CONTENT_AUTH_REQUIRED"
-      );
-
-    }
-
-    const actor = {
-
-      uid: identity.uid,
-
-      role: identity.role,
-
-      name:
-        socket.data.profile?.name ||
-        identity.uid,
-
-      avatar:
-        socket.data.profile?.avatar || ""
-
-    };
-
-    const current =
-      await lspContentReader.readPost(
-        data.postId
-      );
-
-    if (!current) {
-      throw new Error(
-        "CONTENT_POST_NOT_FOUND"
-      );
-    }
-
-    await lspRelationshipProvider.refresh();
-
-    function authorized() {
-
-      const latest =
-        lspVerifiedSocketIdentity(socket);
-
-      if (
-
-        !lspContentRuntimeReady() ||
-
-        !socket.connected ||
-
-        !latest ||
-
-        latest.uid !== identity.uid ||
-
-        latest.sessionId !== identity.sessionId ||
-
-        latest.authVersion !== identity.authVersion ||
-
-        !lspGetSqlSocialAccount(actor.uid) ||
-
-        !lspGetSqlSocialAccount(current.post.uid)
-
-      ) {
-        return false;
-      }
-
-      if (event === "lp-delete") {
-
-        return (
-
-          actor.uid === current.post.uid ||
-
-          latest.role === "admin"
-
-        );
-
-      }
-
-      return lspCanViewSqlSocialPost(
-        actor.uid,
-        current.post.uid
-      );
-
-    }
-
-    if (!authorized()) {
-
-      throw new Error(
-        "CONTENT_PERMISSION_DENIED"
-      );
-
-    }
-
-    const mutation =
-      lspPostMutation.buildMutation({
-
-        event,
-
-        current,
-
-        actor,
-
-        data
-
-      });
-
-    result = await getSqlContentWriter()
-      .writePost({
-
-        actorUid: actor.uid,
-
-        authVersion: identity.authVersion,
-
-        postId: current.post.id,
-
-        ...mutation,
-
-        assertAuthorized: authorized
-
-      });
-
-    committed = true;
-
-    lspContentFeedEpoch++;
-
-  } catch (error) {
-
-    const code = error.code || error.message;
-
-    console.warn(
-      "[CONTENT MUTATION]",
-      code
-    );
-
-    respond({
-
-      ok: false,
-
-      error: /^CONTENT_[A-Z0-9_]+$/.test(code)
-
-        ? code
-
-        : "CONTENT_ACTION_FAILED"
-
-    });
-
-    /*
-      Never automatically retry an unknown commit.
-    */
-
-    return;
-
-  } finally {
-
-    lspDeletionAsyncInFlight--;
-
-  }
-
-
-  /* ======================================
-     REFRESH FEED AFTER DURABLE COMMIT
-  ====================================== */
-
-  if (committed) {
-
-    let synchronizationPending = false;
-
-    try {
-
-      await lspSendSqlContentFeeds(
-        io.sockets.sockets.values()
-      );
-
-    } catch (error) {
-
-      synchronizationPending = true;
-
-      console.error(
-        "[CONTENT POST-COMMIT REFRESH]",
-        error.code || error.name
-      );
-
-    }
-
-    respond({
-
-      ok: true,
-
-      postId: result.postId,
-
-      revision: result.revision,
-
-      synchronizationPending
-
-    });
-
-  }
-
-}
-
-
-/* ==========================================
-   LEGACY / SQL EVENT DISPATCHER
-========================================== */
-
-function lspRegisterPostAction(
-  socket,
-  event,
-  legacyHandler
-) {
-
-  socket.on(event, (data, ack) => {
-
-    if (lspContentSqlRequested()) {
-
-      void lspRunSqlPostAction(
-        socket,
-        event,
-        data,
-        ack
-      ).catch(() => {});
-
-      return;
-
-    }
-
-    if (lspSqlAccountReadRequested()) {
-
-      const response = {
-
-        ok: false,
-
-        error: "CONTENT_SQL_RUNTIME_NOT_READY"
-
-      };
-
-      if (typeof ack === "function") {
-        ack(response);
-      } else {
-        socket.emit("content-error", response);
-      }
-
-      return;
-
-    }
-
-    try {
-
-      Promise.resolve(
-        legacyHandler(data)
-      ).catch(error => {
-
-        console.error(
-          "[LEGACY CONTENT]",
-          error.code || error.name
-        );
-
-      });
-
-    } catch (error) {
-
-      console.error(
-        "[LEGACY CONTENT]",
-        error.code || error.name
-      );
-
-    }
-
-  });
-
-}
-
-
-
-function lspSocialRuntimeReady() {
-
-  return (
-    lspSocialSqlRequested() &&
-    lspSqlAccountReady() &&
-    Number(process.env.LSP_PG_REQUIRED_MANIFEST) >= 8
-  );
-
-}
-
-
-function getSqlSocialWriter() {
-
-  if (!lspSocialRuntimeReady()) {
-    throw new Error("SOCIAL_SQL_RUNTIME_NOT_READY");
-  }
-
-  if (!lspSqlSocialWriter) {
-
-    lspSqlSocialWriter =
-      lspSocialAuthority.createSocialWriter({
-
-        provider: lspRelationshipProvider,
-
-        isRuntimeReady: lspSocialRuntimeReady
-
-      });
-
-  }
-
-  return lspSqlSocialWriter;
-
-}
-
-
-/* ==========================================
-   RELATIONSHIP CACHE LIFECYCLE
-========================================== */
-
-async function startSqlSocialProvider() {
-
-  if (!lspSocialSqlRequested()) return;
-
-  if (lspSocialRefreshTimer) return;
-
-  await lspRelationshipProvider.refresh();
-
-  if (lspLife.state === "draining") {
-
-    lspRelationshipProvider.invalidate();
-
-    return;
-
-  }
-
-  lspSocialRefreshTimer = setInterval(() => {
-
-    if (lspLife.state !== "ready") return;
-
-    if (
-      lspRelationshipProvider.stats()
-        .activeMutations > 0
-    ) {
-      return;
-    }
-
-    void lspRelationshipProvider.refresh()
-
-      .catch(error => {
-
-        console.error(
-          "[SOCIAL CACHE]",
-          error.code || error.name
-        );
-
-      });
-
-  }, 1000);
-
-  lspSocialRefreshTimer.unref();
-
-}
-
-
-function stopSqlSocialProvider() {
-
-  if (lspSocialRefreshTimer) {
-
-    clearInterval(lspSocialRefreshTimer);
-
-    lspSocialRefreshTimer = null;
-
-  }
-
-  lspRelationshipProvider.invalidate();
-
-}
-
-
-function lspSocialSqlRequested() {
-
-  return (
-    process.env.LSP_SOCIAL_SQL_ENABLED === "true"
-  );
-
-}
-
-
-/* ==========================================
-   UNIFIED RELATIONSHIP READ AUTHORITY
-========================================== */
-
-function lspGetSqlSocialAccount(uid) {
-
-  if (
-    !lspSocialRuntimeReady() ||
-    !lspValidLoginUid(uid) ||
-    lspLoginDeletionBlocked(uid) ||
-    lspSqlAuthMutationPending.has(uid)
-  ) {
-    return null;
-  }
-
-  try {
-
-    const account =
-      lspSqlSessionProvider?.get(uid);
-
-    if (!account || account.blocked !== false) {
-      return null;
-    }
-
-    return account;
-
-  } catch {
-    return null;
-  }
-
-}
-
-
-function lspGetSqlRelationship(viewerUid, targetUid) {
-
-  if (
-    !lspGetSqlSocialAccount(viewerUid) ||
-    !lspGetSqlSocialAccount(targetUid)
-  ) {
-    return null;
-  }
-
-  try {
-
-    return lspRelationshipProvider.getRelationship(
-      viewerUid,
-      targetUid
-    );
-
-  } catch {
-
-    return null;
-
-  }
-
-}
-
-
-/* ==========================================
-   UNIFIED SQL RELATIONSHIP VISIBILITY
-========================================== */
-
-function lspCanViewSqlSocialPost(viewerUid, ownerUid) {
-
-  const viewer =
-    lspGetSqlSocialAccount(viewerUid);
-
-  const owner =
-    lspGetSqlSocialAccount(ownerUid);
-
-  if (!viewer || !owner) return false;
-
-  const relation =
-    lspGetSqlRelationship(viewerUid, ownerUid);
-
-  if (!relation) return false;
-
-  if (viewerUid === ownerUid) return true;
-
-  // Preserve existing administrator privileges.
-
-  if (
-    viewer.role === "admin" ||
-    owner.role === "admin"
-  ) {
-    return true;
-  }
-
-  return relation.canDiscover === true;
-
-}
-
-
-
-async function lspMutateRelationship(
-  socket,
-  targetUid,
-  action
-) {
-
-  if (!lspLoginRuntimeReady()) {
-    throw new Error("SERVER_UNAVAILABLE");
-  }
-
-  const identity =
-    lspVerifiedSocketIdentity(socket);
-
-  if (!identity) {
-    throw new Error("SOCIAL_AUTH_REQUIRED");
-  }
-
-  const actorUid = identity.uid;
-
-  if (
-    !lspValidLoginUid(targetUid) ||
-    actorUid === targetUid ||
-    lspLoginDeletionBlocked(actorUid) ||
-    lspLoginDeletionBlocked(targetUid)
-  ) {
-    throw new Error("SOCIAL_INVALID_TARGET");
-  }
-
-
-  /* ======================================
-     AUTHORITY PROTECTION
-
-     Do not allow mixed SQL and JSON writes.
-  ====================================== */
-
-/* ==========================================
-   POSTGRESQL SOCIAL TRANSACTION
-========================================== */
-
-if (lspSocialSqlRequested()) {
-
-  if (!lspSocialRuntimeReady()) {
-
-    throw new Error(
-      "SOCIAL_SQL_RUNTIME_NOT_READY"
-    );
-
-  }
-
-  const writer = getSqlSocialWriter();
-
-  const actorProfile = Object.freeze({
-
-    name:
-      socket.data.profile?.name || actorUid,
-
-    avatar:
-      socket.data.profile?.avatar || ""
-
-  });
-
-  const result = await writer.mutate({
-
-    actorUid,
-
-    targetUid,
-
-    action,
-
-    expectedVersion: identity.authVersion,
-
-    assertAuthorized: () => {
-
-      const latest =
-        lspVerifiedSocketIdentity(socket);
-
-      return (
-
-        lspSocialRuntimeReady() &&
-
-        socket.connected === true &&
-
-        latest?.uid === actorUid &&
-
-        latest.sessionId === identity.sessionId &&
-
-        latest.authVersion === identity.authVersion &&
-
-        !lspLoginDeletionBlocked(actorUid) &&
-
-        !lspLoginDeletionBlocked(targetUid) &&
-
-        !lspSqlAuthMutationPending.has(targetUid)
-
-      );
-
-    }
-
-  });
-
-
-  /* Refresh committed relationship state */
-
-  let synchronizationPending = false;
-
-  try {
-
-    await lspRelationshipProvider.refresh();
-
-  } catch (error) {
-
-    synchronizationPending = true;
-
-    console.error(
-      "[SOCIAL POST-COMMIT REFRESH]",
-      error.code || error.name
-    );
-
-  }
-
-  return Object.freeze({
-
-    ...result,
-
-    actorProfile,
-
-    synchronizationPending
-
-  });
-
-}
-
-
-/* Never allow legacy writes under mixed authority */
-
-if (lspSqlAccountReadRequested()) {
-
-  throw new Error(
-    "SOCIAL_SQL_RUNTIME_NOT_READY"
-  );
-
-}
-
-
-  /* ======================================
-     LEGACY REPOSITORY
-
-     No await between read and save.
-  ====================================== */
-
-  const users = loadUsers();
-
-  const result = require(
-    "./lsp-social-runtime"
-  ).mutateLegacy({
-
-    users,
-
-    actorUid,
-
-    targetUid,
-
-    action
-
-  });
-
-  if (result.changed) {
-
-    saveUsers(users);
-
-  }
-
-  return result;
-
-}
-
-
-/* ==========================================
-   RELATIONSHIP REALTIME SYNCHRONIZATION
-========================================== */
-
-function lspPublishRelationship(
-  socket,
-  action,
-  result
-) {
-
-  if (!result?.changed) return;
-
-  const {
-    actorUid,
-    targetUid,
-    actorProfile
-  } = result;
-
-
-  /* Refresh relationship state on all devices */
-
-  emitToUser(
-    actorUid,
-    "friend-updated",
-    {}
-  );
-
-  emitToUser(
-    targetUid,
-    "friend-updated",
-    {}
-  );
-
-
-  /* ======================================
-     ACTION-SPECIFIC EVENTS
-  ====================================== */
-
-  switch (action) {
-
-    case "request":
-
-      emitToUser(
-        targetUid,
-        "friend-request",
-        {
-          from: actorUid,
-          name: actorProfile.name,
-          avatar: normalizeAvatar(
-            actorProfile.avatar
-          )
-        }
-      );
-
-      break;
-
-
-    case "accept":
-    case "reject":
-
-      emitToUser(
-        targetUid,
-        "friend-respond",
-        {
-          uid: actorUid,
-          accept: action === "accept"
-        }
-      );
-
-      if (action === "accept") {
-
-        const payload = {
-          a: targetUid,
-          b: actorUid
-        };
-
-        emitToUser(
-          actorUid,
-          "friend-accepted",
-          payload
-        );
-
-        emitToUser(
-          targetUid,
-          "friend-accepted",
-          payload
-        );
-
-      }
-
-      break;
-
-
-    case "remove":
-
-      emitToUser(
-        targetUid,
-        "friend-removed",
-        { uid: actorUid }
-      );
-
-      socket.emit(
-        "friend-removed",
-        { uid: targetUid }
-      );
-
-      break;
-
-
-    case "block":
-
-      emitToUser(
-        targetUid,
-        "user-blocked",
-        { by: actorUid }
-      );
-
-      socket.emit(
-        "user-blocked",
-        { uid: targetUid }
-      );
-
-      break;
-
-
-    case "unblock":
-
-      socket.emit(
-        "user-unblocked",
-        { uid: targetUid }
-      );
-
-      emitToUser(
-        targetUid,
-        "user-unblocked-by",
-        { by: actorUid }
-      );
-
-      break;
-
-  }
-
-
-  /* ======================================
-     REFRESH LIVE & SOCIAL VISIBILITY
-  ====================================== */
-
-  emitLobbyUpdate();
-
-  refreshSocialFeedForUser(actorUid);
-
-  refreshSocialFeedForUser(targetUid);
-
-}
-
-
-/* ==========================================
-   EXECUTE SOCKET RELATIONSHIP ACTION
-========================================== */
-
-async function lspRunRelationshipAction(
-  socket,
-  targetUid,
-  action,
-  ack
-) {
-
-  let result;
-
-  try {
-
-lspDeletionAsyncInFlight++;
-
-try {
-
-  result = await lspMutateRelationship(
-    socket,
-    targetUid,
-    action
-  );
-
-} finally {
-
-  lspDeletionAsyncInFlight--;
-
-}
-
-  } catch (error) {
-
-    const code = error.code || error.message;
-
-    console.warn(
-      "[SOCIAL RELATIONSHIP]",
-      code
-    );
-
-const response = {
-
-  ok: false,
-
-  error:
-    code === "SOCIAL_COMMIT_OUTCOME_UNKNOWN"
-      ? code
-      : "SOCIAL_ACTION_DENIED"
-
-};
-
-    if (typeof ack === "function") {
-
-      return ack(response);
-
-    }
-
-    socket.emit("social-error", response);
-
-    return;
-
-  }
-
-
-  /* Notification failure must not undo a saved action */
-
-  try {
-
-if (!result.synchronizationPending) {
-
-  lspPublishRelationship(
-    socket,
-    action,
-    result
-  );
-
-}
-  } catch (error) {
-
-    console.error(
-      "[SOCIAL REALTIME]",
-      error.code || error.name
-    );
-
-  }
-
-
-const response = {
-
-  ok: true,
-
-  status: result.status,
-
-  changed: result.changed,
-
-  synchronizationPending:
-    result.synchronizationPending === true
-
-};
-
-  if (typeof ack === "function") {
-    return ack(response);
-  }
-
-  return response;
-
-}
-
-
-function lspSqlAccountReadRequested() {
-
-  const wallet = lspWalletAuthority.status();
-
-  return (
-    LSP_AUTH_SQL_ENABLED ||
-    LSP_PROFILE_SQL_READ_ENABLED ||
-    wallet.sqlAuthoritative === true
-  );
-
-}
-
-function getSqlAccountReader() {
-
-  if (
-    !lspSqlAccountReady() ||
-    !LSP_PROFILE_SQL_READ_ENABLED
-  ) {
-
-    throw Object.assign(
-      new Error("SQL_ACCOUNT_READER_NOT_READY"),
-      { code: "SQL_ACCOUNT_READER_NOT_READY" }
-    );
-
-  }
-
-  return require("./lsp-account-reader");
-
-}
-
-
-function lspSqlAccountReady() {
-
-  const wallet = lspWalletAuthority.status();
-
-  return (
-
-    lspLoginRuntimeReady() &&
-
-    LSP_AUTH_SQL_ENABLED &&
-
-    process.env.LSP_AUTH_SQL_WRITER_ENABLED
-      === "true" &&
-
-Number(process.env.LSP_PG_REQUIRED_MANIFEST)
-  >= 7 &&
-
-    wallet.sqlAuthoritative === true &&
-
-    wallet.runtimeWriterEnabled === true &&
-
-    wallet.cutoverReady === true
-
-  );
-
-}
-
-
-/* ==========================================
-   SQL LIFECYCLE AUTHORITY V21D.7D
-========================================== */
-
-function lspSqlLifecycleReady() {
-
-  return (
-    lspSqlAccountReady() &&
-
-    process.env.LSP_ACCOUNT_LIFECYCLE_SQL_ENABLED
-      === "true"
-  );
-
-}
-
-
-function getSqlLifecycleWriter() {
-
-  if (!lspSqlLifecycleReady()) {
-    throw new Error(
-      "SQL_ACCOUNT_LIFECYCLE_NOT_READY"
-    );
-  }
-
-  if (!lspSqlLifecycleWriter) {
-
-    lspSqlLifecycleWriter =
-      require("./lsp-account-lifecycle")
-        .createLifecycleWriter();
-
-  }
-
-  return lspSqlLifecycleWriter;
-
-}
-
-function getSqlAuthWriter() {
-
-  if (!lspSqlAccountReady()) {
-
-    throw new Error("SQL_ACCOUNT_AUTHORITY_NOT_READY");
-
-  }
-
-  if (!lspSqlAuthWriter) {
-
-    lspSqlAuthWriter =
-      require("./lsp-auth-writer")
-        .createAuthWriter();
-
-  }
-
-  return lspSqlAuthWriter;
-
-}
-
-
-/* ==========================================
-   SQL SESSION CACHE REFRESH
-========================================== */
-
-async function startSqlSessionProvider() {
-
-  if (!lspSqlSessionProvider) return;
-
-  if (lspSqlSessionTimer) return;
-
-  await lspSqlSessionProvider.refresh();
-
-  if (lspLife.state === "draining") {
-
-    lspSqlSessionProvider.invalidate();
-
-    return;
-
-  }
-
-  lspSqlSessionTimer = setInterval(() => {
-
-    void lspSqlSessionProvider.refresh()
-
-      .catch(error => {
-
-        console.error(
-          "[SQL SESSION CACHE]",
-          error.code || error.name
-        );
-
-      });
-
-  }, 1500);
-
-  lspSqlSessionTimer.unref();
-
-}
-
-
-function stopSqlSessionProvider() {
-
-  if (lspSqlSessionTimer) {
-
-    clearInterval(lspSqlSessionTimer);
-
-    lspSqlSessionTimer = null;
-
-  }
-
-  lspSqlSessionProvider?.invalidate();
-
-}
-
-
 
 const securityAuth = require("./security-auth")
   .createAuth({
 
     secret: SPIRIT_SECRET,
 
-  loadUsers: () => loadUsers(),
-
-
-getSessionAccount:
-
-  lspSqlSessionProvider
-
-    ? uid => {
-
-        if (lspSqlAuthMutationPending.has(uid)) {
-          return null;
-        }
-
-        return lspSqlSessionProvider.get(uid);
-
-      }
-
-    : undefined,
-
+    loadUsers: () => loadUsers(),
 
     allowedOrigins: [
       ...LSP_ALLOWED_ORIGINS
@@ -8806,35 +4700,9 @@ app.post(
 
   securityAuth.requireAuth,
 
-  async (req, res) => {
-
-
-    
+  (req, res) => {
 
     const uid = req.auth.uid;
-
-    /* ==========================================
-   POSTGRESQL SESSION REVOCATION
-   V21D.7C
-========================================== */
-
-if (lspSqlMutationRequested()) {
-
-  return await lspHandleSqlCredentialMutation(
-    req,
-    res,
-    {
-
-      uid,
-
-      action: "revoke_sessions",
-
-      requireSession: true
-
-    }
-  );
-
-}
 
     try {
 
@@ -8969,59 +4837,39 @@ function spiritSign(value) {
 }
 
 
-/* ==========================================
-   LIVESTREAM PRO SESSION ISSUER
-   V21D.7A
 
-   AUTHORITY INDEPENDENT
-   NO USERS.JSON READ
-========================================== */
-
-function spiritCreateSessionFromIdentity(identity) {
+function spiritCreateSession(uid) {
 
   if (
-
-    typeof SPIRIT_SECRET !== "string" ||
-
+    !SPIRIT_SECRET ||
     SPIRIT_SECRET.length < 32
-
   ) {
 
-    throw new Error("SESSION_SECRET_INVALID");
+    throw new Error(
+      "SPIRIT_SESSION_SECRET is missing"
+    );
 
   }
 
+  const users = loadUsers();
+
+  if (!Object.hasOwn(users, uid)) {
+    throw new Error("Invalid account");
+  }
+
+  const account = users[uid];
 
   if (
-
-    !identity ||
-
-    typeof identity.uid !== "string" ||
-
-    !identity.uid ||
-
-    identity.uid.length > 128 ||
-
-    identity.blocked !== false ||
-
-    typeof identity.authVersion !== "string" ||
-
-    !identity.authVersion ||
-
-    identity.authVersion.length > 256
-
+    !account?.profile ||
+    account.profile.accountBlocked
   ) {
-
-    throw new Error("SESSION_IDENTITY_INVALID");
-
+    throw new Error("Account unavailable");
   }
-
 
   const payload = Buffer.from(
-
     JSON.stringify({
 
-      uid: identity.uid,
+      uid: String(uid),
 
       exp: Date.now() + 7 * 86400000,
 
@@ -9029,16 +4877,15 @@ function spiritCreateSessionFromIdentity(identity) {
         .randomBytes(16)
         .toString("hex"),
 
-      ver: identity.authVersion
+      ver: account.authVersion || "legacy"
 
     })
-
   ).toString("base64url");
-
 
   return payload + "." + spiritSign(payload);
 
 }
+
 
 
 function spiritAuth(req, res, next) {
@@ -9057,212 +4904,94 @@ function spiritAuth(req, res, next) {
    VERIFIED TRANSFER IDENTITY
 ========================================== */
 
-/* ==========================================
-   UNIFIED VERIFIED SOCKET IDENTITY
-   V21D.7D
-========================================== */
-
-function lspVerifiedSocketIdentity(socket) {
+function getVerifiedTransferUid(socket) {
 
   try {
 
     const identity =
-      securityAuth.getSocketIdentity(socket);
+      securityAuth.getIdentity(
+        socket.handshake.headers.cookie
+      );
 
-    if (
-      !identity ||
-      lspDeletionTombstones.has(identity.uid) ||
-      lspSqlAuthMutationPending.has(identity.uid)
-    ) {
-      return null;
-    }
-
-    return identity;
+    return identity
+      ? identity.uid
+      : null;
 
   } catch {
+
     return null;
-  }
-
-}
-
-
-function getVerifiedTransferUid(socket) {
-
-  return lspVerifiedSocketIdentity(socket)?.uid
-    || null;
-
-}
-
-
-/* ==========================================
-   ACCOUNT ROLE / LIVE ROOM ROLE SEPARATION
-========================================== */
-
-function lspApplySocketAccountRole(socket, role) {
-
-  socket.data.accountRole = role;
-
-  const room = rooms.get(socket.data.roomId);
-
-  const isHost =
-    room?.broadcasterId === socket.id;
-
-  const isViewer =
-    room?.viewers?.has(socket.id) === true;
-
-  if (!isHost && !isViewer) {
-
-    socket.data.role = role;
 
   }
 
 }
+
 /* ==========================================
    LIVESTREAMPRO - VERIFIED SOCKET IDENTITY
    NEVER TRUST CLIENT-SUPPLIED UID
 ========================================== */
-io.use(async (socket, next) => {
 
-  if (
-    lspLife.state !== "ready" ||
-    LSP_MAINTENANCE
-  ) {
-
-    return next(
-      new Error("SERVER_UNAVAILABLE")
-    );
-
-  }
-
-  /* Reset server-controlled identity */
-
-  socket.data.uid = null;
-  socket.data.role = "guest";
-  socket.data.accountRole = "guest";
-  socket.data.profile = null;
-  socket.data.sessionId = null;
-  socket.data.authenticated = false;
-
+io.use((socket, next) => {
   try {
 
-    const cookie =
-      socket.handshake.headers.cookie;
+    // Reset identity before authentication
+    socket.data.uid = null;
+    socket.data.role = "guest";
+    socket.data.profile = null;
 
-    const identity =
-      securityAuth.getIdentity(cookie);
 
-    /* Keep anonymous access for public features */
 
-    if (!identity) {
+    // Signed session identity, never use client deviceId
+const rawCookie = String(
+  socket.handshake.headers.cookie || ""
+);
+
+const sessionCookie = rawCookie
+  .split(";")
+  .map(s => s.trim())
+  .find(s => s.startsWith("lsp_spirit_sid="));
+
+const signedToken = sessionCookie
+  ? sessionCookie.slice("lsp_spirit_sid=".length)
+  : "";
+
+socket.data.sessionId = null;
+
+
+    // Identity comes from signed HTTP-only cookie
+    const verifiedUid = getVerifiedTransferUid(socket);
+
+    // Allow anonymous connection for public features
+    if (!verifiedUid) {
+      socket.data.authenticated = false;
       return next();
     }
 
-    const uid = identity.uid;
+    const db = loadUsers();
+    const account = db[verifiedUid];
 
     if (
-      lspDeletionTombstones.has(uid) ||
-      lspSqlAuthMutationPending.has(uid)
+      !account?.profile ||
+      account.profile.accountBlocked
     ) {
-
-      return next(
-        new Error("ACCOUNT_UNAVAILABLE")
-      );
-
+      socket.data.authenticated = false;
+      return next();
     }
 
-    let profile;
+    socket.data.uid = String(verifiedUid);
 
 
-    /* ======================================
-       SQL ACCOUNT AUTHORITY
-    ====================================== */
+// Only assign after successful session verification
+socket.data.sessionId = crypto
+  .createHash("sha256")
+  .update(signedToken)
+  .digest("hex");
 
-    if (LSP_AUTH_SQL_ENABLED) {
+    socket.data.role =
+      account.role ||
+      account.profile.role ||
+      "user";
 
-      if (!lspSqlAccountReady()) {
-
-        return next(
-          new Error("SQL_ACCOUNT_AUTHORITY_NOT_READY")
-        );
-
-      }
-
-      profile = await require(
-        "./lsp-auth-runtime"
-      ).readLoginProfile(
-        uid,
-        identity.authVersion
-      );
-
-    } else {
-
-      /* Legacy authority until cutover */
-
-      const users = loadUsers();
-
-      const account =
-        Object.hasOwn(users, uid)
-          ? users[uid]
-          : null;
-
-      if (
-        !account?.profile ||
-        account.profile.accountBlocked
-      ) {
-
-        return next(
-          new Error("ACCOUNT_UNAVAILABLE")
-        );
-
-      }
-
-      profile = {
-        ...account.profile
-      };
-
-    }
-
-
-    /* Revalidate after asynchronous SQL read */
-
-    const latest =
-      securityAuth.getIdentity(cookie);
-
-    if (
-      !profile ||
-      !latest ||
-      latest.uid !== identity.uid ||
-      latest.sessionId !== identity.sessionId ||
-      latest.authVersion !== identity.authVersion ||
-      latest.role !== identity.role ||
-      lspDeletionTombstones.has(uid) ||
-      lspSqlAuthMutationPending.has(uid) ||
-      lspLife.state !== "ready" ||
-      LSP_MAINTENANCE
-    ) {
-
-      return next(
-        new Error("ACCOUNT_SESSION_CHANGED")
-      );
-
-    }
-
-
-    /* Assign verified identity only */
-
-    socket.data.uid = latest.uid;
-
-    socket.data.sessionId = latest.sessionId;
-
-    socket.data.accountRole = latest.role;
-
-    socket.data.role = latest.role;
-
-    socket.data.profile = {
-      ...profile,
-      uid: latest.uid
-    };
-
+    socket.data.profile = account.profile;
     socket.data.authenticated = true;
 
     return next();
@@ -9270,24 +4999,18 @@ io.use(async (socket, next) => {
   } catch (error) {
 
     console.error(
-      "[SOCKET AUTH]",
-      error.code || error.name
+      "[SOCKET AUTH] Verification failed:",
+      error.message
     );
 
     socket.data.uid = null;
     socket.data.role = "guest";
-    socket.data.accountRole = "guest";
-    socket.data.profile = null;
-    socket.data.sessionId = null;
     socket.data.authenticated = false;
 
-    return next(
-      new Error("AUTH_UNAVAILABLE")
-    );
-
+    return next();
   }
-
 });
+
 
 /* ==========================================
    SOCKET SESSION LIFECYCLE PROTECTION
@@ -9340,13 +5063,12 @@ io.on("connection", socket => {
 
   });
 
-socket.use((packet, next) => {
+  socket.use((packet, next) => {
 
-    const identity =
-      lspVerifiedSocketIdentity(socket);
-
-    if (!identity) {
-
+    if (
+      lspDeletionTombstones.has(String(socket.data.uid || "")) ||
+      !securityAuth.getSocketIdentity(socket)
+    ) {
 
       securityIDS.record(
 
@@ -9384,10 +5106,6 @@ socket.use((packet, next) => {
 
     }
 
-    /* Refresh account authorization only */
-
-    socket.data.accountRole = identity.role;
-
     next();
 
   });
@@ -9402,154 +5120,12 @@ socket.use((packet, next) => {
 
 const LSP_ADMIN_COOKIE = "lsp_admin_sid";
 const LSP_ADMIN_TTL = 8 * 60 * 60 * 1000;
-
 const lspAdminSessions = new Map();
 const lspAdminAttempts = new Map();
 
-/* ==========================================
-   LSP MEMORY CLEANUP V1.1
-========================================== */
 
-function lspSweepTransientMemory(now = Date.now()) {
-
-  const removed = {
-    adminAttempts: 0,
-    adminSessions: 0,
-    paymentAttempts: 0,
-    transferAttempts: 0
-  };
-
-
-  /* ==========================================
-     ADMIN LOGIN ATTEMPTS
-  ========================================== */
-
-  for (const [ip, attempt] of lspAdminAttempts) {
-
-    if (now >= attempt.resetAt) {
-
-      lspAdminAttempts.delete(ip);
-
-      removed.adminAttempts++;
-
-    }
-
-  }
-
-
-  /* ==========================================
-     EXPIRED ADMIN SESSIONS
-  ========================================== */
-
-  for (const [key, session] of lspAdminSessions) {
-
-    if (now >= session.expiresAt) {
-
-      lspAdminSessions.delete(key);
-
-      removed.adminSessions++;
-
-    }
-
-  }
-
-
-  /* ==========================================
-     PAYMENT ATTEMPTS
-  ========================================== */
-
-  for (const [uid, attempts] of pgCreateAttempts) {
-
-    const recent = attempts.filter(
-      t => now - t < 60000
-    );
-
-    if (recent.length === 0) {
-
-      pgCreateAttempts.delete(uid);
-
-      removed.paymentAttempts++;
-
-    } else if (
-      recent.length !== attempts.length
-    ) {
-
-      pgCreateAttempts.set(uid, recent);
-
-    }
-
-  }
-
-
-  /* ==========================================
-     TRANSFER SECURITY ATTEMPTS
-  ========================================== */
-
-  for (
-    const [uid, record]
-    of transferSecurityAttempts
-  ) {
-
-    const windowExpired =
-      now - record.startedAt >
-      TRANSFER_SECURITY_LOCK_MS;
-
-    const lockExpired =
-      !record.lockUntil ||
-      record.lockUntil <= now;
-
-    if (windowExpired && lockExpired) {
-
-      transferSecurityAttempts.delete(uid);
-
-      removed.transferAttempts++;
-
-    }
-
-  }
-
-  return removed;
-
-}
 
 function getLspAdminActorUid() {
-
-  /* SQL authority: never fallback to JSON */
-
-  if (lspGameHistorySqlRequested()) {
-
-    if (
-      !lspSqlAccountReady() ||
-      lspDeletionRunning
-    ) return null;
-
-    const uid = String(
-      process.env.LSP_ADMIN_ACTOR_UID || ""
-    ).trim();
-
-    if (!uid || !lspSqlSessionProvider) {
-      return null;
-    }
-
-    if (lspSqlAuthMutationPending.has(uid)) {
-      return null;
-    }
-
-    const account =
-      lspSqlSessionProvider.get(uid);
-
-    if (
-      !account ||
-      account.blocked ||
-      account.role !== "admin"
-    ) {
-      return null;
-    }
-
-    return uid;
-
-  }
-
   const users = loadUsers();
 
   const selected =
@@ -9756,11 +5332,8 @@ app.post("/api/admin/auth/login", (req, res) => {
 app.get("/api/admin/auth/status", (req, res) => {
   res.set("Cache-Control", "no-store");
 
-const auth = getLspAdminSession(req);
-
-const actorUid = auth
-  ? getLspAdminActorUid()
-  : null;
+  const auth = getLspAdminSession(req);
+  const actorUid = getLspAdminActorUid();
 
   const authenticated = Boolean(
     auth &&
@@ -9805,11 +5378,8 @@ app.use("/api/admin", (req, res, next) => {
     });
   }
 
-const auth = getLspAdminSession(req);
-
-const actorUid = auth
-  ? getLspAdminActorUid()
-  : null;
+  const auth = getLspAdminSession(req);
+  const actorUid = getLspAdminActorUid();
 
   if (
     !auth ||
@@ -10202,48 +5772,6 @@ app.get(
 
 
 /* ==========================================
-   ADMIN - PERFORMANCE MONITORING V1.0
-========================================== */
-
-app.get(
-
-  "/api/admin/performance/stats",
-
-  (req, res) => {
-
-    res.set(
-      "Cache-Control",
-      "no-store"
-    );
-
-    if (!req.lspAdminActorUid) {
-
-      return res.status(403).json({
-        ok: false
-      });
-
-    }
-
-    const performance =
-      lspPerformance.getStats();
-
-    return res.json({
-
-      ok: true,
-
-      ready: performance !== null,
-
-      performance
-
-    });
-
-  }
-
-);
-
-
-
-/* ==========================================
    ADMIN - FIREWALL MONITORING
 ========================================== */
 
@@ -10448,365 +5976,129 @@ app.use(express.static(path.join(__dirname, "public")));
 
 
 
-/* ==========================================
-   SHARED SQL ADMIN TOPUP HANDLER
-========================================== */
 
-/* ==========================================
-   UNIFIED SQL ADMIN TOPUP
-   V21F.3
-========================================== */
 
-async function lspHandleSqlAdminTopup(
-  req,
-  res,
-  targetUid,
-  amount,
-  note = ""
+
+app.post("/api/admin/deposit",(req,res)=>{
+
+
+const { username, amount } = req.body;
+
+const uid = String(username || "").trim();
+const add = Number(amount);
+
+if (
+  !uid ||
+  !Number.isSafeInteger(add) ||
+  add <= 0
 ) {
-
-  return lspHandleSqlAdminFinancial(
-
-    req,
-
-    res,
-
-    "topup",
-
-    {
-      ...req.body,
-      targetUid,
-      amount,
-      note
-    }
-
-  );
-
-}
-
-/* ==========================================
-   ADMIN TOPUP AUTHORITY CONTROLLER V1.0
-========================================== */
-
-async function lspAdminTopupRequest(
-  req,
-  res,
-  targetUid,
-  rawAmount,
-  note = ""
-) {
-  const actorUid = req.lspAdminActorUid;
-
-  const requestId = req.body?.requestId;
-
-  const fail = (status, error) =>
-    res.status(status).json({
-      ok: false,
-      success: false,
-      error,
-      message: error
-    });
-
-  if (
-    !actorUid ||
-    req.body?.expectedAdminUid !== actorUid
-  ) {
-    return fail(403, "ADMIN_IDENTITY_CHANGED");
-  }
-
-  if (
-    typeof requestId !== "string" ||
-    !/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i
-      .test(requestId)
-  ) {
-    return fail(400, "INVALID_TOPUP_REQUEST_ID");
-  }
-
-  if (
-    typeof targetUid !== "string" ||
-    !targetUid.trim() ||
-    typeof note !== "string" ||
-    note.length > 1000
-  ) {
-    return fail(400, "INVALID_TOPUP_DATA");
-  }
-
-  targetUid = targetUid.trim();
-
-  const amount = securityTransaction.parseAmount(
-    rawAmount,
-    targetUid
-  );
-
-  if (
-    !Number.isSafeInteger(amount) ||
-    amount <= 0
-  ) {
-    return fail(400, "INVALID_AMOUNT");
-  }
-
-/* ==========================================
-   SQL AUTHORITY FIRST
-========================================== */
-
-if (lspSqlTransferEnabled()) {
-
-  return lspHandleSqlAdminTopup(
-    req,
-    res,
-    targetUid,
-    amount,
-    note
-  );
-
-}
-
-if (lspSqlAccountReadRequested()) {
-
-  return fail(
-    503,
-    "ADMIN_TOPUP_SQL_NOT_READY"
-  );
-
-}
-
-/* LEGACY JSON AUTHORITY */
-
-const db = loadUsers();
-
-const actor = db[actorUid];
-
-  if (
-    actor?.role !== "admin" ||
-    actor?.profile?.accountBlocked
-  ) {
-    return fail(403, "NOT_ADMIN");
-  }
-
-  const id = requestId.toLowerCase();
-
-  const payloadHash = crypto
-    .createHash("sha256")
-    .update(JSON.stringify([
-      "topup.admin",
-      actorUid,
-      targetUid,
-      id,
-      String(amount),
-      note
-    ]))
-    .digest("hex");
-
-  /* ======================================
-     LEGACY RECEIPT REPLAY PROTECTION
-
-     Also checked before SQL cutover path.
-  ====================================== */
-
-  const receipts =
-    actor.lspAdminTopupReceipts || {};
-
-  if (
-    typeof receipts !== "object" ||
-    Array.isArray(receipts)
-  ) {
-    return fail(503, "INVALID_TOPUP_RECEIPTS");
-  }
-
-  const previous = receipts[id];
-
-  if (previous) {
-
-    if (previous.payloadHash !== payloadHash) {
-      return fail(409, "REQUEST_PAYLOAD_CONFLICT");
-    }
-
-    return res.json({
-      ok: true,
-      success: true,
-      requestId: id,
-      uid: previous.targetUid,
-      reused: true,
-      message: "Top-up already recorded."
-    });
-
-  }
-
-
-  /* ======================================
-     LEGACY JSON AUTHORITY
-  ====================================== */
-
-  const user = Object.hasOwn(db, targetUid)
-    ? db[targetUid]
-    : null;
-
-  if (
-    !user?.profile ||
-    user.profile.accountBlocked
-  ) {
-    return fail(404, "RECIPIENT_UNAVAILABLE");
-  }
-
-  const current = securityTransaction.parseBalance(
-    user.profile.coins,
-    targetUid
-  );
-
-  const deposited = securityTransaction.parseBalance(
-    user.profile.coinDeposit,
-    targetUid
-  );
-
-  if (
-    current === null ||
-    deposited === null ||
-    !securityTransaction.canCredit(
-      current, amount, targetUid
-    ) ||
-    !securityTransaction.canCredit(
-      deposited, amount, targetUid
-    )
-  ) {
-    return fail(409, "INVALID_BALANCE");
-  }
-
-  const now = Date.now();
-
-  user.profile.coins = current + amount;
-
-  user.profile.coinDeposit =
-    deposited + amount;
-
-  const start = getTodayStartTsVN();
-
-  user.profile.depositLogs = (
-    Array.isArray(user.profile.depositLogs)
-      ? user.profile.depositLogs
-      : []
-  ).filter(item =>
-    Number(item?.time) >= start &&
-    Number(item?.time) < start + 86400000
-  );
-
-  user.profile.depositLogs.unshift({
-    requestId: id,
-    amount,
-    time: now,
-    by: actorUid,
-    type: "deposit",
-    note
+  return res.status(400).json({
+    success: false,
+    message: "Invalid member UID or deposit amount."
   });
+}
 
-  user.profile.adminLogs ||= [];
 
-  user.profile.adminLogs.unshift({
-    requestId: id,
-    type: "topup",
-    by: actorUid,
-    amount,
-    note,
-    ts: now
-  });
+const users = loadUsers()
 
-  /* Balance + receipt in the same write */
+const user = users[username]
 
-  actor.lspAdminTopupReceipts = receipts;
+if(!user || !user.profile){
+return res.json({
+success:false,
+message:"User not found"
+})
+}
 
-  receipts[id] = {
-    requestId: id,
-    targetUid,
-    amount,
-    payloadHash,
-    coinsAfter: user.profile.coins,
-    createdAt: now
-  };
 
-  saveUsers(db);
 
-  /* Post-commit notifications */
+if(add <= 0){
+return res.json({
+success:false,
+message:"Amount invalid"
+})
+}
 
-  try {
+// 💎 cộng coin
+user.profile.coins =
+(user.profile.coins || 0) + add
 
-    securityTransaction.record(
-      "successfulTransactions",
-      targetUid
-    );
+// 💳 cộng tổng đã nạp
+user.profile.coinDeposit =
+(user.profile.coinDeposit || 0) + add
 
-    emitCoinUpdate(targetUid);
 
-    const text =
-      `You have received ${amount.toLocaleString()} coins` +
-      (note ? `\nNote: ${note}` : "");
 
-lspAppendLegacyNotification(targetUid, {
-  type: "topup",
-  from: actorUid,
-  text,
-  amount,
-  time: now,
-  read: false
+const depositTodayStart = getTodayStartTsVN();
+const depositTodayEnd = depositTodayStart + 86400000;
+
+user.profile.depositLogs = (
+  Array.isArray(user.profile.depositLogs)
+    ? user.profile.depositLogs
+    : []
+).filter(item => {
+  const ts = Number(item?.time);
+
+  return Number.isFinite(ts) &&
+    ts >= depositTodayStart &&
+    ts < depositTodayEnd;
 });
 
-    emitToUser(targetUid, "system-notify", {
-      type: "topup",
-      text,
-      amount
-    });
-
-    Promise.resolve(
-      sendPushToUser(targetUid, {
-        title: "Coins added successfully",
-        body:
-          `You have received ${amount.toLocaleString()} coins`,
-        tag: "admin-topup"
-      })
-    ).catch(() => {});
-
-  } catch {
-
-    console.warn(
-      "[ADMIN TOPUP] Notification failed"
-    );
-
-  }
-
-  return res.json({
-    ok: true,
-    success: true,
-    uid: targetUid,
-    requestId: id,
-    coins: user.profile.coins,
-    reused: false,
-    message: "Top-up recorded successfully."
-  });
-
-}
-
-app.post("/api/admin/deposit", async (req, res) => {
-
-  return lspAdminTopupRequest(
-    req,
-    res,
-    req.body?.username,
-    req.body?.amount,
-    req.body?.note ?? ""
-  );
-
+user.profile.depositLogs.unshift({
+  amount: add,
+  time: Date.now(),
+  type: "deposit"
 });
+
+
+
+saveUsers(users)
+
+// 🔄 realtime update client
+emitCoinUpdate(user.profile.uid)
+
+res.json({
+success:true,
+message:"Successfully added " + add + " diamonds"
+})
+
+})
+
 
 
 
 app.post("/api/admin/time-race/override", (req, res) => {
 
-  return res.status(410).json({
+  const uid = req.headers["x-uid"];
+  const { crashPoint } = req.body;
 
-    ok: false,
+  if (!uid) 
+    return res.status(401).json({ ok:false });
 
-    code: "TIME_RACE_OVERRIDE_DISABLED"
+  const cp = Number(crashPoint);
 
+  if (!cp || cp < 1)
+    return res.json({ ok:false, message:"INVALID_CRASH" });
+
+  if (!timeRaceRound || timeRaceRound.crashed)
+    return res.json({ ok:false, message:"ROUND_ENDED" });
+
+  // ✅ Override trực tiếp
+  timeRaceRound.crashPoint = Number(cp.toFixed(2));
+  timeRaceRound.overridden = true;
+
+  console.log("💣 OVERRIDE CRASH:", cp);
+
+  io.emit("admin-time-race-secret-update", {
+    roundId: timeRaceRound.id,
+    crashPoint: timeRaceRound.crashPoint,
+    betEndAt: timeRaceRound.betEndAt,
+    endAt: timeRaceRound.endAt,
+    crashed: timeRaceRound.crashed,
+    overridden: true
   });
 
+  return res.json({ ok:true });
 });
 
 
@@ -10884,179 +6176,65 @@ return res.json({ history });
 
 
 
-/* ADMIN ACCOUNT READ AUTHORITY V21F.11E.3 */
-
-async function lspReadAdminRouteAccounts(req, targetUid = null) {
-
-  const uid = req.lspAdminActorUid;
-  const session = getLspAdminSession(req);
-
-  if (
-    !uid ||
-    session?.session.actorUid !== uid ||
-    getLspAdminActorUid() !== uid ||
-    lspDeletionRunning ||
-    lspLoginDeletionBlocked(uid) ||
-    lspSqlAuthMutationPending.has(uid)
-  ) return null;
-
-  if (!lspGameHistorySqlRequested()) {
-
-    const users = loadUsers();
-
-    if (
-      users[uid]?.role !== "admin" ||
-      !users[uid]?.profile ||
-      users[uid].profile.accountBlocked
-    ) return null;
-
-    return { sql: false, users };
-
-  }
-
-  if (!lspSqlAccountReady()) {
-    throw new Error("ADMIN_SQL_NOT_READY");
-  }
-
-  const accounts = await lspReadAdminFinancialAccounts(
-    [...new Set([uid, targetUid].filter(Boolean))]
-  );
-
-  const actor = accounts.get(uid);
-  const latest = getLspAdminSession(req);
-
-  if (
-    !lspSqlAccountReady() ||
-    lspDeletionRunning ||
-    latest?.key !== session.key ||
-    latest?.session.actorUid !== uid ||
-    getLspAdminActorUid() !== uid ||
-    actor?.role !== "admin" ||
-    actor.blocked !== false ||
-    lspLoginDeletionBlocked(uid) ||
-    lspSqlAuthMutationPending.has(uid)
-  ) return null;
-
-  return { sql: true, accounts };
-
-}
-
 
 /* ==========================================
    ADMIN - MEMBER ACCOUNT OVERVIEW
    Trả dữ liệu nhân vật cho phiên Admin
 ========================================== */
-app.get("/api/admin/deposit-user-info", async (req, res) => {
+
+app.get("/api/admin/deposit-user-info", (req, res) => {
 
   res.set("Cache-Control", "no-store");
 
   const uid = String(req.query.uid || "").trim();
 
-  if (!lspValidLoginUid(uid)) {
+  if (!uid || uid.length > 100) {
     return res.status(400).json({
       ok: false,
       error: "INVALID_UID"
     });
   }
 
-  try {
+  const users = loadUsers();
 
-    const access = await lspReadAdminRouteAccounts(req, uid);
+  // Tra cứu đúng UID trong users.json.
+  const account = users[uid];
 
-    if (!access) {
-      return res.status(403).json({
-        ok: false,
-        error: "ADMIN_AUTH_REQUIRED"
-      });
-    }
-
-    const row = access.sql
-      ? access.accounts.get(uid)
-      : access.users[uid]?.profile;
-
-    if (
-      !row ||
-      lspLoginDeletionBlocked(uid) ||
-      lspSqlAuthMutationPending.has(uid)
-    ) {
-      return res.status(404).json({
-        ok: false,
-        error: "MEMBER_NOT_FOUND"
-      });
-    }
-
-    function amount(value) {
-
-      if (
-        access.sql &&
-        (
-          typeof value !== "string" ||
-          !/^\d+$/.test(value)
-        )
-      ) {
-        throw new Error("INVALID_SQL_WALLET");
-      }
-
-      const n = Number(value ?? 0);
-
-      if (!Number.isSafeInteger(n) || n < 0) {
-        throw new Error("INVALID_WALLET");
-      }
-
-      return n;
-
-    }
-
-    return res.json({
-
-      ok: true,
-
-      user: {
-
-        uid,
-
-        name: row.name || uid,
-
-        avatar: normalizeAvatar(row.avatar),
-
-        level: Number(row.level ?? 1),
-
-        exp: Number(row.exp ?? 0),
-
-        coinDeposit: amount(
-          access.sql
-            ? row.coin_deposit
-            : row.coinDeposit
-        ),
-
-        coinSent: amount(
-          access.sql
-            ? row.coin_sent
-            : row.coinSent
-        ),
-
-        coinReceived: amount(
-          access.sql
-            ? row.coin_received
-            : row.coinReceived
-        ),
-
-        coins: amount(row.coins)
-
-      }
-
-    });
-
-  } catch {
-
-    return res.status(503).json({
+  if (!account || !account.profile) {
+    return res.status(404).json({
       ok: false,
-      error: "ADMIN_ACCOUNT_UNAVAILABLE"
+      error: "MEMBER_NOT_FOUND"
     });
-
   }
 
+  const p = account.profile;
+
+  const safeNumber = (value, fallback = 0) => {
+    const n = Number(value);
+    return Number.isFinite(n) ? n : fallback;
+  };
+
+  return res.json({
+    ok: true,
+
+    user: {
+      uid: uid,
+      name: p.name || uid,
+      avatar: p.avatar || "/avatar-default.png",
+
+      level: safeNumber(p.level, 1),
+      exp: safeNumber(p.exp),
+
+      coinDeposit: safeNumber(p.coinDeposit),
+      coinSent: safeNumber(p.coinSent),
+      coinReceived: safeNumber(p.coinReceived),
+
+      coins: safeNumber(p.coins)
+    }
+  });
+
 });
+
 
 
 
@@ -11112,100 +6290,22 @@ roundId: wheel8Round.id
 
 
 
-app.get(
 
-  "/api/time-race/my-history",
+app.get("/api/time-race/my-history",(req,res)=>{
 
-  securityAuth.requireAuth,
+  const uid = req.headers["x-uid"];
+  if(!uid) return res.json([]);
 
-  async (req, res) => {
+  const users = loadUsers();
+  const me = users[uid];
 
-    res.set("Cache-Control", "no-store");
-
-    const identity = req.auth;
-    const uid = identity?.uid;
-
-    if (!uid) {
-      return res.status(401).json({
-        ok: false,
-        error: "AUTH_REQUIRED"
-      });
-    }
-
-    try {
-
-      if (lspGameHistorySqlRequested()) {
-
-        if (!await lspGameHistoryAccountValid(identity)) {
-          return res.status(403).json({
-            ok: false,
-            error: "HISTORY_UNAVAILABLE"
-          });
-        }
-
-        const history = await lspReadSqlGameHistory(
-          uid,
-          "time-race"
-        );
-
-        if (!await lspGameHistoryAccountValid(identity)) {
-          return res.status(403).json({
-            ok: false,
-            error: "HISTORY_UNAVAILABLE"
-          });
-        }
-
-        const latest = securityAuth.getIdentity(
-          req.headers.cookie
-        );
-
-        if (
-          latest?.uid !== uid ||
-          latest.sessionId !== identity.sessionId ||
-          latest.authVersion !== identity.authVersion ||
-          lspLoginDeletionBlocked(uid)
-        ) {
-
-          return res.status(401).json({
-            ok: false,
-            error: "SESSION_CHANGED"
-          });
-
-        }
-
-        return res.json(history);
-
-      }
-
-      if (lspLegacyGameBlocked()) {
-
-        return res.status(503).json({
-          ok: false,
-          error: "HISTORY_UNAVAILABLE"
-        });
-
-      }
-
-      const user = loadUsers()[uid];
-
-      return res.json(
-        filterTimeRaceHistoryToday(
-          user?.timeRaceHistory
-        )
-      );
-
-    } catch {
-
-      return res.status(503).json({
-        ok: false,
-        error: "GAME_HISTORY_UNAVAILABLE"
-      });
-
-    }
-
-  }
-
+  res.json(
+  filterTimeRaceHistoryToday(
+    me?.timeRaceHistory
+  )
 );
+});
+
 
 
 app.get("/api/admin/dtp-bets",(req,res)=>{
@@ -11393,151 +6493,17 @@ if (!/^[A-Za-z0-9_-]{1,128}$/.test(uid)) {
 
 
 // ===== GET INBOX (SYNC KHI MỞ MESSAGES) =====
-/* ==========================================
-   UNIFIED INBOX READ AUTHORITY
-========================================== */
+app.get("/api/inbox", (req, res) => {
+  const uid = req.headers["x-uid"];
+  if (!uid) return res.status(403).json({ error: "no_auth" });
 
-async function lspReadOwnInboxRuntime(identity) {
+  const list = userInbox.get(uid) || [];
 
-  if (
-
-    !identity?.uid ||
-
-    lspLoginDeletionBlocked(identity.uid)
-
-  ) {
-
-    throw new Error("INBOX_AUTH_REQUIRED");
-
-  }
-
-
-  if (lspContentSqlRequested()) {
-
-    if (!lspContentRuntimeReady()) {
-
-      throw new Error(
-        "CONTENT_SQL_RUNTIME_NOT_READY"
-      );
-
-    }
-
-    const rows = await lspContentReader.readOwnInbox(
-
-      identity.uid,
-
-      identity.authVersion
-
-    );
-
-    return rows.map(row => ({
-
-      ...row.item,
-
-      inboxItemKey: row.itemKey,
-
-      inboxRevision: row.revision
-
-    }));
-
-  }
-
-
-  /* Prevent stale JSON fallback */
-
-  if (lspSqlAccountReadRequested()) {
-
-    throw new Error(
-      "INBOX_SQL_RUNTIME_NOT_READY"
-    );
-
-  }
-
-  return userInbox.get(identity.uid) || [];
-
-}
-
-
-app.get(
-
-  "/api/inbox",
-
-  securityAuth.requireAuth,
-
-  async (req, res) => {
-
-    res.setHeader(
-      "Cache-Control",
-      "no-store"
-    );
-
-    const identity = req.auth;
-
-    try {
-
-      const list =
-        await lspReadOwnInboxRuntime(identity);
-
-      const latest =
-        securityAuth.getIdentity(
-          req.headers.cookie
-        );
-
-      if (
-
-        !latest ||
-
-        latest.uid !== identity.uid ||
-
-        latest.sessionId !== identity.sessionId ||
-
-        latest.authVersion !== identity.authVersion ||
-
-        lspLoginDeletionBlocked(identity.uid)
-
-      ) {
-
-        return res.status(401).json({
-
-          ok: false,
-
-          error: "INBOX_AUTH_REQUIRED"
-
-        });
-
-      }
-
-return res.json({
-
-  ok: true,
-
-  list,
-
-  authority: lspContentSqlRequested()
-
-    ? "POSTGRESQL"
-
-    : "JSON",
-
-  protocolVersion: 2
-
+  res.json({
+    ok: true,
+    list
+  });
 });
-
-    } catch {
-
-      return res.status(503).json({
-
-        ok: false,
-
-        error: "INBOX_RUNTIME_UNAVAILABLE"
-
-      });
-
-    }
-
-  }
-
-);
 
 
 
@@ -11551,7 +6517,7 @@ const WITHDRAW_HISTORY_DAYS = 30;
 const WITHDRAW_HISTORY_TTL =
   WITHDRAW_HISTORY_DAYS * 24 * 60 * 60 * 1000;
 
-app.get("/api/withdraw-history", async (req, res) => {
+app.get("/api/withdraw-history", (req, res) => {
 
   const uid = req.auth?.uid;
 
@@ -11561,185 +6527,6 @@ app.get("/api/withdraw-history", async (req, res) => {
       error: "AUTH_REQUIRED"
     });
   }
-
-
-  res.setHeader("Cache-Control", "no-store");
-
-/* SQL WITHDRAWAL HISTORY AUTHORITY V21F.11F.2 */
-
-if (lspGameHistorySqlRequested()) {
-
-  try {
-
-    const identity = req.auth;
-
-    if (!await lspGameHistoryAccountValid(identity)) {
-
-      return res.status(403).json({
-        ok: false,
-        error: "ACCOUNT_UNAVAILABLE"
-      });
-
-    }
-
-    const now = Date.now();
-
-    const cutoff = now - WITHDRAW_HISTORY_TTL;
-
-    const archive = await require("./lsp-database").query(`
-
-      SELECT
-        payload,
-        sha256,
-        byte_count::text
-
-      FROM lsp_legacy_stage.files
-
-      WHERE filename = 'withdraw_requests.json'
-
-    `);
-
-    const row = archive.rows[0];
-
-    if (
-      archive.rowCount !== 1 ||
-      !Buffer.isBuffer(row.payload) ||
-      row.payload.length > 8 * 1024 * 1024 ||
-      String(row.payload.length) !== row.byte_count ||
-      crypto.createHash("sha256")
-        .update(row.payload)
-        .digest("hex") !== row.sha256
-    ) {
-
-      throw new Error("WITHDRAW_ARCHIVE_INVALID");
-
-    }
-
-    const historical = JSON.parse(
-      row.payload.toString("utf8")
-    );
-
-    if (
-      !Array.isArray(historical) ||
-      historical.some(item =>
-
-        !item ||
-        typeof item.id !== "string" ||
-        !item.id ||
-        !["approved", "rejected"].includes(item.status)
-
-      )
-    ) {
-
-      throw new Error(
-        "WITHDRAW_ARCHIVE_RECONCILIATION_REQUIRED"
-      );
-
-    }
-
-    const mine = historical.filter(item =>
-
-      item.uid === uid &&
-
-      Number(
-        item.handledAt || item.createdAt || 0
-      ) >= cutoff
-
-    );
-
-    const rows = await lspRunSqlTransfer(
-
-      service => service.repository.listWithdrawals({
-        uid,
-        cutoff
-      })
-
-    );
-
-    const ids = new Set(
-      mine.map(item => item.id)
-    );
-
-    if (ids.size !== mine.length) {
-      throw new Error("WITHDRAW_DUPLICATE_ID");
-    }
-
-    const name =
-      lspProfileProvider.get(uid)?.name || uid;
-
-    for (const row of rows) {
-
-      if (
-        row.uid !== uid ||
-        ids.has(row.id)
-      ) {
-
-        throw new Error("WITHDRAW_HISTORY_CONFLICT");
-
-      }
-
-      ids.add(row.id);
-
-      const { metaSeq, ...display } = row;
-
-      mine.push({
-        ...display,
-        name
-      });
-
-    }
-
-    const latest = securityAuth.getIdentity(
-      req.headers.cookie
-    );
-
-    if (
-      !lspSqlAccountReady() ||
-      lspDeletionRunning ||
-      lspLoginDeletionBlocked(uid) ||
-      lspSqlAuthMutationPending.has(uid) ||
-      latest?.uid !== uid ||
-      latest.sessionId !== identity.sessionId ||
-      latest.authVersion !== identity.authVersion
-    ) {
-
-      return res.status(401).json({
-        ok: false,
-        error: "SESSION_EXPIRED"
-      });
-
-    }
-
-    mine.sort((a, b) =>
-      Number(b.createdAt || 0) -
-      Number(a.createdAt || 0)
-    );
-
-    return res.json({
-
-      ok: true,
-
-      retentionDays: WITHDRAW_HISTORY_DAYS,
-
-      serverTime: now,
-
-      total: mine.length,
-
-      list: mine
-
-    });
-
-  } catch {
-
-    return res.status(503).json({
-      ok: false,
-      error: "WITHDRAWAL_HISTORY_UNAVAILABLE"
-    });
-
-  }
-
-}
-
 
   const users = loadUsers();
 
@@ -11793,8 +6580,6 @@ if (lspGameHistorySqlRequested()) {
       Number(a.createdAt || 0)
     );
 
-
-
   return res.json({
     ok: true,
     retentionDays: WITHDRAW_HISTORY_DAYS,
@@ -11822,1184 +6607,6 @@ app.get("/lsp-admin-128995.html", (req, res) => {
   res.sendFile(path.join(__dirname, "public", "lsp-admin-128995.html"));
 });
 
-
-
-
-/* ==========================================
-   MARKET SQL RUNTIME BRIDGE V21F.8B
-========================================== */
-
-function lspMarketRuntimeReady() {
-
-  return (
-
-    lspSqlAccountReady() &&
-
-    lspSqlLifecycleReady() &&
-
-    lspSqlTransferEnabled() &&
-
-    process.env.LSP_MARKET_SQL_ENABLED === "true" &&
-
-    lspLife.state === "ready" &&
-
-    !lspDeletionRunning
-
-  );
-
-}
-
-async function lspReadSqlMarket() {
-
-  if (!lspMarketRuntimeReady()) {
-
-    throw new Error(
-      "MARKET_SQL_NOT_READY"
-    );
-
-  }
-
-  return lspRunSqlTransfer(
-
-    service => {
-
-      const runtime =
-        service.repository.marketRuntime;
-
-      if (!runtime) {
-
-        throw new Error(
-          "MARKET_RUNTIME_UNAVAILABLE"
-        );
-
-      }
-
-      return runtime.readMarket();
-
-    }
-
-  );
-
-}
-
-async function lspRunSqlMarketMutation(input) {
-
-  if (!lspMarketRuntimeReady()) {
-
-    throw new Error(
-      "MARKET_SQL_NOT_READY"
-    );
-
-  }
-
-  return lspRunSqlTransfer(
-
-    service => {
-
-      const runtime =
-        service.repository.marketRuntime;
-
-      if (!runtime) {
-
-        throw new Error(
-          "MARKET_RUNTIME_UNAVAILABLE"
-        );
-
-      }
-
-      return runtime.execute(input);
-
-    }
-
-  );
-
-}
-
-
-
-/* ==========================================
-   MARKET SQL API CONTROLLER V21F.8C.1
-========================================== */
-
-const LSP_MARKET_USER_ACTIONS = Object.freeze({
-
-  "/rent": "rent",
-
-  "/extend": "extend",
-
-  "/product/buy": "buy",
-
-  "/product/delete": "product-delete",
-
-  "/order/contact": "contact",
-
-  "/order/received": "received",
-
-  "/order/cancel": "cancel",
-
-  "/order/done": "done",
-
-  "/order/hide": "hide",
-
-  "/product/add": "product-add",
-
-"/product/update": "product-update",
-
-"/order/dispute": "dispute",
-
-
-
-});
-
-function lspMarketPublicBooth(id, booth) {
-
-  if (!booth) return null;
-
-  return {
-
-    boothId: id,
-
-    ownerUid: booth.ownerUid,
-
-    name: booth.name,
-
-    logo: normalizeAvatar(booth.logo),
-
-    expireAt: booth.expireAt,
-
-    locked: Boolean(booth.locked),
-
-    trial: Boolean(booth.trial)
-
-  };
-
-}
-
-
-/* SQL MARKET READ API */
-
-async function lspHandleSqlMarketRead(req, res) {
-
-  const identity = securityAuth.getIdentity(
-    req.headers.cookie
-  );
-
-  const uid = identity?.uid || null;
-
-  const state = await lspReadSqlMarket();
-
-  const latest = securityAuth.getIdentity(
-    req.headers.cookie
-  );
-
-  if (
-
-    (latest?.uid || null) !== uid ||
-
-    latest?.sessionId !== identity?.sessionId ||
-
-    latest?.authVersion !== identity?.authVersion ||
-
-    (uid && lspLoginDeletionBlocked(uid))
-
-  ) {
-
-    return res.status(401).json({
-
-      ok: false,
-
-      error: "SESSION_CHANGED"
-
-    });
-
-  }
-
-  /* MARKET DIRECTORY */
-
-  if (req.path === "/") {
-
-    const market = Object.create(null);
-
-    const maxSlot = Math.max(
-
-      12,
-
-      ...Object.keys(state.market).map(Number)
-
-    );
-
-    if (
-      !Number.isSafeInteger(maxSlot) ||
-      maxSlot > 9999
-    ) {
-
-      throw new Error("INVALID_MARKET_INVENTORY");
-
-    }
-
-    for (let i = 1; i <= maxSlot; i++) {
-
-      const id = String(i);
-
-      market[id] = lspMarketPublicBooth(
-        id,
-        state.market[id]
-      );
-
-    }
-
-    return res.json({
-
-      ok: true,
-
-      market,
-
-      revision: state.revision,
-
-      viewerUid: uid,
-
-      hasUsedTrial: Boolean(
-        uid &&
-        state.usedTrials.includes(uid)
-      )
-
-    });
-
-  }
-
-  /* BOOTH DETAILS */
-
-  const match = req.path.match(
-    /^\/booth\/([1-9][0-9]{0,3})\/?$/
-  );
-
-  if (!match) {
-
-    return res.status(404).json({
-
-      ok: false,
-
-      error: "MARKET_ROUTE_NOT_FOUND"
-
-    });
-
-  }
-
-  const id = match[1];
-  const booth = state.market[id];
-
-  if (!booth) {
-
-    return res.status(404).json({
-
-      ok: false,
-
-      error: "BOOTH_NOT_FOUND"
-
-    });
-
-  }
-
-  if (booth.locked) {
-
-    return res.status(403).json({
-
-      ok: false,
-
-      locked: true,
-
-      error: "BOOTH_LOCKED"
-
-    });
-
-  }
-
-  const isOwner =
-    Boolean(uid && booth.ownerUid === uid);
-
-  const products = (booth.products || []).map(p => ({
-
-    id: p.id,
-
-    name: p.name,
-
-    price: p.price,
-
-    desc: p.desc,
-
-    stock: p.stock,
-
-    image: p.image,
-
-    images: Array.isArray(p.images)
-
-      ? p.images
-
-      : p.image ? [p.image] : [],
-
-    createdAt: p.createdAt
-
-  }));
-
-  const orders = (booth.orders || []).filter(order =>
-
-    isOwner
-
-      ? !order.hiddenBySeller
-
-      : Boolean(
-          uid &&
-          order.buyerUid === uid &&
-          !order.hiddenByBuyer
-        )
-
-  );
-
-  return res.json({
-
-    ok: true,
-
-    revision: state.revision,
-
-    booth: {
-
-      ...lspMarketPublicBooth(id, booth),
-
-      products,
-
-      orders
-
-    }
-
-  });
-
-}
-
-
-/* SQL MARKET WRITE API */
-
-async function lspHandleSqlMarketWrite(
-  req,
-  res,
-  action
-) {
-
-  const identity = req.auth;
-
-  const fail = (status, error, retry = true) =>
-
-    res.status(status).json({
-
-      ok: false,
-
-      error,
-
-      message: "Unable to complete market operation.",
-
-      retryWithSameRequestId: retry
-
-    });
-
-  if (
-
-    !identity ||
-
-    typeof identity.authVersion !== "string" ||
-
-    req.body?.expectedActorUid !== identity.uid
-
-  ) {
-
-    return fail(403, "MARKET_IDENTITY_CHANGED");
-
-  }
-
-  const uid = identity.uid;
-
-  const requestId = req.body?.requestId;
-
-  if (
-
-    typeof requestId !== "string" ||
-
-    !/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/
-      .test(requestId)
-
-  ) {
-
-    return fail(400, "INVALID_MARKET_REQUEST_ID");
-
-  }
-
-  function sessionValid() {
-
-    const latest = securityAuth.getIdentity(
-      req.headers.cookie
-    );
-
-    return Boolean(
-
-      lspMarketRuntimeReady() &&
-
-      !req.aborted &&
-
-      !res.destroyed &&
-
-      latest?.uid === uid &&
-
-      latest.sessionId === identity.sessionId &&
-
-      latest.authVersion === identity.authVersion &&
-
-      !lspLoginDeletionBlocked(uid) &&
-
-      !lspSqlAuthMutationPending.has(uid)
-
-    );
-
-  }
-
-  async function authorized(context) {
-
-    if (
-
-      !sessionValid() ||
-
-      context.actorUid !== uid ||
-
-      context.admin !== false ||
-
-      !Array.isArray(context.participants)
-
-    ) return false;
-
-    const accounts =
-      await lspReadSqlGiftAccounts(
-        context.participants
-      );
-
-    return (
-
-      sessionValid() &&
-
-      accounts.get(uid)?.auth_version ===
-        identity.authVersion &&
-
-      context.participants.every(id =>
-
-        accounts.has(id) &&
-
-        !lspLoginDeletionBlocked(id) &&
-
-        !lspSqlAuthMutationPending.has(id)
-
-      )
-
-    );
-
-  }
-
-  async function readProfile(id) {
-
-    if (id !== uid || !sessionValid()) {
-      throw new Error("MARKET_AUTHORIZATION_DENIED");
-    }
-
-    const accounts =
-      await lspReadSqlGiftAccounts([id]);
-
-    const profile = accounts.get(id);
-
-    if (!profile) {
-      throw new Error("MARKET_PROFILE_UNAVAILABLE");
-    }
-
-    return {
-
-      uid: id,
-
-      name: profile.name,
-
-      avatar: normalizeAvatar(profile.avatar)
-
-    };
-
-  }
-
-  let result;
-
-  try {
-
-    result = await lspRunSqlMarketMutation({
-
-      ...req.body,
-
-      actorUid: uid,
-
-      action,
-
-      requestId,
-
-     readProfile,
-
-verifyProductImage: async (ownerUid, url) => {
-
-  if (
-    ownerUid !== uid ||
-    !sessionValid()
-  ) return false;
-
-  return r2MediaCleanup.verifyProductMedia(
-    ownerUid,
-    url
-  );
-
-},
-
-assertAuthorized: authorized
-
-    });
-
-  } catch (error) {
-
-    const code = error.code || error.message;
-
-    console.warn("[SQL MARKET]", code);
-
-    const rejected = new Set([
-
-      "INVALID_MARKET_INTEGER",
-
-      "INVALID_MARKET_TEXT",
-
-      "INVALID_RENT_PLAN",
-
-      "INVALID_TRIAL_PLAN",
-
-      "INVALID_BOOTH_ID",
-
-      "INSUFFICIENT_BALANCE",
-
-      "ALREADY_RENTED",
-
-      "ALREADY_HAVE_BOOTH",
-
-      "TRIAL_USED",
-
-      "OUT_OF_STOCK",
-
-      "PRODUCT_PRICE_CHANGED",
-
-      "PRODUCT_NOT_FOUND",
-
-      "PRODUCT_HAS_ACTIVE_ORDERS",
-
-      "ORDER_NOT_ALLOWED",
-
-      "INVALID_ORDER_STATUS",
-
-      "INVALID_PRODUCT",
-"INVALID_PRODUCT_IMAGES",
-"PRODUCT_LIMIT_REACHED",
-"MARKET_REVISION_CHANGED",
-"PRIVATE_EVIDENCE_STORAGE_REQUIRED",
-"PRODUCT_MEDIA_OWNER_DENIED",
-"PRODUCT_MEDIA_URL_INVALID",
-"PRODUCT_MEDIA_CONTENT_DENIED",
-"PRODUCT_MEDIA_KEY_INVALID",
-"PRODUCT_MEDIA_OWNERSHIP_DENIED",
-
-
-
-
-
-    ]);
-
-    if (rejected.has(code)) {
-
-      return fail(409, code, false);
-
-    }
-
-    return fail(503, "MARKET_OPERATION_UNCONFIRMED");
-
-  }
-
-  /* Transaction committed */
-
-  const receipt = result.receipt;
-
-  if (
-
-    receipt.requestId !== requestId ||
-
-    receipt.actorUid !== uid ||
-
-    receipt.action !== action
-
-  ) {
-
-    return fail(503, "MARKET_RECEIPT_INVALID");
-
-  }
-
-  if (!result.reused) {
-
-    try {
-
-      for (const id of new Set(
-
-        receipt.entries.map(entry => entry.uid)
-
-      )) {
-
-        emitCoinUpdate(id);
-
-      }
-
-      emitMarketUpdate(
-
-        "market-sql-update",
-
-        receipt.boothId
-
-      );
-
-    } catch {
-
-      console.warn("[MARKET] REALTIME_SYNC_PENDING");
-
-    }
-
-  }
-
-  return res.json({
-
-    ok: true,
-
-    requestId,
-
-    reused: result.reused === true,
-
-    operationId: receipt.operationId,
-
-    boothId: receipt.boothId,
-
-    revision: receipt.marketRevision,
-
-    expireAt: receipt.change.expireAt ??
-      receipt.change.booth?.expireAt,
-
-    orderId: receipt.change.order?.id ??
-      receipt.change.orderId,
-
-      productId: receipt.change.product?.id,
-
-  });
-
-}
-
-
-/* ==========================================
-   MARKET SQL CUTOVER GUARD
-========================================== */
-
-
-
-/* ==========================================
-   SQL ADMIN MARKET AUTHORITY
-   V21F.8C.2
-========================================== */
-
-const LSP_MARKET_ADMIN_ACTIONS = Object.freeze({
-
-  "/lock": "booth-lock",
-
-  "/revoke": "booth-revoke",
-
-  "/refund": "refund",
-
-  "/approve-dispute": "approve"
-
-});
-
-async function lspHandleSqlAdminMarket(req, res) {
-
-  const initial = getLspAdminSession(req);
-
-  const uid = req.lspAdminActorUid;
-
-  function sessionValid() {
-
-    const latest = getLspAdminSession(req);
-
-    return Boolean(
-
-      initial &&
-      latest &&
-      uid &&
-      lspMarketRuntimeReady() &&
-      lspAdminSameOrigin(req) &&
-      latest.key === initial.key &&
-      latest.session.actorUid === uid &&
-      getLspAdminActorUid() === uid &&
-      !lspLoginDeletionBlocked(uid) &&
-      !lspSqlAuthMutationPending.has(uid)
-
-    );
-
-  }
-
-  async function authorized(context = null) {
-
-    if (!sessionValid()) return false;
-
-    const participants =
-      context?.participants || [uid];
-
-    if (
-      context &&
-      (
-        context.actorUid !== uid ||
-        context.admin !== true
-      )
-    ) return false;
-
-    const accounts =
-      await lspReadAdminFinancialAccounts(
-        [...new Set([uid, ...participants])]
-      );
-
-    const actor = accounts.get(uid);
-
-    return (
-
-      sessionValid() &&
-
-      actor?.role === "admin" &&
-
-      actor.blocked === false &&
-
-      participants.every(id =>
-
-        accounts.has(id) &&
-
-        !lspLoginDeletionBlocked(id) &&
-
-        !lspSqlAuthMutationPending.has(id)
-
-      )
-
-    );
-
-  }
-
-  if (!await authorized()) {
-
-    return res.status(403).json({
-
-      ok: false,
-
-      error: "ADMIN_AUTH_REQUIRED"
-
-    });
-
-  }
-
-  /* PRIVATE DISPUTE DIRECTORY */
-
-  if (
-    req.method === "GET" &&
-    req.path === "/disputes"
-  ) {
-
-    const state = await lspReadSqlMarket();
-
-    const list = [];
-
-    for (const [boothId, booth] of
-      Object.entries(state.market)) {
-
-      for (const order of booth?.orders || []) {
-
-        if (order.status !== "dispute") {
-          continue;
-        }
-
-        list.push({
-
-          boothId,
-
-          boothName: booth.name,
-
-          ownerUid: booth.ownerUid,
-
-          order
-
-        });
-
-      }
-
-    }
-
-    if (!await authorized()) {
-
-      return res.status(403).json({
-
-        ok: false,
-
-        error: "ADMIN_AUTHORIZATION_CHANGED"
-
-      });
-
-    }
-
-    return res.json({
-      ok: true,
-      list
-    });
-
-  }
-
-  /* ADMIN MUTATIONS */
-
-  if (
-
-    req.method !== "POST" ||
-
-    !Object.hasOwn(
-      LSP_MARKET_ADMIN_ACTIONS,
-      req.path
-    )
-
-  ) {
-
-    return res.status(404).json({
-
-      ok: false,
-
-      error: "MARKET_ADMIN_ACTION_NOT_FOUND"
-
-    });
-
-  }
-
-  const action =
-    LSP_MARKET_ADMIN_ACTIONS[req.path];
-
-  const requestId = req.body?.requestId;
-
-  if (
-
-    req.body?.expectedActorUid !== uid ||
-
-    typeof requestId !== "string" ||
-
-    !/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/
-      .test(requestId)
-
-  ) {
-
-    return res.status(400).json({
-
-      ok: false,
-
-      error: "INVALID_ADMIN_MARKET_REQUEST"
-
-    });
-
-  }
-
-  let result;
-
-  try {
-
-    result = await lspRunSqlMarketMutation({
-
-      ...req.body,
-
-      actorUid: uid,
-
-      requestId,
-
-      action,
-
-      assertAuthorized: authorized
-
-    });
-
-  } catch (error) {
-
-    const code = error.code || error.message;
-
-    const rejected = new Set([
-
-      "BOOTH_HAS_ORDER_HISTORY",
-
-      "BOOTH_OWNER_CHANGED",
-
-      "ORDER_NOT_FOUND",
-
-      "INVALID_ORDER_STATUS",
-
-      "INVALID_BOOTH_LOCK",
-
-      "INVALID_MARKET_TEXT",
-
-      "REQUEST_PAYLOAD_CONFLICT"
-
-    ]);
-
-    console.warn("[SQL ADMIN MARKET]", code);
-
-    return res.status(
-      rejected.has(code) ? 409 : 503
-    ).json({
-
-      ok: false,
-
-      error: rejected.has(code)
-        ? code
-        : "MARKET_ADMIN_OPERATION_UNCONFIRMED",
-
-      retryWithSameRequestId:
-        !rejected.has(code)
-
-    });
-
-  }
-
-  const receipt = result.receipt;
-
-  if (
-
-    receipt.requestId !== requestId ||
-
-    receipt.actorUid !== uid ||
-
-    receipt.action !== action
-
-  ) {
-
-    return res.status(503).json({
-
-      ok: false,
-
-      error: "INVALID_ADMIN_MARKET_RECEIPT"
-
-    });
-
-  }
-
-  if (!result.reused) {
-
-    try {
-
-      for (const id of new Set(
-
-        receipt.entries.map(entry => entry.uid)
-
-      )) {
-
-        emitCoinUpdate(id);
-
-      }
-
-      const event = action === "booth-lock"
-
-        ? (
-            receipt.change.locked
-              ? "lock"
-              : "unlock"
-          )
-
-        : action === "booth-revoke"
-          ? "revoke"
-          : "order-update";
-
-      emitMarketUpdate(event, receipt.boothId);
-
-      if (action === "booth-lock") {
-
-        io.emit("booth-force-locked", {
-
-          boothId: receipt.boothId,
-
-          locked: receipt.change.locked,
-
-          ts: Date.now()
-
-        });
-
-      }
-
-    } catch {
-
-      console.warn(
-        "[MARKET ADMIN] REALTIME_SYNC_PENDING"
-      );
-
-    }
-
-  }
-
-  return res.json({
-
-    ok: true,
-
-    requestId,
-
-    operationId: receipt.operationId,
-
-    reused: result.reused === true,
-
-    boothId: receipt.boothId,
-
-    revision: receipt.marketRevision
-
-  });
-
-}
-
-
-/* ==========================================
-   MARKET AUTHORITY ROUTER V21F.8C.1
-========================================== */
-
-app.use([
-
-  "/api/market",
-
-  "/api/admin/market"
-
-], async (req, res, next) => {
-
-  if (!lspMarketSqlRequested()) {
-
-    // New SQL-only requests must never fall
-    // back to the legacy financial writer.
-
-    if (req.get("x-lsp-market-runtime") === "sql-v1") {
-
-      return res.status(503).json({
-
-        ok: false,
-
-        error: "MARKET_SQL_NOT_READY"
-
-      });
-
-    }
-
-    return next();
-
-  }
-
-  res.set("Cache-Control", "no-store");
-
-  if (!lspMarketRuntimeReady()) {
-
-    return res.status(503).json({
-
-      ok: false,
-
-      error: "MARKET_SQL_RUNTIME_NOT_READY"
-
-    });
-
-  }
-
-  try {
-
-    // Admin operations remain isolated until
-    // admin authorization integration is ready.
-
-if (req.baseUrl === "/api/admin/market") {
-
-  return await lspHandleSqlAdminMarket(
-    req,
-    res
-  );
-
-}
-
-if (req.baseUrl !== "/api/market") {
-
-  return res.status(404).json({
-
-    ok: false,
-
-    error: "MARKET_ROUTE_NOT_FOUND"
-
-  });
-
-}
-
-    if (req.method === "GET") {
-
-      return await lspHandleSqlMarketRead(
-        req,
-        res
-      );
-
-    }
-
-    if (
-
-      req.method === "POST" &&
-
-      Object.hasOwn(
-        LSP_MARKET_USER_ACTIONS,
-        req.path
-      )
-
-    ) {
-
-      return await lspHandleSqlMarketWrite(
-
-        req,
-
-        res,
-
-        LSP_MARKET_USER_ACTIONS[req.path]
-
-      );
-
-    }
-
-    return res.status(503).json({
-
-      ok: false,
-
-      error: "MARKET_ACTION_NOT_ACTIVATED"
-
-    });
-
-  } catch (error) {
-
-    console.warn(
-
-      "[MARKET SQL API]",
-
-      error.code || error.name
-
-    );
-
-    if (!res.headersSent) {
-
-      return res.status(503).json({
-
-        ok: false,
-
-        error: "MARKET_UNAVAILABLE"
-
-      });
-
-    }
-
-  }
-
-});
 
 app.post("/api/admin/market/approve-dispute", (req,res)=>{
   const { adminUid, orderId } = req.body;
@@ -13045,7 +6652,7 @@ app.post("/api/admin/market/approve-dispute", (req,res)=>{
 
   emitCoinUpdate(booth.ownerUid);
 
-emitMarketUpdate("order-update", boothId);
+  io.emit("order-updated",{ boothId, order: found });
 
   // 🔔 notify buyer + seller
   sendPushToUser(found.buyerUid,{
@@ -13094,230 +6701,9 @@ app.get("/api/admin/market/disputes", (req,res)=>{
 
 
 
-/* ==========================================
-   SQL ADMIN USER DIRECTORY
-   V21F.3
-========================================== */
-
-async function lspReadAdminFinancialAccounts(uids = null) {
-
-  if (!lspSqlAccountReady()) {
-    throw new Error("SQL_ACCOUNT_NOT_READY");
-  }
-
-  const result = await require("./lsp-database").query(`
-
-    SELECT
-      c.uid,
-
-      COALESCE(
-        c.authorization_data->'account'->>'role',
-        'user'
-      ) AS role,
-
-      COALESCE(
-        c.authorization_data->'profile'->'accountBlocked',
-        'false'::jsonb
-      ) AS blocked,
-
-      COALESCE(
-        NULLIF(c.credential_data->>'authVersion', ''),
-        'legacy'
-      ) AS auth_version,
-
-      p.profile_data->>'name' AS name,
-      p.profile_data->>'avatar' AS avatar,
-      p.profile_data->'level' AS level,
-      p.profile_data->'exp' AS exp,
-
-      w.coins::text,
-
-w.coin_sent::text,
-w.coin_received::text,
-w.coin_deposit::text
-
-FROM lsp_accounts.credentials c
-
-    JOIN lsp_accounts.profiles p
-      ON p.uid = c.uid
-
-    LEFT JOIN lsp_runtime.wallets w
-      ON w.uid = c.uid
-
-    WHERE (
-      $1::text[] IS NULL
-      OR c.uid = ANY($1::text[])
-    )
-
-    AND NOT EXISTS (
-      SELECT 1
-      FROM lsp_accounts.closures x
-      WHERE x.uid = c.uid
-    )
-
-    AND NOT EXISTS (
-      SELECT 1
-      FROM lsp_deletion_stage.tombstones t
-      WHERE t.uid_hash = encode(
-        sha256(convert_to(c.uid, 'UTF8')),
-        'hex'
-      )
-    )
-
-    ORDER BY c.uid COLLATE "C"
-
-    LIMIT 5001
-
-  `, [uids]);
-
-  if (result.rowCount > 5000) {
-
-    throw new Error(
-      "ADMIN_DIRECTORY_LIMIT_EXCEEDED"
-    );
-
-  }
-
-  const accounts = new Map();
-
-  for (const row of result.rows) {
-
-    if (
-      accounts.has(row.uid) ||
-      typeof row.blocked !== "boolean"
-    ) {
-
-      throw new Error(
-        "INVALID_ADMIN_ACCOUNT"
-      );
-
-    }
-
-    accounts.set(row.uid, row);
-
-  }
-
-  return accounts;
-
-}
-
-
 // ===== ADMIN LIST USERS =====
-app.get("/api/admin/users", async (req, res) => {
-
-  res.set("Cache-Control", "no-store");
-
-  const adminUid = req.lspAdminActorUid;
-
-  if (lspSqlAccountReadRequested()) {
-
-    try {
-
-      const session = getLspAdminSession(req);
-
-      if (
-        !adminUid ||
-        session?.session.actorUid !== adminUid ||
-        !lspSqlAccountReady()
-      ) {
-
-        return res.status(403).json({
-          ok: false,
-          error: "ADMIN_AUTH_REQUIRED"
-        });
-
-      }
-
-      const accounts =
-        await lspReadAdminFinancialAccounts();
-
-      const actor = accounts.get(adminUid);
-
-      const latest = getLspAdminSession(req);
-
-      if (
-        actor?.role !== "admin" ||
-        actor.blocked !== false ||
-        latest?.key !== session.key ||
-        getLspAdminActorUid() !== adminUid ||
-        lspLoginDeletionBlocked(adminUid)
-      ) {
-
-        return res.status(403).json({
-          ok: false,
-          error: "NOT_ADMIN"
-        });
-
-      }
-
-      const users = [];
-
-      for (const row of accounts.values()) {
-
-        const values = [
-          row.coins,
-          row.coin_sent,
-          row.coin_received
-        ];
-
-        if (
-          values.some(value =>
-            typeof value !== "string" ||
-            !/^\d+$/.test(value) ||
-            !Number.isSafeInteger(Number(value))
-          )
-        ) {
-
-          throw new Error(
-            "INVALID_SQL_WALLET_BALANCE"
-          );
-
-        }
-
-        users.push({
-
-          uid: row.uid,
-
-          name: row.name || row.uid,
-
-          avatar: normalizeAvatar(row.avatar),
-
-          coins: Number(row.coins),
-
-          coinSent: Number(row.coin_sent),
-
-          coinReceived: Number(row.coin_received),
-
-          level: Number(row.level ?? 1),
-
-          exp: Number(row.exp ?? 0),
-
-          role: row.role,
-
-          blocked: row.blocked
-
-        });
-
-      }
-
-      return res.json({
-        ok: true,
-        authority: "POSTGRESQL",
-        users
-      });
-
-    } catch {
-
-      return res.status(503).json({
-        ok: false,
-        error: "ADMIN_DIRECTORY_UNAVAILABLE"
-      });
-
-    }
-
-  }
-
-  /* LEGACY JSON AUTHORITY */
+app.get("/api/admin/users", (req, res) => {
+  const adminUid = req.headers["x-uid"];
   if (!adminUid) return res.status(403).json({ error: "no_auth" });
 
   const db = loadUsers();
@@ -13345,84 +6731,40 @@ app.get("/api/admin/users", async (req, res) => {
 });
 
 // ===== ADMIN: LIVE ROOMS =====
-app.get("/api/admin/live-rooms", async (req, res) => {
+app.get("/api/admin/live-rooms", (req, res) => {
+  const adminUid = req.headers["x-uid"];
+  if (!adminUid) return res.status(403).json({ error: "no_auth" });
 
-  res.set("Cache-Control", "no-store");
+  const db = loadUsers();
+  const admin = db[adminUid];
 
-  try {
-
-    if (!await lspReadAdminRouteAccounts(req)) {
-
-      return res.status(403).json({
-        error: "not_admin"
-      });
-
-    }
-
-    return res.json({
-
-      ok: true,
-
-      rooms: getLobbyList(),
-
-      ts: Date.now()
-
-    });
-
-  } catch {
-
-    return res.status(503).json({
-
-      ok: false,
-
-      error: "ADMIN_LIVE_UNAVAILABLE"
-
-    });
-
+  if (!admin || admin.role !== "admin") {
+    return res.status(403).json({ error: "not_admin" });
   }
 
+  res.json({
+    ok: true,
+    rooms: getLobbyList(),
+    ts: Date.now()
+  });
 });
 
-
-app.get("/api/market", (req, res) => {
-
+app.get("/api/market", (req,res)=>{
   cleanupExpiredBooths();
-
   const market = loadMarket();
 
-  const result = Object.create(null);
-
-  for (const [id, booth] of Object.entries(market)) {
-
-    result[id] = booth ? {
-
-      boothId: id,
-
-      ownerUid: booth.ownerUid,
-
-      name: booth.name,
-
-      logo: booth.logo,
-
-      expireAt: booth.expireAt,
-
-      locked: Boolean(booth.locked)
-
-    } : null;
-
-  }
-
-  res.set("Cache-Control", "no-store");
-
-  return res.json({
-
-    ok: true,
-
-    market: result
-
+  // 🔧 đảm bảo product nào cũng có images[]
+  Object.values(market).forEach(booth=>{
+    (booth?.products || []).forEach(p=>{
+      if (!Array.isArray(p.images) || p.images.length === 0) {
+        p.images = p.image ? [p.image] : [];
+      }
+    });
   });
 
+  res.json({ ok:true, market });
 });
+
 
 app.post("/api/market/order/received", (req,res)=>{
   const uid = req.headers["x-uid"];
@@ -13461,7 +6803,7 @@ app.post("/api/market/order/received", (req,res)=>{
 
   saveMarket(market);
 
- emitMarketUpdate("order-update", boothId);
+  io.emit("order-updated",{ boothId, order: found });
 
 
 // =========================
@@ -13539,7 +6881,7 @@ found.dispute = {
 
   saveMarket(market);
 
-emitMarketUpdate("order-update", boothId);
+  io.emit("order-updated",{ boothId, order: found });
 
   // 🔔 notify seller
   sendPushToUser(booth.ownerUid,{
@@ -13588,7 +6930,7 @@ app.post("/api/admin/market/refund", (req,res)=>{
 
   emitCoinUpdate(found.buyerUid);
 
-  emitMarketUpdate("order-update", boothId);
+  io.emit("order-updated",{ boothId, order: found });
 
   res.json({ ok:true });
 });
@@ -13645,109 +6987,53 @@ if (!["done", "cancelled", "refunded"].includes(order.status)) {
   saveMarket(market);
 
   // 🔄 realtime update ĐÚNG boothId
-emitMarketUpdate("order-update", boothId);
+  io.emit("order-updated", {
+    boothId,
+    order
+  });
 
   res.json({ ok:true });
 });
 
 
-/* ==========================================
-   DISPUTE MEDIA UPLOAD V1.5
-========================================== */
-
-app.post(
-
-  "/api/upload-dispute-media",
-
+// 📎 UPLOAD BẰNG CHỨNG KHIẾU NẠI (ảnh / video)
+app.post("/api/upload-dispute-media",
   spiritAuth,
+  postMediaUpload.single("file"),
+  async (req, res) => {
+  lspDeletionAsyncInFlight++;
+  try {
 
 
-  (req, res, next) => {
+    if (!req.file)
+      return res.status(400).json({ error: "NO_FILE" });
 
-  if (lspMarketSqlRequested()) {
+    const safeName = req.file.originalname
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .replace(/[^a-zA-Z0-9._-]/g, "_");
 
-    return res.status(503).json({
+    const key = `disputes/${Date.now()}_${safeName}`;
 
-      ok: false,
+    const url = await uploadToR2(
+      req.file.buffer,
+      key,
+      req.file.mimetype
+    );
 
-      error: "PRIVATE_EVIDENCE_STORAGE_REQUIRED"
-
+    res.json({
+      ok: true,
+      url,
+      type: req.file.mimetype.startsWith("video")
+        ? "video"
+        : "image"
     });
-
-  }
-
-  return next();
-
-},
-
-
-  lspGuardedUpload(
-
-    postMediaUpload.single("file"),
-
-    async (req, res) => {
-
-      lspDeletionAsyncInFlight++;
-
-      try {
-
-        if (!req.file) {
-
-          return res.status(400).json({
-
-            error: "NO_FILE"
-
-          });
-
-        }
-
-        const safeName = req.file.originalname
-
-          .normalize("NFD")
-
-          .replace(/[\u0300-\u036f]/g, "")
-
-          .replace(/[^a-zA-Z0-9._-]/g, "_");
-
-        const key =
-          `disputes/${Date.now()}_${safeName}`;
-
-        const url = await uploadToR2(
-
-          req.file.buffer,
-
-          key,
-
-          req.file.mimetype
-
-        );
-
-        return res.json({
-
-          ok: true,
-
-          url,
-
-          type:
-            req.file.mimetype.startsWith("video")
-
-              ? "video"
-
-              : "image"
-
-        });
-
-      } finally {
-
-        lspDeletionAsyncInFlight--;
-
-      }
-
-    }
-
-  )
-
+  
+  } finally { lspDeletionAsyncInFlight--; }
+}
 );
+
+
 
 
 
@@ -13812,7 +7098,11 @@ app.post("/api/market/order/done", (req, res) => {
   saveMarket(market);
 
   // 🔄 realtime update ĐÚNG boothId
- emitMarketUpdate("order-update", boothId);
+  io.emit("order-updated", {
+    boothId,
+    order: found
+  });
+
   // 🔄 realtime update coin cho seller
   emitCoinUpdate(booth.ownerUid);
 
@@ -13886,10 +7176,10 @@ app.post("/api/market/order/contact", (req, res) => {
   saveMarket(market);
 
   // 🔄 realtime update booth
-emitMarketUpdate(
-  "order-update",
-  booth.boothId
-);
+io.emit("order-updated", {
+  boothId: booth.boothId,
+  order: found
+});
 
 
 
@@ -13962,32 +7252,6 @@ if(found.status !== "pending"){
   // =========================
   // 1️⃣ cập nhật trạng thái
   // =========================
-
-if (
-
-  !Number.isSafeInteger(found.totalPrice) ||
-
-  found.totalPrice <= 0 ||
-
-  found.escrow !== found.totalPrice ||
-
-  !Number.isSafeInteger(found.qty) ||
-
-  found.qty <= 0
-
-) {
-
-  return res.status(409).json({
-
-    ok: false,
-
-    error: "INVALID_ORDER_ESCROW"
-
-  });
-
-}
-
-
   found.status = "cancelled";
   found.cancelledAt = Date.now();
 
@@ -14011,14 +7275,14 @@ if (
     );
   }
 
-/* ==========================================
-   ESCROW CANCELLATION
-
-   Seller has not received the escrow yet.
-   Never deduct seller's receiving wallet.
-========================================== */
-
-found.escrow = 0;
+  // 🏪 SELLER
+  const owner = users[booth.ownerUid];
+  if(owner && owner.profile){
+    owner.profile.coinReceived = Math.max(
+      0,
+      (owner.profile.coinReceived || 0) - found.totalPrice
+    );
+  }
 
   saveUsers(users);
   saveMarket(market);
@@ -14052,10 +7316,10 @@ found.escrow = 0;
 
 
 // 🔄 REALTIME ORDER UPDATE (KHÔNG RELOAD)
-emitMarketUpdate(
-  "order-update",
-  booth.boothId
-);
+io.emit("order-updated", {
+  boothId: booth.boothId,
+  order: found
+});
 
 
 
@@ -14066,178 +7330,37 @@ emitMarketUpdate(
 
 
 
-/* ==========================================
-   PRODUCT IMAGE UPLOAD V1.5
-========================================== */
 
-app.post(
-
-  "/api/upload-product-image",
-
+app.post("/api/upload-product-image",
   spiritAuth,
-
-  lspGuardedUpload(
-
-    avatarCoverUpload.single("image"),
-
-    async (req, res) => {
-
-      lspDeletionAsyncInFlight++;
-
-      try {
-
-        if (!req.file) {
-
-          return res.status(400).json({
-
-            error: "No file"
-
-          });
-
-        }
+  postMediaUpload.single("image"),
+  async (req, res) => {
+  lspDeletionAsyncInFlight++;
+  try {
 
 
-/* ==========================================
-   SQL PRODUCT MEDIA AUTHORITY
-========================================== */
+  if (!req.file)
+    return res.status(400).json({ error: "No file" });
 
-if (lspMarketSqlRequested()) {
+  const safeName = req.file.originalname
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^a-zA-Z0-9._-]/g, "_");
 
-  if (!lspMarketRuntimeReady()) {
+  const key = `products/${Date.now()}_${safeName}`;
 
-    return res.status(503).json({
-      error: "MARKET_SQL_NOT_READY"
-    });
-
-  }
-
-  const identity = req.auth;
-  const uid = identity?.uid;
-
-  function authorized() {
-
-    const latest = securityAuth.getIdentity(
-      req.headers.cookie
-    );
-
-    return Boolean(
-
-      uid &&
-      typeof identity.authVersion === "string" &&
-      lspMarketRuntimeReady() &&
-      !req.aborted &&
-      !res.destroyed &&
-      latest?.uid === uid &&
-      latest.sessionId === identity.sessionId &&
-      latest.authVersion === identity.authVersion &&
-      !lspLoginDeletionBlocked(uid) &&
-      !lspSqlAuthMutationPending.has(uid)
-
-    );
-
-  }
-
-  if (!authorized()) {
-
-    return res.status(403).json({
-      error: "UPLOAD_AUTHORIZATION_DENIED"
-    });
-
-  }
-
-  const accounts = await lspReadSqlGiftAccounts([uid]);
-
-  if (
-    accounts.get(uid)?.auth_version !==
-      identity.authVersion
-  ) {
-
-    return res.status(403).json({
-      error: "UPLOAD_AUTHORIZATION_DENIED"
-    });
-
-  }
-
-  const state = await lspReadSqlMarket();
-
-  const ownsBooth = Object.values(state.market).some(
-
-    booth =>
-      booth?.ownerUid === uid &&
-      !booth.locked &&
-      booth.expireAt > Date.now()
-
+  const url = await uploadToR2(
+    req.file.buffer,
+    key,
+    req.file.mimetype
   );
 
-  if (!ownsBooth || !authorized()) {
+  res.json({ url });
 
-    return res.status(403).json({
-      error: "BOOTH_UNAVAILABLE"
-    });
+  } finally { lspDeletionAsyncInFlight--; }
+});
 
-  }
 
-  const url = await r2MediaCleanup.upload(
-
-    uid,
-
-    "product-image",
-
-    req.file
-
-  );
-
-  if (!authorized()) {
-
-    return res.status(403).json({
-      error: "UPLOAD_AUTHORIZATION_CHANGED"
-    });
-
-  }
-
-  return res.json({
-    ok: true,
-    url
-  });
-
-}
-
-/* LEGACY PRODUCT UPLOAD */
-
-        const safeName = req.file.originalname
-
-          .normalize("NFD")
-
-          .replace(/[\u0300-\u036f]/g, "")
-
-          .replace(/[^a-zA-Z0-9._-]/g, "_");
-
-        const key =
-          `products/${Date.now()}_${safeName}`;
-
-        const url = await uploadToR2(
-
-          req.file.buffer,
-
-          key,
-
-          req.file.mimetype
-
-        );
-
-        return res.json({ url });
-
-      } finally {
-
-        lspDeletionAsyncInFlight--;
-
-      }
-
-    }
-
-  )
-
-);
 
 
 
@@ -14353,22 +7476,7 @@ app.post("/api/market/product/buy", (req, res) => {
   if (!buyerUid || !boothId || !productId || !buyerInfo)
     return res.status(400).json({ error: "missing" });
 
-  const qty = Number(buyerInfo.qty);
-
-if (
-  !Number.isSafeInteger(qty) ||
-  qty <= 0
-) {
-
-  return res.status(400).json({
-
-    ok: false,
-
-    error: "INVALID_QUANTITY"
-
-  });
-
-}
+  const qty = Math.max(1, Number(buyerInfo.qty || 1));
 
   const users = loadUsers();
   const buyer = users[buyerUid];
@@ -14399,38 +7507,6 @@ if (blockIfBoothLockedById(boothId, buyerUid)) {
 
   const price = Number(product.price || 0);
   const totalPrice = price * qty;
-
-if (
-
-  !Number.isSafeInteger(price) ||
-
-  price <= 0 ||
-
-  !Number.isSafeInteger(totalPrice) ||
-
-  totalPrice <= 0 ||
-
-  !Number.isSafeInteger(product.stock) ||
-
-  booth.ownerUid === buyerUid ||
-
-  !Number.isSafeInteger(booth.expireAt) ||
-
-  booth.expireAt <= Date.now()
-
-) {
-
-  return res.status(400).json({
-
-    ok: false,
-
-    error: "INVALID_PURCHASE"
-
-  });
-
-}
-
-
   const buyerCoins = Number(buyer.profile.coins || 0);
 
   if (buyerCoins < totalPrice)
@@ -14469,13 +7545,19 @@ if (
   emitCoinUpdate(booth.ownerUid);
 
   // 🔔 INBOX CHO CHỦ SHOP
-lspAppendLegacyNotification(booth.ownerUid, {
-  type: "market-order",
-  boothId,
-  text: `New order: ${product.name} ×${qty}`,
-  time: Date.now(),
-  read: false
-});
+  if (!userInbox.has(booth.ownerUid))
+    userInbox.set(booth.ownerUid, []);
+
+  userInbox.get(booth.ownerUid).unshift({
+    type: "market-order",
+    boothId,
+    text: `New order: ${product.name} ×${qty}`,
+    time: Date.now(),
+    read: false
+  });
+
+  saveInbox(Object.fromEntries(userInbox));
+
 
 
 // ===============================
@@ -14515,129 +7597,23 @@ sendPushToUser(booth.ownerUid, {
 
 
 
-/* ==========================================
-   VERIFIED WALLET BALANCE API
-   V21D.7E
-========================================== */
 
-app.get("/api/me/coin", async (req, res) => {
+app.get("/api/me/coin", (req, res) => {
+  const uid = req.headers["x-uid"];
+  if (!uid) return res.json({ ok:false });
 
-  res.setHeader("Cache-Control", "no-store");
+  const users = loadUsers();
+  const me = users[uid];
+  if (!me || !me.profile) return res.json({ ok:false });
 
-  try {
-
-    const identity =
-      securityAuth.getIdentity(req.headers.cookie);
-
-    if (
-      !identity ||
-      identity.uid !== req.auth?.uid
-    ) {
-
-      return res.status(401).json({
-        ok: false,
-        error: "AUTH_REQUIRED"
-      });
-
-    }
-
-    const uid = identity.uid;
-
-    if (lspLoginDeletionBlocked(uid)) {
-
-      return res.status(403).json({
-        ok: false,
-        error: "ACCOUNT_UNAVAILABLE"
-      });
-
-    }
-
-
-    /* ======================================
-       POSTGRESQL WALLET AUTHORITY
-    ====================================== */
-
-    if (lspSqlAccountReadRequested()) {
-
-      const reader = getSqlAccountReader();
-
-      const wallet = await reader.readOwnWallet(
-        uid,
-        identity.authVersion
-      );
-
-      /* Revalidate after asynchronous query */
-
-      const latest = securityAuth.getIdentity(
-        req.headers.cookie
-      );
-
-      if (
-        !wallet ||
-        !latest ||
-        latest.uid !== uid ||
-        latest.sessionId !== identity.sessionId ||
-        latest.authVersion !== identity.authVersion ||
-        lspLoginDeletionBlocked(uid) ||
-        !lspSqlAccountReady()
-      ) {
-
-        return res.status(401).json({
-          ok: false,
-          error: "ACCOUNT_SESSION_CHANGED"
-        });
-
-      }
-
-      return res.json({
-        ok: true,
-        coins: wallet.coins
-      });
-
-    }
-
-
-    /* ======================================
-       LEGACY WALLET AUTHORITY
-    ====================================== */
-
-    const users = loadUsers();
-
-    const me = Object.hasOwn(users, uid)
-      ? users[uid]
-      : null;
-
-    if (
-      !me?.profile ||
-      me.profile.accountBlocked
-    ) {
-
-      return res.json({
-        ok: false
-      });
-
-    }
-
-    return res.json({
-      ok: true,
-      coins: Number(me.profile.coins) || 0
-    });
-
-  } catch (error) {
-
-    console.error(
-      "[ACCOUNT WALLET READ]",
-      error.code || error.name
-    );
-
-    return res.status(503).json({
-      ok: false,
-      error: "WALLET_UNAVAILABLE"
-    });
-
-  }
-
+  res.json({
+    ok: true,
+    coins: Number(me.profile.coins) || 0
+  });
 });
+
+
+
 
 // ===== DELETE PRODUCT =====
 app.post("/api/market/product/delete", (req, res) => {
@@ -14669,34 +7645,6 @@ app.post("/api/market/product/delete", (req, res) => {
 app.post("/api/market/extend", (req, res) => {
   const uid = req.headers["x-uid"];
   const { boothId, days, price } = req.body || {};
-
-
-  if (
-
-  !Number.isSafeInteger(days) ||
-
-  !Number.isSafeInteger(price) ||
-
-  !Object.hasOwn(
-    LSP_MARKET_RENT_PLANS,
-    days
-  ) ||
-
-  LSP_MARKET_RENT_PLANS[days] !== price
-
-) {
-
-  return res.status(400).json({
-
-    ok: false,
-
-    error: "INVALID_EXTENSION_PLAN"
-
-  });
-
-}
-
-
 
   if (!uid || !boothId || !days || !price)
     return res.status(400).json({ error: "missing" });
@@ -14746,147 +7694,49 @@ if (blockIfBoothLockedById(boothId, uid)) {
 });
 
 
+
 app.get("/api/market/booth/:id", (req, res) => {
+  const boothId = req.params.id;
+  const uid = req.headers["x-uid"];
 
-  res.set("Cache-Control", "no-store");
+  const users = loadUsers();
+  const me = uid ? users[uid] : null;
+  const isAdmin = me?.role === "admin";
 
-  try {
+  const market = loadMarket();
+  const booth = market[boothId];
 
-    const boothId = req.params.id;
-
-    const identity = securityAuth.getIdentity(
-      req.headers.cookie
-    );
-
-    const uid = identity?.uid || null;
-
-    const adminSession =
-      getLspAdminSession(req);
-
-    const isAdmin = Boolean(
-
-      adminSession &&
-
-      adminSession.session.actorUid ===
-        getLspAdminActorUid()
-
-    );
-
-    const market = loadMarket();
-
-    const booth = Object.hasOwn(market, boothId)
-      ? market[boothId]
-      : null;
-
-    if (!booth) {
-
-      return res.status(404).json({
-
-        ok: false,
-
-        message: "Booth not found"
-
-      });
-
-    }
-
-    if (booth.locked && !isAdmin) {
-
-      return res.status(403).json({
-
-        ok: false,
-
-        locked: true,
-
-        message: "This booth has been locked by an admin"
-
-      });
-
-    }
-
-    const isOwner =
-      Boolean(uid && booth.ownerUid === uid);
-
-    const products = (booth.products || []).map(p => ({
-
-      id: p.id,
-
-      name: p.name,
-
-      price: p.price,
-
-      desc: p.desc,
-
-      stock: p.stock,
-
-      image: p.image,
-
-      images:
-        Array.isArray(p.images) && p.images.length
-
-          ? p.images
-
-          : p.image
-            ? [p.image]
-            : [],
-
-      createdAt: p.createdAt
-
-    }));
-
-    const orders = Array.isArray(booth.orders)
-
-      ? booth.orders.filter(order =>
-
-          isOwner ||
-
-          (uid && order.buyerUid === uid)
-
-        )
-
-      : [];
-
-    return res.json({
-
-      ok: true,
-
-      booth: {
-
-        boothId,
-
-        ownerUid: booth.ownerUid,
-
-        name: booth.name,
-
-        logo: booth.logo,
-
-        locked: Boolean(booth.locked),
-
-        trial: Boolean(booth.trial),
-
-        expireAt: booth.expireAt,
-
-        products,
-
-        orders
-
-      }
-
-    });
-
-  } catch {
-
-    return res.status(503).json({
-
+  if (!booth) {
+    return res.status(404).json({
       ok: false,
-
-      error: "MARKET_UNAVAILABLE"
-
+      message: "Booth not found"
     });
-
   }
 
+  // 🔒 Booth bị khoá
+  if (booth.locked && !isAdmin) {
+    return res.status(403).json({
+      ok: false,
+      locked: true,
+      message: "This booth has been locked by an admin"
+    });
+  }
+
+// 🔧 đảm bảo product nào cũng có images[]
+(booth.products || []).forEach(p=>{
+  if (!Array.isArray(p.images) || p.images.length === 0) {
+    p.images = p.image ? [p.image] : [];
+  }
 });
+
+res.json({
+  ok: true,
+  booth
+});
+
+});
+
+
 
 
 app.post("/api/admin/market/lock", (req,res)=>{
@@ -14928,14 +7778,16 @@ if (ownerUid) {
     : `🔓 Your booth #${boothId} has been unlocked by an admin`;
 
   // 1️⃣ LƯU INBOX (offline vẫn thấy)
-lspAppendLegacyNotification(ownerUid, {
-  type: "market-booth",
-  boothId,
-  action: lock ? "lock" : "unlock",
-  text: msg,
-  time: Date.now(),
-  read: false
-});
+  if (!userInbox.has(ownerUid)) userInbox.set(ownerUid, []);
+  userInbox.get(ownerUid).unshift({
+    type: "market-booth",
+    boothId,
+    action: lock ? "lock" : "unlock",
+    text: msg,
+    time: Date.now(),
+    read: false
+  });
+  saveInbox(Object.fromEntries(userInbox));
 
   // 2️⃣ REALTIME NẾU ONLINE
   const sockets = activeUsers.get(ownerUid);
@@ -14981,26 +7833,6 @@ app.post("/api/admin/market/revoke", (req,res)=>{
   if(!market[boothId])
     return res.status(404).json({ error:"not_found" });
 
-
-if (
-  market[boothId].orders != null &&
-  (
-    !Array.isArray(market[boothId].orders) ||
-    market[boothId].orders.length > 0
-  )
-) {
-
-  return res.status(409).json({
-
-    ok: false,
-
-    error: "BOOTH_HAS_ORDER_HISTORY"
-
-  });
-
-}
-
-
 market[boothId] = null;
 saveMarket(market);
 
@@ -15016,24 +7848,6 @@ res.json({ ok:true });
 app.post("/api/market/rent", (req,res)=>{
   const uid = req.headers["x-uid"];
   const { boothId, days, price, trial } = req.body || {};
-
-if (
-  !lspValidMarketRent(
-    days,
-    price,
-    trial === true
-  )
-) {
-
-  return res.status(400).json({
-
-    ok: false,
-
-    error: "INVALID_RENT_PLAN"
-
-  });
-
-}
 
   if(!uid || !boothId || !days)
     return res.status(400).json({ error:"missing" });
@@ -15132,25 +7946,8 @@ if (
 
 
 
-
-
 // ===== ADMIN DELETE COMMENT / REPLY =====
 app.post("/api/admin/delete-comment", (req, res) => {
-
-  if (
-  lspContentSqlRequested() ||
-  lspSqlAccountReadRequested()
-) {
-
-  return res.status(503).json({
-
-    error: "CONTENT_ADMIN_RUNTIME_NOT_READY"
-
-  });
-
-}
-
-
   const { adminUid, postId, commentId, replyId, reason } = req.body || {};
 
   if (!adminUid || !postId || !commentId) {
@@ -15187,16 +7984,17 @@ app.post("/api/admin/delete-comment", (req, res) => {
     saveSocial();
 
     // 🔔 inbox user bị xoá reply
-if (reply.uid) {
+    if (reply.uid) {
+      userInbox.set(reply.uid, userInbox.get(reply.uid) || []);
+      userInbox.get(reply.uid).unshift({
+        type: "reply-deleted",
+        text: `Your reply was deleted by an admin${reason ? `\nReason: ${reason}` : ""}`,
+        time: Date.now(),
+        read: false
+      });
+      saveInbox(Object.fromEntries(userInbox));
+    }
 
-  lspAppendLegacyNotification(reply.uid, {
-    type: "reply-deleted",
-    text: `Your reply was deleted by an admin${reason ? `\nReason: ${reason}` : ""}`,
-    time: Date.now(),
-    read: false
-  });
-
-}
    
 emitPrivateSocialEvent(
   "social-update",
@@ -15220,16 +8018,17 @@ emitPrivateSocialEvent(
   saveSocial();
 
   // 🔔 inbox user bị xoá comment
-if (removed.uid) {
+  if (removed.uid) {
+    userInbox.set(removed.uid, userInbox.get(removed.uid) || []);
+    userInbox.get(removed.uid).unshift({
+      type: "comment-deleted",
+      text: `Your comment was deleted by an admin${reason ? `\nReason: ${reason}` : ""}`,
+      time: Date.now(),
+      read: false
+    });
+    saveInbox(Object.fromEntries(userInbox));
+  }
 
-  lspAppendLegacyNotification(removed.uid, {
-    type: "comment-deleted",
-    text: `Your comment was deleted by an admin${reason ? `\nReason: ${reason}` : ""}`,
-    time: Date.now(),
-    read: false
-  });
-
-}
 
 emitPrivateSocialEvent(
   "social-update",
@@ -15334,16 +8133,24 @@ function handleAdminDeletePost(req, res) {
 
     try {
 
-lspAppendLegacyNotification(ownerUid, {
-  type: "post-deleted",
+      if (!userInbox.has(ownerUid)) {
+        userInbox.set(ownerUid, []);
+      }
 
-  text:
-    "Your post was deleted by an admin" +
-    (reason ? `\nReason: ${reason}` : ""),
+      userInbox.get(ownerUid).unshift({
+        type: "post-deleted",
 
-  time: Date.now(),
-  read: false
-});
+        text:
+          "Your post was deleted by an admin" +
+          (reason ? `\nReason: ${reason}` : ""),
+
+        time: Date.now(),
+        read: false
+      });
+
+      saveInbox(
+        Object.fromEntries(userInbox)
+      );
 
     } catch (error) {
 
@@ -15411,38 +8218,18 @@ app.post(
   }
 );
 
-app.post("/api/admin/close-room", async (req, res) => {
+app.post("/api/admin/close-room", (req, res) => {
+  const { adminUid, roomId, reason } = req.body || {};
 
-  const { roomId, reason } = req.body || {};
-
-  if (!roomId) {
-
-    return res.status(400).json({
-      error: "missing"
-    });
-
+  if(!adminUid || !roomId){
+    return res.status(400).json({ error: "missing" });
   }
 
-  try {
+  const db = loadUsers();
+  const admin = db[adminUid];
 
-    if (!await lspReadAdminRouteAccounts(req)) {
-
-      return res.status(403).json({
-        error: "not_admin"
-      });
-
-    }
-
-  } catch {
-
-    return res.status(503).json({
-
-      ok: false,
-
-      error: "ADMIN_LIVE_UNAVAILABLE"
-
-    });
-
+  if(!admin || admin.role !== "admin"){
+    return res.status(403).json({ error: "not_admin" });
   }
 
   const rid = String(roomId).trim().toLowerCase();
@@ -15483,367 +8270,8 @@ body: reason || "Your livestream room was closed by an admin",
 
 
 
-
-
-/* ==========================================
-   DISCONNECT REVOKED ACCOUNT SOCKETS
-
-   Never clear administrator cookies.
-========================================== */
-
-function lspDisconnectAccountSockets(uid, message) {
-
-  for (const client of io.sockets.sockets.values()) {
-
-    if (
-      client.data.authenticated !== true ||
-      client.data.uid !== uid
-    ) {
-      continue;
-    }
-
-    try {
-
-      client.emit("auth-error", {
-        message
-      });
-
-      client.disconnect(true);
-
-    } catch {
-
-      console.error(
-        "[ACCOUNT LIFECYCLE] SOCKET_DISCONNECT_FAILED"
-      );
-
-    }
-
-  }
-
-}
-
-
-/* ==========================================
-   SQL ADMIN ACCOUNT LIFECYCLE HANDLER
-========================================== */
-
-async function lspHandleSqlAccountBlock(req, res) {
-
-  const actorUid = req.lspAdminActorUid;
-
-  const {
-    targetUid,
-    lock,
-    reason = ""
-  } = req.body || {};
-
-  let reserved = false;
-
-  lspDeletionAsyncInFlight++;
-
-  try {
-
-    if (!lspSqlLifecycleReady()) {
-
-      return res.status(503).json({
-        ok: false,
-        error: "SQL_ACCOUNT_LIFECYCLE_NOT_READY"
-      });
-
-    }
-
-    if (
-      !lspValidLoginUid(actorUid) ||
-      !lspValidLoginUid(targetUid) ||
-      actorUid === targetUid ||
-      typeof lock !== "boolean" ||
-      typeof reason !== "string" ||
-      reason.length > 500
-    ) {
-
-      return res.status(400).json({
-        ok: false,
-        error: "INVALID_LIFECYCLE_REQUEST"
-      });
-
-    }
-
-
-    /* Revalidate the server-assigned admin identity */
-
-    const adminSession = getLspAdminSession(req);
-
-    if (
-      !adminSession ||
-      adminSession.session.actorUid !== actorUid ||
-      getLspAdminActorUid() !== actorUid ||
-      !isLspAllowedOrigin(req.get("origin") || "")
-    ) {
-
-      return res.status(403).json({
-        ok: false,
-        error: "ADMIN_AUTH_REQUIRED"
-      });
-
-    }
-
-    if (lspLoginDeletionBlocked(targetUid)) {
-
-      return res.status(409).json({
-        ok: false,
-        error: "ACCOUNT_DELETION_PENDING"
-      });
-
-    }
-
-
-    /* Read authoritative account states */
-
-    const lifecycle =
-      require("./lsp-account-lifecycle");
-
-    const [actor, target] = await Promise.all([
-      lifecycle.readLifecycleState(actorUid),
-      lifecycle.readLifecycleState(targetUid)
-    ]);
-
-    if (
-      !actor ||
-      actor.blocked ||
-      actor.role !== "admin"
-    ) {
-
-      return res.status(403).json({
-        ok: false,
-        error: "ADMIN_AUTH_REQUIRED"
-      });
-
-    }
-
-    if (!target) {
-
-      return res.status(404).json({
-        ok: false,
-        error: "user_not_found"
-      });
-
-    }
-
-    if (target.role !== "user") {
-
-      return res.status(403).json({
-        ok: false,
-        error: "LIFECYCLE_PROTECTED_ACCOUNT"
-      });
-
-    }
-
-
-    /* Prevent concurrent credential mutations */
-
-    if (
-      lspSqlAuthMutationPending.has(targetUid)
-    ) {
-
-      return res.status(429).json({
-        ok: false,
-        error: "LIFECYCLE_UPDATE_BUSY"
-      });
-
-    }
-
-    lspSqlAuthMutationPending.add(targetUid);
-
-    reserved = true;
-
-
-    /* ======================================
-       EXECUTE RESTRICTED SQL TRANSACTION
-    ====================================== */
-
-    const result =
-      await getSqlLifecycleWriter()
-        .setAccountBlock({
-
-          uid: targetUid,
-
-          actorUid,
-
-          blocked: lock,
-
-          reason,
-
-          expectedVersion: target.authVersion,
-
-          assertAuthorized: () => {
-
-            const session = getLspAdminSession(req);
-
-            const currentActor =
-              lspSqlSessionProvider.get(actorUid);
-
-            return (
-
-              lspSqlLifecycleReady() &&
-
-              session?.key === adminSession.key &&
-
-              session.session.actorUid === actorUid &&
-
-              currentActor?.role === "admin" &&
-
-              currentActor.blocked === false &&
-
-              currentActor.authVersion ===
-                actor.authVersion &&
-
-              !lspSqlAuthMutationPending.has(actorUid) &&
-
-              lspSqlAuthMutationPending.has(targetUid) &&
-
-              !lspLoginDeletionBlocked(targetUid)
-
-            );
-
-          }
-
-        });
-
-
-    /* ======================================
-       REVOKE CONNECTED ACCOUNT SESSIONS
-    ====================================== */
-
-    if (result.changed) {
-
-      const message = lock
-
-        ? "Your account has been locked."
-
-        : "Your account has been unlocked. Please sign in again.";
-
-      emitToUser(
-        targetUid,
-        "system-notify",
-        {
-          type: lock ? "blocked" : "unblocked",
-          text: reason
-            ? message + "\n" + reason
-            : message
-        }
-      );
-
-      lspDisconnectAccountSockets(
-        targetUid,
-        message
-      );
-
-      pushSubs.delete(targetUid);
-
-    }
-
-    return res.json({
-      ok: true,
-      uid: targetUid,
-      blocked: result.blocked,
-      changed: result.changed,
-      operationId: result.operationId
-    });
-
-  } catch (error) {
-
-    const code = error.code || error.name;
-
-    console.error(
-      "[SQL ACCOUNT LIFECYCLE]",
-      code
-    );
-
-    if (code === "LIFECYCLE_COMMIT_OUTCOME_UNKNOWN") {
-
-      lspDisconnectAccountSockets(
-        targetUid,
-        "Account state changed. Please sign in again."
-      );
-
-      pushSubs.delete(targetUid);
-
-      return res.status(503).json({
-        ok: false,
-        error: code,
-        operationId: error.operationId,
-        message:
-          "Account update status is uncertain. Verify before retrying."
-      });
-
-    }
-
-    const status =
-
-      code === "LIFECYCLE_VERSION_CONFLICT"
-        ? 409
-
-        : code === "LIFECYCLE_UPDATE_BUSY"
-          ? 429
-
-          : code === "LIFECYCLE_PROTECTED_ACCOUNT" ||
-            code === "LIFECYCLE_AUTHORIZATION_DENIED"
-            ? 403
-
-            : 503;
-
-    return res.status(status).json({
-      ok: false,
-      error: /^LIFECYCLE_[A-Z0-9_]+$/.test(code)
-        ? code
-        : "ACCOUNT_LIFECYCLE_FAILED"
-    });
-
-  } finally {
-
-    if (reserved) {
-
-      lspSqlSessionProvider.invalidate();
-
-      lspSqlAuthMutationPending.delete(targetUid);
-
-    }
-
-    lspDeletionAsyncInFlight--;
-
-  }
-
-}
-
-
 // ===== ADMIN LOCK / UNLOCK USER =====
-app.post("/api/admin/lock-user", async (req, res) => {
-
-  res.setHeader("Cache-Control", "no-store");
-
-  /* ======================================
-     POSTGRESQL ACCOUNT LIFECYCLE
-  ====================================== */
-
-  if (
-
-    lspSqlMutationRequested() ||
-
-    process.env.LSP_ACCOUNT_LIFECYCLE_SQL_ENABLED
-      === "true" ||
-
-    process.env.LSP_ACCOUNT_CLOSURE_SQL_ENABLED
-      === "true"
-
-  ) {
-
-    return await lspHandleSqlAccountBlock(
-      req,
-      res
-    );
-
-  }
-
+app.post("/api/admin/lock-user", (req, res) => {
 
 const body = req.body || {};
 const { adminUid, targetUid, lock, reason } = body;
@@ -15974,13 +8402,11 @@ const msg = reason
 
 
 
-res.json({
-  ok: true,
-  uid: targetUid,
-  blocked: user.profile.accountBlocked === true
-});
-
-
+  res.json({
+    ok: true,
+    uid: targetUid,
+    blocked: user.profile.blocked
+  });
 });
 
 
@@ -16009,44 +8435,21 @@ function lspOwnedMediaHandler(kind) {
       );
 
 
-    const sqlMode =
-  lspSqlAccountReadRequested();
+      const account =
+        uid && loadUsers()[uid];
 
-const initialIdentity =
-  securityAuth.getIdentity(req.headers.cookie);
-
-if (
-  !initialIdentity ||
-  initialIdentity.uid !== uid ||
-  lspLoginDeletionBlocked(uid)
-) {
-  return res.status(403).json({
-    error: "ACCOUNT_UNAVAILABLE"
-  });
-}
-
-const account = sqlMode
-
-  ? (
-      lspSqlAccountReady()
-        ? lspSqlSessionProvider.get(uid)
-        : null
-    )
-
-  : loadUsers()[uid];
 
       /* VERIFY ACCOUNT */
 
-if (
-  !account ||
-  (
-    sqlMode
-      ? account.blocked !== false
-      : (!account.profile || account.profile.accountBlocked)
-  ) ||
-  lspLoginDeletionBlocked(uid) ||
-  lspSqlAuthMutationPending.has(uid)
-) {
+      if (
+
+        !account?.profile ||
+
+        account.profile.accountBlocked ||
+
+        lspDeletionTombstones.has(uid)
+
+      ) {
 
         return res.status(403).json({
 
@@ -16081,24 +8484,6 @@ if (
         req.file
 
       );
-
-
-      const latestIdentity =
-  securityAuth.getIdentity(req.headers.cookie);
-
-if (
-  !latestIdentity ||
-  latestIdentity.uid !== uid ||
-  latestIdentity.sessionId !== initialIdentity.sessionId ||
-  lspLoginDeletionBlocked(uid) ||
-  lspSqlAuthMutationPending.has(uid)
-) {
-
-  return res.status(403).json({
-    error: "UPLOAD_AUTHORIZATION_CHANGED"
-  });
-
-}
 
 
       return res.json({ url });
@@ -16151,13 +8536,9 @@ app.post(
 
   spiritAuth,
 
-lspGuardedUpload(
-
   chatUpload.single("image"),
 
   lspOwnedMediaHandler("chat-image")
-
-)
 
 );
 
@@ -16172,13 +8553,9 @@ app.post(
 
   spiritAuth,
 
-lspGuardedUpload(
-
   chatUpload.single("video"),
 
   lspOwnedMediaHandler("chat-video")
-
-)
 
 );
 
@@ -16204,13 +8581,9 @@ app.post(
 
   spiritAuth,
 
-lspGuardedUpload(
-
   avatarCoverUpload.single("avatar"),
 
   lspOwnedMediaHandler("avatar")
-
-)
 
 );
 
@@ -16225,13 +8598,9 @@ app.post(
 
   spiritAuth,
 
-lspGuardedUpload(
-
   avatarCoverUpload.single("cover"),
 
   lspOwnedMediaHandler("cover")
-
-)
 
 );
 
@@ -16246,13 +8615,9 @@ app.post(
 
   spiritAuth,
 
-lspGuardedUpload(
-
   postMediaUpload.single("image"),
 
   lspOwnedMediaHandler("post-image")
-
-)
 
 );
 
@@ -16267,13 +8632,9 @@ app.post(
 
   spiritAuth,
 
-lspGuardedUpload(
-
   postMediaUpload.single("video"),
 
   lspOwnedMediaHandler("post-video")
-
-)
 
 );
 
@@ -16316,41 +8677,12 @@ function diamondConvertIsValidNumber(value) {
 app.get(
   "/api/diamonds/convert/state",
   spiritAuth,
-  async (req, res) => {
+  (req, res) => {
 
     res.set("Cache-Control", "no-store");
 
-
-    if (lspSqlTransferEnabled()) {
-
-  try {
-
-    const wallet = await lspRunSqlTransfer(
-      service =>
-        service.repository.getWallet(req.auth.uid)
-    );
-
-    return res.json({
-      ok: true,
-      walletDiamonds: Number(wallet.coin_received),
-      gameDiamonds: Number(wallet.coins),
-      conversionRate: DIAMOND_CONVERT_RATE,
-      feePercent: 25
-    });
-
-  } catch {
-
-    return res.status(503).json({
-      ok: false,
-      message: "Wallet temporarily unavailable."
-    });
-
-  }
-
-}
-
     const db = loadUsers();
-    const user = db[req.auth.uid];
+    const user = db[req.spiritUid];
 
     if (!user?.profile) {
       return res.status(404).json({
@@ -16389,541 +8721,6 @@ app.get(
   }
 );
 
-
-/* SQL FINANCIAL API AUTHORITY V22.0B.3 */
-
-async function lspReadFinancialSecurity(uid) {
-
-  const r = await require("./lsp-database").query(`
-
-    SELECT
-
-      c.credential_data->>'securityCode'
-        AS security_hash,
-
-      COALESCE(
-        NULLIF(c.credential_data->>'authVersion',''),
-        'legacy'
-      ) AS auth_version
-
-    FROM lsp_accounts.credentials c
-
-    JOIN lsp_accounts.profiles p
-      ON p.uid = c.uid
-
-    WHERE c.uid = $1
-
-      AND COALESCE(
-        c.authorization_data->'profile'->'accountBlocked',
-        'false'::jsonb
-      ) = 'false'::jsonb
-
-      AND NOT EXISTS (
-
-        SELECT 1
-        FROM lsp_accounts.closures x
-        WHERE x.uid = c.uid
-
-      )
-
-      AND NOT EXISTS (
-
-        SELECT 1
-
-        FROM lsp_deletion_stage.tombstones t
-
-        WHERE t.uid_hash = encode(
-          sha256(convert_to(c.uid,'UTF8')),
-          'hex'
-        )
-
-      )
-
-  `, [uid]);
-
-  return r.rowCount === 1
-    ? r.rows[0]
-    : null;
-
-}
-
-
-async function lspSubmitSqlFinancial(
-  req,res,kind,input
-) {
-
-  res.set("Cache-Control","no-store");
-
-  const identity = req.auth;
-  const uid = identity?.uid;
-
-  const {
-    amount,
-    securityCode,
-    bank
-  } = input;
-
-  const requestId =
-    input.requestId.toLowerCase();
-
-  const fail = (status,error) =>
-
-    res.status(status).json({
-      ok:false,
-      error
-    });
-
-  const sessionValid = () => {
-
-    const latest = securityAuth.getIdentity(
-      req.headers.cookie
-    );
-
-    return (
-
-      lspSqlAccountReady() &&
-      lspSqlTransferEnabled() &&
-
-      lspLife.state === "ready" &&
-
-      !LSP_MAINTENANCE &&
-      !lspDeletionRunning &&
-
-      !lspLoginDeletionBlocked(uid) &&
-
-      !lspSqlAuthMutationPending.has(uid) &&
-
-      latest?.uid === uid &&
-
-      latest.sessionId === identity.sessionId &&
-
-      latest.authVersion === identity.authVersion
-
-    );
-
-  };
-
-  try {
-
-    if (!isLspAllowedOrigin(req.get("origin") || "")) {
-
-      return fail(403,"INVALID_ORIGIN");
-
-    }
-
-    if (
-      !lspValidLoginUid(uid) ||
-      typeof identity.authVersion !== "string" ||
-      !sessionValid()
-    ) {
-
-      return fail(503,"FINANCIAL_SQL_UNAVAILABLE");
-
-    }
-
-    if (
-      typeof securityCode !== "string" ||
-      !securityCode ||
-      Buffer.byteLength(securityCode,"utf8") > 72
-    ) {
-
-      return fail(400,"INVALID_SECURITY_CODE");
-
-    }
-
-    const initial =
-      await lspReadFinancialSecurity(uid);
-
-    if (
-      !initial ||
-      initial.auth_version !== identity.authVersion ||
-      typeof initial.security_hash !== "string" ||
-      !initial.security_hash ||
-      !sessionValid()
-    ) {
-
-      return fail(403,"ACCOUNT_UNAVAILABLE");
-
-    }
-
-    const verification =
-      await securityTransaction.verifySecurityCode(
-
-        uid,
-
-        securityCode,
-
-        initial.security_hash,
-
-        (code,hash) => bcrypt.compare(code,hash)
-
-      );
-
-    if (!verification.ok) {
-
-      if (
-        verification.error === "INVALID_SECURITY_CODE"
-      ) {
-
-        securityIDS.record(
-          "TRANSACTION_AUTH_FAILED",
-          lspIDSClientIp(req)
-        );
-
-      }
-
-      if (verification.retryAfter) {
-
-        res.setHeader(
-          "Retry-After",
-          String(verification.retryAfter)
-        );
-
-      }
-
-      return fail(
-
-        [
-          "SECURITY_CODE_LOCKED",
-          "TRANSACTION_BUSY",
-          "SECURITY_BUSY"
-        ].includes(verification.error)
-          ? 429
-          : 403,
-
-        verification.error
-
-      );
-
-    }
-
-    /* AUTHORIZATION INSIDE TRANSACTION */
-
-    const authorized = async () => {
-
-      if (!sessionValid()) return false;
-
-      const current =
-        await lspReadFinancialSecurity(uid);
-
-      return (
-
-        sessionValid() &&
-
-        current?.auth_version === initial.auth_version &&
-
-        current.security_hash === initial.security_hash
-
-      );
-
-    };
-
-    if (!await authorized()) {
-
-      return fail(403,"FINANCIAL_AUTH_DENIED");
-
-    }
-
-    /* HISTORICAL REQUEST PROTECTION */
-
-    const sha = value => crypto.createHash("sha256")
-      .update(value).digest("hex");
-
-    const archive =
-      await require("./lsp-database").query(`
-
-        SELECT receipt,payload_sha256,operation_type
-
-        FROM lsp_runtime.operations
-
-        WHERE actor_scope = 'archive:financial-requests'
-
-          AND request_id = 'financial-requests-v1'
-
-      `);
-
-    const row = archive.rows[0];
-    const data = row?.receipt;
-
-    if (
-      archive.rowCount !== 1 ||
-      row.operation_type !== "legacy.financial.requests.archive" ||
-      data?.legacyImported !== true ||
-      data.openingBalanceIncluded !== true ||
-      !Array.isArray(data.records) ||
-      data.records.length !== data.accounts ||
-      sha(JSON.stringify(data.records)) !== row.payload_sha256
-    ) {
-
-      return fail(
-        503,
-        "FINANCIAL_ARCHIVE_UNAVAILABLE"
-      );
-
-    }
-
-    const mine = data.records.find(
-      item => item[0] === sha(uid)
-    );
-
-    const previous = kind === "convert"
-
-      ? mine?.[1].find(
-          item => item[0] === requestId
-        )
-
-      : mine?.[2].find(
-          item => item[0] === uid + "_" + requestId
-        );
-
-    if (
-
-      previous &&
-
-      (
-        previous[1] !== amount ||
-
-        (
-          kind === "withdraw" &&
-          previous[2] !== sha(bank)
-        )
-      )
-
-    ) {
-
-      return fail(409,"REQUEST_PAYLOAD_CONFLICT");
-
-    }
-
-    const output = await lspRunSqlTransfer(
-
-      async service => {
-
-        const repo = service.repository;
-
-        if (!await authorized()) {
-
-          throw Object.assign(
-            new Error("FINANCIAL_AUTH_DENIED"),
-            {code:"FINANCIAL_AUTH_DENIED"}
-          );
-
-        }
-
-        let result;
-
-        /* DIAMOND CONVERSION */
-
-        if (kind === "convert") {
-
-          if (!previous) {
-
-            result = await repo.convertDiamonds({
-
-              uid,
-
-              requestId,
-
-              amount:String(amount),
-
-              assertAuthorized:authorized
-
-            });
-
-          }
-
-          const wallet = await repo.getWallet(uid);
-
-          const balance = value => {
-
-            if (
-              typeof value !== "string" ||
-              !/^\d+$/.test(value) ||
-              !Number.isSafeInteger(Number(value))
-            ) {
-
-              throw new Error("INVALID_SQL_WALLET");
-
-            }
-
-            return Number(value);
-
-          };
-
-          return {
-
-            ok:true,
-
-            requestId,
-
-            duplicate:!!previous || result.reused,
-
-            received:previous
-              ? previous[2]
-              : Number(result.receipt.received),
-
-            fee:previous
-              ? previous[3]
-              : Number(result.receipt.fee),
-
-            walletDiamonds:
-              balance(wallet.coin_received),
-
-            gameDiamonds:
-              balance(wallet.coins)
-
-          };
-
-        }
-
-        /* HISTORICAL WITHDRAWAL */
-
-        if (previous) {
-
-          return {
-
-            ok:true,
-
-            requestId,
-
-            id:previous[0],
-
-            status:previous[3],
-
-            duplicate:true
-
-          };
-
-        }
-
-        /* NEW WITHDRAWAL */
-
-        result = await repo.requestWithdrawal({
-
-          uid,
-
-          requestId,
-
-          amount:String(amount),
-
-          bank,
-
-          assertAuthorized:authorized
-
-        });
-
-        const current =
-          await repo.findWithdrawal(
-            result.receipt.holdId
-          );
-
-        if (
-          !current ||
-          current.uid !== uid ||
-          current.amount !== amount
-        ) {
-
-          throw new Error(
-            "WITHDRAWAL_STATE_UNAVAILABLE"
-          );
-
-        }
-
-        return {
-
-          ok:true,
-
-          requestId,
-
-          id:current.id,
-
-          status:current.status,
-
-          duplicate:result.reused
-
-        };
-
-      }
-
-    );
-
-    if (!await authorized()) {
-
-      return fail(401,"SESSION_EXPIRED");
-
-    }
-
-    /* POST-COMMIT NOTIFICATION */
-
-    try {
-
-      emitCoinUpdate(uid);
-
-      if (kind === "withdraw") {
-        emitWithdrawUpdate();
-      }
-
-      securityTransaction.record(
-
-        output.duplicate
-          ? "duplicateRequests"
-          : "successfulTransactions",
-
-        uid
-
-      );
-
-    } catch {}
-
-    return res.json(output);
-
-  } catch(error) {
-
-    const statuses = {
-
-      FINANCIAL_AUTH_DENIED:403,
-
-      FINANCIAL_AUTH_REQUIRED:503,
-
-      REQUEST_PAYLOAD_CONFLICT:409,
-
-      WITHDRAWAL_ALREADY_PENDING:409,
-
-      INSUFFICIENT_BALANCE:400,
-
-      INVALID_CONVERSION_AMOUNT:400,
-
-      INVALID_WITHDRAWAL_BANK:400
-
-    };
-
-    const code = error.code;
-
-    return fail(
-
-      Object.hasOwn(statuses,code)
-        ? statuses[code]
-        : 503,
-
-      code === "INSUFFICIENT_BALANCE" &&
-      kind === "withdraw"
-
-        ? "not_enough_received"
-
-        : Object.hasOwn(statuses,code)
-
-          ? code
-
-          : "TRANSACTION_UNCONFIRMED"
-
-    );
-
-  }
-
-}
-
-
-
 /* ==========================================
    CONVERT WALLET DIAMONDS
 ========================================== */
@@ -16932,9 +8729,6 @@ app.post(
   "/api/diamonds/convert",
   spiritAuth,
   async (req, res) => {
-
-
-
   lspDeletionAsyncInFlight++;
   try {
 
@@ -16965,16 +8759,7 @@ if (!isLspAllowedOrigin(requestOrigin)) {
 }
 
 
-const uid = req.auth?.uid;
-
-if (!uid || req.body?.expectedUid !== uid) {
-
-  return res.status(409).json({
-    ok: false,
-    error: "ACCOUNT_STATE_CHANGED"
-  });
-
-}
+    const uid = req.spiritUid;
 
     const amount = req.body?.amount;
     const requestId = String(
@@ -17012,23 +8797,6 @@ if (!uid || req.body?.expectedUid !== uid) {
     }
 
     try {
-
-
-      if (lspGameHistorySqlRequested()) {
-
-  return await lspSubmitSqlFinancial(
-    req,
-    res,
-    "convert",
-    {
-      amount,
-      requestId,
-      securityCode
-    }
-  );
-
-}
-
 
       // Step 1: Read the current account.
       let db = loadUsers();
@@ -17121,8 +8889,7 @@ const currentIdentity =
 if (
   !currentIdentity ||
   currentIdentity.uid !== uid ||
-  currentIdentity.sessionId !== req.auth.sessionId ||
-currentIdentity.authVersion !== req.auth.authVersion
+  currentIdentity.sessionId !== req.auth.sessionId
 ) {
 
   return res.status(401).json({
@@ -17160,11 +8927,9 @@ currentIdentity.authVersion !== req.auth.authVersion
         : [];
 
       // Step 4: Idempotency.
-const previous = history.find(
-  item =>
-    String(item.id).toLowerCase() ===
-    requestId.toLowerCase()
-);
+      const previous = history.find(
+        item => item.id === requestId
+      );
 
       if (previous) {
 
@@ -17176,7 +8941,6 @@ const previous = history.find(
         }
 
 
-
         securityTransaction.record(
   "duplicateRequests",
   uid
@@ -17184,10 +8948,9 @@ const previous = history.find(
 
 
         return res.json({
-ok: true,
-duplicate: true,
-requestId: requestId.toLowerCase(),
-received: previous.received,
+          ok: true,
+          duplicate: true,
+          received: previous.received,
           fee: previous.fee,
           walletDiamonds:
             Number(profile.coinReceived),
@@ -17195,9 +8958,6 @@ received: previous.received,
             Number(profile.coins)
         });
       }
-
-
-
 
       const walletDiamonds = Number(
         profile.coinReceived ?? 0
@@ -17268,10 +9028,9 @@ received: previous.received,
       emitCoinUpdate(uid);
 
       return res.json({
-ok: true,
-requestId: requestId.toLowerCase(),
-received: result.received,
-fee: result.fee,
+        ok: true,
+        received: result.received,
+        fee: result.fee,
         walletDiamonds: profile.coinReceived,
         gameDiamonds: profile.coins
       });
@@ -17304,10 +9063,6 @@ fee: result.fee,
 ========================================== */
 
 app.post("/api/withdraw-request", async (req, res) => {
-
-
-
-
   lspDeletionAsyncInFlight++;
   try {
 
@@ -17329,20 +9084,6 @@ app.post("/api/withdraw-request", async (req, res) => {
     securityCode,
     requestId
   } = req.body || {};
-
-
-  if (req.body?.expectedUid !== uid) {
-
-  return res.status(409).json({
-
-    ok: false,
-
-    error: "ACCOUNT_STATE_CHANGED"
-
-  });
-
-}
-
 
   const amt =
     securityTransaction.parseAmount(
@@ -17389,24 +9130,6 @@ if (
 }
 
   try {
-
-    if (lspGameHistorySqlRequested()) {
-
-  return await lspSubmitSqlFinancial(
-    req,
-    res,
-    "withdraw",
-    {
-      amount: amt,
-      requestId,
-      securityCode,
-      bank
-    }
-  );
-
-}
-
-
 
     let db = loadUsers();
 
@@ -17650,8 +9373,6 @@ if (hasUnrecoveredWithdrawal) {
 
 }
 
-
-
     /* BALANCE PROTECTION */
 
     const balance =
@@ -17739,15 +9460,26 @@ if (hasUnrecoveredWithdrawal) {
 
       emitCoinUpdate(uid);
 
-lspAppendLegacyNotification(uid, {
-  type: "withdraw-request",
+      if (!userInbox.has(uid)) {
+        userInbox.set(uid, []);
+      }
 
-  text:
-    `Withdrawal request submitted for ${amt.toLocaleString()} 💎`,
+      userInbox.get(uid).unshift({
 
-  time: now,
-  read: false
-});
+        type: "withdraw-request",
+
+        text:
+          `Withdrawal request submitted for ${amt.toLocaleString()} 💎`,
+
+        time: now,
+
+        read: false
+
+      });
+
+      saveInbox(
+        Object.fromEntries(userInbox)
+      );
 
     } catch (error) {
 
@@ -17919,737 +9651,8 @@ app.post("/api/admin/transfer-auto", (req, res) => {
 
 
 
-/* ==========================================
-   SQL DIAMOND TRANSFER INTEGRATION V1.0
-========================================== */
-
-
-/* ==========================================
-   SHARED LIVE GIFT CONTROLLER V2.0
-========================================== */
-
-const lspGiftInFlight = new Set();
-const lspGiftCooldown = new Set();
-
-function lspFindLegacyGift(profile, requestId) {
-
-  return (
-    profile.lspSfuGiftReceipts?.[requestId] ||
-    profile.linkedGiftReceipts?.[requestId] ||
-    (
-      Array.isArray(profile.liveGiftHistory)
-        ? profile.liveGiftHistory.find(
-            row =>
-              row.id === requestId &&
-              row.direction === "sent"
-          )
-        : null
-    ) ||
-    null
-  );
-
-}
-
-
-function lspGiftReceiptMatches(row, input) {
-
-  return (
-    row.fromUid === input.fromUid &&
-    row.toUid === input.toUid &&
-    (row.source || "sfu") === input.source &&
-    row.roomId === input.roomId &&
-    row.giftId === input.giftId &&
-    Number(row.quantity) === input.quantity &&
-    Number(row.amount) ===
-      Number(input.unitCost) * input.quantity &&
-    (
-      row.liveSession == null ||
-      row.liveSession === input.liveSession
-    )
-  );
-
-}
-
-
-/* ==========================================
-   DURABLE SQL GIFT + POSTCOMMIT EVENTS
-========================================== */
-
-
-async function lspReplayLegacyGift(
-  ack,
-  profile,
-  previous,
-  input
-) {
-
-  if (!lspGiftReceiptMatches(previous, input)) {
-
-    return ack({
-      ok: false,
-      error: "Transaction ID already used."
-    });
-
-  }
-
-  try {
-
-    const coins = lspSqlTransferEnabled()
-
-      ? Number(
-          (
-            await lspRunSqlTransfer(
-              service =>
-                service.repository.getWallet(
-                  input.fromUid
-                )
-            )
-          ).coins
-        )
-
-      : Number(profile.coins);
-
-    return ack({
-      ok: true,
-      duplicate: true,
-      transactionId: input.requestId,
-      coins
-    });
-
-  } catch {
-
-    return ack({
-      ok: false,
-      error: "Gift status unconfirmed.",
-      retryWithSameRequestId: true
-    });
-
-  }
-
-}
-
-
-/* ==========================================
-   SQL LIVE GIFT ACCOUNT PROVIDER
-   V21F.7B
-========================================== */
-
-async function lspReadSqlGiftAccounts(uids) {
-
-  if (!lspSqlAccountReady()) {
-    throw new Error("GIFT_SQL_NOT_READY");
-  }
-
-  const ids = [...new Set(uids)];
-
-  if (
-    ids.length > 5000 ||
-    ids.some(uid => !lspValidLoginUid(uid))
-  ) {
-    throw new Error("INVALID_GIFT_ACCOUNTS");
-  }
-
-  const result = await require("./lsp-database").query(`
-
-    SELECT
-
-      p.uid,
-
-      p.profile_data->>'name' AS name,
-
-      p.profile_data->>'avatar' AS avatar,
-
-      p.profile_data->'verified' AS verified,
-
-      COALESCE(
-        NULLIF(c.credential_data->>'authVersion', ''),
-        'legacy'
-      ) AS auth_version
-
-    FROM lsp_accounts.profiles p
-
-    JOIN lsp_accounts.credentials c
-      ON c.uid = p.uid
-
-    WHERE p.uid = ANY($1::text[])
-
-      AND COALESCE(
-        c.authorization_data->'profile'->'accountBlocked',
-        'false'::jsonb
-      ) = 'false'::jsonb
-
-      AND NOT EXISTS (
-        SELECT 1
-        FROM lsp_accounts.closures x
-        WHERE x.uid = p.uid
-      )
-
-      AND NOT EXISTS (
-        SELECT 1
-        FROM lsp_deletion_stage.tombstones t
-        WHERE t.uid_hash = encode(
-          sha256(convert_to(p.uid, 'UTF8')),
-          'hex'
-        )
-      )
-
-  `, [ids]);
-
-  return new Map(
-    result.rows.map(row => [row.uid, row])
-  );
-
-}
-
-
-
-async function lspSendSqlGift(
-  socket,
-  ack,
-  input,
-  gift,
-  senderName,
-sfuRoom = null,
-authorizeRoom = () => false
-) {
-
-  const uid = input.fromUid;
-  
-
-  const identity =
-  lspVerifiedSocketIdentity(socket);
-
-async function authorized() {
-
-  function sessionValid() {
-
-    const latest =
-      lspVerifiedSocketIdentity(socket);
-
-    return Boolean(
-
-      identity &&
-
-      typeof identity.authVersion === "string" &&
-
-      lspSqlAccountReady() &&
-
-      socket.connected &&
-
-      latest?.uid === uid &&
-
-      latest.sessionId === identity.sessionId &&
-
-      latest.authVersion === identity.authVersion &&
-
-      !lspDeletionRunning &&
-
-      !lspLoginDeletionBlocked(uid) &&
-
-      !lspLoginDeletionBlocked(input.toUid) &&
-
-      !lspSqlAuthMutationPending.has(input.toUid) &&
-
-      authorizeRoom() === true
-
-    );
-
-  }
-
-  if (!sessionValid()) return false;
-
-  const accounts = await lspReadSqlGiftAccounts([
-    uid,
-    input.toUid
-  ]);
-
-  return (
-
-    accounts.size === 2 &&
-
-    accounts.get(uid)?.auth_version ===
-      identity.authVersion &&
-
-    sessionValid()
-
-  );
-
-}
-
-  const fail = error => ack({
-    ok: false,
-    error,
-    retryWithSameRequestId: true
-  });
-
-  if (
-    lspGiftInFlight.has(uid) ||
-    lspGiftCooldown.has(uid)
-  ) {
-    return fail("Please wait before retrying.");
-  }
-
-  if (
-    getVerifiedTransferUid(socket) !== uid
-  ) {
-    return fail("Session expired.");
-  }
-
-  lspGiftInFlight.add(uid);
-
-  let result;
-  let wallet;
-
-  try {
-
-    await lspRunSqlTransfer(async service => {
-
- result = await service.repository
-  .sendLiveGift({
-
-    ...input,
-
-    assertAuthorized: authorized
-
-  });
-      wallet = await service.repository
-        .getWallet(uid);
-
-    });
-
-  } catch (error) {
-
-    console.error(
-      "[SQL LIVE GIFT]",
-      error.code || error.name
-    );
-
-    return fail(
-      error.code === "REQUEST_PAYLOAD_CONFLICT"
-
-        ? "Transaction ID already used."
-
-        : error.code === "INSUFFICIENT_BALANCE"
-
-          ? "Insufficient diamonds."
-
-          : "Gift status unconfirmed. Retry the same request."
-    );
-
-  } finally {
-
-    lspGiftInFlight.delete(uid);
-
-    lspGiftCooldown.add(uid);
-
-    setTimeout(() => {
-      lspGiftCooldown.delete(uid);
-    }, 1000).unref();
-
-  }
-
-  const tx = result.receipt;
-
-
-  /* Refresh scores from committed gift receipts */
-
-if (
-  tx.source === "sfu" &&
-  tx.pkRoundId
-) {
-
-  const match = pkMatches.get(tx.roomId);
-
-  if (match?.sqlRoundId === tx.pkRoundId) {
-
-    void lspRefreshSqlPkScores(match);
-
-  }
-
-}
-
-
-  /* Receipt already committed */
-
-  ack({
-    ok: true,
-    duplicate: result.reused,
-    transactionId: tx.requestId,
-    coins: Number(wallet.coins)
-  });
-
-  try {
-
-    emitCoinUpdate(tx.fromUid);
-    emitCoinUpdate(tx.toUid);
-
-    if (input.source === "sfu") {
-
-      if (
-        !sfuRoom ||
-        rooms.get(input.roomId) !== sfuRoom ||
-        String(sfuRoom.liveStartTs) !==
-          input.liveSession
-      ) return;
-
-const stats = await lspGetSfuGiftStats(
-  sfuRoom,
-  null
-);
-
-      if (
-        rooms.get(input.roomId) !== sfuRoom ||
-        String(sfuRoom.liveStartTs) !==
-          input.liveSession
-      ) return;
-
-      if (!result.reused) {
-
-        io.to(tx.roomId).emit("sfu:gift:new", {
-          roomId: tx.roomId,
-          transactionId: tx.requestId,
-          donor: senderName,
-          giftId: tx.giftId,
-          giftName: gift.name,
-          emoji: gift.emoji,
-          quantity: tx.quantity,
-          unitCost: Number(tx.unitCost),
-          cost: Number(tx.amount),
-          totalCoins: sfuRoom.giftTotal,
-          ts: tx.createdAt
-        });
-
-      }
-
-      if (stats.latest) {
-
-        io.to(tx.roomId).emit(
-          "sfu:supporters:daily",
-          {
-            roomId: tx.roomId,
-            dayTs: stats.dayTs,
-            supporters: stats.supporters
-          }
-        );
-
-      }
-
-    } else if (!result.reused) {
-
-      const transaction = {
-        id: tx.requestId,
-        source: tx.source,
-        roomId: tx.roomId,
-        giftId: tx.giftId,
-        giftName: gift.name,
-        quantity: tx.quantity,
-        unitCost: Number(tx.unitCost),
-        amount: Number(tx.amount),
-        fromUid: tx.fromUid,
-        toUid: tx.toUid,
-        ts: tx.createdAt
-      };
-
-      io.to(
-        virtualLiveChannel(tx.roomId)
-      ).emit("virtual-live:gift:new", {
-        roomId: tx.roomId,
-        transactionId: tx.requestId,
-        donor: senderName,
-        giftId: tx.giftId,
-        giftName: gift.name,
-        emoji: gift.emoji,
-        quantity: tx.quantity,
-        cost: Number(tx.amount),
-        ts: tx.createdAt
-      });
-
-      emitToUser(
-        tx.toUid,
-        "virtual-live:gift:received",
-        transaction
-      );
-
-    }
-
-  } catch (error) {
-
-    // A notification error must not undo
-    // or repeat a committed wallet transaction.
-
-    console.warn(
-      "[SQL GIFT POSTCOMMIT]",
-      error.code || error.name
-    );
-
-  }
-
-}
-
-function lspSqlTransferEnabled() {
-  return (
-    lspWalletAuthority.status()
-      .sqlAuthoritative === true
-  );
-}
-
-
-/* Track asynchronous transaction work */
-
-async function lspRunSqlTransfer(work) {
-
-  if (
-    lspLife.state !== "ready" ||
-    lspDeletionRunning
-  ) {
-    throw Object.assign(
-      new Error("SERVER_UNAVAILABLE"),
-      { code: "SERVER_UNAVAILABLE" }
-    );
-  }
-
-  lspDeletionAsyncInFlight++;
-
-  try {
-
-    return await work(
-      getRuntimeTransferService()
-    );
-
-  } finally {
-
-    lspDeletionAsyncInFlight--;
-
-  }
-
-}
-
-
-/* Restore names for frontend compatibility */
-
-
-/* ==========================================
-   SQL TRANSFER HISTORY PROVIDER
-   V21F.6A
-========================================== */
-
-async function lspReadSqlTransferProjection(
-  ownerUid = null
-) {
-
-  if (
-    !lspSqlAccountReady() ||
-    !lspSqlTransferEnabled()
-  ) {
-    throw new Error("TRANSFER_SQL_NOT_READY");
-  }
-
-  const result = await require("./lsp-database").query(`
-
-    SELECT
-
-      p.uid,
-
-      p.profile_data->>'name' AS name,
-
-      p.profile_data->>'avatar' AS avatar,
-
-      CASE
-
-        WHEN $1::text IS NULL OR p.uid = $1
-
-        THEN a.receipt->'transferHistory'
-
-        ELSE NULL
-
-      END AS transfer_history,
-
-      CASE
-
-        WHEN $1::text IS NULL OR p.uid = $1
-
-        THEN a.receipt->'transferRequests'
-
-        ELSE NULL
-
-      END AS transfer_requests
-
-    FROM lsp_accounts.profiles p
-
-   LEFT JOIN lsp_runtime.operations a
-
-  ON a.actor_scope = 'archive:transfer:' || p.uid
-
-  AND a.request_id = 'transfer-history-v1'
-
-  AND a.operation_type = 'legacy.transfer.archive'
-
-    WHERE NOT EXISTS (
-
-      SELECT 1
-      FROM lsp_accounts.closures c
-      WHERE c.uid = p.uid
-
-    )
-
-    AND NOT EXISTS (
-
-      SELECT 1
-      FROM lsp_deletion_stage.tombstones t
-
-      WHERE t.uid_hash = encode(
-        sha256(convert_to(p.uid, 'UTF8')),
-        'hex'
-      )
-
-    )
-
-    ORDER BY p.uid COLLATE "C"
-
-    LIMIT 5001
-
-  `, [ownerUid]);
-
-  if (result.rowCount > 5000) {
-    throw new Error("TRANSFER_DIRECTORY_LIMIT");
-  }
-
-  const accounts = Object.create(null);
-
-  for (const row of result.rows) {
-
-    const history = row.transfer_history ?? [];
-    const requests = row.transfer_requests ?? [];
-
-    if (
-      Object.hasOwn(accounts, row.uid) ||
-      !Array.isArray(history) ||
-      !Array.isArray(requests)
-    ) {
-      throw new Error("INVALID_TRANSFER_ARCHIVE");
-    }
-
-    accounts[row.uid] = {
-
-      profile: {
-        name: row.name || row.uid,
-        avatar: normalizeAvatar(row.avatar)
-      },
-
-      transferHistory: history,
-
-      transferRequests: requests
-
-    };
-
-  }
-
-  lspAssertNoLegacyPendingTransfers(accounts);
-
-  return accounts;
-
-}
-
-
-
-function lspTransferDisplayRow(row, users) {
-
-  return {
-    ...row,
-
-    fromName:
-      users[row.fromUid]?.profile?.name ||
-      row.fromUid,
-
-    toName:
-      users[row.toUid]?.profile?.name ||
-      row.toUid
-  };
-
-}
-
-
-/* Existing legacy requests must not be
-   settled again after SQL cutover. */
-
-function lspAssertNoLegacyPendingTransfers(users) {
-
-  for (const user of Object.values(users)) {
-
-    const requests = user?.transferRequests;
-
-    if (!Array.isArray(requests)) continue;
-
-    if (
-      requests.some(item =>
-        !["approved", "rejected"]
-          .includes(item?.status)
-      )
-    ) {
-
-      throw Object.assign(
-        new Error("LEGACY_PENDING_TRANSFER"),
-        { code: "LEGACY_PENDING_TRANSFER" }
-      );
-
-    }
-
-  }
-
-}
-
-
-/* Safe public error mapping */
-
-function lspTransferHttpError(res, error) {
-
-  const code = error?.code;
-
-  const errors = {
-
-    INVALID_TRANSFER_ID: 400,
-
-    INVALID_TRANSFER_ACTION: 400,
-
-    TRANSFER_HOLD_NOT_FOUND: 404,
-
-    HOLD_ALREADY_TERMINAL: 409,
-
-    REQUEST_PAYLOAD_CONFLICT: 409,
-
-    RECIPIENT_UNAVAILABLE: 409,
-
-    LEGACY_PENDING_TRANSFER: 503,
-
-    COMMIT_OUTCOME_UNKNOWN: 503,
-
-    TRANSFER_STATE_UNAVAILABLE: 503,
-
-    SERVER_UNAVAILABLE: 503
-
-  };
-
-  const known = Object.hasOwn(
-    errors,
-    code
-  );
-
-  return res.status(
-    known ? errors[code] : 503
-  ).json({
-
-    ok: false,
-
-    error: known
-      ? code
-      : "TRANSFER_UNAVAILABLE"
-
-  });
-
-}
-
 // Lấy danh sách yêu cầu chuyển
-app.get("/api/admin/transfer-requests", async (req, res) => {
+app.get("/api/admin/transfer-requests", (req, res) => {
 
   if (!req.lspAdminActorUid) {
     return res.status(403).json({
@@ -18658,46 +9661,8 @@ app.get("/api/admin/transfer-requests", async (req, res) => {
     });
   }
 
-const sqlMode = lspSqlAccountReadRequested();
-
-const initialSession = getLspAdminSession(req);
-
-let users;
-
-try {
-
-  users = sqlMode
-
-    ? await lspReadSqlTransferProjection()
-
-    : loadUsers();
-
-} catch (error) {
-
-  return lspTransferHttpError(res, error);
-
-}
-
-if (sqlMode) {
-
-  const latestSession = getLspAdminSession(req);
-
-  if (
-    !initialSession ||
-    latestSession?.key !== initialSession.key ||
-    getLspAdminActorUid() !== req.lspAdminActorUid
-  ) {
-
-    return res.status(403).json({
-      ok: false,
-      error: "ADMIN_SESSION_CHANGED"
-    });
-
-  }
-
-}
-
-const list = [];
+  const users = loadUsers();
+  const list = [];
 
   for (const [uid, user] of Object.entries(users)) {
     if (!Array.isArray(user?.transferRequests)) continue;
@@ -18710,99 +9675,19 @@ const list = [];
     }
   }
 
-  /* ======================================
-     SQL + HISTORICAL TRANSFER REQUESTS
-  ====================================== */
-
-  let hasMore = false;
-
-  if (lspSqlTransferEnabled()) {
-
-    try {
-
-      const result = await lspRunSqlTransfer(
-        service => service.adapter.listAdmin(500)
-      );
-
-      hasMore = result.hasMore;
-
-      const sqlIds = new Set(
-        result.items.map(item => item.id)
-      );
-
-      // SQL records take precedence.
-      // Keep historical JSON records visible.
-
-      const historical = list.filter(
-        item => !sqlIds.has(item.id)
-      );
-
-      list.length = 0;
-
-      for (const item of historical) {
-        list.push(item);
-      }
-
-      for (const item of result.items) {
-
-        list.push(
-          lspTransferDisplayRow(item, users)
-        );
-
-      }
-
-    } catch (error) {
-
-      return lspTransferHttpError(res, error);
-
-    }
-
-  }
-
-
-
-  if (sqlMode) {
-
-  const latestSession = getLspAdminSession(req);
-
-  if (
-    latestSession?.key !== initialSession.key ||
-    getLspAdminActorUid() !== req.lspAdminActorUid
-  ) {
-
-    return res.status(403).json({
-      ok: false,
-      error: "ADMIN_SESSION_CHANGED"
-    });
-
-  }
-
-}
-
-
-
-
   list.sort(
-    (a, b) =>
-      Number(b.createdAt) - Number(a.createdAt)
+    (a, b) => Number(b.createdAt) - Number(a.createdAt)
   );
 
-  res.setHeader("Cache-Control", "no-store");
-
-  return res.json({
-
+  res.json({
     ok: true,
-
-    list,
-
-    hasMore
-
+    list
   });
 });
 
 
 // Shared handler: manual approval and automatic approval
-async function handleDiamondTransferAction(req, res) {
+function handleDiamondTransferAction(req, res) {
 
   const adminUid = req.lspAdminActorUid;
 
@@ -18824,140 +9709,6 @@ async function handleDiamondTransferAction(req, res) {
       error: "INVALID_REQUEST"
     });
   }
-
-  /* ==========================================
-   POSTGRESQL TRANSFER DECISION
-========================================== */
-
-if (lspSqlTransferEnabled()) {
-
-  try {
-
-    const result = await lspRunSqlTransfer(
-      async service => {
-
-        const current =
-          await service.repository.findTransfer(id);
-
-        if (!current) {
-
-          throw Object.assign(
-            new Error("TRANSFER_HOLD_NOT_FOUND"),
-            { code: "TRANSFER_HOLD_NOT_FOUND" }
-          );
-
-        }
-
-        const accounts = loadUsers();
-
-        lspAssertNoLegacyPendingTransfers(accounts);
-
-        if (action === "approve") {
-
-          const recipient =
-            accounts[current.toUid];
-
-          if (
-            !recipient?.profile ||
-            recipient.profile.accountBlocked
-          ) {
-
-            throw Object.assign(
-              new Error("RECIPIENT_UNAVAILABLE"),
-              { code: "RECIPIENT_UNAVAILABLE" }
-            );
-
-          }
-
-        }
-
-        return service.adapter.decide({
-
-          actorUid: adminUid,
-
-          id,
-
-          action
-
-        });
-
-      }
-    );
-
-
-    /* Transaction has already committed */
-
-    const transfer = result.request;
-
-    emitCoinUpdate(transfer.fromUid);
-
-    if (action === "approve") {
-      emitCoinUpdate(transfer.toUid);
-    }
-
-    io.emit("diamond-transfer-update", {
-      ts: Date.now()
-    });
-
-
-    /* Avoid duplicate user notifications
-       when an operation is replayed. */
-
-    if (!result.reused) {
-
-      emitToUser(
-        transfer.fromUid,
-        "notify",
-        {
-          type:
-            action === "approve"
-              ? "good"
-              : "bad",
-
-          message:
-            action === "approve"
-              ? "Your diamond transfer has been approved."
-              : "Transfer rejected. Your diamonds have been refunded."
-        }
-      );
-
-      if (action === "approve") {
-
-        emitToUser(
-          transfer.toUid,
-          "notify",
-          {
-            type: "good",
-
-            message:
-              `You received ${transfer.amount} diamonds.`
-          }
-        );
-
-      }
-
-    }
-
-    return res.json({
-
-      ok: true,
-
-      id: result.id,
-
-      status: result.status,
-
-      reused: result.reused
-
-    });
-
-  } catch (error) {
-
-    return lspTransferHttpError(res, error);
-
-  }
-
-}
-
 
   const users = loadUsers();
 
@@ -19164,115 +9915,14 @@ app.post(
 
 let transferAutoProcessing = false;
 
-async function runTransferAutoApproval() {
+function runTransferAutoApproval() {
   if (!transferAutoSettings.enabled) return;
   if (transferAutoProcessing) return;
 
-transferAutoProcessing = true;
+  transferAutoProcessing = true;
 
-try {
-
-  /* ======================================
-     SQL AUTO APPROVAL ENGINE
-  ====================================== */
-
-  if (lspSqlTransferEnabled()) {
-
-    if (lspLife.state !== "ready") return;
-
-    await lspRunSqlTransfer(async service => {
-
-      const users = loadUsers();
-
-      lspAssertNoLegacyPendingTransfers(users);
-
-      const cutoff =
-        Date.now() - TRANSFER_AUTO_DELAY;
-
-      const result =
-        await service.adapter.listPending(
-          cutoff,
-          50
-        );
-
-      for (const item of result.items) {
-
-        if (
-          !transferAutoSettings.enabled ||
-          lspLife.state !== "ready"
-        ) {
-          break;
-        }
-
-        let response = null;
-        let statusCode = 200;
-
-        const internalResponse = {
-
-          status(code) {
-            statusCode = code;
-            return this;
-          },
-
-          json(data) {
-            response = data;
-            return this;
-          }
-
-        };
-
-        try {
-
-          await handleDiamondTransferAction(
-            {
-              lspAdminActorUid: "SYSTEM_AUTO",
-
-              body: {
-                id: item.id,
-                action: "approve"
-              }
-            },
-
-            internalResponse
-          );
-
-          if (response?.ok) {
-
-            console.log(
-              "[SQL TRANSFER AUTO APPROVED]",
-              item.id
-            );
-
-          } else if (
-            statusCode !== 409 &&
-            statusCode !== 404
-          ) {
-
-            console.warn(
-              "[SQL TRANSFER AUTO FAILED]",
-              response?.error || statusCode
-            );
-
-          }
-
-        } catch (error) {
-
-          console.error(
-            "[SQL AUTO APPROVAL]",
-            error.code || error.name
-          );
-
-        }
-
-      }
-
-    });
-
-    return;
-
-  }
-
-  const users = loadUsers();
+  try {
+    const users = loadUsers();
     const now = Date.now();
     const expired = [];
 
@@ -19331,9 +9981,9 @@ try {
       };
 
       try {
-await handleDiamondTransferAction(
-  {
-    lspAdminActorUid: "SYSTEM_AUTO",
+        handleDiamondTransferAction(
+          {
+            lspAdminActorUid: "SYSTEM_AUTO",
             body: {
               id: item.id,
               action: "approve"
@@ -19372,124 +10022,37 @@ await handleDiamondTransferAction(
   }
 }
 
-/* ==========================================
-   TRANSFER AUTO SCHEDULER V1.4
-   SINGLE BACKGROUND TIMER
-========================================== */
+// Check every 5 seconds.
+// Each request becomes eligible after 60 seconds.
+setInterval(runTransferAutoApproval, 5000);
 
-setInterval(
-  runTransferAutoApproval,
-  5000
-).unref();
+// Recover overdue pending requests after restart.
+setTimeout(runTransferAutoApproval, 5000);
 
 
-app.get(
-  "/api/admin/withdraw-requests",
-  async (req, res) => {
 
-    res.setHeader("Cache-Control", "no-store");
 
-    const adminUid = req.lspAdminActorUid;
+app.get("/api/admin/withdraw-requests", (req, res) => {
+  const adminUid = req.headers["x-uid"];
+  if (!adminUid) return res.status(403).json({ error: "no_auth" });
 
-    const db = loadUsers();
-
-    const admin = db[adminUid];
-
-    if (
-
-      !adminUid ||
-
-      admin?.role !== "admin" ||
-
-      admin?.profile?.accountBlocked
-
-    ) {
-
-      return res.status(403).json({
-
-        ok: false,
-
-        error: "not_admin"
-
-      });
-
-    }
-
-    const list = loadWithdraws();
-
-    if (lspSqlTransferEnabled()) {
-
-      try {
-
-        const sqlRows = await lspRunSqlTransfer(
-          service =>
-            service.repository.listWithdrawals()
-        );
-
-        const ids = new Set(
-          list.map(row => row.id)
-        );
-
-        for (const row of sqlRows) {
-
-          if (ids.has(row.id)) continue;
-
-          const { metaSeq, ...display } = row;
-
-          list.push({
-
-            ...display,
-
-            name:
-
-              db[row.uid]?.profile?.name ||
-
-              row.uid
-
-          });
-
-        }
-
-      } catch {
-
-        return res.status(503).json({
-
-          ok: false,
-
-          error: "WITHDRAWAL_LIST_UNAVAILABLE"
-
-        });
-
-      }
-
-    }
-
-    list.sort(
-
-      (a, b) => b.createdAt - a.createdAt
-
-    );
-
-    return res.json({
-
-      ok: true,
-
-      list
-
-    });
-
+  const db = loadUsers();
+  const admin = db[adminUid];
+  if (!admin || admin.role !== "admin") {
+    return res.status(403).json({ error: "not_admin" });
   }
-);
+
+  const list = loadWithdraws();
+  res.json({ ok: true, list });
+});
+
 
 /* ==========================================
    ADMIN WITHDRAWAL STATUS + NOTES
    Pending / Processing / Approved / Rejected
 ========================================== */
 
-app.post("/api/admin/withdraw-action", async (req, res) => {
-
-
-
+app.post("/api/admin/withdraw-action", (req, res) => {
   const adminUid = req.lspAdminActorUid;
 
   const { withdrawId, id, action, note } = req.body || {};
@@ -19523,202 +10086,6 @@ app.post("/api/admin/withdraw-action", async (req, res) => {
       error: "invalid_note"
     });
   }
-
-/* ==========================================
-   SQL ADMIN WITHDRAWAL ACTION
-========================================== */
-
-if (lspSqlTransferEnabled()) {
-
-  const accounts = loadUsers();
-
-  const actor = accounts[adminUid];
-
-  if (
-
-    actor?.role !== "admin" ||
-
-    actor?.profile?.accountBlocked
-
-  ) {
-
-    return res.status(403).json({
-
-      ok: false,
-
-      error: "not_admin"
-
-    });
-
-  }
-
-  /* Never settle historical JSON
-     withdrawals using the new SQL wallet. */
-
-  if (!/^withdraw-[a-f0-9]{64}$/.test(wid)) {
-
-    return res.status(409).json({
-
-      ok: false,
-
-      error: "LEGACY_WITHDRAWAL_RECONCILIATION_REQUIRED"
-
-    });
-
-  }
-
-  try {
-
-    const result = await lspRunSqlTransfer(
-      async service => {
-
-        const current =
-
-          await service.repository.findWithdrawal(wid);
-
-        if (!current) {
-
-          throw Object.assign(
-
-            new Error("WITHDRAWAL_NOT_FOUND"),
-
-            { code: "WITHDRAWAL_NOT_FOUND" }
-
-          );
-
-        }
-
-        const defaults = {
-
-          pending:
-            "Your withdrawal request is awaiting review.",
-
-          processing:
-            "Your withdrawal is being processed.",
-
-          approved:
-            "Your withdrawal has been approved.",
-
-          rejected:
-            "Your withdrawal request was rejected."
-
-        };
-
-        if (
-          ["processing", "note"].includes(action)
-        ) {
-
-          return service.repository
-            .updateWithdrawalMeta({
-
-              actorUid: adminUid,
-
-              uid: current.uid,
-
-              holdId: wid,
-
-              action,
-
-              note
-
-            });
-
-        }
-
-        const status =
-
-          action === "approve"
-
-            ? "approved"
-
-            : "rejected";
-
-        const decision = await service.repository
-          .decideWithdrawal({
-
-            actorUid: adminUid,
-
-            uid: current.uid,
-
-            holdId: wid,
-
-            action,
-
-            note: note.trim() || defaults[status]
-
-          });
-
-        return {
-
-          ...decision,
-
-          uid: current.uid,
-
-          status: decision.receipt.status,
-
-          note: decision.receipt.note
-
-        };
-
-      }
-    );
-
-    try {
-
-      if (result.uid) {
-
-        emitCoinUpdate(result.uid);
-
-      }
-
-      emitWithdrawUpdate();
-
-    } catch {}
-
-    return res.json({
-
-      ok: true,
-
-      status: result.status,
-
-      note: result.note,
-
-      reused: result.reused
-
-    });
-
-  } catch (error) {
-
-    const status =
-
-      error.code === "WITHDRAWAL_NOT_FOUND"
-
-        ? 404
-
-        : [
-
-            "HOLD_ALREADY_TERMINAL",
-
-            "REQUEST_PAYLOAD_CONFLICT"
-
-          ].includes(error.code)
-
-            ? 409
-
-            : 503;
-
-    return res.status(status).json({
-
-      ok: false,
-
-      error: error.code || "WITHDRAWAL_UNCONFIRMED"
-
-    });
-
-  }
-
-}
-
 
   const db = loadUsers();
   const list = loadWithdraws();
@@ -19983,380 +10350,46 @@ if (existingRefund && action !== "reject") {
 
 
 
-/* PRIVATE BANK AUTHORITY V21F.11C */
-
-function lspBankSqlRequested() {
-
-  return (
-    process.env.LSP_BANK_SQL_ENABLED === "true" ||
-    lspGameHistorySqlRequested()
-  );
-
-}
-
-function lspBankSqlReady() {
-
-  if (
-    process.env.LSP_BANK_SQL_ENABLED !== "true" ||
-    Number(process.env.LSP_PG_REQUIRED_MANIFEST) < 10 ||
-    !lspSqlLifecycleReady()
-  ) return false;
-
-  try {
-
-    return require("./lsp-pg-backup")
-      .manifestTables(10)
-      .some(([table]) =>
-        table === "lsp_accounts.bank_defaults"
-      );
-
-  } catch {
-
-    return false;
-
-  }
-
-}
-
-function lspNormalizeBankDefault(body) {
-
-  const bank = {};
-
-  for (const [key, max] of [
-    ["name", 128],
-    ["account", 128],
-    ["owner", 160]
-  ]) {
-
-    const value = body?.[key];
-
-    if (
-      typeof value !== "string" ||
-      !value.trim() ||
-      value.length > max ||
-      /[\x00-\x1f\x7f]/.test(value)
-    ) {
-      return null;
-    }
-
-    bank[key] = value.trim();
-
-  }
-
-  return bank;
-
-}
-
-
-/* SQL PRIVATE BANK TRANSACTION */
-
-async function lspSqlBankDefault(req, res, bank = null) {
-
-  if (!lspBankSqlReady()) {
-
-    return res.status(503).json({
-      error: "BANK_SQL_NOT_READY"
-    });
-
-  }
-
-  const identity = req.auth;
-  const uid = identity.uid;
-
-  function validSession() {
-
-    const latest = securityAuth.getIdentity(
-      req.headers.cookie
-    );
-
-    return (
-      lspBankSqlReady() &&
-      !lspDeletionRunning &&
-      !lspLoginDeletionBlocked(uid) &&
-      !lspSqlAuthMutationPending.has(uid) &&
-      latest?.uid === uid &&
-      latest.sessionId === identity.sessionId &&
-      latest.authVersion === identity.authVersion
-    );
-
-  }
-
-  const client = await require("./lsp-database")
-    .getPool().connect();
-
-  let discard = false;
-
-  try {
-
-    await client.query("BEGIN");
-
-    await client.query(
-      "SET LOCAL synchronous_commit = on"
-    );
-
-    await client.query(`
-
-      SELECT pg_advisory_xact_lock(
-        hashtextextended($1,0)
-      )
-
-    `, ["lsp-account-lifecycle:" + uid]);
-
-    const account = await client.query(`
-
-      SELECT COALESCE(
-        NULLIF(c.credential_data->>'authVersion',''),
-        'legacy'
-      ) AS auth_version
-
-      FROM lsp_accounts.credentials c
-
-      JOIN lsp_accounts.profiles p
-        ON p.uid = c.uid
-
-      WHERE c.uid = $1
-
-        AND COALESCE(
-          c.authorization_data->'profile'->'accountBlocked',
-          'false'::jsonb
-        ) = 'false'::jsonb
-
-        AND NOT EXISTS (
-          SELECT 1
-          FROM lsp_accounts.closures x
-          WHERE x.uid = c.uid
-        )
-
-        AND NOT EXISTS (
-          SELECT 1
-          FROM lsp_deletion_stage.tombstones t
-          WHERE t.uid_hash = encode(
-            sha256(convert_to(c.uid,'UTF8')),
-            'hex'
-          )
-        )
-
-      FOR SHARE OF c
-
-    `, [uid]);
-
-    if (
-      account.rowCount !== 1 ||
-      account.rows[0].auth_version !== identity.authVersion ||
-      !validSession()
-    ) {
-
-      await client.query("ROLLBACK");
-
-      return res.status(403).json({
-        error: "ACCOUNT_UNAVAILABLE"
-      });
-
-    }
-
-    let response;
-
-    if (bank) {
-
-      await client.query(`
-
-        INSERT INTO lsp_accounts.bank_defaults (
-          uid,
-          bank_name,
-          account_number,
-          account_owner
-        )
-
-        VALUES ($1,$2,$3,$4)
-
-        ON CONFLICT(uid) DO UPDATE SET
-
-          bank_name = EXCLUDED.bank_name,
-
-          account_number = EXCLUDED.account_number,
-
-          account_owner = EXCLUDED.account_owner,
-
-          updated_at = clock_timestamp()
-
-      `, [
-        uid,
-        bank.name,
-        bank.account,
-        bank.owner
-      ]);
-
-      response = { ok: true };
-
-    } else {
-
-      const result = await client.query(`
-
-        SELECT
-          bank_name AS name,
-          account_number AS account,
-          account_owner AS owner
-
-        FROM lsp_accounts.bank_defaults
-
-        WHERE uid = $1
-
-      `, [uid]);
-
-      response = {
-        ok: true,
-        bank: result.rows[0] || null
-      };
-
-    }
-
-    if (!validSession()) {
-      throw new Error("SESSION_CHANGED");
-    }
-
-    const commit = await client.query("COMMIT");
-
-    if (commit.command !== "COMMIT") {
-      throw new Error("COMMIT_UNCONFIRMED");
-    }
-
-    if (!validSession()) {
-
-      return res.status(401).json({
-        error: "SESSION_CHANGED"
-      });
-
-    }
-
-    return res.json(response);
-
-  } catch {
-
-    discard = true;
-
-    try {
-      await client.query("ROLLBACK");
-    } catch {}
-
-    return res.status(503).json({
-      error: "BANK_SQL_UNAVAILABLE"
-    });
-
-  } finally {
-
-    client.release(discard);
-
-  }
-
-}
-
-
-/* SAVE PRIVATE BANK DEFAULT */
-
-app.post("/api/profile/bank-default", async (req, res) => {
-
-  res.set("Cache-Control", "no-store");
-
-  const uid = req.auth?.uid;
-
-  if (!uid) {
-    return res.status(401).json({ error: "no_auth" });
-  }
-
-  const bank = lspNormalizeBankDefault(req.body);
-
-  if (!bank) {
+app.post("/api/profile/bank-default", (req, res) => {
+  const uid = req.headers["x-uid"];
+  const { name, account, owner } = req.body || {};
+
+  if (!uid || !name || !account || !owner) {
     return res.status(400).json({ error: "missing" });
   }
 
-  try {
-
-    if (lspBankSqlRequested()) {
-
-      return await lspSqlBankDefault(req, res, bank);
-
-    }
-
-    const db = loadUsers();
-    const user = db[uid];
-
-    if (
-      !user?.profile ||
-      user.profile.accountBlocked ||
-      lspLoginDeletionBlocked(uid)
-    ) {
-
-      return res.status(404).json({
-        error: "user_not_found"
-      });
-
-    }
-
-    user.profile.bankDefault = bank;
-
-    saveUsers(db);
-
-    return res.json({ ok: true });
-
-  } catch {
-
-    return res.status(503).json({
-      error: "BANK_UNAVAILABLE"
-    });
-
+  const db = loadUsers();
+  const user = db[uid];
+  if (!user || !user.profile) {
+    return res.status(404).json({ error: "user_not_found" });
   }
 
+  user.profile.bankDefault = {
+    name,
+    account,
+    owner
+  };
+
+  saveUsers(db);
+  res.json({ ok: true });
 });
 
+app.get("/api/profile/bank-default", (req, res) => {
+  const uid = req.headers["x-uid"];
+  if (!uid) return res.status(403).json({ error: "no_auth" });
 
-/* READ PRIVATE BANK DEFAULT */
-
-app.get("/api/profile/bank-default", async (req, res) => {
-
-  res.set("Cache-Control", "no-store");
-
-  const uid = req.auth?.uid;
-
-  if (!uid) {
-    return res.status(401).json({ error: "no_auth" });
+  const db = loadUsers();
+  const user = db[uid];
+  if (!user || !user.profile) {
+    return res.json({ ok: true, bank: null });
   }
 
-  try {
-
-    if (lspBankSqlRequested()) {
-
-      return await lspSqlBankDefault(req, res);
-
-    }
-
-    const user = loadUsers()[uid];
-
-    if (
-      !user?.profile ||
-      user.profile.accountBlocked ||
-      lspLoginDeletionBlocked(uid)
-    ) {
-
-      return res.status(404).json({
-        error: "user_not_found"
-      });
-
-    }
-
-    return res.json({
-      ok: true,
-      bank: user.profile.bankDefault || null
-    });
-
-  } catch {
-
-    return res.status(503).json({
-      error: "BANK_UNAVAILABLE"
-    });
-
-  }
-
+  res.json({
+    ok: true,
+    bank: user.profile.bankDefault || null
+  });
 });
+
 
 const rooms = new Map();
 
@@ -20731,802 +10764,8 @@ if (room?.passwordHash) {
     host.data.roomId !== id
   ) return null;
 
-
-
-/* ==========================================
-   VERIFIED PK HOST AUTHORITY
-========================================== */
-
-const identity =
-  lspVerifiedSocketIdentity(host);
-
-const ownerUid =
-  String(room.ownerUid || "");
-
-if (
-  !identity ||
-  identity.uid !== ownerUid ||
-  lspLoginDeletionBlocked(ownerUid) ||
-  lspSqlAuthMutationPending.has(ownerUid)
-) {
-  return null;
-}
-
-if (lspSqlAccountReadRequested()) {
-
-  if (
-    !lspSqlAccountReady() ||
-    !lspSqlSessionProvider?.get(ownerUid) ||
-    lspSqlSessionProvider.get(ownerUid).blocked !== false
-  ) {
-    return null;
-  }
-
-}
-
-
   return { id, room, host };
 }
-
-
-
-/* ==========================================
-   PERSISTENT PK PRODUCTION BRIDGE
-   V21F.7D.1
-========================================== */
-
-async function lspOpenSqlPkRound(
-  from,
-  target,
-  roundId
-) {
-
-  if (
-    !lspSqlTransferEnabled() ||
-    !lspSqlAccountReady()
-  ) {
-    throw new Error("PK_SQL_NOT_READY");
-  }
-
-  const participants = [from, target];
-
-  const hosts = participants.map(
-    item => String(item.room.ownerUid)
-  );
-
-  const roomIds = participants.map(
-    item => item.id
-  );
-
-  const sessions = participants.map(
-    item => String(item.room.liveStartTs)
-  );
-
-  const identities = participants.map(
-    item => lspVerifiedSocketIdentity(item.host)
-  );
-
-  function sessionsValid() {
-
-    return (
-
-      lspSqlTransferEnabled() &&
-
-      lspSqlAccountReady() &&
-
-      lspLife.state === "ready" &&
-
-      !lspDeletionRunning &&
-
-      participants.every((item, index) => {
-
-        const current = pkHost(
-          item.id,
-          item.host.id
-        );
-
-        const identity =
-          lspVerifiedSocketIdentity(item.host);
-
-        const original = identities[index];
-
-        return Boolean(
-
-          current &&
-
-          current.room === item.room &&
-
-          identity &&
-
-          original &&
-
-          typeof original.authVersion === "string" &&
-
-          identity.uid === hosts[index] &&
-
-          identity.sessionId === original.sessionId &&
-
-          identity.authVersion === original.authVersion &&
-
-          String(item.room.liveStartTs) ===
-            sessions[index] &&
-
-          !lspLoginDeletionBlocked(hosts[index]) &&
-
-          !lspSqlAuthMutationPending.has(hosts[index])
-
-        );
-
-      })
-
-    );
-
-  }
-
-  async function authorized() {
-
-    if (!sessionsValid()) return false;
-
-    const accounts =
-      await lspReadSqlGiftAccounts(hosts);
-
-    return (
-
-      accounts.size === 2 &&
-
-      hosts.every((uid, index) =>
-
-        accounts.get(uid)?.auth_version ===
-          identities[index]?.authVersion
-
-      ) &&
-
-      sessionsValid()
-
-    );
-
-  }
-
-  if (!sessionsValid()) {
-    throw new Error("PK_AUTHORIZATION_DENIED");
-  }
-
-  return lspRunSqlTransfer(
-
-    service => service.repository.openPkRound({
-
-      roundId,
-
-      hosts,
-
-      rooms: roomIds,
-
-      sessions,
-
-      durationMs: PK_DURATION,
-
-      assertAuthorized: authorized
-
-    })
-
-  );
-
-}
-
-
-/* ==========================================
-   SQL PK SCORE PROJECTION
-========================================== */
-
-async function lspReadSqlPkRound(roundId) {
-
-  const state = await lspRunSqlTransfer(
-
-    service =>
-      service.repository.getPkRound(roundId)
-
-  );
-
-  if (
-    state.roundId !== roundId ||
-    !Array.isArray(state.scores) ||
-    state.scores.length !== 2
-  ) {
-    throw new Error("INVALID_PK_STATE");
-  }
-
-  const scores = state.scores.map(Number);
-
-  if (
-    scores.some(value =>
-      !Number.isSafeInteger(value) || value < 0
-    )
-  ) {
-    throw new Error("PK_SCORE_OVERFLOW");
-  }
-
-  return {
-
-    ...state,
-
-    scores
-
-  };
-
-}
-
-
-/* ==========================================
-   SQL PK SETTLEMENT BRIDGE
-========================================== */
-
-async function lspFinishSqlPkRound(
-  roundId,
-  reason = "timeout"
-) {
-
-  return lspRunSqlTransfer(service => {
-
-    if (reason === "timeout") {
-
-      return service.repository
-        .settlePkRound(roundId);
-
-    }
-
-    return service.repository
-      .cancelPkRound(roundId, reason);
-
-  });
-
-}
-
-
-/* ==========================================
-   PK STARTUP RECOVERY
-   V21F.7D.1
-========================================== */
-
-async function lspRecoverSqlPkRounds() {
-
-  if (!lspSqlTransferEnabled()) {
-    return {
-      skipped: true,
-      recovered: 0
-    };
-  }
-
-  /*
-   * Startup recovery runs before READY.
-   * Do not use lspRunSqlTransfer here.
-   */
-
-  const repository =
-    getRuntimeTransferService().repository;
-
-  let recovered = 0;
-  let finished = 0;
-  let cancelled = 0;
-
-  while (true) {
-
-    const rounds =
-      await repository.listUnsettledPkRounds(100);
-
-    if (!rounds.length) break;
-
-    if (recovered + rounds.length > 5000) {
-      throw new Error("PK_RECOVERY_LIMIT_EXCEEDED");
-    }
-
-    for (const round of rounds) {
-
-      const result =
-        await repository.cancelPkRound(
-          round.roundId,
-          "server_restart"
-        );
-
-      const receipt = result?.receipt;
-
-      if (
-        receipt?.roundId !== round.roundId ||
-        !["finished", "cancelled"]
-          .includes(receipt?.status)
-      ) {
-        throw new Error(
-          "PK_RECOVERY_NOT_CONFIRMED"
-        );
-      }
-
-      recovered++;
-
-      if (receipt.status === "finished") {
-        finished++;
-      } else {
-        cancelled++;
-      }
-
-    }
-
-  }
-
-  const report = {
-
-    version: "V21F.7D.1",
-
-    recovered,
-
-    finished,
-
-    cancelled
-
-  };
-
-  console.log(
-    "[SQL PK RECOVERY]",
-    JSON.stringify(report)
-  );
-
-  return report;
-
-}
-
-
-
-/* ==========================================
-   SQL PK SOCKET CONTROLLER
-   V21F.7D.2
-========================================== */
-
-const lspPkOpening = new Map();
-
-function lspPkSqlRuntimeReady() {
-
-  return (
-    lspSqlTransferEnabled() &&
-    lspSqlAccountReady() &&
-    lspSqlLifecycleReady() &&
-    process.env.LSP_PK_SQL_RUNTIME_ENABLED === "true"
-  );
-
-}
-
-/* ==========================================
-   OPEN / REMATCH SQL ROUND
-========================================== */
-
-async function lspStartSqlPkRound(
-  from,
-  target,
-  roundId,
-  previousMatch = null
-) {
-
-  if (!lspPkSqlRuntimeReady()) {
-    return false;
-  }
-
-  const participants = previousMatch
-    ? previousMatch.rooms.map(
-        id => [from, target].find(p => p.id === id)
-      )
-    : [from, target];
-
-  if (participants.some(p => !p)) return false;
-
-  const roomIds = participants.map(p => p.id);
-
-  const hosts = participants.map(
-    p => String(p.room.ownerUid)
-  );
-
-  const sessions = participants.map(
-    p => String(p.room.liveStartTs)
-  );
-
-  if (roomIds.some(id => lspPkOpening.has(id))) {
-    return false;
-  }
-
-  const token = {
-    cancelled: false
-  };
-
-  function valid() {
-
-    return (
-
-      !token.cancelled &&
-
-      lspPkSqlRuntimeReady() &&
-
-      participants.every((p, index) => {
-
-        const current = pkHost(p.id, p.host.id);
-
-        return (
-          current?.room === p.room &&
-          String(p.room.liveStartTs) === sessions[index] &&
-          pkMatches.get(p.id) ===
-            (previousMatch || undefined)
-        );
-
-      }) &&
-
-      (
-        !previousMatch ||
-        (
-          previousMatch.phase === "finished" &&
-          !previousMatch.sqlClosing &&
-          !previousMatch.sqlFinishing
-        )
-      )
-
-    );
-
-  }
-
-  if (!valid()) return false;
-
-  for (const id of roomIds) {
-    lspPkOpening.set(id, token);
-  }
-
-  function release() {
-
-    for (const id of roomIds) {
-
-      if (lspPkOpening.get(id) === token) {
-        lspPkOpening.delete(id);
-      }
-
-    }
-
-  }
-
-  let attempted = false;
-
-  try {
-
-    const accounts =
-      await lspReadSqlGiftAccounts(hosts);
-
-    if (accounts.size !== 2 || !valid()) {
-      throw new Error("PK_HOST_UNAVAILABLE");
-    }
-
-    attempted = true;
-
-    const result = await lspOpenSqlPkRound(
-      participants[0],
-      participants[1],
-      roundId
-    );
-
-    const receipt = result.receipt;
-
-    if (
-      receipt.roundId !== roundId ||
-      receipt.status !== "playing" ||
-      !Number.isSafeInteger(receipt.endAt) ||
-      !valid()
-    ) {
-      throw new Error("PK_OPEN_NOT_CONFIRMED");
-    }
-
-    const match = previousMatch || {
-
-      id: roundId,
-
-      rooms: roomIds,
-
-      round: 0,
-
-      peerParticipants: new Map(),
-
-      sharedComments: []
-
-    };
-
-    clearTimeout(match.timer);
-
-    match.names = hosts.map(uid =>
-      String(accounts.get(uid)?.name || "Host")
-        .slice(0, 50)
-    );
-
-    match.avatars = hosts.map(uid =>
-      normalizeAvatar(accounts.get(uid)?.avatar)
-    );
-
-    match.sqlRoundId = roundId;
-    match.sqlClosing = null;
-    match.sqlRemoving = false;
-
-    match.round++;
-    match.phase = "playing";
-    match.scores = [0, 0];
-    match.winnerRoom = null;
-    match.rematchInvite = null;
-
-    match.endAt = receipt.endAt;
-
-    for (const id of roomIds) {
-      pkMatches.set(id, match);
-    }
-
-    match.timer = setTimeout(
-      () => pkCompleteRound(match),
-      Math.max(0, receipt.endAt - Date.now())
-    );
-
-    release();
-
-    pkBroadcast(
-
-      match,
-
-      previousMatch
-        ? "sfu:pk:rematch-started"
-        : "sfu:pk:started",
-
-      pkPublicState(match)
-
-    );
-
-    void lspRefreshSqlPkScores(match);
-
-    return true;
-
-  } catch (error) {
-
-    console.warn(
-      "[SQL PK OPEN]",
-      error.code || error.message
-    );
-
-    if (!attempted) {
-
-      release();
-
-    } else {
-
-      /*
-       * Resolve a possibly committed round before
-       * allowing another PK invitation.
-       */
-
-      async function cancelOpening() {
-
-        try {
-
-          await lspFinishSqlPkRound(
-            roundId,
-            "open_aborted"
-          );
-
-          release();
-
-        } catch (error) {
-
-          if (error.code === "PK_ROUND_NOT_FOUND") {
-            release();
-            return;
-          }
-
-          setTimeout(
-            () => void cancelOpening(),
-            2000
-          ).unref();
-
-        }
-
-      }
-
-      void cancelOpening();
-
-    }
-
-    return false;
-
-  }
-
-}
-
-
-/* ==========================================
-   READ COMMITTED PK SCORES
-========================================== */
-
-async function lspRefreshSqlPkScores(match) {
-
-  if (
-    !match?.sqlRoundId ||
-    match.phase !== "playing" ||
-    match.sqlClosing
-  ) return;
-
-  const roundId = match.sqlRoundId;
-
-  try {
-
-    const state =
-      await lspReadSqlPkRound(roundId);
-
-    if (
-      match.sqlRoundId !== roundId ||
-      pkMatches.get(match.rooms[0]) !== match ||
-      match.phase !== "playing" ||
-      match.sqlClosing
-    ) return;
-
-    if (state.status !== "playing") {
-
-      void lspFinalizeSqlPkMatch(match);
-
-      return;
-
-    }
-
-    // Older asynchronous responses must not
-    // overwrite newer committed scores.
-
-    match.scores = state.scores.map(
-      (score, i) => Math.max(score, match.scores[i])
-    );
-
-    pkBroadcast(
-      match,
-      "sfu:pk:score",
-      pkPublicState(match)
-    );
-
-  } catch (error) {
-
-    console.warn(
-      "[SQL PK SCORE]",
-      error.code || error.message
-    );
-
-  }
-
-}
-
-
-/* ==========================================
-   FINISH / CANCEL SQL PK ROUND
-========================================== */
-
-async function lspFinalizeSqlPkMatch(
-  match,
-  reason = "timeout"
-) {
-
-  if (
-    !match?.sqlRoundId ||
-    pkMatches.get(match.rooms[0]) !== match
-  ) return false;
-
-  if (reason !== "timeout") {
-
-    match.sqlClosing = reason;
-
-    for (const id of match.rooms) {
-
-      const opening = lspPkOpening.get(id);
-
-      if (opening) opening.cancelled = true;
-
-    }
-
-  }
-
-  if (match.sqlFinishing) {
-    return match.sqlFinishing;
-  }
-
-  const roundId = match.sqlRoundId;
-
-  clearTimeout(match.timer);
-
-  match.sqlFinishing = (async () => {
-
-    try {
-
-      const result = await lspFinishSqlPkRound(
-
-        roundId,
-
-        match.sqlClosing || reason
-
-      );
-
-      const receipt = result.receipt;
-
-      const scores = receipt.scores.map(Number);
-
-      if (
-
-        receipt.roundId !== roundId ||
-
-        scores.length !== 2 ||
-
-        scores.some(n =>
-          !Number.isSafeInteger(n) || n < 0
-        ) ||
-
-        !["finished", "cancelled"]
-          .includes(receipt.status)
-
-      ) {
-        throw new Error("INVALID_PK_SETTLEMENT");
-      }
-
-      match.scores = scores;
-      match.winnerRoom = receipt.winnerRoom;
-      match.phase = "finished";
-
-      if (
-        match.sqlClosing ||
-        receipt.status === "cancelled"
-      ) {
-
-        match.sqlRemoving = true;
-
-        pkFinish(
-          match,
-          match.sqlClosing || receipt.reason
-        );
-
-      } else {
-
-        pkBroadcast(
-          match,
-          "sfu:pk:round-ended",
-          pkPublicState(match)
-        );
-
-      }
-
-      return true;
-
-    } catch (error) {
-
-      console.warn(
-        "[SQL PK SETTLEMENT]",
-        error.code || error.message
-      );
-
-      match.timer = setTimeout(
-
-        () => void lspFinalizeSqlPkMatch(
-          match,
-          match.sqlClosing || reason
-        ),
-
-        2000
-
-      ).unref();
-
-      return false;
-
-    }
-
-  })();
-
-  try {
-
-    return await match.sqlFinishing;
-
-  } finally {
-
-    match.sqlFinishing = null;
-
-  }
-
-}
-
 
 
 
@@ -21562,14 +10801,6 @@ function pkBroadcast(match, event, data) {
 ========================================== */
 
 function pkCompleteRound(match) {
-
-  if (match?.sqlRoundId) {
-
-  return lspFinalizeSqlPkMatch(match);
-
-}
-
-
 
   if (!match) return;
 
@@ -21653,20 +10884,6 @@ function pkStartNextRound(match) {
 
 
 function pkFinish(match, reason = "timeout") {
-
-  if (
-  match?.sqlRoundId &&
-  !match.sqlRemoving
-) {
-
-  return lspFinalizeSqlPkMatch(
-    match,
-    reason
-  );
-
-}
-
-
   if (!match || pkMatches.get(match.rooms[0]) !== match) {
     return;
   }
@@ -21689,17 +10906,8 @@ pkClearInvitesFor(match.rooms[1]);
 void pkRevokePeerParticipants(match);
 
   const [a, b] = match.scores;
-
-
- const winnerRoom = match.sqlRoundId
-
-  ? match.winnerRoom
-
-  : (
-      a === b
-        ? null
-        : match.rooms[a > b ? 0 : 1]
-    );
+  const winnerRoom =
+    a === b ? null : match.rooms[a > b ? 0 : 1];
 
   const result = {
     ...pkPublicState(match),
@@ -21716,12 +10924,6 @@ void pkRevokePeerParticipants(match);
 
 
 function pkRecordGift(roomId, amount) {
-
-  if (lspSqlTransferEnabled()) {
-  return;
-}
-
-
 
   const match = pkMatches.get(roomId);
 
@@ -21768,61 +10970,13 @@ function pkRecordGift(roomId, amount) {
 
 
 // ===== LIVESTREAM PRO SOCIAL =====
-const lpPosts =
-  lspContentStorageSqlSelected()
-    ? []
-    : loadSocial();
+const lpPosts = loadSocial();
 
 
 
 // 🔴🟢 EMIT REALTIME ONLINE / OFFLINE ĐẠI LÝ
-/* AGENT STATUS SQL AUTHORITY V21F.11F.1 */
-
 function emitAgentStatus(uid, online) {
-
   if (!uid) return;
-
-  if (lspGameHistorySqlRequested()) {
-
-    if (!lspSqlAccountReady()) return;
-
-    void (async () => {
-
-      const agents = await lspReadSqlTopupAgents(
-        require("./lsp-database")
-      );
-
-      if (
-        !lspSqlAccountReady() ||
-        lspDeletionRunning ||
-        lspLoginDeletionBlocked(uid) ||
-        lspSqlAuthMutationPending.has(uid) ||
-        !agents.some(row => row.uid === uid) ||
-        activeUsers.has(uid) !== online
-      ) return;
-
-      io.emit("agent-status", {
-
-        uid,
-
-        online,
-
-        ts: Date.now()
-
-      });
-
-    })().catch(error => {
-
-      console.warn(
-        "[AGENT STATUS SQL]",
-        error.code || error.name
-      );
-
-    });
-
-    return;
-
-  }
 
   const db = loadUsers();
   const acc = db[uid];
@@ -21861,23 +11015,6 @@ function getPost(id){
 function canViewSocialPost(viewerUid, post, db) {
 
   if (!viewerUid || !post?.uid) return false;
-
-
-  /* POSTGRESQL SOCIAL READ AUTHORITY */
-
-  if (lspSocialSqlRequested()) {
-
-    return lspCanViewSqlSocialPost(
-
-      String(viewerUid),
-
-      String(post.uid)
-
-    );
-
-  }
-
-  db ??= loadUsers();
 
   const viewerId = String(viewerUid);
   const ownerId = String(post.uid);
@@ -21950,279 +11087,50 @@ function canViewSocialPost(viewerUid, post, db) {
 
 }
 
-
-/* ==========================================
-   AUTHORITATIVE SQL SOCIAL FEED
-========================================== */
-
-let lspContentFeedEpoch = 0;
-
-async function lspSendSqlContentFeeds(sockets) {
-
-  if (!lspContentRuntimeReady()) {
-    throw new Error(
-      "CONTENT_SQL_RUNTIME_NOT_READY"
-    );
-  }
-
-  const epoch = lspContentFeedEpoch;
-
-  const targets = [];
-
-  for (const client of sockets) {
-
-if (
-  client.data.lspContentFeedSubscribed !== true
-) {
-  continue;
-}
-
-
-    const identity =
-      lspVerifiedSocketIdentity(client);
-
-    if (!identity) continue;
-
-    const sequence =
-      (client.data.lspContentFeedSequence || 0) + 1;
-
-    client.data.lspContentFeedSequence =
-      sequence;
-
-    targets.push({
-      client,
-      identity,
-      sequence
-    });
-
-  }
-
-  if (!targets.length) return;
-
-  /* One SQL query for this refresh batch */
-
-  const rows =
-    await lspContentReader.readPosts(200);
-
-  if (
-    epoch !== lspContentFeedEpoch ||
-    !lspContentRuntimeReady()
-  ) {
-    return;
-  }
-
-  await lspRelationshipProvider.refresh();
-
-  if (
-    epoch !== lspContentFeedEpoch ||
-    !lspContentRuntimeReady()
-  ) {
-    return;
-  }
-
-  for (const target of targets) {
-
-    const {
-      client,
-      identity,
-      sequence
-    } = target;
-
-    const latest =
-      lspVerifiedSocketIdentity(client);
-
-    if (
-
-      !client.connected ||
-
-      !latest ||
-
-      latest.uid !== identity.uid ||
-
-      latest.sessionId !== identity.sessionId ||
-
-      latest.authVersion !== identity.authVersion ||
-
-      client.data.lspContentFeedSequence !==
-        sequence
-
-    ) {
-      continue;
-    }
-
-    const posts = rows
-
-      .filter(row =>
-
-        lspCanViewSqlSocialPost(
-          latest.uid,
-          row.post.uid
-        )
-
-      )
-
-      .slice(0, 50)
-
-      .map(row => ({
-
-        ...row.post,
-
-        contentRevision: row.revision
-
-      }));
-
-    client.emit("lp-init", posts, {
-
-  authority: "POSTGRESQL",
-
-  protocolVersion: 2
-
-});
-
-  }
-
-}
-
-
-function getVisibleSocialPosts(uid, db) {
-
-  if (!lspSocialSqlRequested()) {
-
-    db ??= loadUsers();
-
-  }
-
+function getVisibleSocialPosts(uid, db = loadUsers()) {
   return lpPosts
     .filter(post => canViewSocialPost(uid, post, db))
     .slice(0, 50);
 }
 
+function emitSocialPostToAllowedUsers(event, post, payload) {
+  const db = loadUsers();
 
-
-/* ==========================================
-   SOCIAL REALTIME ENGINE V1.2
-   LAZY DATABASE LOADING
-========================================== */
-
-function emitSocialPostToAllowedUsers(
-  event,
-  post,
-  payload
-) {
-
-  let db;
-
-  for (
-    const client
-    of io.sockets.sockets.values()
-  ) {
-
+  for (const client of io.sockets.sockets.values()) {
     if (!client.data.uid) continue;
 
-    // Chỉ đọc khi có người nhận
-  if (!lspSocialSqlRequested()) {
-
-  db ??= loadUsers();
-
-}
-
-    if (
-      canViewSocialPost(
-        client.data.uid,
-        post,
-        db
-      )
-    ) {
-
+    if (canViewSocialPost(client.data.uid, post, db)) {
       client.emit(event, payload);
-
     }
-
   }
-
 }
-
-
-/* ==========================================
-   SOCIAL FEED OPTIMIZATION V1.2
-========================================== */
 
 function refreshSocialFeedForUser(uid) {
+  const db = loadUsers();
 
-if (lspContentSqlRequested()) {
-
-  const clients = [
-
-    ...io.sockets.sockets.values()
-
-  ].filter(client =>
-
-    client.data.uid === uid
-
-  );
-
-  void lspSendSqlContentFeeds(clients)
-
-    .catch(error => {
-
-      console.error(
-        "[SQL SOCIAL FEED]",
-        error.code || error.name
-      );
-
-    });
-
-  return;
-
-}
-
-
-
-  let posts;
-
-  for (
-    const client
-    of io.sockets.sockets.values()
-  ) {
-
-    if (
-      String(client.data.uid || "") !==
-      String(uid)
-    ) {
-
-      continue;
-
+  for (const client of io.sockets.sockets.values()) {
+    if (String(client.data.uid || "") === String(uid)) {
+      client.emit("lp-init", getVisibleSocialPosts(uid, db));
     }
-
-    // Chỉ tải và lọc bài đăng một lần
-posts ??= getVisibleSocialPosts(uid);
-
-    client.emit(
-      "lp-init",
-      posts
-    );
-
   }
-
 }
+
+
 
 /* ==========================================
    SOCIAL - CHECK INTERACTION PERMISSION
 ========================================== */
 
 function canInteractSocialPost(socket, post) {
+  const uid = String(socket.data.uid || "");
 
-  const identity =
-    lspVerifiedSocketIdentity(socket);
+  if (!uid || !post) return false;
 
-  if (!identity || !post) return false;
+  const db = loadUsers();
 
-  return canViewSocialPost(
-    identity.uid,
-    post
-  );
-
+  return canViewSocialPost(uid, post, db);
 }
+
 /* ==========================================
    SOCIAL - SEND PRIVATE REALTIME EVENTS
 ========================================== */
@@ -22287,306 +11195,55 @@ function emitActiveUsers(){
   });
 }
 
-/* ==========================================
-   UNIFIED ACCOUNT DIRECTORY V21D.7E
-========================================== */
 
-function lspReadLegacyDirectory() {
-
+function emitAllUsers(){
   const db = loadUsers();
   const list = [];
 
-  for (const [uid, account] of Object.entries(db)) {
-
-    if (
-      !account?.profile ||
-      lspDeletionTombstones.has(uid)
-    ) {
-      continue;
-    }
-
-    const p = account.profile;
+  for(const uid in db){
+    const acc = db[uid];
+    const p = acc.profile || {};
 
     list.push({
-
       uid,
-
       name: p.name || uid,
-
-      avatar: p.avatar || "",
-
-      cover: p.cover || "",
-
-      bio: p.bio || "",
-
+      avatar: normalizeAvatar(p.avatar) || "",
+      cover: normalizeCover(p.cover),
       level: p.level || 1,
-
-      verified: Boolean(p.verified),
-
-      role: account.role || "user",
-
-      roles: account.roles || []
-
+      role: acc.role || "user" ,  // 🔥 QUAN TRỌNG
+      roles: acc.roles || []   // 🔥 THÊM DÒNG NÀY
     });
-
   }
 
-  return list;
-
+  io.emit("all-users", list);
 }
 
 
-/* ==========================================
-   DIRECTORY RESPONSE PROJECTION
-========================================== */
 
-function lspProjectDirectory(list, includeRoles) {
 
-  return list.map(account => {
-
-    const item = {
-
-      uid: account.uid,
-
-      name: account.name,
-
-      avatar: normalizeAvatar(account.avatar),
-
-      cover: normalizeCover(account.cover),
-
-      level: account.level,
-
-      role: account.role
-
-    };
-
-    if (includeRoles) {
-
-      item.roles = [...account.roles];
-
-    } else {
-
-      item.bio = account.bio;
-
-      item.verified = account.verified;
-
-    }
-
-    return item;
-
+function pushNotify(uid, payload){
+  if(!uid || lspDeletionTombstones.has(String(uid))) return;
+  if(!userInbox.has(uid)) userInbox.set(uid, []);
+  userInbox.get(uid).unshift({
+    ...payload,
+    ts: Date.now(),
+    read:false
   });
-
 }
 
 
-/* ==========================================
-   REALTIME ACCOUNT DIRECTORY
-========================================== */
 
-let lspDirectoryGeneration = 0;
+const USERS_FILE = path.join("/opt/render/project/data", "users.json");
 
-function emitAllUsers() {
 
-  const generation = ++lspDirectoryGeneration;
 
-  /* Existing JSON authority */
 
-  if (!lspSqlAccountReadRequested()) {
-
-    const list = lspReadLegacyDirectory();
-
-    io.emit(
-      "all-users",
-      lspProjectDirectory(list, true)
-    );
-
-    return;
-
-  }
-
-  /* PostgreSQL authority */
-
-  void (async () => {
-
-    try {
-
-      const list = await getSqlAccountReader()
-        .readDirectory();
-
-      if (
-        generation !== lspDirectoryGeneration ||
-        !lspSqlAccountReady() ||
-        !LSP_PROFILE_SQL_READ_ENABLED
-      ) {
-        return;
-      }
-
-      io.emit(
-        "all-users",
-        lspProjectDirectory(list, true)
-      );
-
-    } catch (error) {
-
-      console.error(
-        "[ACCOUNT DIRECTORY]",
-        error.code || error.name
-      );
-
-    }
-
-  })();
-
-}
-
-
-/* SQL SYSTEM NOTIFICATION AUTHORITY V21F.11F.3 */
-
-function lspEmitVerifiedInboxEvent(uid, event, payload) {
-
-  for (const sid of activeUsers.get(uid) || []) {
-
-    const client = io.sockets.sockets.get(sid);
-
-    if (
-      client?.connected &&
-      lspVerifiedSocketIdentity(client)?.uid === uid
-    ) {
-
-      client.emit(event, payload);
-
-    }
-
-  }
-
-}
-
-
-function pushNotify(uid, payload) {
-
-  const time = Date.now();
-
-  if (!lspContentStorageSqlSelected()) {
-
-    return lspAppendLegacyNotification(uid, {
-      ...payload,
-      ts: time
-    });
-
-  }
-
-  const actor = lspGetSqlSocialAccount(uid);
-
-  if (
-    !actor ||
-    typeof actor.authVersion !== "string"
-  ) return false;
-
-  const authVersion = actor.authVersion;
-
-  const authorized = () =>
-
-    lspContentRuntimeReady() &&
-    lspLife.state === "ready" &&
-    !LSP_MAINTENANCE &&
-    !lspDeletionRunning &&
-    lspGetSqlSocialAccount(uid)?.authVersion
-      === authVersion;
-
-  if (!authorized()) return false;
-
-  lspDeletionAsyncInFlight++;
-
-  void (async () => {
-
-    try {
-
-      const result =
-        await getSqlContentWriter().appendNotification({
-
-          actorUid: uid,
-
-          authVersion,
-
-          targetUid: uid,
-
-          eventId: crypto.randomUUID(),
-
-          payload: {
-            ...payload,
-            time
-          },
-
-          assertAuthorized: authorized
-
-        });
-
-      if (result.committed && authorized()) {
-
-        lspEmitVerifiedInboxEvent(
-          uid,
-          "inbox-new"
-        );
-
-      }
-
-    } catch (error) {
-
-      console.warn(
-        "[SQL SYSTEM NOTIFICATION]",
-        error.code || error.name
-      );
-
-    } finally {
-
-      lspDeletionAsyncInFlight--;
-
-    }
-
-  })();
-
-  return true;
-
-}
 
 /* ==========================================
    LIVESTREAM PRO
    DAILY SOCIAL POST REWARD
    1 POST / DAY = 100 DIAMONDS
 ========================================== */
-
-/* ==========================================
-   SOCIAL FINANCIAL POLICY
-   V21F.5
-========================================== */
-
-const LSP_POST_GIFT_PRICES = Object.freeze({
-  rose: 10,
-  beer: 20,
-  cake: 50,
-  diamond: 100,
-  rocket: 200,
-  crown: 500,
-  car: 1000,
-  castle: 2000,
-  sword: 5000,
-  phoenix: 10000,
-  dragon: 20000
-});
-
-function lspGetPostGiftCost(giftId) {
-
-  if (
-    typeof giftId !== "string" ||
-    !Object.hasOwn(LSP_POST_GIFT_PRICES, giftId)
-  ) {
-    return null;
-  }
-
-  return LSP_POST_GIFT_PRICES[giftId];
-
-}
-
 
 const DAILY_SOCIAL_REWARD = 100;
 
@@ -22666,276 +11323,41 @@ function rewardDailySocialPost(user, postId) {
 
 
 
-/* ==========================================
-   PROTECTED DATABASE READ V1.7
-========================================== */
-
-/* GLOBAL JSON DEPENDENCY GUARD V21F.11A */
-
-function lspAssertJsonReadAllowed() {
-
-  const authority = lspWalletAuthority.status();
-
-  if (
-    process.env.LSP_WALLET_AUTHORITY === "POSTGRESQL" ||
-    authority.sqlAuthoritative === true
-  ) {
-
-lspLifeLog("LEGACY_JSON_READ_BLOCKED");
-
-throw Object.assign(
-  new Error("LEGACY_JSON_READ_BLOCKED"),
-  { code: "LEGACY_JSON_READ_BLOCKED" }
-);
-
-  }
-
-}
-
 function loadUsers() {
 
-  lspAssertJsonReadAllowed();
+  if (!fs.existsSync(USERS_FILE)) return {};
 
-  try {
+  const db = JSON.parse(
+    fs.readFileSync(USERS_FILE, "utf8")
+  );
 
-    return lspPerformance.measure(
-
-      "read",
-
-      loadUsersRaw
-
-    );
-
-  } catch (error) {
-
-    lspFatalStorage(
-      "read",
-      error
-    );
-
-  }
-
-}
-
-/* ==========================================
-   UNIFIED ACCOUNT READ PROVIDER
-   V21C.4
-========================================== */
-
-function loadUsersRaw() {
-
-  lspAssertJsonReadAllowed();
-
-  const db = lspReadUsersFile();
-
-
-  for (const [uid, user] of
-
-    Object.entries(db)
-
-  ) {
+  // Đồng bộ avatar mặc định của tài khoản cũ
+  for (const user of Object.values(db)) {
 
     if (!user?.profile) continue;
-
-
-    /* ======================================
-       SQL DISPLAY PROFILE OVERLAY
-    ====================================== */
-
-    if (LSP_PROFILE_SQL_READ_ENABLED) {
-
-      user.profile =
-
-        lspProfileProvider.overlay(
-
-          uid,
-
-          user.profile
-
-        );
-
-    }
-
-
-    /* ======================================
-       LEGACY DEFAULT AVATAR
-    ====================================== */
 
     const avatar = user.profile.avatar;
 
     if (
-
       !avatar ||
-
       (
-
         typeof avatar === "string" &&
-
-        avatar.startsWith(
-
-          LEGACY_DEFAULT_AVATAR
-
-        )
-
+        avatar.startsWith(LEGACY_DEFAULT_AVATAR)
       )
-
     ) {
-
       user.profile.avatar = DEFAULT_AVATAR;
-
     }
 
   }
 
   return db;
-
 }
 
 
 
-
-/* ==========================================
-   PROTECTED DATABASE WRITE V1.7
-========================================== */
 
 function saveUsers(db) {
-
-  /* ======================================
-     WALLET AUTHORITY PROTECTION
-  ====================================== */
-
-  lspWalletAuthority.assertLegacyWriteAllowed();
-
-  lspAssertUsersObject(db);
-
-  // Preserve Account Deletion Protection
   lspDeletionGuardUserSave(db);
-  try {
-
-    return lspPerformance.measure(
-
-      "write",
-
-      () => saveUsersRaw(db)
-
-    );
-
-  } catch (error) {
-
-    lspFatalStorage(
-      "write",
-      error
-    );
-
-  }
-
-}
-
-
-function saveUsersRaw(db) {
-
-  lspWalletAuthority.assertLegacyWriteAllowed();
-
-  /* ==========================================
-   SQL PROFILE FIELD ISOLATION
-========================================== */
-
-let diskDb = db;
-
-if (LSP_PROFILE_SQL_READ_ENABLED) {
-
-  const original = lspReadUsersFile();
-
-  diskDb = structuredClone(db);
-
-  const originalUids = Object.keys(original);
-
-  const nextUids = Object.keys(diskDb);
-
-
-  /* ========================================
-     ACCOUNT LIFECYCLE PROTECTION
-  ======================================== */
-
-  if (
-
-    originalUids.length !== nextUids.length ||
-
-    !nextUids.every(uid =>
-
-      Object.hasOwn(original, uid)
-
-    )
-
-  ) {
-
-    throw new Error(
-
-      "SQL_PROFILE_ACCOUNT_LIFECYCLE_REQUIRED"
-
-    );
-
-  }
-
-
-  /* ========================================
-     PRESERVE LEGACY DISPLAY SNAPSHOT
-
-     Never persist SQL cache values through
-     an unrelated JSON wallet save.
-  ======================================== */
-
-  for (const uid of nextUids) {
-
-    const oldProfile =
-      original[uid]?.profile;
-
-    const nextProfile =
-      diskDb[uid]?.profile;
-
-    if (!oldProfile || !nextProfile) {
-
-      throw new Error(
-
-        "INVALID_LEGACY_PROFILE"
-
-      );
-
-    }
-
-    for (const field of
-
-      lspProfileAuthority.FIELDS
-
-    ) {
-
-      if (Object.hasOwn(oldProfile, field)) {
-
-        nextProfile[field] =
-          oldProfile[field];
-
-      } else {
-
-        delete nextProfile[field];
-
-      }
-
-    }
-
-  }
-
-}
-
-
-  // Never silently recreate a missing database.
-
-  if (!fs.statSync(USERS_FILE).isFile()) {
-
-    throw new Error(
-      "INVALID_USERS_FILE"
-    );
-
-  }
 
   const tempFile =
     USERS_FILE + "." + crypto.randomUUID() + ".tmp";
@@ -22946,15 +11368,11 @@ if (LSP_PROFILE_SQL_READ_ENABLED) {
 
     fd = fs.openSync(tempFile, "wx", 0o600);
 
-fs.writeFileSync(
-
-  fd,
-
-  JSON.stringify(diskDb, null, 2),
-
-  "utf8"
-
-);
+    fs.writeFileSync(
+      fd,
+      JSON.stringify(db, null, 2),
+      "utf8"
+    );
 
     fs.fsyncSync(fd);
     fs.closeSync(fd);
@@ -23014,17 +11432,6 @@ function saveLinkedGiftUsers(db) {
 ========================================== */
 
 function cleanupDailyTransferHistory() {
-
-  /* V21F.10A — PRESERVE MIGRATION BASELINE */
-
-if (
-  LSP_MAINTENANCE ||
-  lspSqlAccountReadRequested()
-) {
-  return;
-}
-
-
 
   const todayStart = getTodayStartTsVN();
   const todayEnd = todayStart + 86400000;
@@ -23171,23 +11578,9 @@ if (
         const before = user.transferRequests.length;
 
         user.transferRequests =
-user.transferRequests.filter(r => {
+          user.transferRequests.filter(r => {
 
-  /* Preserve persistent idempotency records */
-
-  if (
-
-    typeof r?.id === "string" &&
-
-    /^transfer-[a-f0-9]{64}$/.test(r.id)
-
-  ) {
-
-    return true;
-
-  }
-
-  // NEVER delete pending transfers
+            // NEVER delete pending transfers
             if (r.status === "pending") {
               return true;
             }
@@ -23263,20 +11656,64 @@ function scheduleTransferCleanup() {
 scheduleTransferCleanup();
 
 
-const {
-  NEW_TOPUP_AGENTS,
-  readAgents: lspReadSqlTopupAgents
-} = require("./lsp-topup-agent-config");
+
+/* =========================================
+   BỔ SUNG ĐẠI LÝ NẠP KIM CƯƠNG
+   LIVESTREAM PRO
+========================================= */
+
+const NEW_TOPUP_AGENTS = [
+
+  // ĐẠI LÝ THỨ 2
+  {
+    uid: "Agent_TopUp_1",
+    bank: {
+      name: "Vietcombank",
+      account: "1017495554",
+      owner: "Nguyễn Phương Vũ",
+      qr: "/images/topup/qr-phuong-vu.png"
+    }
+  },
+
+  // ĐẠI LÝ THỨ 3
+  {
+    uid: "Agent_TopUp_2",
+    bank: {
+      name: "Techcombank",
+      account: "2888388888",
+      owner: "Hoàng Kim Hiệp",
+      qr: "/images/topup/qr-hoang-hiep.png"
+    }
+  },
+
+  // ĐẠI LÝ THỨ 4
+    {
+    uid: "KimDogCat",
+    bank: {
+      name: "Techcombank",
+      account: "9919891995",
+      owner: "Nguyễn Vinh Luân",
+      qr: "/images/topup/qr-kimdogcat.png"
+    }
+  },
+
+    // ĐẠI LÝ THỨ 5
+    {
+    uid: "Thao9999",
+    bank: {
+      name: "BIDV",
+      account: "8886770506",
+      owner: "Phan Thị Thảo",
+      qr: "/images/topup/qr-phanthithao.png"
+    }
+  }
+
+
+];
 
 /* ĐĂNG KÝ ĐẠI LÝ VÀO USERS.JSON */
-/* STARTUP AGENT AUTHORITY GUARD V21F.11E.1 */
 
 function registerTopupAgents() {
-
-  if (
-    LSP_MAINTENANCE ||
-    lspGameHistorySqlRequested()
-  ) return;
 
   const db = loadUsers();
   let changed = false;
@@ -23372,344 +11809,60 @@ function emitMarketUpdate(action, boothId){
 
 
 
-/* ==========================================
-   REALTIME COIN SYNC V1.2
-   DATABASE I/O OPTIMIZATION
-========================================== */
 
-/* ==========================================
-   POSTGRESQL REALTIME WALLET SYNC
-========================================== */
-
-const lspSqlCoinUpdateJobs = new Map();
-
-function lspEmitSqlCoinUpdate(uid) {
-
-  if (
-    !uid ||
-    !activeUsers.get(uid)?.size ||
-    lspLife.state !== "ready"
-  ) {
-    return;
-  }
-
-  const existing =
-    lspSqlCoinUpdateJobs.get(uid);
-
-  if (existing) {
-
-    // Coalesce overlapping wallet refreshes.
-
-    existing.dirty = true;
-
-    return;
-
-  }
-
-  const job = {
-    dirty: true
-  };
-
-  lspSqlCoinUpdateJobs.set(uid, job);
-
-  void (async () => {
-
-    try {
-
-      while (
-        job.dirty &&
-        activeUsers.get(uid)?.size &&
-        lspLife.state === "ready"
-      ) {
-
-        job.dirty = false;
-
-        const wallet = await lspRunSqlTransfer(
-          service =>
-            service.repository.getWallet(uid)
-        );
-
-        if (!wallet) {
-          throw new Error("WALLET_NOT_FOUND");
-        }
-
-    /* ==========================================
-   SQL PROFILE PROGRESSION READER
-
-   No users.json dependency.
-========================================== */
-
-if (
-  !lspSqlAccountReady() ||
-  lspLoginDeletionBlocked(uid)
-) {
-
-  return;
-
-}
-
-const account =
-  lspSqlSessionProvider.get(uid);
-
-if (
-  !account ||
-  account.blocked !== false
-) {
-
-  return;
-
-}
-
-const profileResult =
-  await require("./lsp-database").query(`
-
-    SELECT
-
-      profile_data->'level' AS level,
-
-      profile_data->'exp' AS exp
-
-    FROM lsp_accounts.profiles
-
-    WHERE uid = $1
-
-      AND NOT EXISTS (
-
-        SELECT 1
-
-        FROM lsp_accounts.closures c
-
-        WHERE c.uid =
-          lsp_accounts.profiles.uid
-
-      )
-
-  `, [uid]);
-
-if (profileResult.rowCount !== 1) {
-
-  throw new Error(
-    "SQL_PROFILE_NOT_FOUND"
-  );
-
-}
-
-const profile = {
-
-  level:
-    Number(profileResult.rows[0].level ?? 1),
-
-  exp:
-    Number(profileResult.rows[0].exp ?? 0)
-
-};
-
-if (
-  !Number.isSafeInteger(profile.level) ||
-  profile.level < 1 ||
-  !Number.isSafeInteger(profile.exp) ||
-  profile.exp < 0
-) {
-
-  throw new Error(
-    "INVALID_SQL_PROFILE_PROGRESSION"
-  );
-
-}
-
-const latestAccount =
-  lspSqlSessionProvider.get(uid);
-
-if (
-  latestAccount?.blocked !== false ||
-  latestAccount.authVersion !== account.authVersion ||
-  lspLoginDeletionBlocked(uid)
-) {
-
-  return;
-
-}
-
-        // A newer refresh was requested.
-        // Do not publish the older snapshot.
-
-        if (job.dirty) continue;
-
-        const payload = {
-
-          coins: Number(wallet.coins),
-
-          coinSent: Number(wallet.coin_sent),
-
-          coinReceived:
-            Number(wallet.coin_received),
-
-          coinDeposit:
-            Number(wallet.coin_deposit),
-
-          revision:
-            Number(wallet.revision),
-
-          level:
-            Math.floor(Number(profile.level || 1)),
-
-          exp:
-            Math.floor(Number(profile.exp || 0))
-
-        };
-
-        for (const key of [
-
-          "coins",
-          "coinSent",
-          "coinReceived",
-          "coinDeposit",
-          "revision"
-
-        ]) {
-
-          if (
-            !Number.isSafeInteger(payload[key]) ||
-            payload[key] < 0
-          ) {
-
-            throw new Error(
-              "INVALID_SQL_WALLET_BALANCE"
-            );
-
-          }
-
-        }
-
-        if (lspLife.state !== "ready") return;
-
-        const sockets = activeUsers.get(uid);
-
-        if (!sockets) return;
-
-        for (const sid of sockets) {
-
-          const socket =
-            io.sockets.sockets.get(sid);
-
-     if (
-  !socket ||
-  lspVerifiedSocketIdentity(socket)?.uid !== uid
-) {
-
-  continue;
-
-}
-
-          socket.emit("coin-update", payload);
-
-        }
-
-      }
-
-    } catch (error) {
-
-      console.error(
-        "[SQL COIN UPDATE]",
-        error.code || error.name
-      );
-
-      // Never fallback to the old JSON balance.
-
-    } finally {
-
-      lspSqlCoinUpdateJobs.delete(uid);
-
-    }
-
-  })();
-
-}
-
-
-
-/* ==========================================
-   REALTIME WALLET SYNC V2.0
-
-   COMMITTED SNAPSHOT OPTIMIZATION
-   JSON / POSTGRESQL AUTHORITY
-========================================== */
-
-function emitCoinUpdate(uid, committedDb = null) {
-
+// 🔥 REALTIME COIN SYNC (ANTI FLOAT SAFE)
+function emitCoinUpdate(uid) {
   if (!uid) return;
 
-  /* ======================================
-     POSTGRESQL WALLET AUTHORITY
-  ====================================== */
+  const db = loadUsers();
+  const user = db[uid];
+  if (!user || !user.profile) return;
 
-  if (lspSqlTransferEnabled()) {
+  // 🔒 ÉP SỐ NGUYÊN & CHỐNG NaN
+  user.profile.coins = Math.floor(
+    Number(user.profile.coins || 0)
+  );
 
-    lspEmitSqlCoinUpdate(uid);
+  user.profile.coinSent = Math.floor(
+    Number(user.profile.coinSent || 0)
+  );
 
-    return;
+  user.profile.coinReceived = Math.floor(
+    Number(user.profile.coinReceived || 0)
+  );
 
+  user.profile.level = Math.floor(
+    Number(user.profile.level || 1)
+  );
+
+  user.profile.exp = Math.floor(
+    Number(user.profile.exp || 0)
+  );
+
+  // 🔒 Không cho coin âm
+  if (user.profile.coins < 0) {
+    user.profile.coins = 0;
   }
 
-  /* ======================================
-     SKIP OFFLINE USERS
-  ====================================== */
+const payload = {
+  coins: user.profile.coins,
+  coinSent: user.profile.coinSent,
+  coinReceived: user.profile.coinReceived,
+  coinDeposit: user.profile.coinDeposit || 0,
+  level: user.profile.level,
+  exp: user.profile.exp
+};
 
   const sockets = activeUsers.get(uid);
-
-  if (!sockets?.size) return;
-
-  /* ======================================
-     REUSE COMMITTED DATABASE SNAPSHOT
-  ====================================== */
-
-  const db = committedDb ?? loadUsers();
-
-  const user = db[uid];
-
-  if (!user?.profile) return;
-
-  // Do not mutate the supplied database.
-  const profile = { ...user.profile };
-
-  const payload = {
-
-    coins: Math.max(
-      0,
-      Math.floor(Number(profile.coins || 0))
-    ),
-
-    coinSent:
-      Math.floor(Number(profile.coinSent || 0)),
-
-    coinReceived:
-      Math.floor(Number(profile.coinReceived || 0)),
-
-    coinDeposit:
-      profile.coinDeposit || 0,
-
-    level:
-      Math.floor(Number(profile.level || 1)),
-
-    exp:
-      Math.floor(Number(profile.exp || 0))
-
-  };
-
-  /* ======================================
-     REALTIME WALLET BROADCAST
-  ====================================== */
+  if (!sockets) return;
 
   for (const sid of sockets) {
-
-    io.to(sid).emit(
-      "coin-update",
-      payload
-    );
-
+    io.to(sid).emit("coin-update", payload);
   }
-
 }
+
+
+
 
 webpush.setVapidDetails(
   "https://livestreampro.tv",
@@ -23721,456 +11874,189 @@ webpush.setVapidDetails(
 const pushSubs = new Map();
 
 
-/* ==========================================
-   ADMIN TOPUP - SHARED TRANSACTION PATH
-========================================== */
 
-app.post("/api/admin/topup", async (req, res) => {
-
-  return lspAdminTopupRequest(
-    req,
-    res,
-    req.body?.targetUid,
-    req.body?.amount,
-    req.body?.note ?? ""
-  );
-
-});
-
-
-/* ==========================================
-   SQL ADMIN DEDUCTION HANDLER
-   V21F.2
-========================================== */
-
-async function lspHandleSqlAdminFinancial(
-  req,
-  res,
-  action,
-  input = req.body || {}
-) {
-
-  if (!["topup", "deduction"].includes(action)) {
-
-    return res.status(400).json({
-      ok: false,
-      error: "INVALID_FINANCIAL_ACTION"
-    });
-
-  }
-
-  const isTopup = action === "topup";
-
-  const actorUid = req.lspAdminActorUid;
-
-const {
-  targetUid,
-  amount,
-  requestId,
-  expectedAdminUid,
-  note = ""
-} = input;
-
-  const fail = (status, error) =>
-    res.status(status).json({
-
-      ok: false,
-
-      success: false,
-
-      error,
-
-      retryWithSameRequestId: true
-
-    });
-
-if (
-  !lspSqlAccountReady() ||
-  !lspSqlTransferEnabled() ||
-  process.env.LSP_ADMIN_RECEIPTS_SQL_READY !== "true"
-) {
-
-    return fail(
-      503,
-      "ADMIN_DEDUCTION_SQL_NOT_READY"
-    );
-
-  }
-
-  if (
-    !actorUid ||
-    expectedAdminUid !== actorUid ||
-    !lspValidLoginUid(targetUid)
-  ) {
-
-    return fail(
-      403,
-      "ADMIN_IDENTITY_CHANGED"
-    );
-
-  }
-
-  if (
-    typeof requestId !== "string" ||
-    !/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i
-      .test(requestId) ||
-    typeof note !== "string" ||
-    note.length > 1000
-  ) {
-
-    return fail(
-      400,
-      "INVALID_DEDUCTION_REQUEST"
-    );
-
-  }
-
-  const sub =
-    securityTransaction.parseAmount(
-      amount,
-      targetUid
-    );
-
-  if (
-    !Number.isSafeInteger(sub) ||
-    sub <= 0
-  ) {
-
-    return fail(
-      400,
-      "INVALID_AMOUNT"
-    );
-
-  }
-
-  const session =
-    getLspAdminSession(req);
-
-  if (
-    !session ||
-    session.session.actorUid !== actorUid ||
-    getLspAdminActorUid() !== actorUid ||
-    !isLspAllowedOrigin(req.get("origin") || "")
-  ) {
-
-    return fail(
-      403,
-      "ADMIN_AUTH_REQUIRED"
-    );
-
-  }
-
-  let result;
-  let wallet = null;
-
-  try {
-
-    await lspRunSqlTransfer(async service => {
-
-const accounts =
-  await lspReadAdminFinancialAccounts([
-    actorUid,
-    targetUid
-  ]);
-
-const actor = accounts.get(actorUid);
-
-const target = accounts.get(targetUid);
-
-      if (
-        !actor ||
-        actor.role !== "admin" ||
-        actor.blocked !== false
-      ) {
-
-        throw Object.assign(
-          new Error("ADMIN_AUTH_REQUIRED"),
-          { code: "ADMIN_AUTH_REQUIRED" }
-        );
-
-      }
-
-      if (
-        !target ||
-        target.blocked !== false ||
-        lspLoginDeletionBlocked(targetUid)
-      ) {
-
-        throw Object.assign(
-          new Error("ACCOUNT_UNAVAILABLE"),
-          { code: "ACCOUNT_UNAVAILABLE" }
-        );
-
-      }
-
-
-      /* ======================================
-         ATOMIC WALLET DEDUCTION
-      ====================================== */
-
-  const execute = isTopup
-
-  ? service.repository.creditAdminTopup
-
-  : service.repository.debitAdminWallet;
-
-result = await execute({
-
-          actorUid,
-
-          targetUid,
-
-          requestId,
-
-          amount: String(sub),
-
-          note,
-
-          assertAuthorized: async () => {
-
-const accounts =
-  await lspReadAdminFinancialAccounts([
-    actorUid,
-    targetUid
-  ]);
-
-const latestSession =
-  getLspAdminSession(req);
-
-const currentActor =
-  accounts.get(actorUid);
-
-const currentTarget =
-  accounts.get(targetUid);
-
-            return (
-
-              lspSqlAccountReady() &&
-
-              latestSession?.key === session.key &&
-
-              latestSession.session.actorUid ===
-                actorUid &&
-
-              currentActor?.role === "admin" &&
-
-              currentActor.blocked === false &&
-
-              currentActor.auth_version ===
-  actor.auth_version &&
-
-              currentTarget?.blocked === false &&
-
-              currentTarget.auth_version ===
-  target.auth_version &&
-
-              !lspSqlAuthMutationPending.has(actorUid) &&
-
-              !lspSqlAuthMutationPending.has(targetUid) &&
-
-              !lspLoginDeletionBlocked(actorUid) &&
-
-              !lspLoginDeletionBlocked(targetUid)
-
-            );
-
-          }
-
-        });
-
-
-      /* Balance refresh is post-commit.
-         Failure here must not cancel the receipt. */
-
-      try {
-
-        wallet =
-          await service.repository.getWallet(
-            targetUid
-          );
-
-      } catch {
-
-        console.warn(
-          "[SQL DEDUCTION] Wallet refresh pending"
-        );
-
-      }
-
-    });
-
-  } catch (error) {
-
-    const code =
-      error.code || "DEDUCTION_UNAVAILABLE";
-
-    if ([
-      "ADMIN_AUTH_REQUIRED",
-      "ADMIN_AUTHORIZATION_CHANGED"
-    ].includes(code)) {
-
-      return fail(403, code);
-
-    }
-
-    if ([
-      "ACCOUNT_UNAVAILABLE",
-      "WALLET_NOT_FOUND"
-    ].includes(code)) {
-
-      return fail(404, code);
-
-    }
-
-    if ([
-      "INSUFFICIENT_BALANCE",
-      "REQUEST_PAYLOAD_CONFLICT",
-      "WALLET_OVERFLOW"
-    ].includes(code)) {
-
-      return fail(409, code);
-
-    }
-
-    return fail(
-      503,
-      "DEDUCTION_STATUS_UNCONFIRMED"
-    );
-
-  }
-
-
-  /* ==========================================
-     POST-COMMIT REALTIME
-  ========================================== */
-
-  try {
-
-    emitCoinUpdate(targetUid);
-
-    if (!result.reused) {
-
-      securityTransaction.record(
-        "successfulTransactions",
-        targetUid
-      );
-
-      emitToUser(
-        targetUid,
-        "system-notify",
-        {
-
-type: isTopup ? "topup" : "withdraw",
-
-text: isTopup
-
-  ? `You have received ${sub.toLocaleString()} coins` +
-    (note ? `\nNote: ${note}` : "")
-
-  : `➖ ${sub.toLocaleString()} coins have been deducted` +
-    (note ? `\nReason: ${note}` : ""),
-
-amount: sub
-
-        }
-      );
-
-    }
-
-  } catch {
-
-    console.warn(
-      "[SQL DEDUCTION] Realtime synchronization pending"
-    );
-
-  }
-
-
-  return res.json({
-
-    ok: true,
-
-    success: true,
-
-    uid: targetUid,
-
-    coins: wallet
-      ? Number(wallet.coins)
-      : null,
-
-    synchronizationPending: !wallet,
-
-    operationId:
-      result.receipt.operationId,
-
-    requestId:
-      result.receipt.requestId,
-
-    reused: result.reused
-
-  });
-
-}
-
-// ===== ADMIN WITHDRAW COIN =====
-app.post("/api/admin/withdraw", async (req, res) => {
-
-  /* ======================================
-     UNIFIED DEDUCTION AUTHORITY
-     V21F.2
-  ====================================== */
-
-  if (lspSqlTransferEnabled()) {
-
-return lspHandleSqlAdminFinancial(
-  req,
-  res,
-  "deduction"
-);
-
-  }
-
-  if (lspSqlAccountReadRequested()) {
-
-    return res.status(503).json({
-
-      ok: false,
-
-      error: "ADMIN_DEDUCTION_SQL_NOT_READY"
-
-    });
-
-  }
-
-  /* LEGACY JSON COMPATIBILITY */
-
+// ===== ADMIN TOPUP COIN =====
+app.post("/api/admin/topup", (req, res) => {
   const adminUid = req.lspAdminActorUid;
 
-
 const {
   targetUid,
   amount,
-  note = "",
-  requestId,
-  expectedAdminUid
+  note
 } = req.body || {};
 
-if (
-  expectedAdminUid !== adminUid ||
-  !lspValidLoginUid(targetUid) ||
-  typeof requestId !== "string" ||
-  !/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i
-    .test(requestId) ||
-  typeof note !== "string" ||
-  note.length > 1000
-) {
+  if (!adminUid || !targetUid || !amount) {
+    return res.status(400).json({ error: "missing" });
+  }
+
+  const db = loadUsers();
+  const admin = db[adminUid];
+  const user  = db[targetUid];
+
+  // 🔐 check admin
+  if (!admin || admin.role !== "admin") {
+    return res.status(403).json({ error: "not_admin" });
+  }
+
+  if (!user || !user.profile) {
+    return res.status(404).json({ error: "user_not_found" });
+  }
+
+const add =
+  securityTransaction.parseAmount(
+    amount,
+    targetUid
+  );
+
+const current =
+  securityTransaction.parseBalance(
+    user.profile.coins,
+    targetUid
+  );
+
+const deposited =
+  securityTransaction.parseBalance(
+    user.profile.coinDeposit,
+    targetUid
+  );
+
+if (add === null) {
 
   return res.status(400).json({
     ok: false,
-    error: "INVALID_DEDUCTION_REQUEST"
+    error: "INVALID_AMOUNT"
   });
 
 }
+
+if (
+  current === null ||
+  deposited === null ||
+  !securityTransaction.canCredit(
+    current,
+    add,
+    targetUid
+  ) ||
+  !securityTransaction.canCredit(
+    deposited,
+    add,
+    targetUid
+  )
+) {
+
+  return res.status(409).json({
+    ok: false,
+    error: "INVALID_BALANCE"
+  });
+
+}
+
+user.profile.coins = current + add;
+
+user.profile.coinDeposit =
+  deposited + add;
+  
+
+const depositTodayStart = getTodayStartTsVN();
+const depositTodayEnd = depositTodayStart + 86400000;
+
+user.profile.depositLogs = (
+  Array.isArray(user.profile.depositLogs)
+    ? user.profile.depositLogs
+    : []
+).filter(item => {
+  const ts = Number(item?.time);
+
+  return Number.isFinite(ts) &&
+    ts >= depositTodayStart &&
+    ts < depositTodayEnd;
+});
+
+user.profile.depositLogs.unshift({
+  amount: add,
+  time: Date.now(),
+  by: adminUid,
+  note: note || ""
+});
+
+
+
+
+  // 🧾 log (optional nhưng nên có)
+  user.profile.adminLogs ||= [];
+  user.profile.adminLogs.unshift({
+    type: "topup",
+    by: adminUid,
+    amount: add,
+    note: note || "",
+    ts: Date.now()
+  });
+
+  saveUsers(db);
+
+securityTransaction.record(
+  "successfulTransactions",
+  targetUid
+);
+
+  // 🔁 realtime sync
+  emitCoinUpdate(targetUid);
+
+
+// 🔔 THÔNG BÁO USER KHI ĐƯỢC NẠP COIN
+const notifyText =
+  `You have received ${add.toLocaleString()} coins` +
+  (note ? `\nNote: ${note}` : "");
+
+// 1️⃣ LƯU INBOX (xem lại được)
+if (!userInbox.has(targetUid)) userInbox.set(targetUid, []);
+userInbox.get(targetUid).unshift({
+  type: "topup",
+  from: adminUid,
+  text: notifyText,
+  amount: add,
+  time: Date.now(),
+  read: false
+});
+saveInbox(Object.fromEntries(userInbox));
+
+// 2️⃣ REALTIME NẾU USER ĐANG ONLINE
+const sockets = activeUsers.get(targetUid);
+if (sockets) {
+  for (const sid of sockets) {
+    io.to(sid).emit("system-notify", {
+      type: "topup",
+      text: notifyText,
+      amount: add
+    });
+  }
+}
+
+// 3️⃣ PUSH NOTIFICATION (KHI OFFLINE)
+sendPushToUser(targetUid, {
+  title: "Coins added successfully",
+  body: `You have received ${add.toLocaleString()} coins`,
+  tag: "admin-topup"
+});
+
+
+
+  res.json({
+    ok: true,
+    uid: targetUid,
+    coins: user.profile.coins
+  });
+});
+
+// ===== ADMIN WITHDRAW COIN =====
+app.post("/api/admin/withdraw", (req, res) => {
+  const adminUid = req.lspAdminActorUid;
+
+const {
+  targetUid,
+  amount,
+  note
+} = req.body || {};
 
   if (!adminUid || !targetUid || !amount) {
     return res.status(400).json({ error: "missing" });
@@ -24181,12 +12067,7 @@ if (
   const user  = db[targetUid];
 
   // 🔐 chỉ admin
-if (
-  !admin ||
-  admin.role !== "admin" ||
-  admin.profile?.accountBlocked ||
-  lspLoginDeletionBlocked(adminUid)
-) {
+  if (!admin || admin.role !== "admin") {
     return res.status(403).json({ error: "not_admin" });
   }
 
@@ -24222,66 +12103,6 @@ if (sub <= 0) {
   return res.status(400).json({ error: "invalid_amount" });
 }
 
-/* ==========================================
-   PERSISTENT DEDUCTION RECEIPT
-========================================== */
-
-const id = requestId.toLowerCase();
-
-const payloadHash = crypto
-  .createHash("sha256")
-  .update(JSON.stringify([
-    "wallet.admin.deduction",
-    adminUid,
-    targetUid,
-    id,
-    String(sub),
-    note
-  ]))
-  .digest("hex");
-
-const receipts =
-  admin.lspAdminDeductionReceipts ?? {};
-
-if (
-  !receipts ||
-  typeof receipts !== "object" ||
-  Array.isArray(receipts)
-) {
-
-  return res.status(503).json({
-    ok: false,
-    error: "INVALID_DEDUCTION_RECEIPTS"
-  });
-
-}
-
-const previous = Object.hasOwn(receipts, id)
-  ? receipts[id]
-  : null;
-
-if (previous) {
-
-  if (previous.payloadHash !== payloadHash) {
-
-    return res.status(409).json({
-      ok: false,
-      error: "REQUEST_PAYLOAD_CONFLICT"
-    });
-
-  }
-
-  return res.json({
-    ok: true,
-    success: true,
-    requestId: id,
-    uid: targetUid,
-    coins: cur,
-    reused: true
-  });
-
-}
-
 if (cur < sub) {
   return res.status(400).json({ error: "not_enough_coin" });
 }
@@ -24292,7 +12113,6 @@ user.profile.coins = cur - sub;
 // 🧾 LOG ADMIN
 user.profile.adminLogs ||= [];
 user.profile.adminLogs.unshift({
-  requestId: id,
   type: "withdraw",
   by: adminUid,
   amount: sub,
@@ -24301,30 +12121,6 @@ user.profile.adminLogs.unshift({
   after: user.profile.coins,
   ts: Date.now()
 });
-
-
-/* Balance and receipt in the same write */
-
-admin.lspAdminDeductionReceipts = receipts;
-
-receipts[id] = {
-
-  requestId: id,
-
-  targetUid,
-
-  amount: sub,
-
-  payloadHash,
-
-  coinsBefore: cur,
-
-  coinsAfter: user.profile.coins,
-
-  createdAt: Date.now()
-
-};
-
 
   saveUsers(db);
 
@@ -24341,14 +12137,16 @@ const notifyText =
   (note ? `\nReason: ${note}` : "");
 
   // 1️⃣ inbox
-lspAppendLegacyNotification(targetUid, {
-  type: "withdraw",
-  from: adminUid,
-  text: notifyText,
-  amount: sub,
-  time: Date.now(),
-  read: false
-});
+  if (!userInbox.has(targetUid)) userInbox.set(targetUid, []);
+  userInbox.get(targetUid).unshift({
+    type: "withdraw",
+    from: adminUid,
+    text: notifyText,
+    amount: sub,
+    time: Date.now(),
+    read: false
+  });
+  saveInbox(Object.fromEntries(userInbox));
 
   // 2️⃣ realtime nếu online
   const sockets = activeUsers.get(targetUid);
@@ -24369,1026 +12167,131 @@ sendPushToUser(targetUid, {
   tag: "admin-withdraw"
 });
 
-res.json({
-  ok: true,
-  success: true,
-  uid: targetUid,
-  requestId: id,
-  coins: user.profile.coins,
-  reused: false
-});
+  res.json({
+    ok: true,
+    uid: targetUid,
+    coins: user.profile.coins
+  });
 });
 
 
 
-/* ==========================================
-   ACCOUNT REGISTRATION V21D.2
-
-   LEGACY AUTHORITY COMPATIBILITY
-   SQL-READY INPUT VALIDATION
-========================================== */
-
-app.post("/api/register", async (req, res) => {
-
+app.post("/api/register", async (req,res)=>{
   lspDeletionAsyncInFlight++;
-
   try {
 
-    const {
 
-      username,
+const { username, password, securityCode } = req.body;
 
-      password,
+if (!username || !password || !securityCode) {
+  return res.json({ error: "missing" });
+}
 
-      securityCode
-
-    } = req.body || {};
-
-
-    if (
-
-      !username ||
-
-      !password ||
-
-      !securityCode
-
-    ) {
-
-      return res.json({
-        error: "missing"
-      });
-
-    }
-
-
-    /* ======================================
-       VALIDATE ACCOUNT UID
-    ====================================== */
-
-    const registration =
-
-      require("./lsp-account-registration");
-
-    try {
-
-      registration.validateUid(username);
-
-    } catch {
-
-      return res.status(400).json({
-
-        error: "invalid"
-
-      });
-
-    }
-
-
-    /* ======================================
-       VALIDATE BCRYPT INPUT LIMIT
-    ====================================== */
-
-    if (
-
-      typeof password !== "string" ||
-
-      typeof securityCode !== "string" ||
-
-      Buffer.byteLength(
-        password, "utf8"
-      ) > 72 ||
-
-      Buffer.byteLength(
-        securityCode, "utf8"
-      ) > 72
-
-    ) {
-
-      return res.status(400).json({
-
-        error: "invalid"
-
-      });
-
-    }
-
-
-    /* ==========================================
-   POSTGRESQL REGISTRATION V21D.7B
+/* ==========================================
+   PREVENT DELETED UID REUSE
 ========================================== */
 
 if (
 
-  process.env.LSP_ACCOUNT_SQL_REGISTRATION_ENABLED
-    === "true"
+  typeof username !== "string" ||
+
+  !username ||
+
+  username.length > 256
 
 ) {
 
-  if (
+  return res.status(400).json({
 
-    !lspSqlAccountReady() ||
+    error: "invalid"
 
-    !LSP_PROFILE_SQL_READ_ENABLED ||
+  });
 
-    !LSP_PROFILE_SQL_WRITER_ENABLED
+}
 
-  ) {
 
-    return res.status(503).json({
+if (
 
-      error: "ACCOUNT_LIFECYCLE_NOT_READY"
+  Object.hasOwn(loadUsers(), username) ||
 
-    });
+  readAccountDeleteRequest(username)
 
-  }
-
-
-  function registrationAllowed() {
-
-    return (
-
-      lspSqlAccountReady() &&
-
-      process.env.LSP_ACCOUNT_SQL_REGISTRATION_ENABLED
-        === "true" &&
-
-      !lspDeletionTombstones.has(username) &&
-
-      !readAccountDeleteRequest(username)
-
-    );
-
-  }
-
-
-  if (!registrationAllowed()) {
-
-    return res.json({
-      error: "exists"
-    });
-
-  }
-
-
-  const [passwordHash, securityHash] =
-    await Promise.all([
-
-      bcrypt.hash(password, 10),
-
-      bcrypt.hash(securityCode, 10)
-
-    ]);
-
-
-  if (!registrationAllowed()) {
-
-    return res.status(503).json({
-      error: "SERVER_UNAVAILABLE"
-    });
-
-  }
-
-
-  if (!lspSqlRegistration) {
-
-    lspSqlRegistration =
-      registration.createRegistrationService();
-
-  }
-
-
-  try {
-
-    const created =
-      await lspSqlRegistration.registerAccount({
-
-        uid: username,
-
-        passwordHash,
-
-        securityHash,
-
-        assertAuthorized: registrationAllowed
-
-      });
-
-    if (
-
-      created?.ok !== true ||
-
-      created.created !== true ||
-
-      created.uid !== username
-
-    ) {
-
-      throw new Error("INVALID_REGISTRATION_RESULT");
-
-    }
-
-  } catch (error) {
-
-    if (error.code === "ACCOUNT_ALREADY_EXISTS") {
-
-      return res.json({
-        error: "exists"
-      });
-
-    }
-
-    if (error.code === "ACCOUNT_COMMIT_OUTCOME_UNKNOWN") {
-
-      lspSqlSessionProvider?.invalidate();
-
-      lspProfileProvider.invalidate();
-
-      return res.status(503).json({
-
-        error: "REGISTRATION_OUTCOME_UNKNOWN"
-
-      });
-
-    }
-
-    throw error;
-
-  }
-
-
-  /* Refresh account caches after durable commit */
-
-  lspSqlSessionProvider.invalidate();
-
-  lspProfileProvider.invalidate();
-
-
-  const refresh = await Promise.allSettled([
-
-    lspSqlSessionProvider.refresh(),
-
-    lspProfileProvider.initialize()
-
-  ]);
-
-  if (refresh.some(item => item.status === "rejected")) {
-
-    console.error(
-
-      "[SQL REGISTRATION] CACHE_REFRESH_REQUIRED"
-
-    );
-
-  }
-
+) {
 
   return res.json({
 
-    ok: true
+    error: "exists"
 
   });
 
 }
 
 
-    /* ======================================
-       ACCOUNT AUTHORITY GUARD
-    ====================================== */
+const hash =
+  await bcrypt.hash(password, 10);
 
-    const authority =
-      lspWalletAuthority.status();
+const secHash =
+  await bcrypt.hash(securityCode, 10);
 
-    if (
 
-      !authority.jsonAuthoritative ||
+// Reload database after asynchronous hashing
 
-      LSP_PROFILE_SQL_READ_ENABLED ||
+const db = loadUsers();
 
-      process.env.LSP_ACCOUNT_SQL_REGISTRATION_ENABLED
-        === "true"
 
-    ) {
+if (
 
-      return res.status(503).json({
+  Object.hasOwn(db, username) ||
 
-        error: "ACCOUNT_LIFECYCLE_NOT_READY"
+  readAccountDeleteRequest(username)
 
-      });
+) {
 
+  return res.json({
+
+    error: "exists"
+
+  });
+
+}
+
+db[username] = {
+  password: hash,
+  securityCode: secHash,
+profile: {
+    uid: username,
+    name: "User",
+    avatar: DEFAULT_AVATAR,
+    cover: "",
+    bio: "",
+      bio: "",  
+      coins:0,
+      coinDeposit:0,
+      level:1,
+      exp:0,
+      coinSent:0,
+      coinReceived:0,
+      showTopName:false 
     }
+  };
 
+  saveUsers(db);
+  res.json({ok:true});
 
-    /* ======================================
-       ACCOUNT EXISTENCE CHECK
-    ====================================== */
-
-    function unavailable(users) {
-
-      return (
-
-        Object.hasOwn(users, username) ||
-
-        lspDeletionTombstones.has(username) ||
-
-        Boolean(
-          readAccountDeleteRequest(username)
-        )
-
-      );
-
-    }
-
-    if (unavailable(loadUsers())) {
-
-      return res.json({
-        error: "exists"
-      });
-
-    }
-
-
-    /* ======================================
-       ASYNCHRONOUS CREDENTIAL HASHING
-    ====================================== */
-
-    const [hash, secHash] = await Promise.all([
-
-      bcrypt.hash(password, 10),
-
-      bcrypt.hash(securityCode, 10)
-
-    ]);
-
-
-    /* ======================================
-       RECHECK SERVER STATUS
-    ====================================== */
-
-    if (
-
-      lspLife.state !== "ready" ||
-
-      LSP_MAINTENANCE ||
-
-      !lspWalletAuthority.status()
-        .jsonAuthoritative
-
-    ) {
-
-      return res.status(503).json({
-
-        error: "SERVER_UNAVAILABLE"
-
-      });
-
-    }
-
-
-    /* ======================================
-       FRESH DATABASE READ
-    ====================================== */
-
-    const users = loadUsers();
-
-    if (unavailable(users)) {
-
-      return res.json({
-
-        error: "exists"
-
-      });
-
-    }
-
-
-    /* ======================================
-       SERVER-CONTROLLED ACCOUNT DEFAULTS
-    ====================================== */
-
-    users[username] = {
-
-      password: hash,
-
-      securityCode: secHash,
-
-      authVersion: crypto
-
-        .randomBytes(32)
-
-        .toString("hex"),
-
-      role: "user",
-
-      roles: [],
-
-      profile: {
-
-        uid: username,
-
-        name: "User",
-
-        avatar: DEFAULT_AVATAR,
-
-        cover: "",
-
-        bio: "",
-
-        coins: 0,
-
-        coinDeposit: 0,
-
-        coinSent: 0,
-
-        coinReceived: 0,
-
-        level: 1,
-
-        exp: 0,
-
-        accountBlocked: false,
-
-        showTopName: false
-
-      }
-
-    };
-
-
-    /*
-      Legacy authority remains active.
-      No SQL dual-write.
-    */
-
-    saveUsers(users);
-
-    return res.json({
-
-      ok: true
-
-    });
-
-  } catch (error) {
-
-    console.warn(
-
-      "[ACCOUNT REGISTRATION]",
-
-      "REGISTRATION_FAILED"
-
-    );
-
-    return res.status(503).json({
-
-      error: "REGISTRATION_FAILED"
-
-    });
-
-  } finally {
-
-    lspDeletionAsyncInFlight--;
-
-  }
-
+  } finally { lspDeletionAsyncInFlight--; }
 });
 
 
-/* ==========================================
-   ACCOUNT LOGIN RUNTIME HELPERS
-   V21D.7A
-========================================== */
-
-
-/* ==========================================
-   SQL ACCOUNT SESSION REVOCATION
-   V21D.7C
-========================================== */
-
-function lspFinishSqlRevocation(uid, res) {
-
-  pushSubs.delete(String(uid));
-
-  for (const client of io.sockets.sockets.values()) {
-
-    if (
-      client.data.authenticated === true &&
-      client.data.uid === uid
-    ) {
-
-      try {
-
-        client.emit("auth-error", {
-          message:
-            "Account security updated. Please sign in again."
-        });
-
-        client.disconnect(true);
-
-      } catch {
-
-        console.error("[SQL AUTH] SOCKET_DISCONNECT_FAILED");
-
-      }
-
-    }
-
-  }
-
-  for (const cookie of [
-    "lsp_spirit_sid",
-    "mh_session"
-  ]) {
-
-    res.clearCookie(cookie, {
-      httpOnly: true,
-      secure: true,
-      sameSite: "lax",
-      path: "/"
-    });
-
-  }
-
-}
-
-
-/* ==========================================
-   SQL CREDENTIAL MUTATION ERROR RESPONSE
-========================================== */
-
-function lspSqlCredentialDenied(req, res, result) {
-
-  const code =
-    result.error || "AUTH_UNAVAILABLE";
-
-  if (code === "INVALID_SECURITY_CODE") {
-
-    securityIDS.record(
-      "TRANSACTION_AUTH_FAILED",
-      lspIDSClientIp(req)
-    );
-
-  }
-
-  if (
-    Number.isSafeInteger(result.retryAfter) &&
-    result.retryAfter > 0
-  ) {
-
-    res.setHeader(
-      "Retry-After",
-      String(result.retryAfter)
-    );
-
-  }
-
-  const busy = [
-    "SECURITY_CODE_LOCKED",
-    "TRANSACTION_BUSY",
-    "SECURITY_BUSY",
-    "AUTH_UPDATE_BUSY"
-  ].includes(code);
-
-  return res.status(busy ? 429 : 403).json({
-    ok: false,
-    error: code,
-    message: busy
-      ? "Too many attempts. Please try again later."
-      : "Account verification failed."
-  });
-
-}
-
-
-/* ==========================================
-   UNIFIED SQL CREDENTIAL MUTATION HANDLER
-========================================== */
-
-async function lspHandleSqlCredentialMutation(
-  req,
-  res,
-  options
-) {
-
-  const {
-    uid,
-    action,
-    securityCode = null,
-    newSecret = null,
-    requireSession = true
-  } = options;
-
-  let reserved = false;
-
+app.post("/api/prelogin", async (req,res)=>{
   lspDeletionAsyncInFlight++;
-
-  res.setHeader("Cache-Control", "no-store");
-
   try {
 
-    if (
-      !lspSqlAccountReady() ||
-      !lspSqlSessionProvider
-    ) {
+  const { username, password } = req.body;
+  const db = loadUsers();
 
-      return res.status(503).json({
-        ok: false,
-        error: "SQL_ACCOUNT_AUTHORITY_NOT_READY"
-      });
+  const acc = db[username];
 
-    }
-
-    if (
-      !isLspAllowedOrigin(req.get("origin") || "")
-    ) {
-
-      return res.status(403).json({
-        ok: false,
-        error: "INVALID_ORIGIN"
-      });
-
-    }
-
-    if (
-      !lspValidLoginUid(uid) ||
-      lspLoginDeletionBlocked(uid)
-    ) {
-
-      return res.status(403).json({
-        ok: false,
-        error: "ACCOUNT_UNAVAILABLE"
-      });
-
-    }
-
-    if (
-      lspSqlAuthMutationPending.has(uid)
-    ) {
-
-      return res.status(429).json({
-        ok: false,
-        error: "AUTH_UPDATE_BUSY"
-      });
-
-    }
-
-    let identity = null;
-
-    if (requireSession) {
-
-      identity = securityAuth.getIdentity(
-        req.headers.cookie
-      );
-
-      if (
-        !identity ||
-        identity.uid !== uid ||
-        identity.sessionId !== req.auth?.sessionId
-      ) {
-
-        return res.status(401).json({
-          ok: false,
-          error: "AUTH_REQUIRED"
-        });
-
-      }
-
-    }
-
-    let expectedVersion =
-      identity?.authVersion || null;
-
-    let newHash = null;
-
-    /* ======================================
-       VERIFY CURRENT SECURITY CODE
-    ====================================== */
-
-    if (action !== "revoke_sessions") {
-
-      if (
-        !lspValidLoginSecret(securityCode) ||
-        !lspValidLoginSecret(newSecret)
-      ) {
-
-        return res.status(400).json({
-          ok: false,
-          error: "INVALID_CREDENTIAL_FORMAT"
-        });
-
-      }
-
-      const runtime = require("./lsp-auth-runtime");
-
-      const proof =
-        await runtime.verifySecurityCodeForMutation({
-
-          uid,
-
-          securityCode,
-
-          expectedVersion,
-
-          verifyCode: (accountUid, code, hash) =>
-
-            securityTransaction.verifySecurityCode(
-              accountUid,
-              code,
-              hash,
-              (value, storedHash) =>
-                bcrypt.compare(value, storedHash)
-            )
-
-        });
-
-      if (proof?.ok !== true) {
-
-        return lspSqlCredentialDenied(
-          req,
-          res,
-          proof
-        );
-
-      }
-
-      expectedVersion = proof.authVersion;
-
-      newHash = await bcrypt.hash(newSecret, 10);
-
-    }
-
-    /* ======================================
-       FINAL AUTHORIZATION
-    ====================================== */
-
-    if (
-      !lspSqlAccountReady() ||
-      lspLoginDeletionBlocked(uid) ||
-      !expectedVersion
-    ) {
-
-      return res.status(409).json({
-        ok: false,
-        error: "ACCOUNT_STATE_CHANGED"
-      });
-
-    }
-
-    if (requireSession) {
-
-      const latestIdentity =
-        securityAuth.getIdentity(req.headers.cookie);
-
-      if (
-        !latestIdentity ||
-        latestIdentity.uid !== uid ||
-        latestIdentity.sessionId !== identity.sessionId ||
-        latestIdentity.authVersion !== expectedVersion
-      ) {
-
-        return res.status(401).json({
-          ok: false,
-          error: "AUTH_REQUIRED"
-        });
-
-      }
-
-    }
-
-    /* Reserve mutation without awaiting */
-
-    if (lspSqlAuthMutationPending.has(uid)) {
-
-      return res.status(429).json({
-        ok: false,
-        error: "AUTH_UPDATE_BUSY"
-      });
-
-    }
-
-    lspSqlAuthMutationPending.add(uid);
-
-    reserved = true;
-
-    lspSqlSessionProvider.invalidate();
-
-    const writer = getSqlAuthWriter();
-
-    /* ======================================
-       TRANSACTIONAL CREDENTIAL MUTATION
-    ====================================== */
-
-    const outcome =
-      await writer.mutateVerifiedCredential({
-
-        uid,
-
-        action,
-
-        expectedVersion,
-
-        newHash,
-
-        assertAuthorized: () => {
-
-          if (
-            !lspSqlAccountReady() ||
-            lspLoginDeletionBlocked(uid) ||
-            !lspSqlAuthMutationPending.has(uid)
-          ) {
-            return false;
-          }
-
-          if (!requireSession) {
-            return true;
-          }
-
-          /*
-           * Cache is intentionally blocked during
-           * mutation. Verify signed cookie instead.
-           * SQL function verifies current authVersion.
-           */
-
-          const signed = securityAuth.verifySession(
-            req.headers.cookie
-          );
-
-          return (
-            signed?.uid === uid &&
-            signed.sessionId === identity.sessionId &&
-            (signed.sessionVersion || "legacy")
-              === expectedVersion &&
-            signed.expiresAt > Date.now()
-          );
-
-        }
-
-      });
-
-    if (
-      outcome?.ok !== true ||
-      outcome.uid !== uid ||
-      outcome.sessionsRevoked !== true ||
-      typeof outcome.authVersion !== "string" ||
-      outcome.authVersion === expectedVersion
-    ) {
-
-      throw Object.assign(
-        new Error("AUTH_COMMIT_OUTCOME_UNKNOWN"),
-        { code: "AUTH_COMMIT_OUTCOME_UNKNOWN" }
-      );
-
-    }
-
-    /* ======================================
-       CONFIRMED SQL COMMIT
-    ====================================== */
-
-    lspFinishSqlRevocation(uid, res);
-
-    return res.json({
-
-      ok: true,
-
-      sessionsRevoked: true,
-
-      requiresLogin: true,
-
-      message:
-        action === "change_password"
-          ? "Password updated successfully."
-          : action === "change_security_code"
-            ? "Security code updated successfully."
-            : "Signed out successfully."
-
-    });
-
-  } catch (error) {
-
-    const code = error.code || error.name;
-
-    console.error("[SQL CREDENTIAL MUTATION]", code);
-
-    if (code === "AUTH_COMMIT_OUTCOME_UNKNOWN") {
-
-      /*
-       * Never retry automatically.
-       * The transaction may already be committed.
-       */
-
-      lspFinishSqlRevocation(uid, res);
-
-      return res.status(503).json({
-        ok: false,
-        error: code,
-        requiresLogin: true,
-        message:
-          "Update status is uncertain. Please sign in again."
-      });
-
-    }
-
-    return res.status(
-      code === "AUTH_VERSION_CONFLICT" ? 409 : 503
-    ).json({
-
-      ok: false,
-
-      error:
-        code === "AUTH_VERSION_CONFLICT"
-          ? code
-          : "AUTH_UPDATE_FAILED"
-
-    });
-
-  } finally {
-
-    if (reserved) {
-
-      /*
-       * Reject any snapshot started during mutation.
-       * The refresh timer loads authoritative state.
-       */
-
-      lspSqlSessionProvider.invalidate();
-
-      lspSqlAuthMutationPending.delete(uid);
-
-    }
-
-    lspDeletionAsyncInFlight--;
-
-  }
-
-}
-
-
-function lspValidLoginUid(uid) {
-
-  return (
-
-    typeof uid === "string" &&
-
-    uid.length >= 1 &&
-
-    uid.length <= 128 &&
-
-    !/[\x00-\x1f\x7f]/.test(uid)
-
-  );
-
-}
-
-
-function lspValidLoginSecret(value) {
-
-  return (
-
-    typeof value === "string" &&
-
-    value.length > 0 &&
-
-    Buffer.byteLength(value, "utf8") <= 72
-
-  );
-
-}
-
-
-function lspLoginRuntimeReady() {
-
-  return (
-
-    lspLife.state === "ready" &&
-
-    !LSP_MAINTENANCE
-
-  );
-
-}
-
-
-function lspLoginDeletionBlocked(uid) {
-
-  if (lspDeletionTombstones.has(uid)) {
-
-    return true;
-
-  }
-
-  const deletion =
-    readAccountDeleteRequest(uid);
-
-  return (
-
-    deletion?.stage === "ready" ||
-
-    deletion?.status === "completed"
-
-  );
-
-}
-
-
-function lspRecordLoginFailure(req) {
+ if (!acc) {
 
   securityIDS.record(
 
@@ -25398,328 +12301,47 @@ function lspRecordLoginFailure(req) {
 
   );
 
+  return res.json({
+    ok: false
+  });
+
 }
 
-/* ==========================================
-   ACCOUNT PRELOGIN V21D.7A
 
-   SQL AUTHORITY READY
-   NO SILENT JSON FALLBACK
-========================================== */
 
-app.post("/api/prelogin", async (req, res) => {
+if (acc.profile?.accountBlocked) {
+  return res.status(403).json({
+    error: "blocked",
+    message: "Your account has been locked"
+  });
+}
 
-  lspDeletionAsyncInFlight++;
 
-  res.setHeader("Cache-Control", "no-store");
+  const ok = await bcrypt.compare(String(password), acc.password);
 
-  try {
+  if (!ok) {
 
-    const {
-      username,
-      password
-    } = req.body || {};
+  securityIDS.record(
 
+    "LOGIN_FAILED",
 
-    if (
+    lspIDSClientIp(req)
 
-      !lspValidLoginUid(username) ||
+  );
 
-      !lspValidLoginSecret(password)
+  return res.json({
+    ok: false
+  });
 
-    ) {
+}
 
-      lspRecordLoginFailure(req);
+  // Đúng user + pass → cho phép nhập mã bảo mật
+  res.json({ ok:true });
 
-      return res.json({
-
-        ok: false
-
-      });
-
-    }
-
-
-    if (!lspLoginRuntimeReady()) {
-
-      return res.status(503).json({
-
-        ok: false,
-
-        error: "SERVER_UNAVAILABLE"
-
-      });
-
-    }
-
-
-    if (lspLoginDeletionBlocked(username)) {
-
-      return res.status(403).json({
-
-        ok: false,
-
-        error: "blocked"
-
-      });
-
-    }
-
-
-    /* ======================================
-       POSTGRESQL AUTHORITY
-
-       Startup guard currently prevents
-       production activation.
-    ====================================== */
-
-    if (
-
-      process.env.LSP_AUTH_SQL_ENABLED
-
-        === "true"
-
-    ) {
-
-      const runtime =
-        require("./lsp-auth-runtime");
-
-      const result = await runtime.verifyPassword(
-
-        username,
-
-        password
-
-      );
-
-
-      if (result?.ok !== true) {
-
-        lspRecordLoginFailure(req);
-
-        return res.json({
-
-          ok: false
-
-        });
-
-      }
-
-
-      if (
-
-        !lspLoginRuntimeReady() ||
-
-        lspLoginDeletionBlocked(username)
-
-      ) {
-
-        return res.status(403).json({
-
-          ok: false,
-
-          error: "blocked"
-
-        });
-
-      }
-
-      return res.json({
-
-        ok: true
-
-      });
-
-    }
-
-
-    /* ======================================
-       LEGACY JSON AUTHORITY
-    ====================================== */
-
-    const users = loadUsers();
-
-    const account =
-
-      Object.hasOwn(users, username)
-
-        ? users[username]
-
-        : null;
-
-
-    if (!account?.profile) {
-
-      lspRecordLoginFailure(req);
-
-      return res.json({
-
-        ok: false
-
-      });
-
-    }
-
-
-    if (account.profile.accountBlocked) {
-
-      return res.status(403).json({
-
-        ok: false,
-
-        error: "blocked",
-
-        message: "Your account has been locked"
-
-      });
-
-    }
-
-
-    /* ======================================
-       CAPTURE AUTHORIZATION SNAPSHOT
-    ====================================== */
-
-    const originalPassword =
-      account.password;
-
-    const originalSecurityCode =
-      account.securityCode;
-
-    const originalVersion =
-      account.authVersion;
-
-
-    if (typeof originalPassword !== "string") {
-
-      return res.status(503).json({
-
-        ok: false,
-
-        error: "AUTH_UNAVAILABLE"
-
-      });
-
-    }
-
-
-    const verified = await bcrypt.compare(
-
-      password,
-
-      originalPassword
-
-    );
-
-
-    if (!verified) {
-
-      lspRecordLoginFailure(req);
-
-      return res.json({
-
-        ok: false
-
-      });
-
-    }
-
-
-    /* ======================================
-       REVALIDATE AFTER ASYNC PASSWORD CHECK
-    ====================================== */
-
-    if (
-
-      !lspLoginRuntimeReady() ||
-
-      lspLoginDeletionBlocked(username) ||
-
-      process.env.LSP_AUTH_SQL_ENABLED === "true"
-
-    ) {
-
-      return res.status(403).json({
-
-        ok: false,
-
-        error: "blocked"
-
-      });
-
-    }
-
-
-    const latestUsers = loadUsers();
-
-    const latest =
-
-      Object.hasOwn(latestUsers, username)
-
-        ? latestUsers[username]
-
-        : null;
-
-
-    if (
-
-      !latest?.profile ||
-
-      latest.profile.accountBlocked ||
-
-      latest.password !== originalPassword ||
-
-      latest.securityCode !== originalSecurityCode ||
-
-      latest.authVersion !== originalVersion
-
-    ) {
-
-      return res.status(403).json({
-
-        ok: false,
-
-        error: "blocked",
-
-        message: "Account unavailable. Sign in again."
-
-      });
-
-    }
-
-
-    return res.json({
-
-      ok: true
-
-    });
-
-
-  } catch (error) {
-
-    console.error(
-
-      "[ACCOUNT PRELOGIN]",
-
-      error.code || error.name
-
-    );
-
-    return res.status(503).json({
-
-      ok: false,
-
-      error: "AUTH_UNAVAILABLE"
-
-    });
-
-  } finally {
-
-    lspDeletionAsyncInFlight--;
-
-  }
-
+  } finally { lspDeletionAsyncInFlight--; }
 });
+
+
 
 
 
@@ -25815,263 +12437,16 @@ app.post("/api/login", async (req,res)=>{
   lspDeletionAsyncInFlight++;
   try {
 
-
-res.setHeader("Cache-Control", "no-store");
-
-const {
-
-  username,
-
-  password,
-
-  securityCode,
-
-  trustedToken
-
-} = req.body || {};
-
-
-/* ==========================================
-   LOGIN INPUT VALIDATION
-========================================== */
-
-if (
-
-  !lspValidLoginUid(username) ||
-
-  !lspValidLoginSecret(password)
-
-) {
-
-  lspRecordLoginFailure(req);
-
-  return res.json({
-
-    error: "invalid"
-
-  });
-
-}
-
-
-if (
-
-  typeof securityCode === "string" &&
-
-  Buffer.byteLength(securityCode, "utf8") > 72
-
-) {
-
-  return res.json({
-
-    error: "invalid"
-
-  });
-
-}
-
-
-if (!lspLoginRuntimeReady()) {
-
-  return res.status(503).json({
-
-    error: "SERVER_UNAVAILABLE"
-
-  });
-
-}
-
-
-/* ==========================================
-   PREVENT MIXED AUTHORITY WRITES
-========================================== */
-
-/* ==========================================
-   POSTGRESQL LOGIN AUTHORITY V21D.7B
-========================================== */
-
-if (
-
-  LSP_AUTH_SQL_ENABLED ||
-
-  process.env.LSP_AUTH_SQL_WRITER_ENABLED === "true"
-
-) {
-
-  if (!lspSqlAccountReady()) {
-
-    return res.status(503).json({
-      error: "SQL_LOGIN_RUNTIME_NOT_READY"
-    });
-
-  }
-
-  if (lspLoginDeletionBlocked(username)) {
-
-    return res.status(403).json({
-      error: "blocked"
-    });
-
-  }
-
-
-if (lspSqlAuthMutationPending.has(username)) {
-
-  return res.status(429).json({
-    error: "AUTH_UPDATE_BUSY"
-  });
-
-}
-
-  const writer = getSqlAuthWriter();
-
-  const result = await writer.loginAndIssueDevice({
-
-    uid: username,
-
-    password,
-
-    securityCode,
-
-    trustedToken,
-
-assertAuthorized: () =>
-
-  lspSqlAccountReady() &&
-
-  !lspLoginDeletionBlocked(username) &&
-
-  !lspSqlAuthMutationPending.has(username)
-
-  });
-
-
-  if (result?.ok !== true) {
-
-    lspRecordLoginFailure(req);
-
-    return res.json({
-      error: "invalid"
-    });
-
-  }
-
-
-  /* Load authoritative session snapshot */
-
-  await lspSqlSessionProvider.refresh();
-
-
-  /* Read profile using confirmed auth version */
-
-  const profile = await require(
-    "./lsp-auth-runtime"
-  ).readLoginProfile(
-
+  const {
     username,
+    password,
+    securityCode,
+    trustedToken
+  } = req.body;
 
-    result.authVersion
+  const db = loadUsers();
 
-  );
-
-
-const identity =
-  lspSqlSessionProvider.get(username);
-
-
-if (
-
-  !profile ||
-
-  !identity ||
-
-  identity.blocked ||
-
-  lspSqlAuthMutationPending.has(username) ||
-
-  identity.authVersion !== result.authVersion ||
-
-  identity.role !== profile.role ||
-
-  !lspSqlAccountReady() ||
-
-  lspLoginDeletionBlocked(username)
-
-) {
-
-    return res.status(403).json({
-
-      error: "blocked",
-
-      message: "Account unavailable. Sign in again."
-
-    });
-
-  }
-
-
-  /* Issue cookie only after confirmed SQL commit */
-
-  const spiritSession =
-    spiritCreateSessionFromIdentity(identity);
-
-
-  res.setHeader(
-
-    "Set-Cookie",
-
-    `lsp_spirit_sid=${spiritSession}; ` +
-
-    "HttpOnly; Secure; SameSite=Lax; Path=/; " +
-
-    "Max-Age=604800"
-
-  );
-
-
-  return res.json({
-
-    ok: true,
-
-    profile: {
-
-      ...profile,
-
-      avatar: normalizeAvatar(profile.avatar),
-
-      cover: normalizeCover(profile.cover)
-
-    },
-
-    trustedToken: result.trustedToken
-
-  });
-
-}
-
-
-if (lspLoginDeletionBlocked(username)) {
-
-  return res.status(403).json({
-
-    error: "blocked",
-
-    message: "Account unavailable"
-
-  });
-
-}
-
-
-const db = loadUsers();
-
-const acc =
-
-  Object.hasOwn(db, username)
-
-    ? db[username]
-
-    : null;
+  const acc = db[username];
 
 
 
@@ -26103,37 +12478,7 @@ if (acc.profile?.accountBlocked) {
 
 
 
-if (typeof acc.password !== "string") {
-
-  return res.status(503).json({
-
-    error: "AUTH_UNAVAILABLE"
-
-  });
-
-}
-
-
-const okPass = await bcrypt.compare(
-
-  password,
-
-  acc.password
-
-);
-
-
-if (!okPass) {
-
-  lspRecordLoginFailure(req);
-
-  return res.json({
-
-    error: "invalid"
-
-  });
-
-}
+ const okPass = await bcrypt.compare(String(password), acc.password);
 
 
 // ==========================================
@@ -26200,42 +12545,9 @@ if (!okPass || !okSec) {
    REVALIDATE ACCOUNT BEFORE LOGIN
 ========================================== */
 
-/* ==========================================
-   REVALIDATE RUNTIME AUTHORITY
-========================================== */
-
-if (
-
-  !lspLoginRuntimeReady() ||
-
-  lspLoginDeletionBlocked(username) ||
-
-  process.env.LSP_AUTH_SQL_ENABLED === "true" ||
-
-  process.env.LSP_AUTH_SQL_WRITER_ENABLED === "true"
-
-) {
-
-  return res.status(403).json({
-
-    error: "blocked",
-
-    message: "Account unavailable. Sign in again."
-
-  });
-
-}
-
-
 const latestDb = loadUsers();
 
-const latest =
-
-  Object.hasOwn(latestDb, username)
-
-    ? latestDb[username]
-
-    : null;
+const latest = latestDb[username];
 
 
 if (
@@ -26301,31 +12613,9 @@ if (
   !verifiedBySecurityCode &&
 
   !(
-
-    typeof trustedToken === "string" &&
-
-    /^[a-f0-9]{48}$/.test(trustedToken) &&
-
-    latest.trusted &&
-
-    Object.hasOwn(
-
-      latest.trusted,
-
-      trustedToken
-
-    ) &&
-
-    Number.isSafeInteger(
-
-      Number(latest.trusted[trustedToken])
-
-    ) &&
-
-    Number(latest.trusted[trustedToken]) >
-
-      Date.now()
-
+    Number(
+      latest.trusted?.[trustedToken]
+    ) > Date.now()
   )
 
 ) {
@@ -26356,49 +12646,19 @@ latest.trusted[trusted] =
   30 * 24 * 60 * 60 * 1000;
 
 
-/* ==========================================
-   PREPARE VERIFIED SESSION
-
-   NO ADDITIONAL USERS.JSON READ
-========================================== */
-
-const spiritSession =
-
-  spiritCreateSessionFromIdentity({
-
-    uid: username,
-
-    blocked: false,
-
-    authVersion:
-
-      latest.authVersion || "legacy"
-
-  });
-
-
-/* ==========================================
-   PERSIST TRUSTED DEVICE BEFORE ISSUANCE
-========================================== */
-
 saveUsers(latestDb);
 
 
-/* ==========================================
-   ISSUE SESSION AFTER DURABLE SAVE
-========================================== */
 
-res.setHeader(
+if (SPIRIT_SECRET && SPIRIT_SECRET.length >= 32) {
+  const spiritSession = spiritCreateSession(username);
 
-  "Set-Cookie",
-
-  `lsp_spirit_sid=${spiritSession}; ` +
-
-  "HttpOnly; Secure; SameSite=Lax; Path=/; " +
-
-  "Max-Age=604800"
-
-);
+  res.setHeader("Set-Cookie",
+    `lsp_spirit_sid=${spiritSession}; ` +
+    "HttpOnly; Secure; SameSite=Lax; Path=/; " +
+    "Max-Age=604800"
+  );
+}
 
 
 
@@ -26423,582 +12683,35 @@ profile: {
 });
 
 
-  } catch (error) {
-
-    console.error(
-
-      "[ACCOUNT LOGIN]",
-
-      error.code || error.name
-
-    );
-
-    if (!res.headersSent) {
-
-      return res.status(503).json({
-
-        error: "AUTH_UNAVAILABLE"
-
-      });
-
-    }
-
-  } finally {
-
-    lspDeletionAsyncInFlight--;
-
-  }
-
+  } finally { lspDeletionAsyncInFlight--; }
 });
 
-/* ==========================================
-   TRUSTED DEVICE AUTHORITY V21D.3
+app.post("/api/check-trusted", (req,res)=>{
+  const { username, trustedToken } = req.body;
+  const db = loadUsers();
+  const acc = db[username];
 
-   READ ONLY
-   ACCOUNT STATUS PROTECTION
-   SQL READY
-========================================== */
 
-app.post("/api/check-trusted", async (req, res) => {
 
-  res.setHeader(
-    "Cache-Control",
-    "no-store"
-  );
+  if(!acc || !acc.trusted) return res.json({ ok:false });
 
-  try {
-
-    const {
-
-      username,
-
-      trustedToken
-
-    } = req.body || {};
-
-
-    if (
-
-      typeof username !== "string" ||
-
-      !username ||
-
-      username.length > 128 ||
-
-      typeof trustedToken !== "string" ||
-
-      !/^[a-f0-9]{48}$/.test(trustedToken)
-
-    ) {
-
-      return res.json({
-        ok: false
-      });
-
-    }
-
-
-    /* ======================================
-       ACCOUNT DELETION GUARD
-    ====================================== */
-
-    const deletion =
-      readAccountDeleteRequest(username);
-
-    if (
-
-      lspDeletionTombstones.has(username) ||
-
-      deletion?.stage === "ready" ||
-
-      deletion?.status === "completed"
-
-    ) {
-
-      return res.json({
-        ok: false
-      });
-
-    }
-
-
-    /* ======================================
-       SQL AUTHORITY PATH
-
-       Protected by startup cutover guard.
-    ====================================== */
-
-    if (
-
-      process.env.LSP_AUTH_SQL_ENABLED
-
-        === "true"
-
-    ) {
-
-      const runtime =
-
-        require("./lsp-auth-runtime");
-
-      const ok = await runtime.checkTrusted(
-
-        username,
-
-        trustedToken
-
-      );
-
-      return res.json({ ok });
-
-    }
-
-
-    /* ======================================
-       LEGACY AUTHORITY
-    ====================================== */
-
-    const users = loadUsers();
-
-    const account =
-
-      Object.hasOwn(users, username)
-
-        ? users[username]
-
-        : null;
-
-    if (
-
-      !account?.profile ||
-
-      account.profile.accountBlocked ||
-
-      !account.trusted ||
-
-      !Object.hasOwn(
-
-        account.trusted,
-
-        trustedToken
-
-      )
-
-    ) {
-
-      return res.json({
-        ok: false
-      });
-
-    }
-
-    const expiresAt = Number(
-
-      account.trusted[trustedToken]
-
-    );
-
-    return res.json({
-
-      ok:
-
-        Number.isSafeInteger(expiresAt) &&
-
-        expiresAt > Date.now()
-
-    });
-
-  } catch {
-
-    return res.status(503).json({
-
-      ok: false,
-
-      error: "AUTH_UNAVAILABLE"
-
-    });
-
+  const exp = acc.trusted[trustedToken];
+  if(!exp || exp < Date.now()){
+    delete acc.trusted[trustedToken];
+    saveUsers(db);
+    return res.json({ ok:false });
   }
 
+  res.json({ ok:true });
 });
 
-
-
-/* ==========================================
-   RUNTIME SHADOW READ V3.0I.2B
-
-   Feature flag protected.
-   PostgreSQL never controls responses.
-========================================== */
-const lspRuntimeShadow = (() => {
-
-  if (
-    process.env.LSP_WALLET_AUTHORITY === "POSTGRESQL" ||
-
-    process.env.LSP_RUNTIME_SHADOW_ENABLED
-      !== "true"
-  ) {
-
-
-    console.log(
-      "[LSP RUNTIME SHADOW] DISABLED"
-    );
-
-    return null;
-  }
-
-  try {
-
-    const engine = require(
-      "./lsp-runtime-shadow"
-    ).createShadow();
-
-    console.log(
-      "[LSP RUNTIME SHADOW] ENABLED",
-      {
-        sampleRate: 0.10,
-        maxConcurrent: 1,
-        mode: "STAGING_READ_ONLY"
-      }
-    );
-
-    return engine;
-
-  } catch {
-
-    console.error(
-      "[LSP RUNTIME SHADOW] INIT_FAILED"
-    );
-
-    return null;
-
-  }
-
-})();
-
-
-
-/* ==========================================
-   RUNTIME WALLET SHADOW READ V1.0
-========================================== */
-
-const lspRuntimeWalletShadow = (() => {
-
-  if (
-    process.env.LSP_WALLET_AUTHORITY === "POSTGRESQL" ||
-
-    process.env.LSP_RUNTIME_WALLET_SHADOW_ENABLED
-      !== "true"
-  ) {
-
-    console.log(
-      "[LSP WALLET SHADOW] DISABLED"
-    );
-
-    return null;
-
-  }
-
-  try {
-
-    const engine = require(
-      "./lsp-runtime-wallet-reader"
-    ).createShadow();
-
-    console.log(
-      "[LSP WALLET SHADOW] ENABLED",
-      {
-        sampleRate: 0.10,
-        maxConcurrent: 1,
-        mode: "RUNTIME_READ_ONLY"
-      }
-    );
-
-    return engine;
-
-  } catch {
-
-    console.error(
-      "[LSP WALLET SHADOW] INIT_FAILED"
-    );
-
-    return null;
-
-  }
-
-})();
-
-
-
-/* SQL PROFILE API V21F.11B */
-
-async function lspHandleSqlProfile(
-  req, res, identity, targetUid
-) {
-
-  if (
-    !lspSqlAccountReady() ||
-    !LSP_PROFILE_SQL_READ_ENABLED ||
-    !lspSocialRuntimeReady() ||
-    lspDeletionRunning
-  ) {
-    return res.status(503).json({
-      error: "SQL_PROFILE_UNAVAILABLE"
-    });
-  }
-
-  if (!lspValidLoginUid(targetUid)) {
-    return res.status(400).json({
-      error: "INVALID_PROFILE_UID"
-    });
-  }
-
-  const viewerUid = identity?.uid || null;
-  const own = viewerUid === targetUid;
-
-  if (
-    identity &&
-    (
-      !lspValidLoginUid(viewerUid) ||
-      typeof identity.authVersion !== "string"
-    )
-  ) {
-    return res.status(401).json({
-      error: "SESSION_CHANGED"
-    });
-  }
-
-  if (identity) {
-    await lspRelationshipProvider.refresh();
-  }
-
-  const ids = [...new Set(
-    [targetUid, viewerUid].filter(Boolean)
-  )];
-
-  const result = await require("./lsp-database").query(`
-
-    SELECT
-      p.uid,
-      p.profile_data AS display,
-
-      c.authorization_data->'account'->>'role'
-        AS role,
-
-      c.authorization_data->'account'->'roles'
-        AS roles,
-
-      COALESCE(
-        NULLIF(c.credential_data->>'authVersion',''),
-        'legacy'
-      ) AS auth_version,
-
-      w.coins::text,
-      w.coin_deposit::text,
-      w.coin_sent::text,
-      w.coin_received::text
-
-    FROM lsp_accounts.profiles p
-
-    JOIN lsp_accounts.credentials c
-      ON c.uid = p.uid
-
-    LEFT JOIN lsp_runtime.wallets w
-      ON w.uid = p.uid
-      AND p.uid = $2::text
-
-    WHERE p.uid = ANY($1::text[])
-
-      AND COALESCE(
-        c.authorization_data->'profile'->'accountBlocked',
-        'false'::jsonb
-      ) = 'false'::jsonb
-
-      AND NOT EXISTS (
-        SELECT 1
-        FROM lsp_accounts.closures x
-        WHERE x.uid = p.uid
-      )
-
-      AND NOT EXISTS (
-        SELECT 1
-        FROM lsp_deletion_stage.tombstones t
-        WHERE t.uid_hash = encode(
-          sha256(convert_to(p.uid,'UTF8')),
-          'hex'
-        )
-      )
-
-  `, [ids, own ? viewerUid : null]);
-
-  const accounts = new Map(
-    result.rows.map(row => [row.uid, row])
-  );
-
-  const target = accounts.get(targetUid);
-
-  if (
-    !lspSqlAccountReady() ||
-    !lspSocialRuntimeReady() ||
-    lspDeletionRunning
-  ) {
-    return res.status(503).json({
-      error: "SQL_PROFILE_UNAVAILABLE"
-    });
-  }
-
-  /* SESSION REVALIDATION */
-
-  if (identity) {
-
-    const latest = securityAuth.getIdentity(
-      req.headers.cookie
-    );
-
-    if (
-      !latest ||
-      latest.uid !== viewerUid ||
-      latest.sessionId !== identity.sessionId ||
-      latest.authVersion !== identity.authVersion ||
-      accounts.get(viewerUid)?.auth_version
-        !== identity.authVersion ||
-      lspLoginDeletionBlocked(viewerUid) ||
-      lspSqlAuthMutationPending.has(viewerUid)
-    ) {
-      return res.status(401).json({
-        error: "SESSION_CHANGED"
-      });
-    }
-
-  }
-
-  /* TARGET ACCOUNT VALIDATION */
-
-  if (
-    !target ||
-    lspLoginDeletionBlocked(targetUid) ||
-    lspSqlAuthMutationPending.has(targetUid)
-  ) {
-    return res.status(404).json({
-      error: "User not found"
-    });
-  }
-
-  /* RELATIONSHIP PROTECTION */
-
-  if (viewerUid && !own) {
-
-    const relation =
-      lspGetSqlRelationship(viewerUid, targetUid);
-
-    if (
-      !relation ||
-      relation.blockedByViewer ||
-      relation.blockedByTarget
-    ) {
-      return res.status(403).json({
-        error: "blocked"
-      });
-    }
-
-  }
-
-  const p = target.display;
-
-  if (!p || p.uid !== targetUid) {
-    throw new Error("INVALID_SQL_PROFILE");
-  }
-
-  /* PUBLIC PROFILE */
-
-  const profile = {
-
-    uid: targetUid,
-
-    name: p.name || "User",
-
-    avatar: normalizeAvatar(p.avatar),
-
-    cover: normalizeCover(p.cover),
-
-    bio: p.bio || "",
-
-    level: p.level || 1,
-
-    verified: p.verified === true
-
-  };
-
-  if (!own) {
-    return res.json({ profile });
-  }
-
-  /* PRIVATE PROFILE */
-
-  const social =
-    lspRelationshipProvider.get(targetUid);
-
-  if (!social) {
-    throw new Error("SOCIAL_PROFILE_UNAVAILABLE");
-  }
-
-  function amount(value) {
-
-    if (
-      typeof value !== "string" ||
-      !/^\d+$/.test(value) ||
-      !Number.isSafeInteger(Number(value))
-    ) {
-      throw new Error("INVALID_SQL_WALLET");
-    }
-
-    return Number(value);
-
-  }
-
-  return res.json({
-
-    profile: {
-
-      ...profile,
-
-      exp: p.exp ?? 0,
-
-      showTopName: p.showTopName ?? false,
-
-      accountBlocked: false,
-
-      coins: amount(target.coins),
-
-      coinDeposit: amount(target.coin_deposit),
-
-      coinSent: amount(target.coin_sent),
-
-      coinReceived: amount(target.coin_received),
-
-      role: target.role || "user",
-
-      roles: Array.isArray(target.roles)
-        ? target.roles
-        : [],
-
-      friends: [...social.friends],
-
-      friendRequests: [...social.friendRequests],
-
-      blockedUsers: [...social.blockedUsers]
-
-    }
-
-  });
-
-}
 
 
 /* ==========================================
    SECURE PUBLIC / PRIVATE PROFILE
 ========================================== */
 
-app.get("/api/me/:uid", async (req, res) => {
+app.get("/api/me/:uid", (req, res) => {
 
   res.setHeader("Cache-Control", "no-store");
 
@@ -27012,64 +12725,10 @@ app.get("/api/me/:uid", async (req, res) => {
     const targetUid =
       String(req.params.uid || "");
 
-const viewerUid =
-  identity?.uid || null;
+    const viewerUid =
+      identity?.uid || null;
 
-/* POSTGRESQL PROFILE AUTHORITY V21F.11B */
-
-if (lspGameHistorySqlRequested()) {
-
-  return await lspHandleSqlProfile(
-    req,
-    res,
-    identity,
-    targetUid
-  );
-
-}
-
-
-/* ======================================
-   SQL DISPLAY PROFILE PROVIDER
-====================================== */
-
-if (
-
-  !targetUid ||
-
-  targetUid.length > 256
-
-) {
-
-  return res.status(400).json({
-
-    error: "INVALID_PROFILE_UID"
-
-  });
-
-}
-/* ==========================================
-   USE UNIFIED PROFILE RAM PROVIDER
-
-   Avoid duplicate SQL profile query.
-========================================== */
-
-const sqlProfile =
-
-  LSP_PROFILE_SQL_READ_ENABLED
-
-    ? lspProfileProvider.get(targetUid)
-
-    : null;
-
-/*
-  Load legacy account state AFTER SQL read.
-
-  Do not use a stale JSON snapshot for
-  wallet or authorization fields.
-*/
-
-const db = loadUsers();
+    const db = loadUsers();
 
     if (!Object.hasOwn(db, targetUid)) {
 
@@ -27089,102 +12748,13 @@ const db = loadUsers();
 
     }
 
-    /* ======================================
-   PROTECT DELETED ACCOUNTS
-====================================== */
-
-if (lspDeletionTombstones.has(targetUid)) {
-
-  return res.status(404).json({
-
-    error: "User not found"
-
-  });
-
-}
-
-
-/* ======================================
-   PROFILE SQL READ AUTHORITY
-====================================== */
-
-if (
-
-  LSP_PROFILE_SQL_READ_ENABLED &&
-
-  !sqlProfile
-
-) {
-
-  return res.status(503).json({
-
-    error: "SQL_PROFILE_UNAVAILABLE"
-
-  });
-
-}
-
-const profile =
-
-  LSP_PROFILE_SQL_READ_ENABLED
-
-    ? {
-
-        ...target.profile,
-
-        name: sqlProfile.name,
-
-        bio: sqlProfile.bio,
-
-        avatar: sqlProfile.avatar,
-
-        cover: sqlProfile.cover
-
-      }
-
-    : target.profile;
+    const profile = target.profile;
 
     /* ======================================
        BLOCK CHECK
     ====================================== */
 
-    if (lspSocialSqlRequested()) {
-
-  if (
-    !lspGetSqlSocialAccount(targetUid) ||
-    (viewerUid && !lspGetSqlSocialAccount(viewerUid))
-  ) {
-
-    return res.status(403).json({
-      error: "PROFILE_UNAVAILABLE"
-    });
-
-  }
-
-  if (viewerUid && viewerUid !== targetUid) {
-
-    const relation =
-      lspGetSqlRelationship(viewerUid, targetUid);
-
-    if (
-
-      !relation ||
-
-      relation.blockedByViewer ||
-
-      relation.blockedByTarget
-
-    ) {
-
-      return res.status(403).json({
-        error: "blocked"
-      });
-
-    }
-
-  }
-
-} else if (viewerUid && db[viewerUid]?.profile) {
+    if (viewerUid && db[viewerUid]?.profile) {
 
       const viewer =
         db[viewerUid].profile;
@@ -27207,84 +12777,20 @@ const profile =
 
     }
 
+    /* ======================================
+       OWN PROFILE
+    ====================================== */
 
-/* ======================================
-   OWN PROFILE
-====================================== */
+    if (
+      identity &&
+      identity.uid === targetUid
+    ) {
 
-if (
-  identity &&
-  identity.uid === targetUid
-) {
-
-  /* ======================================
-     RUNTIME SHADOW READ V3.0I.2B
-  ====================================== */
-
-/* ==========================================
-   MIGRATION SHADOW READ
-========================================== */
-
-try {
-
-lspRuntimeShadow?.observe(
-  targetUid,
-  target.profile
-);
-
-} catch {}
-
-
-/* ==========================================
-   RUNTIME WALLET SHADOW READ
-========================================== */
-
-try {
-
-  lspRuntimeWalletShadow?.observe(
-    targetUid,
-    profile
-  );
-
-} catch {}
-
-  return res.json({
+      return res.json({
 
         profile: {
 
        ...profile,
-
-       ...(lspSocialSqlRequested()
-
-  ? (() => {
-
-      const state =
-        lspRelationshipProvider.get(targetUid);
-
-      if (!state) {
-
-        throw new Error(
-          "SOCIAL_PROFILE_UNAVAILABLE"
-        );
-
-      }
-
-      return {
-
-        friends: [...state.friends],
-
-        friendRequests: [...state.friendRequests],
-
-        blockedUsers: [...state.blockedUsers]
-
-      };
-
-    })()
-
-  : {}
-),
-
-
 
 cover: normalizeCover(profile.cover),
 
@@ -27530,75 +13036,20 @@ if (
           .toString("hex")
           .toUpperCase();
 
- /* ==========================================
-   PAYMENT ORDER AUTHORITY
-========================================== */
+      const orders = pgLoadOrders();
 
-if (lspSqlTransferEnabled()) {
+      orders[invoice] = {
+        uid,
+        packageId: pkg.id,
+        amountVnd: pkg.amountVnd,
+        diamonds: pkg.diamonds,
+        method,
+        status: "pending",
+        createdAt: now
+      };
 
-  if (PG_MODE !== "production") {
+      pgAtomicSave(PG_ORDERS_FILE, orders);
 
-    return res.status(503).json({
-      ok: false,
-      message: "SQL sandbox checkout unavailable."
-    });
-
-  }
-
-  if (Object.hasOwn(pgLoadOrders(), invoice)) {
-
-    throw new Error(
-      "LEGACY_PAYMENT_INVOICE_COLLISION"
-    );
-
-  }
-
-  await lspRunSqlTransfer(service =>
-
-    service.repository.createPaymentOrder({
-
-      invoice,
-
-      uid,
-
-      packageId: String(pkg.id),
-
-      amountVnd: pkg.amountVnd,
-
-      diamonds: pkg.diamonds,
-
-      method,
-
-      mode: PG_MODE
-
-    })
-
-  );
-
-} else {
-
-  const orders = pgLoadOrders();
-
-  if (Object.hasOwn(orders, invoice)) {
-
-    throw new Error("PAYMENT_INVOICE_COLLISION");
-
-  }
-
-  orders[invoice] = {
-    uid,
-    packageId: pkg.id,
-    amountVnd: pkg.amountVnd,
-    diamonds: pkg.diamonds,
-    method,
-    mode: PG_MODE,
-    status: "pending",
-    createdAt: now
-  };
-
-  pgAtomicSave(PG_ORDERS_FILE, orders);
-
-}
       const returnUrl =
         PG_PUBLIC_URL + "/api/card-topup/return";
 
@@ -27646,7 +13097,7 @@ if (lspSqlTransferEnabled()) {
    PAYMENT IPN - SEPAY
 ========================================== */
 
-app.post("/api/card-topup/ipn", async (req, res) => {
+app.post("/api/card-topup/ipn", (req, res) => {
 
   res.set("Cache-Control", "no-store");
 
@@ -27686,32 +13137,9 @@ app.post("/api/card-topup/ipn", async (req, res) => {
 
   try {
 
-const orders = pgLoadOrders();
+    const orders = pgLoadOrders();
+    const order = orders[invoice];
 
-let order = orders[invoice];
-
-let sqlOrder = false;
-
-if (lspSqlTransferEnabled()) {
-
-  const storedOrder = await lspRunSqlTransfer(
-    service =>
-      service.repository.getPaymentOrder(invoice)
-  );
-
-  if (storedOrder) {
-
-    if (order) {
-      throw new Error("PAYMENT_AUTHORITY_CONFLICT");
-    }
-
-    order = storedOrder;
-
-    sqlOrder = true;
-
-  }
-
-}
     if (!order) {
       return res.status(404).json({
         success: false,
@@ -27747,47 +13175,6 @@ if (lspSqlTransferEnabled()) {
       });
     }
 
-
-/* ==========================================
-   PAYMENT ENVIRONMENT CONSISTENCY
-========================================== */
-
-if (
-  order.mode &&
-  order.mode !== PG_MODE
-) {
-
-  return res.status(409).json({
-    success: false,
-    error: "PAYMENT_ENVIRONMENT_MISMATCH"
-  });
-
-}
-
-if (
-  PG_MODE === "production" &&
-  order.status === "sandbox_confirmed"
-) {
-
-  return res.status(409).json({
-    success: false,
-    error: "SANDBOX_PAYMENT_CREDIT_DENIED"
-  });
-
-}
-
-if (
-  PG_MODE !== "production" &&
-  lspSqlTransferEnabled()
-) {
-
-  return res.status(503).json({
-    success: false,
-    error: "SQL_SANDBOX_PAYMENT_UNAVAILABLE"
-  });
-
-}
-
     // Sandbox must never credit real wallets.
     if (PG_MODE !== "production") {
 
@@ -27802,69 +13189,6 @@ if (
       return res.json({ success: true });
     }
 
-
-/* ==========================================
-   SQL PAYMENT SETTLEMENT
-========================================== */
-
-if (lspSqlTransferEnabled()) {
-
-  /* LEGACY PAYMENT RECONCILIATION V21F.11F.4 */
-
-if (!sqlOrder) {
-
-  return res.status(503).json({
-
-    success: false,
-
-    error: "LEGACY_PAYMENT_RECONCILIATION_REQUIRED"
-
-  });
-
-}
-
-  const providerTransactionId = String(
-    txn.transaction_id ||
-    txn.id ||
-    ""
-  );
-
-  const result = await lspRunSqlTransfer(
-    service =>
-      service.repository.creditPaymentOrder({
-        invoice,
-        paidAmountVnd: paidAmount,
-        providerTransactionId
-      })
-  );
-
-  try {
-
-    emitCoinUpdate(result.receipt.uid);
-
-    if (!result.reused) {
-
-      securityTransaction.record(
-        "successfulTransactions",
-        result.receipt.uid
-      );
-
-    }
-
-  } catch {
-
-    console.warn(
-      "[SQL PAYMENT] Postcommit refresh failed"
-    );
-
-  }
-
-  return res.json({
-    success: true
-  });
-
-}
-
     const users = loadUsers();
     const user = users[order.uid];
 
@@ -27877,38 +13201,6 @@ if (!sqlOrder) {
 
     // A persistent marker prevents ordinary replay.
     user.profile.creditedPaymentInvoices ||= {};
-
-    const existingCredit =
-  user.profile.creditedPaymentInvoices[invoice];
-
-if (
-  existingCredit &&
-  Number(existingCredit.diamonds) !==
-    order.diamonds
-) {
-
-  return res.status(409).json({
-    success: false,
-    error: "PAYMENT_RECEIPT_MISMATCH"
-  });
-
-}
-
-if (
-  !existingCredit &&
-  (
-    order.status === "paid" ||
-    order.mode !== "production"
-  )
-) {
-
-  return res.status(409).json({
-    success: false,
-    error: "PAYMENT_RECONCILIATION_REQUIRED"
-  });
-
-}
-
 
     if (!user.profile.creditedPaymentInvoices[invoice]) {
 
@@ -28008,57 +13300,13 @@ app.get("/api/card-topup/return", (req, res) => {
 app.get(
   "/api/card-topup/status/:id",
   spiritAuth,
-  async (req, res) => {
+  (req, res) => {
 
     res.set("Cache-Control", "no-store");
 
     try {
 
       const invoice = String(req.params.id);
-
-/* ==========================================
-   SQL PAYMENT STATUS
-========================================== */
-
-if (!/^LSP[A-F0-9]{20}$/.test(invoice)) {
-
-  return res.status(400).json({
-    ok: false,
-    message: "Invalid payment invoice."
-  });
-
-}
-
-if (lspSqlTransferEnabled()) {
-
-  const sqlOrder = await lspRunSqlTransfer(
-    service =>
-      service.repository.getPaymentOrder(invoice)
-  );
-
-  if (sqlOrder) {
-
-    if (sqlOrder.uid !== String(req.spiritUid)) {
-
-      return res.status(404).json({
-        ok: false,
-        message: "Payment order not found."
-      });
-
-    }
-
-    return res.json({
-      ok: true,
-      invoice,
-      status: sqlOrder.status,
-      diamonds: sqlOrder.diamonds,
-      amountVnd: sqlOrder.amountVnd
-    });
-
-  }
-
-}
-
       const order = pgLoadOrders()[invoice];
 
       if (
@@ -28100,64 +13348,7 @@ if (lspSqlTransferEnabled()) {
 
 
 // ===== API: DANH SÁCH ĐẠI LÝ NẠP COIN =====
-app.get("/api/topup-agents", async (req, res) => {
-
-  res.set("Cache-Control", "no-store");
-
-  if (lspGameHistorySqlRequested()) {
-
-    try {
-
-      if (
-        !lspSqlAccountReady() ||
-        lspDeletionRunning
-      ) {
-        throw new Error("TOPUP_AGENT_SQL_NOT_READY");
-      }
-
-      const rows = await lspReadSqlTopupAgents(
-        require("./lsp-database")
-      );
-
-      if (
-        !lspSqlAccountReady() ||
-        lspDeletionRunning
-      ) {
-        throw new Error("TOPUP_AGENT_SQL_NOT_READY");
-      }
-
-      const agents = rows.filter(row =>
-
-        !lspLoginDeletionBlocked(row.uid) &&
-        !lspSqlAuthMutationPending.has(row.uid) &&
-        lspGetSqlSocialAccount(row.uid)
-
-      ).map(row => ({
-
-        ...row,
-
-        avatar: normalizeAvatar(row.avatar),
-
-        online: activeUsers.has(row.uid)
-
-      }));
-
-      return res.json({
-        ok: true,
-        agents
-      });
-
-    } catch {
-
-      return res.status(503).json({
-        ok: false,
-        error: "TOPUP_AGENT_SQL_UNAVAILABLE"
-      });
-
-    }
-
-  }
-
+app.get("/api/topup-agents", (req, res) => {
   const db = loadUsers();
   const list = [];
 
@@ -28198,57 +13389,28 @@ if (
 
 
 
-/* ==========================================
-   PUBLIC ACCOUNT DIRECTORY API
-   V21D.7E
-========================================== */
 
-app.get("/api/all-users", async (req, res) => {
+app.get("/api/all-users", (req,res)=>{
+  const db = loadUsers();
+  const list = [];
 
-  res.setHeader("Cache-Control", "no-store");
-
-  try {
-
-    let list;
-
-    if (lspSqlAccountReadRequested()) {
-
-      list = await getSqlAccountReader()
-        .readDirectory();
-
-      if (
-        !lspSqlAccountReady() ||
-        !LSP_PROFILE_SQL_READ_ENABLED
-      ) {
-        return res.status(503).json({
-          error: "ACCOUNT_DIRECTORY_UNAVAILABLE"
-        });
-      }
-
-    } else {
-
-      list = lspReadLegacyDirectory();
-
-    }
-
-    return res.json(
-      lspProjectDirectory(list, false)
-    );
-
-  } catch (error) {
-
-    console.error(
-      "[API ALL USERS]",
-      error.code || error.name
-    );
-
-    return res.status(503).json({
-      error: "ACCOUNT_DIRECTORY_UNAVAILABLE"
+  for(const uid in db){
+    const p = db[uid].profile || {};
+    list.push({
+      uid,
+      name: p.name || uid,
+      avatar: normalizeAvatar(p.avatar),
+      cover: normalizeCover(p.cover),
+      bio: p.bio || "",
+      level: p.level || 1,
+      role: db[uid].role || "user",
+      verified: !!p.verified   // ⭐ thêm
     });
-
   }
 
+  res.json(list);
 });
+
 
 
  // ===== RESET / CHANGE PASSWORD =====
@@ -28378,34 +13540,6 @@ app.post(
       /* ====================================
          LOAD ACCOUNT
       ==================================== */
-
-      /* ==========================================
-   POSTGRESQL SECURITY CODE UPDATE
-   V21D.7C
-========================================== */
-
-if (lspSqlMutationRequested()) {
-
-  return await lspHandleSqlCredentialMutation(
-    req,
-    res,
-    {
-
-      uid,
-
-      action: "change_security_code",
-
-      securityCode: currentCode,
-
-      newSecret: newCode,
-
-      requireSession: true
-
-    }
-  );
-
-}
-
 
       let db = loadUsers();
 
@@ -29439,20 +14573,6 @@ function deletionBlockers(
   payments
 ) {
 
-  /* ======================================
-   BLOCK DELETION UNTIL SQL ACCOUNT
-   DELETION ENGINE IS READY
-====================================== */
-
-if (lspSqlTransferEnabled()) {
-
-  return [
-    "SQL account deletion requires migration."
-  ];
-
-}
-
-
   const account = users[uid];
 
   const profile = account?.profile;
@@ -29821,15 +14941,6 @@ function deletionManagerSave(item) {
 ========================================== */
 
 function deletionManagerAdmin(req, res, next) {
-
-
-  if (lspMarketSqlRequested()) {
-  return res.status(503).json({
-    ok: false,
-    error: "SQL_ACCOUNT_CLOSURE_REQUIRED"
-  });
-}
-
 
   const uid = req.lspAdminActorUid;
 
@@ -30449,25 +15560,6 @@ function lspDeletionApplyCache(name, value) {
   }
 }
 function lspRunDeletionQueue() {
-
-  /* V21F.8D — LEGACY DELETION GUARD */
-
-if (
-  LSP_MAINTENANCE ||
-  lspMarketSqlRequested() ||
-  lspLife.state !== "ready"
-) {
-  return;
-}
-
-
-  if (lspLife.state === "draining") {
-
-  return;
-
-}
-
-
   if (lspDeletionRunning || lspDeletionAsyncInFlight !== 0 || !lspDeletionQueue.size) return;
   const uid = lspDeletionQueue.values().next().value;
   lspDeletionRunning = true;
@@ -30668,13 +15760,6 @@ function lspR2MediaReferenced(key) {
 async function lspRunR2Cleanup() {
 
 
-  if (lspLife.state === "draining") {
-
-  return;
-
-}
-
-
   /* PREVENT OVERLAPPING WORKERS */
 
   if (
@@ -30760,81 +15845,31 @@ async function lspRunR2Cleanup() {
 
     /* PROCESS R2 MEDIA */
 
-/* ==========================================
-   R2 CLEANUP - SQL REFERENCE PROTECTION
-   V21C.2
-========================================== */
+    const result = await r2MediaCleanup.cleanup(
 
-const result = await r2MediaCleanup.cleanup(
+      job.uid,
 
-  job.uid,
+      key => {
 
-  async key => {
+        if (
 
-    /* Prevent concurrent deletion work */
+          lspDeletionRunning ||
 
-    if (
+          lspDeletionAsyncInFlight
 
-      lspDeletionRunning ||
+        ) {
 
-      lspDeletionAsyncInFlight
+          throw new Error(
+            "R2_REFERENCE_CHECK_BUSY"
+          );
 
-    ) {
+        }
 
-      throw new Error(
-        "R2_REFERENCE_CHECK_BUSY"
-      );
+        return lspR2MediaReferenced(key);
 
-    }
+      }
 
-
-    /* ======================================
-       POSTGRESQL PROFILE REFERENCE
-    ====================================== */
-
-    const sqlReferenced =
-
-      await lspProfileRuntime
-        .hasSqlProfileMediaReference(key);
-
-
-    /* Recheck after asynchronous SQL read */
-
-    if (
-
-      lspDeletionRunning ||
-
-      lspDeletionAsyncInFlight
-
-    ) {
-
-      throw new Error(
-
-        "R2_REFERENCE_CHECK_BUSY"
-
-      );
-
-    }
-
-
-    /* Preserve SQL referenced media */
-
-    if (sqlReferenced) {
-
-      return true;
-
-    }
-
-
-    /* ======================================
-       LEGACY RAM AND JSON REFERENCES
-    ====================================== */
-
-    return lspR2MediaReferenced(key);
-
-  }
-
-);
+    );
 
 
     /* RELOAD CURRENT REQUEST */
@@ -31236,262 +16271,24 @@ app.post("/api/change-password", async (req,res)=>{
   lspDeletionAsyncInFlight++;
   try {
 
-/* ==========================================
-   SECURE PASSWORD UPDATE V21D.1
+  const { username, securityCode, newPassword } = req.body;
+  if(!username || !securityCode || !newPassword)
+    return res.json({ error:"missing" });
 
-   FRESH ACCOUNT SNAPSHOT
-   CONCURRENT UPDATE PROTECTION
-   SESSION REVOCATION
-========================================== */
+  const db = loadUsers();
 
-const {
+  const acc = db[username];
+if(!acc) return res.json({ error:"notfound" });
 
-  username,
+const ok = await bcrypt.compare(String(securityCode), acc.securityCode);
+if(!ok) return res.json({ error:"invalid" });
 
-  securityCode,
+acc.password = await bcrypt.hash(String(newPassword), 10);
 
-  newPassword
-
-} = req.body || {};
-
-
-/* ==========================================
-   VALIDATE INPUT
-========================================== */
-
-if (
-
-  typeof username !== "string" ||
-
-  !username ||
-
-  username.length > 256 ||
-
-  typeof securityCode !== "string" ||
-
-  !securityCode ||
-
-  typeof newPassword !== "string" ||
-
-  !newPassword ||
-
-  Buffer.byteLength(newPassword, "utf8") > 72
-
-) {
-
-  return res.status(400).json({
-
-    error: "invalid"
-
-  });
-
-}
-
-
-/* ==========================================
-   INITIAL ACCOUNT SNAPSHOT
-========================================== */
-
-
-/* ==========================================
-   POSTGRESQL PASSWORD RECOVERY V21D.7C
-========================================== */
-
-if (lspSqlMutationRequested()) {
-
-  return await lspHandleSqlCredentialMutation(
-    req,
-    res,
-    {
-      uid: username,
-
-      action: "change_password",
-
-      securityCode,
-
-      newSecret: newPassword,
-
-      requireSession: false
-    }
-  );
-
-}
-
-
-
-const initialDb = loadUsers();
-
-const initial =
-
-  Object.hasOwn(initialDb, username)
-
-    ? initialDb[username]
-
-    : null;
-
-
-if (
-
-  !initial?.profile ||
-
-  initial.profile.accountBlocked ||
-
-  lspDeletionTombstones.has(username)
-
-) {
-
-  return res.json({
-
-    error: "invalid"
-
-  });
-
-}
-
-
-const originalPassword = initial.password;
-
-const originalSecurityCode = initial.securityCode;
-
-const originalAuthVersion = initial.authVersion;
-
-
-if (
-
-  typeof originalPassword !== "string" ||
-
-  typeof originalSecurityCode !== "string"
-
-) {
-
-  return res.json({
-
-    error: "invalid"
-
-  });
-
-}
-
-
-/* ==========================================
-   VERIFY SECURITY CODE
-========================================== */
-
-const ok = await bcrypt.compare(
-
-  securityCode,
-
-  originalSecurityCode
-
-);
-
-if (!ok) {
-
-  return res.json({
-
-    error: "invalid"
-
-  });
-
-}
-
-
-/* ==========================================
-   HASH NEW PASSWORD
-========================================== */
-
-const newHash = await bcrypt.hash(
-
-  newPassword,
-
-  10
-
-);
-
-
-/* ==========================================
-   REVALIDATE SERVER STATE
-========================================== */
-
-if (
-
-  lspLife.state !== "ready" ||
-
-  LSP_MAINTENANCE
-
-) {
-
-  return res.status(503).json({
-
-    error: "SERVER_UNAVAILABLE"
-
-  });
-
-}
-
-
-/* ==========================================
-   RELOAD LATEST DATABASE
-
-   Never save initialDb after await.
-========================================== */
-
-const db = loadUsers();
-
-const acc =
-
-  Object.hasOwn(db, username)
-
-    ? db[username]
-
-    : null;
-
-
-const deletion =
-
-  readAccountDeleteRequest(username);
-
-
-if (
-
-  !acc?.profile ||
-
-  acc.profile.accountBlocked ||
-
-  lspDeletionTombstones.has(username) ||
-
-  deletion?.stage === "ready" ||
-
-  deletion?.status === "completed" ||
-
-  acc.password !== originalPassword ||
-
-  acc.securityCode !== originalSecurityCode ||
-
-  acc.authVersion !== originalAuthVersion
-
-) {
-
-  return res.status(409).json({
-
-    error: "ACCOUNT_STATE_CHANGED"
-
-  });
-
-}
-
-
-/* ==========================================
-   COMMIT PASSWORD AND SESSION REVOCATION
-
-   No await between latest read and save.
-========================================== */
-
-acc.password = newHash;
-
+// Revoke all previous account sessions
 securityAuth.revokeAccount(acc);
 
-saveUsers(db);
+  saveUsers(db);
 
   // Disconnect existing authenticated sockets
 for (const client of io.sockets.sockets.values()) {
@@ -31523,8 +16320,6 @@ res.clearCookie("lsp_spirit_sid", {
 
   } finally { lspDeletionAsyncInFlight--; }
 });
-
-
 
 
 /* ==========================================
@@ -31930,39 +16725,12 @@ if (
 }
 
 
-/* SFU TOKEN SQL AUTHORITY V21F.11F.1 */
-
-const sqlMode = lspGameHistorySqlRequested();
-
-const account = sqlMode
-
-  ? {
-      profile: lspProfileProvider.get(uid)
-    }
-
-  : loadUsers()[uid];
+    const db = loadUsers();
+    const account = uid ? db[uid] : null;
 
 if (
-
   !account?.profile ||
-
-  (
-    sqlMode
-
-      ? (
-          !lspSqlAccountReady() ||
-          !lspSocialRuntimeReady() ||
-          lspGetSqlSocialAccount(uid)?.authVersion
-            !== req.auth.authVersion
-        )
-
-      : account.profile.accountBlocked
-  ) ||
-
-  lspLoginDeletionBlocked(uid) ||
-
-  lspSqlAuthMutationPending.has(uid)
-
+  account.profile.accountBlocked
 ) {
 
   return res.status(403).json({
@@ -32233,43 +17001,12 @@ if (
       });
     }
 
-/* PK TOKEN SQL AUTHORITY V21F.11F.1 */
+    const account = loadUsers()[uid];
 
-const sqlMode = lspGameHistorySqlRequested();
-
-const pkUsers = sqlMode
-  ? null
-  : loadUsers();
-
-const account = sqlMode
-  ? lspGetSqlSocialAccount(uid)
-  : pkUsers[uid];
-
-if (
-
-  !account ||
-
-  (
-    sqlMode
-
-      ? (
-          !lspPkSqlRuntimeReady() ||
-          !lspSocialRuntimeReady() ||
-          account.authVersion !== req.auth.authVersion
-        )
-
-      : (
-          !account.profile ||
-          account.profile.accountBlocked
-        )
-  ) ||
-
-  lspLoginDeletionBlocked(uid) ||
-
-  lspSqlAuthMutationPending.has(uid)
-
-) {
-      
+    if (
+      !account?.profile ||
+      account.profile.accountBlocked
+    ) {
       return res.status(403).json({
         ok: false,
         error: "ACCOUNT_UNAVAILABLE"
@@ -32281,7 +17018,7 @@ if (
 
     /* FRIENDS ONLY - PK MEDIA ACCESS */
 
-
+const pkUsers = loadUsers();
 
 if (
   !canAccessFriendLiveRoom(
@@ -32405,165 +17142,6 @@ function sfuSupporterKey(hostUid, uid) {
 
 }
 
-
-/* ==========================================
-   SFU SQL STATISTICS PROJECTION
-========================================== */
-
-async function lspGetSfuGiftStats(room, profile) {
-
-  if (!lspSqlTransferEnabled()) {
-
-    return {
-      ...getSfuDailySupporters(room, profile),
-      latest: true
-    };
-
-  }
-
-  // Recover actual room ID from the room map.
-  const roomId = [...rooms].find(
-    ([, value]) => value === room
-  )?.[0];
-
-  if (!roomId || !room.liveStartTs) {
-    throw new Error("LIVE_SESSION_UNAVAILABLE");
-  }
-
-  const session = String(room.liveStartTs);
-
-  const dayTs = getTodayStartTsVN();
-
-  const seq =
-    (room.lspGiftStatsSeq || 0) + 1;
-
-  room.lspGiftStatsSeq = seq;
-
-  const summary = await lspRunSqlTransfer(
-    service =>
-      service.repository.getSfuGiftSummary({
-        hostUid: String(room.ownerUid),
-        roomId,
-        liveSession: session,
-        dayTs
-      })
-  );
-
-  if (
-    rooms.get(roomId) !== room ||
-    String(room.liveStartTs) !== session ||
-    getTodayStartTsVN() !== dayTs
-  ) {
-    throw new Error("LIVE_SESSION_CHANGED");
-  }
-
-  const latest = room.lspGiftStatsSeq === seq;
-
-  // Room totals are caches, not financial records.
-
-  if (
-    latest &&
-    summary.totalCoins >= Number(room.giftTotal || 0)
-  ) {
-
-    room.giftTotal = summary.totalCoins;
-
-    room.giftByUser = new Map(
-      summary.room.map(row => [
-        row.uid,
-        row.amount
-      ])
-    );
-
-  }
-
-  // Preserve the historical JSON baseline
-  // if cutover occurs during the same day.
-
-/* ==========================================
-   HISTORICAL DAILY SUPPORTER ARCHIVE
-========================================== */
-
-const archived = await require("./lsp-database").query(`
-
-  SELECT receipt->'sfuDailySupporters' AS daily
-
-  FROM lsp_runtime.operations
-
-  WHERE actor_scope = $1
-
-    AND request_id = 'live-gift-history-v1'
-
-    AND operation_type = 'legacy.live.gift.archive'
-
-`, ["archive:live-gift:" + String(room.ownerUid)]);
-
-const legacy =
-  archived.rows[0]?.daily ?? null;
-
-  const entries = new Map();
-
-  if (
-    legacy?.dayTs === dayTs &&
-    Array.isArray(legacy.entries)
-  ) {
-
-    for (const row of legacy.entries) {
-
-      entries.set(String(row.uid), {
-        ...row
-      });
-
-    }
-
-  }
-
-const users = await lspReadSqlGiftAccounts(
-  summary.daily.map(row => row.uid)
-);
-
-if (
-  rooms.get(roomId) !== room ||
-  String(room.liveStartTs) !== session ||
-  getTodayStartTsVN() !== dayTs
-) {
-  throw new Error("LIVE_SESSION_CHANGED");
-}
-
-for (const row of summary.daily) {
-
-    const old = entries.get(row.uid);
-
-    const donor = users.get(row.uid);
-
-    const amount =
-      Number(old?.amount || 0) + row.amount;
-
-    if (!Number.isSafeInteger(amount)) {
-      throw new Error("GIFT_SUMMARY_OVERFLOW");
-    }
-
-    entries.set(row.uid, {
-      uid: row.uid,
-      name: donor?.name || old?.name || "Viewer",
-      avatar: donor?.avatar || old?.avatar || "",
-      amount
-    });
-
-  }
-
-  return {
-    ...getSfuDailySupporters(room, {
-      sfuDailySupporters: {
-        dayTs,
-        entries: [...entries.values()]
-      }
-    }),
-latest: room.lspGiftStatsSeq === seq
-  };
-
-}
-
 function getSfuDailySupporters(room, profile) {
 
   const dayTs = getTodayStartTsVN();
@@ -32610,7 +17188,7 @@ function getSfuDailySupporters(room, profile) {
 
 let sfuSupporterDayTs = getTodayStartTsVN();
 
-setInterval(async () => {
+setInterval(() => {
 
   const dayTs = getTodayStartTsVN();
 
@@ -32620,9 +17198,7 @@ setInterval(async () => {
 
   try {
 
-   const db = lspSqlAccountReadRequested()
-  ? null
-  : loadUsers();
+    const db = loadUsers();
 
     for (const [id, room] of rooms) {
 
@@ -32631,27 +17207,20 @@ setInterval(async () => {
         !room.broadcasterId
       ) continue;
 
-    const profile =
-  db?.[room.ownerUid]?.profile;
+      const profile =
+        db[room.ownerUid]?.profile;
 
-const stats = await lspGetSfuGiftStats(
-  room,
-  profile
-);
+      io.to(id).emit("sfu:supporters:daily", {
 
-if (
-  stats.latest &&
-  rooms.get(id) === room &&
-  room.liveStartTs
-) {
+        roomId: id,
 
-  io.to(id).emit("sfu:supporters:daily", {
-    roomId: id,
-    dayTs: stats.dayTs,
-    supporters: stats.supporters
-  });
+        ...getSfuDailySupporters(
+          room,
+          profile
+        )
 
-}
+      });
+
     }
 
   } catch (error) {
@@ -32727,42 +17296,6 @@ viewers.push({
 
 
 
-/* ==========================================
-   VIEWER LIST OPTIMIZATION V1.3
-========================================== */
-
-function emitFullViewerList(room) {
-
-  const viewers = Array.from(
-    safeMap(room.viewerProfiles).values()
-  ).filter(v => !v.mini);
-
-  const ids = [
-
-    ...new Set(
-
-      viewers
-        .map(v => v.socketId)
-        .filter(id =>
-          typeof id === "string" &&
-          id.length > 0
-        )
-
-    )
-
-  ];
-
-  // Không có người nhận thì không gửi
-  if (ids.length === 0) return;
-
-  io.to(ids).emit("viewer-list", {
-
-    viewers
-
-  });
-
-}
-
 function emitViewerCount(roomId) {
 
   roomId = normRoomId(roomId);
@@ -32788,6 +17321,59 @@ io.to(roomId).emit("viewer-count", {
 
 
 
+/* ==========================================
+   LIVESTREAM PRO
+   FRIENDS ONLY LIVE SECURITY V1.0
+========================================== */
+/* ==========================================
+   LIVE ROOM ACCESS SECURITY V2.0
+   FRIENDS + EXACT ROOM ID
+========================================== */
+
+function canAccessLiveRoomById(room, uid, db) {
+
+  if (!room || !uid) return false;
+
+  uid = String(uid);
+
+  const hostUid = String(room.ownerUid || "");
+
+  if (!hostUid) return false;
+
+  const users = db || loadUsers();
+
+  const viewer = users[uid]?.profile;
+  const host = users[hostUid]?.profile;
+
+  if (!viewer || !host) return false;
+
+  // Reject blocked accounts
+  if (
+    viewer.accountBlocked ||
+    host.accountBlocked
+  ) {
+    return false;
+  }
+
+  // Host can access own room
+  if (uid === hostUid) return true;
+
+  const viewerBlocked =
+    (viewer.blockedUsers || []).map(String);
+
+  const hostBlocked =
+    (host.blockedUsers || []).map(String);
+
+  // Reject mutual blocking
+  if (
+    viewerBlocked.includes(hostUid) ||
+    hostBlocked.includes(uid)
+  ) {
+    return false;
+  }
+
+  return true;
+}
 
 
 /* ==========================================
@@ -32796,39 +17382,6 @@ io.to(roomId).emit("viewer-count", {
 ========================================== */
 
 function canAccessLiveRoomById(room, uid, db) {
-
-/* ==========================================
-   SQL LIVE ROOM ACCESS AUTHORITY
-========================================== */
-
-if (lspSocialSqlRequested()) {
-
-  if (!room || !uid || !room.ownerUid) {
-    return false;
-  }
-
-  const viewerUid = String(uid);
-
-  const hostUid = String(room.ownerUid);
-
-  const relation =
-    lspGetSqlRelationship(
-      viewerUid,
-      hostUid
-    );
-
-  return (
-
-    relation !== null &&
-
-    !relation.blockedByViewer &&
-
-    !relation.blockedByTarget
-
-  );
-
-}
-
 
   if (!room || !uid) return false;
 
@@ -32884,29 +17437,6 @@ if (lspSocialSqlRequested()) {
 
 function canAccessFriendLiveRoom(room, uid, db) {
 
-
-if (lspSocialSqlRequested()) {
-
-  if (!canAccessLiveRoomById(room, uid)) {
-    return false;
-  }
-
-  const viewerUid = String(uid);
-
-  const hostUid = String(room.ownerUid);
-
-  if (viewerUid === hostUid) return true;
-
-  const relation =
-    lspGetSqlRelationship(
-      viewerUid,
-      hostUid
-    );
-
-  return relation?.friends === true;
-
-}
-
   const users = db || loadUsers();
 
   if (!canAccessLiveRoomById(room, uid, users)) {
@@ -32941,29 +17471,6 @@ if (lspSocialSqlRequested()) {
 ========================================== */
 
 function canDiscoverFollowLiveRoom(room, uid, db) {
-
-
-  if (lspSocialSqlRequested()) {
-
-  if (!canAccessLiveRoomById(room, uid)) {
-    return false;
-  }
-
-  const viewerUid = String(uid);
-
-  const hostUid = String(room.ownerUid);
-
-  if (viewerUid === hostUid) return true;
-
-  const relation =
-    lspGetSqlRelationship(
-      viewerUid,
-      hostUid
-    );
-
-  return relation?.canDiscover === true;
-
-}
 
   const users = db || loadUsers();
 
@@ -33002,30 +17509,7 @@ function canDiscoverFollowLiveRoom(room, uid, db) {
    FRIENDS + EXACT ROOM ID
 ========================================== */
 
-/* LOBBY SQL AUTHORITY V21F.11F.4 */
-
-function lspLobbySqlSelected() {
-
-  return (
-    lspGameHistorySqlRequested() ||
-    lspSocialSqlRequested()
-  );
-
-}
-
 function getFriendLobbyList(socket, list, db) {
-
-  if (
-    lspLobbySqlSelected() &&
-    (
-      !lspSocialRuntimeReady() ||
-      !lspVerifiedSocketIdentity(socket)
-    )
-  ) {
-
-    return [];
-
-  }
 
   if (
     socket.data.authenticated !== true ||
@@ -33142,128 +17626,43 @@ mediaMode: room.mediaMode || "sfu"
 
 
 /* ==========================================
-   SMART LOBBY SCHEDULER V1.3
+   FRIENDS ONLY - PERSONALIZED LOBBY UPDATE
 ========================================== */
-
-let lspLobbyRefreshTimer = null;
-
-let lspLobbyRefreshRequests = 0;
-
-let lspLobbyRefreshMerged = 0;
-
-
-function scheduleLobbyUpdate() {
-
-  lspLobbyRefreshRequests++;
-
-  // Đã có lịch cập nhật thì gom chung
-  if (lspLobbyRefreshTimer !== null) {
-
-    lspLobbyRefreshMerged++;
-
-    return;
-
-  }
-
-  lspLobbyRefreshTimer = setTimeout(() => {
-
-    lspLobbyRefreshTimer = null;
-
-    try {
-
-      emitLobbyUpdate();
-
-    } catch (error) {
-
-      console.error(
-        "[LSP LOBBY REFRESH]",
-        error.message
-      );
-
-    }
-
-  }, 100);
-
-  lspLobbyRefreshTimer.unref();
-
-}
-
 
 function emitLobbyUpdate() {
 
-  // Cập nhật ngay được ưu tiên hơn lịch chờ
-  if (lspLobbyRefreshTimer !== null) {
+  const db = loadUsers();
 
-    clearTimeout(lspLobbyRefreshTimer);
+  const list = getLobbyList();
 
-    lspLobbyRefreshTimer = null;
+  const ts = Date.now();
 
-    lspLobbyRefreshMerged++;
+  for (const client of io.sockets.sockets.values()) {
 
-  }
-
-  let db;
-
-  let list;
-
-  let ts;
-
-  for (
-    const client
-    of io.sockets.sockets.values()
-  ) {
-
-    // Bỏ qua kết nối không hoạt động
     if (!client.connected) continue;
 
-    // Chỉ xử lý người đang sử dụng Lobby
-    if (!client.data.liveLobbySubscribed) {
+    if (!client.data.liveLobbySubscribed) continue;
 
-      continue;
 
-    }
+    
+client.emit("lobby-update", {
 
-    // Chỉ tạo danh sách phòng một lần
-    if (!list) {
+  query: client.data.liveLobbyQuery || "",
 
-      list = getLobbyList();
+  rooms: getFriendLobbyList(
+    client,
+    list,
+    db
+  ),
 
-      ts = Date.now();
+  ts
 
-    }
-
-    // Chỉ đọc database khi có phòng live
-if (
-  list.length > 0 &&
-  !lspLobbySqlSelected()
-) {
-
-  db ??= loadUsers();
-
-}
-
-    client.emit("lobby-update", {
-
-      query:
-        client.data.liveLobbyQuery || "",
-
-      rooms: list.length
-
-        ? getFriendLobbyList(
-            client,
-            list,
-            db
-          )
-
-        : [],
-
-      ts
-
-    });
+});
 
   }
 
 }
+
 
 
 /* ==========================================
@@ -33560,316 +17959,81 @@ socket.on("disconnect", () => {
 
 
 
-/* TOPUP NOTIFICATION AUTHORITY V21F.11F.3 */
-
-socket.on("topup-transferred", async (data, ack) => {
-
-  const reply = result => {
-    if (typeof ack === "function") ack(result);
-  };
-
-  const identity =
-    lspVerifiedSocketIdentity(socket);
-
-  const fromUid = identity?.uid;
-  const agentUid = data?.agentUid;
-
-  if (
-    !identity ||
-    !lspValidLoginUid(fromUid) ||
-    !lspValidLoginUid(agentUid) ||
-    fromUid === agentUid ||
-    (
-      data?.fromUid != null &&
-      data.fromUid !== fromUid
-    )
-  ) {
-
-    return reply({
-      ok: false,
-      error: "INVALID_TOPUP_REQUEST"
-    });
-
-  }
-
-  const sql = lspContentStorageSqlSelected();
-
-  const authorized = () => {
-
-    const latest =
-      lspVerifiedSocketIdentity(socket);
-
-    return (
-      socket.connected &&
-      lspLife.state === "ready" &&
-      !LSP_MAINTENANCE &&
-      !lspDeletionRunning &&
-      latest?.uid === fromUid &&
-      latest.sessionId === identity.sessionId &&
-      latest.authVersion === identity.authVersion &&
-      !lspLoginDeletionBlocked(fromUid) &&
-      !lspLoginDeletionBlocked(agentUid) &&
-      !lspSqlAuthMutationPending.has(agentUid) &&
-      (
-        !sql ||
-        (
-          lspContentRuntimeReady() &&
-          !!lspGetSqlSocialAccount(agentUid)
-        )
-      )
-    );
-
-  };
-
-  if (!authorized()) {
-
-    return reply({
-      ok: false,
-      error: "TOPUP_UNAVAILABLE"
-    });
-
-  }
-
-  /* RATE LIMIT */
-
-  const ts = Date.now();
-
-  for (const [uid, until] of lspTopupNoticeCooldown) {
-
-    if (until <= ts) {
-      lspTopupNoticeCooldown.delete(uid);
-    }
-
-  }
-
-  if (
-    lspTopupNoticeCooldown.has(fromUid) ||
-    lspTopupNoticeCooldown.size >= 5000
-  ) {
-
-    return reply({
-      ok: false,
-      error: "TOPUP_NOTICE_RATE_LIMIT"
-    });
-
-  }
-
-  lspTopupNoticeCooldown.set(
-    fromUid,
-    ts + 30000
-  );
-
+// ================================
+// 🔔 USER ĐÃ CHUYỂN KHOẢN (TOPUP)
+// ================================
+socket.on("topup-transferred", async ({ fromUid, agentUid, time }) => {
   lspDeletionAsyncInFlight++;
-
   try {
 
-    /* VERIFY AGENT AUTHORITY */
+  if (!fromUid || !agentUid) return;
 
-    let legacyUsers;
+  console.log("💸 TOPUP TRANSFER:", fromUid, "→", agentUid);
 
-    if (sql) {
+  const ts = time || Date.now();
 
-      const agents =
-        await lspReadSqlTopupAgents(
-          require("./lsp-database")
-        );
-
-      if (
-        !agents.some(row => row.uid === agentUid) ||
-        !authorized()
-      ) {
-
-        return reply({
-          ok: false,
-          error: "INVALID_AGENT"
-        });
-
-      }
-
-    } else {
-
-      legacyUsers = loadUsers();
-
-      const agent = legacyUsers[agentUid];
-
-      if (
-        !agent?.profile ||
-        agent.profile.accountBlocked ||
-        !(
-          agent.role === "agent" ||
-          (
-            Array.isArray(agent.roles) &&
-            agent.roles.includes("agent")
-          )
-        )
-      ) {
-
-        return reply({
-          ok: false,
-          error: "INVALID_AGENT"
-        });
-
-      }
-
-    }
-
-    /* PERSIST NOTIFICATION */
-
-    const payload = {
-
-      type: "topup-waiting",
-
-      from: fromUid,
-
-      text:
-        `${fromUid} reported a transfer — please check`,
-
-      time: ts,
-
-      read: false
-
-    };
-
-    if (!authorized()) {
-
-      return reply({
-        ok: false,
-        error: "TOPUP_UNAVAILABLE"
+  // =====================
+  // 1️⃣ REALTIME cho đại lý (nếu online)
+  // =====================
+  const sockets = activeUsers.get(agentUid);
+  if (sockets) {
+    for (const sid of sockets) {
+      io.to(sid).emit("topup-user-waiting", {
+        fromUid,
+        time: ts
       });
-
     }
-
-    if (sql) {
-
-      const result =
-        await getSqlContentWriter().appendNotification({
-
-          actorUid: fromUid,
-
-          authVersion: identity.authVersion,
-
-          targetUid: agentUid,
-
-          eventId: crypto.randomUUID(),
-
-          payload,
-
-          assertAuthorized: authorized
-
-        });
-
-      if (result.committed !== true) {
-
-        throw new Error(
-          "TOPUP_NOTICE_NOT_COMMITTED"
-        );
-
-      }
-
-    } else if (
-      !lspAppendLegacyNotification(agentUid, payload)
-    ) {
-
-      throw new Error(
-        "TOPUP_NOTICE_NOT_COMMITTED"
-      );
-
-    }
-
-    /* POST-COMMIT REALTIME DELIVERY */
-
-    if (authorized()) {
-
-      lspEmitVerifiedInboxEvent(
-        agentUid,
-        "inbox-new"
-      );
-
-      lspEmitVerifiedInboxEvent(
-        agentUid,
-        "topup-user-waiting",
-        {
-          fromUid,
-          time: ts
-        }
-      );
-
-      /* VERIFIED ADMIN SESSIONS */
-
-      for (const [uid, sockets] of activeUsers) {
-
-        if (
-          lspLoginDeletionBlocked(uid) ||
-          lspSqlAuthMutationPending.has(uid)
-        ) continue;
-
-        for (const sid of sockets) {
-
-          const client =
-            io.sockets.sockets.get(sid);
-
-          const admin =
-            client?.connected &&
-            lspVerifiedSocketIdentity(client);
-
-          if (
-            admin?.uid === uid &&
-            admin.role === "admin"
-          ) {
-
-            client.emit("topup-admin-notify", {
-
-              fromUid,
-
-              agentUid,
-
-              time: ts
-
-            });
-
-          }
-
-        }
-
-      }
-
-      /* PUSH DELIVERY */
-
-      void sendPushToUser(agentUid, {
-
-        title: "Coin top-up request",
-
-        body: `${fromUid} reported a transfer`,
-
-        url: "/lsp-admin-128995.html#topup",
-
-        tag: "topup-waiting"
-
-      }).catch(() => {});
-
-    }
-
-    return reply({ ok: true });
-
-  } catch (error) {
-
-    console.warn(
-      "[TOPUP NOTICE]",
-      error.code || error.name
-    );
-
-    return reply({
-      ok: false,
-      error: "TOPUP_NOTICE_UNAVAILABLE"
-    });
-
-  } finally {
-
-    lspDeletionAsyncInFlight--;
-
   }
 
+  // =====================
+  // 2️⃣ LƯU INBOX cho đại lý (offline vẫn thấy)
+  // =====================
+  if (!userInbox.has(agentUid)) {
+    userInbox.set(agentUid, []);
+  }
+
+  userInbox.get(agentUid).unshift({
+    type: "topup-waiting",
+    from: fromUid,
+    text: `${fromUid} has sent a transfer — please check`,
+    time: ts,
+    read: false
+  });
+
+  saveInbox(Object.fromEntries(userInbox));
+
+  // =====================
+  // 3️⃣ PUSH NOTIFICATION cho đại lý (khi offline)
+  // =====================
+  await sendPushToUser(agentUid, {
+    title: "Coin top-up request",
+    body: `${fromUid} has sent a transfer`,
+    url: "/lsp-admin-128995.html#topup",
+    tag: "topup-waiting"
+  });
+
+  // =====================
+  // 4️⃣ THÔNG BÁO CHO ADMIN (realtime)
+  // =====================
+  for (const [uid, sockets] of activeUsers.entries()) {
+    const db = loadUsers();
+    if (db[uid]?.role !== "admin") continue;
+
+    for (const sid of sockets) {
+      io.to(sid).emit("topup-admin-notify", {
+        fromUid,
+        agentUid,
+        time: ts
+      });
+    }
+  }
+
+
+  } finally { lspDeletionAsyncInFlight--; }
 });
+
+
+
 
 /* ==========================================
    VERIFIED SOCKET LOGIN
@@ -33900,201 +18064,7 @@ socket.on("auth-login", () => {
 
 
 
-/* ==========================================
-   SQL SOCIAL GIFT RUNTIME
-   V21F.5D.2
-========================================== */
-
-async function lspRunSqlPostGift(socket, input, ack) {
-
-  if (typeof ack !== "function") {
-
-    socket.emit("gift-failed", {
-      reason: "CONTENT_ACK_REQUIRED"
-    });
-
-    return;
-  }
-
-  lspDeletionAsyncInFlight++;
-
-  let result;
-  let identity;
-
-  try {
-
-    identity = lspVerifiedSocketIdentity(socket);
-
-    const {
-      postId,
-      toUid,
-      fromUid,
-      giftId,
-      requestId,
-      coin
-    } = input;
-
-    const cost = lspGetPostGiftCost(giftId);
-
-    if (
-      !identity ||
-      typeof identity.authVersion !== "string" ||
-      identity.uid !== fromUid ||
-      fromUid === toUid ||
-      !lspValidLoginUid(toUid) ||
-      cost === null ||
-      coin !== cost
-    ) {
-      throw new Error("CONTENT_INVALID_GIFT");
-    }
-
-    function authorized() {
-
-      const latest =
-        lspVerifiedSocketIdentity(socket);
-
-      return (
-
-        lspContentRuntimeReady() &&
-
-        lspSqlTransferEnabled() &&
-
-        lspLife.state === "ready" &&
-
-        !lspDeletionRunning &&
-
-        socket.connected === true &&
-
-        latest?.uid === identity.uid &&
-
-        latest.sessionId === identity.sessionId &&
-
-        latest.authVersion === identity.authVersion &&
-
-        Boolean(lspGetSqlSocialAccount(fromUid)) &&
-
-        Boolean(lspGetSqlSocialAccount(toUid))
-
-      );
-
-    }
-
-    if (!authorized()) {
-      throw new Error("CONTENT_AUTHORIZATION_DENIED");
-    }
-
-    result = await getSqlContentWriter()
-      .sendPostGift({
-
-        actorUid: identity.uid,
-
-        authVersion: identity.authVersion,
-
-        targetUid: toUid,
-
-        postId,
-
-        requestId,
-
-        giftId,
-
-        assertAuthorized: authorized
-
-      });
-
-    lspContentFeedEpoch++;
-
-  } catch (error) {
-
-    const code = error.code || error.message;
-
-    return ack({
-
-      ok: false,
-
-      error: /^CONTENT_[A-Z0-9_]+$/.test(code)
-        ? code
-        : "CONTENT_GIFT_FAILED"
-
-    });
-
-  } finally {
-
-    lspDeletionAsyncInFlight--;
-
-  }
-
-
-  /* Transaction committed */
-
-  ack({
-    ...result,
-    ok: true
-  });
-
-  try {
-
-    emitCoinUpdate(result.fromUid);
-    emitCoinUpdate(result.toUid);
-
-    await lspSendSqlContentFeeds(
-      io.sockets.sockets.values()
-    );
-
-  } catch {
-
-    console.warn(
-      "[SQL SOCIAL GIFT] Synchronization pending"
-    );
-
-  }
-
-}
-
-socket.on("lp-gift-post", async (input, ack) => {
-
-  if (
-    !input ||
-    typeof input !== "object" ||
-    Array.isArray(input)
-  ) {
-    return;
-  }
-
-  if (lspContentSqlRequested()) {
-
-    return lspRunSqlPostGift(
-      socket,
-      input,
-      ack
-    );
-
-  }
-
-  const {
-    postId,
-    toUid,
-    fromUid,
-    giftId,
-    coin
-  } = input;
-
-
-if (
-  lspContentSqlRequested() ||
-  lspSqlAccountReadRequested() ||
-  lspWalletAuthority.status().sqlAuthoritative
-) {
-
-  socket.emit("gift-failed", {
-    reason: "CONTENT_GIFT_RUNTIME_NOT_READY"
-  });
-
-  return;
-
-}
-
-
+socket.on("lp-gift-post", async ({ postId, toUid, fromUid, giftId, coin }) => {
   lspDeletionAsyncInFlight++;
   try {
 
@@ -34108,43 +18078,14 @@ if (
     return;
   }
 
-const identity =
-  lspVerifiedSocketIdentity(socket);
+  if (!postId || !toUid || !fromUid || !coin) return;
 
-if (
-  !identity ||
-  identity.uid !== fromUid ||
-  !lspValidLoginUid(toUid) ||
-  !postId ||
-  fromUid === toUid ||
-  lspLoginDeletionBlocked(fromUid) ||
-  lspLoginDeletionBlocked(toUid)
-) {
-  return;
-}
+  const db = loadUsers();
+  const from = db[fromUid];
+  const to   = db[toUid];
+  const post = getPost(postId);
 
-const db = loadUsers();
-
-if (
-  !Object.hasOwn(db, fromUid) ||
-  !Object.hasOwn(db, toUid)
-) {
-  return;
-}
-
-const from = db[fromUid];
-const to = db[toUid];
-const post = getPost(postId);
-
-if (
-  !from?.profile ||
-  !to?.profile ||
-  !post ||
-  from.profile.accountBlocked ||
-  to.profile.accountBlocked
-) {
-  return;
-}
+  if (!from || !to || !post) return;
 
 
 if (!socket.data.uid) return;
@@ -34165,21 +18106,8 @@ if (!canInteractSocialPost(socket, post)) {
   // 🚫 không cho tự tặng chính mình
   if (fromUid === toUid) return;
 
-const cost = lspGetPostGiftCost(giftId);
-
-if (
-  cost === null ||
-  !Number.isSafeInteger(coin) ||
-  coin !== cost
-) {
-
-  socket.emit("gift-failed", {
-    reason: "INVALID_GIFT_PRICE"
-  });
-
-  return;
-
-}
+  const cost = Number(coin);
+  if (!Number.isFinite(cost) || cost <= 0) return;
 
   // 🚫 không đủ kim cương
   if ((from.profile.coins || 0) < cost) {
@@ -34262,15 +18190,19 @@ emitPrivateSocialEvent(
   const giftText =
     `🎁 ${from.profile.name} gifted you ${cost.toLocaleString()} 💎`;
 
-lspAppendLegacyNotification(toUid, {
-  type: "post-gift",
-  from: fromUid,
-  text: giftText,
-  postId,
-  amount: cost,
-  time: Date.now(),
-  read: false
-});
+  if (!userInbox.has(toUid)) userInbox.set(toUid, []);
+
+  userInbox.get(toUid).unshift({
+    type: "post-gift",
+    from: fromUid,
+    text: giftText,
+    postId,
+    amount: cost,
+    time: Date.now(),
+    read: false
+  });
+
+  saveInbox(Object.fromEntries(userInbox));
 
   await sendPushToUser(toUid, {
     title: "You received a gift",
@@ -34292,403 +18224,6 @@ lspAppendLegacyNotification(toUid, {
 
 
 
-
-/* ==========================================
-   SQL TRANSFER SECURITY PROVIDER
-   V21F.6B
-========================================== */
-
-async function lspReadTransferSecurity(
-  fromUid,
-  toUid
-) {
-
-  if (
-    !lspSqlAccountReady() ||
-    !lspValidLoginUid(fromUid) ||
-    !lspValidLoginUid(toUid) ||
-    fromUid === toUid
-  ) {
-    throw new Error("TRANSFER_ACCOUNT_UNAVAILABLE");
-  }
-
-  const result = await require("./lsp-database").query(`
-
-    SELECT
-
-      c.uid,
-
-      CASE WHEN c.uid = $1
-
-        THEN c.credential_data->>'securityCode'
-
-        ELSE NULL
-
-      END AS security_hash,
-
-      COALESCE(
-        NULLIF(c.credential_data->>'authVersion', ''),
-        'legacy'
-      ) AS auth_version
-
-    FROM lsp_accounts.credentials c
-
-    JOIN lsp_accounts.profiles p
-      ON p.uid = c.uid
-
-    WHERE c.uid IN ($1, $2)
-
-      AND COALESCE(
-
-        c.authorization_data
-          ->'profile'
-          ->'accountBlocked',
-
-        'false'::jsonb
-
-      ) = 'false'::jsonb
-
-      AND NOT EXISTS (
-
-        SELECT 1
-        FROM lsp_accounts.closures x
-        WHERE x.uid = c.uid
-
-      )
-
-      AND NOT EXISTS (
-
-        SELECT 1
-        FROM lsp_deletion_stage.tombstones t
-        WHERE t.uid_hash = encode(
-          sha256(convert_to(c.uid, 'UTF8')),
-          'hex'
-        )
-
-      )
-
-  `, [fromUid, toUid]);
-
-  const accounts = new Map(
-    result.rows.map(row => [row.uid, row])
-  );
-
-  const sender = accounts.get(fromUid);
-
-  if (
-    accounts.size !== 2 ||
-    !sender ||
-    !accounts.has(toUid) ||
-    typeof sender.security_hash !== "string"
-  ) {
-    throw new Error("TRANSFER_ACCOUNT_UNAVAILABLE");
-  }
-
-  return sender;
-
-}
-
-
-/* ==========================================
-   SQL DIAMOND TRANSFER REQUEST
-   V21F.6B
-========================================== */
-
-async function lspSubmitSqlTransfer({
-
-  socket,
-  fromUid,
-  toUid,
-  amount,
-  requestId,
-  securityCode,
-  respond
-
-}) {
-
-  const identity =
-    lspVerifiedSocketIdentity(socket);
-
-  if (
-
-    !lspSqlAccountReady() ||
-
-    !identity ||
-
-    identity.uid !== fromUid ||
-
-    typeof identity.authVersion !== "string" ||
-
-    !socket.connected ||
-
-    !securityCode ||
-
-    Buffer.byteLength(securityCode, "utf8") > 72 ||
-
-    lspLoginDeletionBlocked(fromUid) ||
-
-    lspLoginDeletionBlocked(toUid)
-
-  ) {
-
-    return respond({
-
-      ok: false,
-
-      error: "TRANSFER_AUTHORIZATION_DENIED",
-
-      message: "Transfer authorization failed."
-
-    });
-
-  }
-
-  let result;
-  let status;
-
-  try {
-
-    await lspRunSqlTransfer(async service => {
-
-      const initial = await lspReadTransferSecurity(
-        fromUid,
-        toUid
-      );
-
-      if (initial.auth_version !== identity.authVersion) {
-        throw new Error("TRANSFER_AUTHORIZATION_DENIED");
-      }
-
-      const verification =
-        await securityTransaction.verifySecurityCode(
-
-          fromUid,
-
-          securityCode,
-
-          initial.security_hash,
-
-          (code, hash) => bcrypt.compare(code, hash)
-
-        );
-
-      if (!verification.ok) {
-
-        if (
-          verification.error === "INVALID_SECURITY_CODE"
-        ) {
-
-          securityIDS.record(
-            "TRANSACTION_AUTH_FAILED",
-            lspIDSClientIp(socket.request),
-            "SOCKET"
-          );
-
-        }
-
-        throw Object.assign(
-          new Error(verification.error),
-          { code: verification.error }
-        );
-
-      }
-
-      async function authorized() {
-
-        function sessionValid() {
-
-          const latest =
-            lspVerifiedSocketIdentity(socket);
-
-          return (
-
-            lspSqlAccountReady() &&
-
-            socket.connected === true &&
-
-            !lspDeletionRunning &&
-
-            latest?.uid === fromUid &&
-
-            latest.sessionId === identity.sessionId &&
-
-            latest.authVersion === identity.authVersion &&
-
-            !lspLoginDeletionBlocked(fromUid) &&
-
-            !lspLoginDeletionBlocked(toUid) &&
-
-            !lspSqlAuthMutationPending.has(toUid)
-
-          );
-
-        }
-
-        if (!sessionValid()) return false;
-
-        const current = await lspReadTransferSecurity(
-          fromUid,
-          toUid
-        );
-
-        return (
-
-          sessionValid() &&
-
-          current.auth_version === initial.auth_version &&
-
-          current.security_hash === initial.security_hash
-
-        );
-
-      }
-
-      result = await service.repository.requestTransfer({
-
-        fromUid,
-
-        toUid,
-
-        requestId,
-
-        amount: String(amount),
-
-        assertAuthorized: authorized
-
-      });
-
-      if (result.historical === true) {
-
-        status = result.receipt.status;
-
-      } else {
-
-        const transfer =
-          await service.repository.findTransfer(requestId);
-
-        if (
-
-          !transfer ||
-
-          transfer.fromUid !== fromUid ||
-
-          transfer.toUid !== toUid ||
-
-          transfer.amount !== amount
-
-        ) {
-
-          throw new Error(
-            "TRANSFER_STATE_UNAVAILABLE"
-          );
-
-        }
-
-        status = transfer.status;
-
-      }
-
-      if (
-        !["pending", "approved", "rejected"].includes(status)
-      ) {
-        throw new Error("TRANSFER_STATE_UNAVAILABLE");
-      }
-
-    });
-
-  } catch (error) {
-
-    const code =
-      error.code || error.message;
-
-    const publicErrors = [
-
-      "INVALID_SECURITY_CODE",
-
-      "SECURITY_CODE_LOCKED",
-
-      "TRANSACTION_BUSY",
-
-      "SECURITY_BUSY",
-
-      "TRANSFER_AUTHORIZATION_DENIED",
-
-      "TRANSFER_ACCOUNT_UNAVAILABLE",
-
-      "REQUEST_PAYLOAD_CONFLICT",
-
-      "INSUFFICIENT_BALANCE",
-
-      "WALLET_OVERFLOW",
-
-      "TRANSFER_STATE_UNAVAILABLE",
-
-      "COMMIT_OUTCOME_UNKNOWN"
-
-    ];
-
-    return respond({
-
-      ok: false,
-
-      error: publicErrors.includes(code)
-        ? code
-        : "TRANSFER_UNAVAILABLE",
-
-      retryWithSameRequestId: true,
-
-      message: "Unable to confirm transfer."
-
-    });
-
-  }
-
-  /* Financial transaction confirmed */
-
-  respond({
-
-    ok: true,
-
-    id: requestId,
-
-    status,
-
-    reused: result.reused === true,
-
-    message: result.reused
-
-      ? "Transfer request already recorded."
-
-      : "Transfer request submitted for admin approval."
-
-  });
-
-  if (!result.reused) {
-
-    try {
-
-      securityTransaction.record(
-        "successfulTransactions",
-        fromUid
-      );
-
-      emitCoinUpdate(fromUid);
-
-      io.emit("diamond-transfer-update", {
-        ts: Date.now()
-      });
-
-    } catch {
-
-      console.warn(
-        "[SQL TRANSFER] Synchronization pending"
-      );
-
-    }
-
-  }
-
-}
 
 
 
@@ -34733,48 +18268,6 @@ socket.on("coin-transfer", async (payload = {}, ack) => {
 
 const amount = rawAmount;
 
-/* ==========================================
-   PERSISTENT TRANSFER REQUEST ID
-========================================== */
-
-const clientRequestId = payload.requestId;
-
-if (
-  typeof clientRequestId !== "string" ||
-  !/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i
-    .test(clientRequestId)
-) {
-
-  return respond({
-    ok: false,
-    error: "INVALID_TRANSFER_REQUEST_ID",
-    message: "Please refresh the application."
-  });
-
-}
-
-/* Client UID is only an account consistency check.
-   Actual identity still comes from the session. */
-
-if (payload.expectedSenderUid !== fromUid) {
-
-  return respond({
-    ok: false,
-    error: "ACCOUNT_CHANGED",
-    message: "Please sign in again."
-  });
-
-}
-
-const stableTransferId = require(
-  "./lsp-diamond-transfer-adapter"
-).transferId(
-  fromUid,
-  clientRequestId
-);
-
-
-
 const securityCode =
   typeof payload.securityCode === "string"
     ? payload.securityCode
@@ -34788,51 +18281,6 @@ if (!securityCode || securityCode.length > 128) {
     message: "Please enter a valid security code."
   });
 }
-
-/* ==========================================
-   POSTGRESQL TRANSFER AUTHORITY
-   NO LEGACY ACCOUNT READ
-========================================== */
-
-if (lspSqlTransferEnabled()) {
-
-  return await lspSubmitSqlTransfer({
-
-    socket,
-
-    fromUid,
-
-    toUid: target,
-
-    amount,
-
-    requestId: stableTransferId,
-
-    securityCode,
-
-    respond
-
-  });
-
-}
-
-if (lspSqlAccountReadRequested()) {
-
-  return respond({
-
-    ok: false,
-
-    error: "TRANSFER_SQL_NOT_READY",
-
-    message: "Transfer temporarily unavailable."
-
-  });
-
-}
-
-/* LEGACY JSON AUTHORITY */
-
-
 
 let users = loadUsers();
 let from = users[fromUid];
@@ -34954,90 +18402,25 @@ if (
 
 
 
-/* ==========================================
-   PERSISTENT JSON TRANSFER REPLAY GUARD
+  let toUid = null;
 
-   Must run after authentication
-   and security code verification.
-========================================== */
-
-const previousTransfer =
-
-  Array.isArray(from.transferRequests)
-
-    ? from.transferRequests.find(
-        item => item.id === stableTransferId
-      )
-
-    : null;
-
-if (previousTransfer) {
-
-  if (
-
-    previousTransfer.fromUid !== fromUid ||
-
-    previousTransfer.toUid !== target ||
-
-    Number(previousTransfer.amount) !== amount
-
-  ) {
-
-    return respond({
-
-      ok: false,
-
-      error: "REQUEST_PAYLOAD_CONFLICT",
-
-      message:
-        "This request ID belongs to another transfer."
-
-    });
-
+  // Tìm bằng UID chính xác
+  if (Object.hasOwn(users, target)) {
+    toUid = target;
   }
 
-  if (
-    !["pending", "approved", "rejected"]
-      .includes(previousTransfer.status)
-  ) {
+  // Hoặc tìm bằng tên nhân vật
+  if (!toUid) {
+    const matches = Object.keys(users).filter(uid =>
+      users[uid]?.profile?.name
+        ?.toLowerCase() === target.toLowerCase()
+    );
 
-    return respond({
-
-      ok: false,
-
-      error: "TRANSFER_STATE_UNAVAILABLE",
-
-      message: "Please contact support."
-
-    });
-
+    // Không chuyển nhầm nếu nhiều người trùng tên
+    if (matches.length === 1) {
+      toUid = matches[0];
+    }
   }
-
-  return respond({
-
-    ok: true,
-
-    id: previousTransfer.id,
-
-    status: previousTransfer.status,
-
-    reused: true,
-
-    message: "Transfer request already recorded."
-
-  });
-
-}
-
-/* ==========================================
-   EXACT RECIPIENT UID
-========================================== */
-
-const toUid = Object.hasOwn(users, target)
-
-  ? target
-
-  : null;
 
   const to = toUid ? users[toUid] : null;
 
@@ -35055,8 +18438,6 @@ const toUid = Object.hasOwn(users, target)
     });
   }
 
- 
-
   const balance = Number(from.profile.coins || 0);
 
   if (
@@ -35069,11 +18450,9 @@ const toUid = Object.hasOwn(users, target)
     });
   }
 
-/* Deterministic ID shared by JSON and SQL */
-
-const id = stableTransferId;
-
-const now = Date.now();
+  // Tạo mã giao dịch duy nhất
+  const id = crypto.randomUUID();
+  const now = Date.now();
 
   // Trừ khỏi số dư khả dụng để giữ chỗ
   // Chưa cộng kim cương cho người nhận
@@ -35082,14 +18461,9 @@ const now = Date.now();
   // Danh sách yêu cầu thuộc người gửi
   from.transferRequests ||= [];
 
-from.transferRequests.unshift({
-
-  id,
-
-  clientRequestId:
-    clientRequestId.toLowerCase(),
-
-  fromUid,
+  from.transferRequests.unshift({
+    id,
+    fromUid,
     toUid,
     fromName: String(from.profile.name || fromUid),
     toName: String(to.profile.name || toUid),
@@ -35147,224 +18521,36 @@ from.transferRequests.unshift({
 });
 
 
-/* ==========================================
-   VERIFIED TRANSFER RECIPIENT PREVIEW
-========================================== */
-
-socket.on("transfer-preview", async (payload = {}) => {
-
- const initialIdentity =
-  lspVerifiedSocketIdentity(socket);
-
-const senderUid = initialIdentity?.uid;
-
-  const target =
-    typeof payload?.target === "string"
-      ? payload.target.trim()
-      : "";
-
-  const previewId =
-    typeof payload?.previewId === "string"
-      ? payload.previewId
-      : "";
-
-  const fail = () => {
-
-    socket.emit("transfer-preview-result", {
-
-      ok: false,
-
-      target,
-
-      previewId
-
-    });
-
-  };
-
-  if (
-
-    !senderUid ||
-
-    !target ||
-
-    target.length > 128
-
-  ) {
-
-    return fail();
-
-  }
-
-
-  /* ==========================================
-   SQL TRANSFER RECIPIENT DIRECTORY
-========================================== */
-
-if (lspSqlAccountReadRequested()) {
-
-  try {
-
-    if (!lspSqlAccountReady()) {
-      return fail();
-    }
-
-    const directory =
-      await getSqlAccountReader().readDirectory();
-
-    const latestIdentity =
-      lspVerifiedSocketIdentity(socket);
-
-    if (
-      !socket.connected ||
-      latestIdentity?.uid !== senderUid ||
-      latestIdentity.sessionId !==
-        initialIdentity.sessionId ||
-      latestIdentity.authVersion !==
-        initialIdentity.authVersion
-    ) {
-      return;
-    }
-
-    const sender =
-      lspSqlSessionProvider.get(senderUid);
-
-    if (!sender || sender.blocked !== false) {
-      return fail();
-    }
-
-    let recipient = directory.find(
-      account => account.uid === target
-    );
-
-    if (!recipient) {
-
-      const matches = directory.filter(
-        account =>
-          String(account.name || "").toLowerCase() ===
-          target.toLowerCase()
-      );
-
-      if (matches.length !== 1) {
-        return fail();
-      }
-
-      recipient = matches[0];
-
-    }
-
-    const account =
-      lspSqlSessionProvider.get(recipient.uid);
-
-    if (
-      !account ||
-      account.blocked !== false ||
-      recipient.uid === senderUid ||
-      lspLoginDeletionBlocked(recipient.uid) ||
-      lspSqlAuthMutationPending.has(recipient.uid)
-    ) {
-      return fail();
-    }
-
-    return socket.emit("transfer-preview-result", {
-
-      ok: true,
-
-      target,
-
-      previewId,
-
-      uid: recipient.uid,
-
-      name: recipient.name || recipient.uid,
-
-      avatar: normalizeAvatar(recipient.avatar),
-
-      level: recipient.level || 1
-
-    });
-
-  } catch {
-
-    return fail();
-
-  }
-
-}
-
-/* LEGACY JSON AUTHORITY */
-
+socket.on("transfer-preview", ({target}) => {
 
   const users = loadUsers();
 
-  const sender = users[senderUid];
-
-  if (
-    !sender?.profile ||
-    sender.profile.accountBlocked
-  ) {
-
-    return fail();
-
-  }
-
   let uid = null;
 
-  if (Object.hasOwn(users, target)) {
-
+  if(users[target]){
     uid = target;
-
-  } else {
-
-    const matches = Object.keys(users)
-
-      .filter(key =>
-
-        users[key]?.profile?.name
-          ?.toLowerCase() === target.toLowerCase()
-
-      );
-
-    if (matches.length === 1) {
-
-      uid = matches[0];
-
-    }
-
   }
 
-  const user = uid ? users[uid] : null;
-
-  if (
-
-    !user?.profile ||
-
-    user.profile.accountBlocked ||
-
-    uid === senderUid
-
-  ) {
-
-    return fail();
-
+  if(!uid){
+    const key = Object.keys(users).find(u =>
+      users[u]?.profile?.name?.toLowerCase() === target.toLowerCase()
+    );
+    if(key) uid = key;
   }
 
-  socket.emit("transfer-preview-result", {
+  if(!uid){
+    return socket.emit("transfer-preview-result",{ok:false});
+  }
 
-    ok: true,
+  const u = users[uid];
 
-    target,
-
-    previewId,
-
+  socket.emit("transfer-preview-result",{
+    ok:true,
     uid,
-
-    name: user.profile.name,
-
-    avatar: user.profile.avatar,
-
-    level: user.profile.level
-
+    name: u.profile.name,
+    avatar: u.profile.avatar,
+    level: u.profile.level,
+    coins: u.profile.coins
   });
 
 });
@@ -35374,7 +18560,7 @@ if (lspSqlAccountReadRequested()) {
    DIAMOND HISTORY WITH APPROVAL STATUS
 ========================================== */
 
-socket.on("coin-transfer-history", async () => {
+socket.on("coin-transfer-history", () => {
 
   // Sử dụng hàm xác thực phiên server
   // đã bổ sung cho hệ thống chuyển kim cương
@@ -35388,54 +18574,8 @@ socket.on("coin-transfer-history", async () => {
     });
   }
 
-const sqlMode = lspSqlAccountReadRequested();
-
-const initialIdentity =
-  lspVerifiedSocketIdentity(socket);
-
-let users;
-
-try {
-
-  users = sqlMode
-
-    ? await lspReadSqlTransferProjection(uid)
-
-    : loadUsers();
-
-} catch {
-
-  return socket.emit(
-    "coin-transfer-history-result",
-    {
-      ok: false,
-      history: [],
-      error: "TRANSFER_HISTORY_UNAVAILABLE"
-    }
-  );
-
-}
-
-if (sqlMode) {
-
-  const latestIdentity =
-    lspVerifiedSocketIdentity(socket);
-
-  if (
-    !initialIdentity ||
-    !socket.connected ||
-    latestIdentity?.uid !== uid ||
-    latestIdentity.sessionId !==
-      initialIdentity.sessionId ||
-    latestIdentity.authVersion !==
-      initialIdentity.authVersion
-  ) {
-    return;
-  }
-
-}
-
-const me = users[uid];
+  const users = loadUsers();
+  const me = users[uid];
 
   if (!me) {
     return socket.emit("coin-transfer-history-result", {
@@ -35521,520 +18661,388 @@ const requests = Array.isArray(me.transferRequests)
     ...requestHistory.filter(t => !ids.has(t.id))
   ];
 
-/* ==========================================
-   SQL TRANSFER HISTORY
-   PRESERVE LEGACY TRANSACTIONS
-========================================== */
+  merged.sort((a, b) => b.time - a.time);
 
-let hasMore = false;
+  socket.emit("coin-transfer-history-result", {
+    ok: true,
+    history: merged
+  });
+});
 
-if (lspSqlTransferEnabled()) {
 
-  try {
 
-    const result = await lspRunSqlTransfer(
-      service =>
-        service.adapter.listHistory(uid, 500)
+
+
+socket.on("clear-my-messages", ({ peer }) => {
+  const me = socket.data.uid;
+  if(!me || !peer) return;
+
+  console.log("🧹 Clear my messages:", me, "→", peer);
+
+  // 1️⃣ XÓA OFFLINE INBOX (CẢ 2 USER)
+  [me, peer].forEach(uid => {
+    const inbox = userInbox.get(uid);
+    if(!inbox) return;
+
+    const filtered = inbox.filter(
+      m => !(m.from === me && m.to === peer)
     );
 
-    // Verify the session again after await.
+    userInbox.set(uid, filtered);
+  });
 
-    if (
-      !socket.connected ||
-      getVerifiedTransferUid(socket) !== uid
-    ) {
-      return;
+  saveInbox(Object.fromEntries(userInbox));
+
+  // 2️⃣ REALTIME: báo B để xóa local
+  const sockets = activeUsers.get(peer);
+  if (sockets) {
+    for (const sid of sockets) {
+      io.to(sid).emit("peer-cleared-my-messages", {
+        by: me
+      });
     }
-
-    hasMore = result.hasMore;
-
-    const sqlHistory = result.history
-
-      .filter(item =>
-
-        item.status === "pending" ||
-
-        (
-          item.time >= todayStart &&
-          item.time < todayEnd
-        )
-
-      )
-
-      .map(item => ({
-
-        ...item,
-
-        name:
-          users[item.uid]?.profile?.name ||
-          item.uid,
-
-        avatar:
-          users[item.uid]?.profile?.avatar ||
-          ""
-
-      }));
-
-    const sqlIds = new Set(
-      sqlHistory.map(item => item.id)
-    );
-
-    const historical = merged.filter(
-      item => !sqlIds.has(item.id)
-    );
-
-    merged.length = 0;
-
-    merged.push(
-      ...historical,
-      ...sqlHistory
-    );
-
-  } catch (error) {
-
-    return socket.emit(
-      "coin-transfer-history-result",
-      {
-        ok: false,
-        history: [],
-        error: "TRANSFER_HISTORY_UNAVAILABLE"
-      }
-    );
-
   }
-
-}
-
-if (sqlMode) {
-
-  const latestIdentity =
-    lspVerifiedSocketIdentity(socket);
-
-  if (
-    !socket.connected ||
-    latestIdentity?.uid !== uid ||
-    latestIdentity.sessionId !==
-      initialIdentity.sessionId ||
-    latestIdentity.authVersion !==
-      initialIdentity.authVersion
-  ) {
-    return;
-  }
-
-}
-
-
-merged.sort((a, b) => b.time - a.time);
-
-socket.emit("coin-transfer-history-result", {
-
-  ok: true,
-
-  history: merged,
-
-  hasMore
-
-});
 });
 
 
 
-
-/* ==========================================
-   LOCAL HISTORY CLEAR POLICY
-========================================== */
-
-socket.on("clear-my-messages", (_data, ack) => {
-
-  // History clear is local to the device.
-  // Never delete messages from another inbox.
-
-  if (typeof ack === "function") {
-
-    ack({
-
-      ok: false,
-
-      error: "LOCAL_HISTORY_ONLY"
-
-    });
-
-  }
-
-});
 
 
   // 🚫 THU HỒI TIN NHẮN
-/* ==========================================
-   VERIFIED MESSAGE REVOCATION
-   V21E.6C.2D
-========================================== */
+socket.on("revoke-message", ({ msgId }) => {
+  if (!msgId) return;
 
-socket.on("revoke-message", async (data, ack) => {
+  const fromUid = socket.data.uid;
+  if (!fromUid) return;
 
-  const identity =
-    lspVerifiedSocketIdentity(socket);
+  // 1️⃣ CẬP NHẬT INBOX SERVER (offline messages)
+  for (const [uid, inbox] of userInbox.entries()) {
+    let changed = false;
 
-  const msgId = data?.msgId;
-
-  const peer = data?.peer;
-
-  function respond(payload) {
-
-    if (typeof ack === "function") {
-
-      ack(payload);
-
-    } else if (!payload.ok) {
-
-      socket.emit("inbox-error", payload);
-
+    for (const m of inbox) {
+      if (m.id === msgId && m.from === fromUid) {
+        m.text = "__REVOKED__";
+        m.revoked = true;
+        changed = true;
+      }
     }
 
-  }
-
-  if (
-
-    !identity ||
-
-    !lspValidLoginUid(peer) ||
-
-    identity.uid === peer ||
-
-    typeof msgId !== "string" ||
-
-    msgId.length < 1 ||
-
-    msgId.length > 128
-
-  ) {
-
-    return respond({
-
-      ok: false,
-
-      error: "INBOX_INVALID_REVOKE_REQUEST"
-
-    });
-
-  }
-
-  const uid = identity.uid;
-
-  function authorized() {
-
-    const latest =
-      lspVerifiedSocketIdentity(socket);
-
-    return (
-
-      socket.connected === true &&
-
-      latest?.uid === uid &&
-
-      latest.sessionId === identity.sessionId &&
-
-      latest.authVersion === identity.authVersion &&
-
-      !lspLoginDeletionBlocked(uid)
-
-    );
-
-  }
-
-  lspDeletionAsyncInFlight++;
-
-  try {
-
-    /* SQL AUTHORITY */
-
-    if (lspContentSqlRequested()) {
-
-      await getSqlContentWriter()
-        .controlMessage({
-
-          actorUid: uid,
-
-          authVersion: identity.authVersion,
-
-          peer,
-
-          msgId,
-
-          action: "revoke_message",
-
-          assertAuthorized: () =>
-
-            lspContentRuntimeReady() &&
-
-            authorized()
-
-        });
-
-    } else {
-
-      /* JSON COMPATIBILITY */
-
-      if (lspSqlAccountReadRequested()) {
-
-        throw new Error(
-          "INBOX_SQL_RUNTIME_NOT_READY"
-        );
-
-      }
-
-      const ownInbox =
-        userInbox.get(uid) || [];
-
-      const ownMatches = ownInbox.filter(m =>
-
-        m.id === msgId &&
-
-        m.from === uid &&
-
-        m.to === peer
-
-      );
-
-      if (
-
-        ownMatches.length !== 1 ||
-
-        !authorized()
-
-      ) {
-
-        throw new Error(
-          "INBOX_MESSAGE_ACCESS_DENIED"
-        );
-
-      }
-
-      const original = new Map();
-
-      for (const ownerUid of [uid, peer]) {
-
-        const inbox = userInbox.get(ownerUid);
-
-        if (!Array.isArray(inbox)) continue;
-
-        original.set(ownerUid, inbox);
-
-        const updated = inbox.map(m =>
-
-          m.id === msgId &&
-          m.from === uid &&
-          m.to === peer
-
-            ? {
-
-                ...m,
-
-                text: "__REVOKED__",
-
-                revoked: true
-
-              }
-
-            : m
-
-        );
-
-        userInbox.set(ownerUid, updated);
-
-      }
-
-      try {
-
-        saveInbox(
-          Object.fromEntries(userInbox)
-        );
-
-      } catch (error) {
-
-        for (const [ownerUid, inbox] of original) {
-
-          userInbox.set(ownerUid, inbox);
-
-        }
-
-        throw error;
-
-      }
-
+    if (changed) {
+      userInbox.set(uid, inbox);
     }
-
-
-    /* Realtime only after successful storage */
-
-    const payload = {
-
-      msgId,
-
-      fromUid: uid,
-
-      toUid: peer
-
-    };
-
-    respond({
-
-      ok: true,
-
-      ...payload
-
-    });
-
-    for (const ownerUid of [uid, peer]) {
-
-      const targets = activeUsers.get(ownerUid);
-
-      if (!targets) continue;
-
-      for (const sid of targets) {
-
-        const client =
-          io.sockets.sockets.get(sid);
-
-        if (
-
-          client &&
-
-          lspVerifiedSocketIdentity(client)?.uid
-            === ownerUid
-
-        ) {
-
-          client.emit(
-            "revoke-message",
-            payload
-          );
-
-        }
-
-      }
-
-    }
-
-  } catch (error) {
-
-    respond({
-
-      ok: false,
-
-      error:
-
-        error.code === "CONTENT_COMMIT_OUTCOME_UNKNOWN"
-
-          ? error.code
-
-          : "INBOX_REVOKE_FAILED"
-
-    });
-
-  } finally {
-
-    lspDeletionAsyncInFlight--;
-
   }
+
+  saveInbox(Object.fromEntries(userInbox));
+
+  // 2️⃣ BẮN REALTIME CHO TẤT CẢ SOCKET KHÁC
+  socket.broadcast.emit("revoke-message", { msgId });
+});
+
+
+socket.on("user-block", ({ uid }) => {
+  const me = socket.data.uid;
+  if (!me || !uid || me === uid) return;
+
+  const db = loadUsers();
+  const uMe = db[me];
+  if (!uMe) return;
+
+uMe.profile.blockedUsers ||= [];
+
+  if (!uMe.profile.blockedUsers.includes(uid)) {
+  uMe.profile.blockedUsers.push(uid);
+  }
+
+  // 🔥 BLOCK → TỰ HUỶ KẾT BẠN NẾU CÓ
+  uMe.profile.friends = (uMe.profile.friends || []).filter(x => x !== uid);
+
+  // Remove incoming follow request
+uMe.profile.friendRequests =
+  (uMe.profile.friendRequests || [])
+    .filter(x => String(x) !== String(uid));
+
+  const uYou = db[uid];
+  if (uYou) {
+    uYou.profile.friends =
+      (uYou.profile.friends || []).filter(x => x !== me);
+
+    // xoá request 2 chiều nếu còn
+    uYou.profile.friendRequests =
+      (uYou.profile.friendRequests || []).filter(x => x !== me);
+  }
+
+saveUsers(db);
+
+// REALTIME - FRIEND STATUS
+emitToUser(String(me), "friend-updated", {});
+emitToUser(String(uid), "friend-updated", {});
+
+emitLobbyUpdate();
+/* =====================================
+   REFRESH SOCIAL FEED AFTER BLOCK
+===================================== */
+
+refreshSocialFeedForUser(me);
+refreshSocialFeedForUser(uid);
+
+
+  // 🔔 REALTIME: BLOCK (BÁO CHO NGƯỜI BỊ BLOCK)
+const sockets = activeUsers.get(uid);
+if (sockets) {
+  for (const sid of sockets) {
+    io.to(sid).emit("user-blocked", {
+      by: me
+    });
+  }
+}
+
+
+  socket.emit("user-blocked", { uid });
+});
+
+
+
+
+socket.on("user-unblock", ({ uid }) => {
+  const me = socket.data.uid;
+  if (!me || !uid) return;
+
+  const db = loadUsers();
+  const uMe = db[me];
+  if (!uMe) return;
+
+uMe.profile.blockedUsers =
+  (uMe.profile.blockedUsers || []).filter(x => x !== uid);
+
+
+  saveUsers(db);
+
+  emitLobbyUpdate();
+
+  // 🔔 realtime cho chính mình
+  socket.emit("user-unblocked", { uid });
+
+  // 🔔 realtime cho người vừa được unblock
+  const sockets = activeUsers.get(uid);
+  if (sockets) {
+    for (const sid of sockets) {
+      io.to(sid).emit("user-unblocked-by", {
+        by: me
+      });
+    }
+  }
+});
+
+
+
+
+socket.on("friend-request", ({ to }) => {
+
+  
+  const from = socket.data.uid;
+  if (!from || !to || from === to) return;
+
+  const db = loadUsers();
+  const uFrom = db[from];
+  const uTo = db[to];
+  if (!uFrom || !uTo) return;
+
+
+// 🚫 BLOCK CHECK
+if (
+  (uFrom.profile.blockedUsers || []).includes(to) ||
+  (uTo.profile.blockedUsers || []).includes(from)
+) {
+  return;
+}
+
+  uFrom.profile.friends ||= [];
+  uTo.profile.friends ||= [];
+  uTo.profile.friendRequests ||= [];
+
+  // đã là bạn → bỏ qua
+  if (uFrom.profile.friends.includes(to)) return;
+
+  // đã gửi rồi → bỏ qua
+  if (uTo.profile.friendRequests.includes(from)) return;
+
+uTo.profile.friendRequests.push(from);
+
+saveUsers(db);
+
+// REALTIME - FRIEND NOTIFICATION
+emitToUser(String(to), "friend-updated", {});
+emitToUser(String(from), "friend-updated", {});
+
+// REALTIME - FOLLOW LIVE ROOM
+emitLobbyUpdate();
+
+// REALTIME - FOLLOW SOCIAL POSTS
+refreshSocialFeedForUser(from);
+
+  // realtime nếu online
+  const sockets = activeUsers.get(to);
+  if (sockets) {
+    for (const sid of sockets) {
+      io.to(sid).emit("friend-request", {
+        from,
+        name: uFrom.profile.name,
+        avatar: uFrom.profile.avatar
+      });
+    }
+  }
+});
+
+socket.on("friend-respond", ({ from, accept }) => {
+  const to = socket.data.uid;
+  if (!from || !to) return;
+
+  const db = loadUsers();
+  const uFrom = db[from];
+  const uTo = db[to];
+  if (!uFrom || !uTo) return;
+
+  uFrom.profile.friends ||= [];
+  uTo.profile.friends ||= [];
+  uTo.profile.friendRequests ||= [];
+
+  // xoá request
+  uTo.profile.friendRequests =
+    uTo.profile.friendRequests.filter(x => x !== from);
+
+  if (accept) {
+    if (!uFrom.profile.friends.includes(to))
+      uFrom.profile.friends.push(to);
+
+    if (!uTo.profile.friends.includes(from))
+      uTo.profile.friends.push(from);
+  }
+
+saveUsers(db);
+// REALTIME - UPDATE FRIEND BADGES
+emitToUser(String(from), "friend-updated", {});
+emitToUser(String(to), "friend-updated", {});
+// Refresh live lobby
+emitLobbyUpdate();
+
+// Refresh social feed
+refreshSocialFeedForUser(from);
+refreshSocialFeedForUser(to);
+
+
+  // báo realtime cho người gửi
+  const sockets = activeUsers.get(from);
+  if (sockets) {
+    for (const sid of sockets) {
+      io.to(sid).emit("friend-respond", {
+        uid: to,
+        accept
+      });
+    }
+  }
+
+// 🔔 REALTIME: ĐÃ LÀ BẠN (BẬT CHAT CHO CẢ 2)
+if (accept) {
+  const socketsA = activeUsers.get(from); // người gửi lời mời
+  const socketsB = activeUsers.get(to);   // người accept
+
+  [socketsA, socketsB].forEach(socks => {
+    if (!socks) return;
+    for (const sid of socks) {
+      io.to(sid).emit("friend-accepted", {
+        a: from,
+        b: to
+      });
+    }
+  });
+}
+
 
 });
+
 
 /* ==========================================
-   SOCIAL RELATIONSHIP SOCKET ROUTER
-   V21E.2
+   CANCEL FOLLOW REQUEST
 ========================================== */
 
+socket.on("friend-cancel", ({ uid }) => {
 
-/* BLOCK USER */
+  if (socket.data.authenticated !== true) return;
 
-socket.on("user-block", (data, ack) => {
+  const meUid = String(socket.data.uid || "");
+  const targetUid = String(uid || "");
 
-  lspRunRelationshipAction(
-    socket,
-    data?.uid,
-    "block",
-    ack
-  );
-
-});
-
-
-/* UNBLOCK USER */
-
-socket.on("user-unblock", (data, ack) => {
-
-  lspRunRelationshipAction(
-    socket,
-    data?.uid,
-    "unblock",
-    ack
-  );
-
-});
-
-
-/* FRIEND REQUEST / FOLLOW */
-
-socket.on("friend-request", (data, ack) => {
-
-  lspRunRelationshipAction(
-    socket,
-    data?.to,
-    "request",
-    ack
-  );
-
-});
-
-
-/* ACCEPT / REJECT FRIEND REQUEST */
-
-socket.on("friend-respond", (data, ack) => {
-
-  if (typeof data?.accept !== "boolean") {
+  if (!meUid || !targetUid || meUid === targetUid) {
     return;
   }
 
-  lspRunRelationshipAction(
-    socket,
-    data.from,
-    data.accept ? "accept" : "reject",
-    ack
-  );
+  const db = loadUsers();
+
+  const me = db[meUid];
+  const other = db[targetUid];
+
+  if (!me?.profile || !other?.profile) return;
+
+  // Remove outgoing follow request
+  other.profile.friendRequests =
+    (other.profile.friendRequests || [])
+      .filter(id => String(id) !== meUid);
+
+saveUsers(db);
+// REALTIME - REMOVE FRIEND NOTIFICATION
+emitToUser(meUid, "friend-updated", {});
+emitToUser(targetUid, "friend-updated", {});
+// Refresh live lobby
+emitLobbyUpdate();
+
+// Refresh social feed
+refreshSocialFeedForUser(meUid);
 
 });
 
 
-/* CANCEL FOLLOW REQUEST */
 
-socket.on("friend-cancel", (data, ack) => {
 
-  lspRunRelationshipAction(
-    socket,
-    data?.uid,
-    "cancel",
-    ack
-  );
+socket.on("friend-remove", ({ uid }) => {
+  const me = socket.data.uid;
+  if (!me || !uid) return;
 
+  const db = loadUsers();
+  const uMe = db[me];
+  const uYou = db[uid];
+  if (!uMe || !uYou) return;
+
+  uMe.profile.friends ||= [];
+  uYou.profile.friends ||= [];
+
+  // ❌ xoá 2 chiều
+  uMe.profile.friends = uMe.profile.friends.filter(x => x !== uid);
+  uYou.profile.friends = uYou.profile.friends.filter(x => x !== me);
+
+saveUsers(db);
+
+// REALTIME - FRIEND STATUS
+emitToUser(String(me), "friend-updated", {});
+emitToUser(String(uid), "friend-updated", {});
+
+emitLobbyUpdate();
+
+  refreshSocialFeedForUser(me);
+refreshSocialFeedForUser(uid);
+
+  // 🔁 realtime nếu người kia online
+  const sockets = activeUsers.get(uid);
+  if (sockets) {
+    for (const sid of sockets) {
+      io.to(sid).emit("friend-removed", { uid: me });
+    }
+  }
+
+  // báo lại cho người bấm
+  socket.emit("friend-removed", { uid });
 });
 
-
-/* REMOVE FRIENDSHIP */
-
-socket.on("friend-remove", (data, ack) => {
-
-  lspRunRelationshipAction(
-    socket,
-    data?.uid,
-    "remove",
-    ack
-  );
-
-});
-
-
-lspRegisterPostAction(socket, "lp-like-reply", async ({ postId, commentIndex, replyId, uid }) => {
+socket.on("lp-like-reply", async ({ postId, commentIndex, replyId, uid }) => {
   lspDeletionAsyncInFlight++;
   try {
 
@@ -36089,7 +19097,7 @@ emitPrivateSocialEvent(
   } finally { lspDeletionAsyncInFlight--; }
 });
 
-lspRegisterPostAction(socket, "lp-reply-child",({ postId, commentIndex, replyId, uid, name, avatar, text })=>{
+socket.on("lp-reply-child", ({ postId, commentIndex, replyId, uid, name, avatar, text })=>{
   const post = getPost(postId);
   if(!post) return;
 
@@ -36133,7 +19141,7 @@ emitPrivateSocialEvent(
 
 });
 
-lspRegisterPostAction(socket, "lp-like-comment", async ({ postId, index, uid }) => {
+socket.on("lp-like-comment", async ({ postId, index, uid }) => {
   lspDeletionAsyncInFlight++;
   try {
 
@@ -36182,7 +19190,7 @@ emitPrivateSocialEvent(
 });
 
 
-lspRegisterPostAction(socket, "lp-delete", ({ postId, uid }) => {
+socket.on("lp-delete", ({ postId, uid }) => {
   const actorUid = socket.data.uid;
 
   if (!actorUid) return;
@@ -36226,27 +19234,6 @@ lspRegisterPostAction(socket, "lp-delete", ({ postId, uid }) => {
 ========================================== */
 
 socket.on("lp-request-feed", () => {
-
-  socket.data.lspContentFeedSubscribed = true;
-
-if (lspContentSqlRequested()) {
-
-  void lspSendSqlContentFeeds([socket])
-
-    .catch(error => {
-
-      socket.emit("content-error", {
-        error: "CONTENT_FEED_UNAVAILABLE"
-      });
-
-    });
-
-  return;
-
-}
-
-
-
   const uid = socket.data.uid;
   if (!uid) {
     socket.emit("lp-init", []);
@@ -36264,7 +19251,7 @@ if (lspContentSqlRequested()) {
 
 
 
-lspRegisterPostAction(socket, "lp-edit-post", ({ postId, uid, text, images })=>{
+socket.on("lp-edit-post", ({ postId, uid, text, images })=>{
   const post = getPost(postId);
   if(!post) return;
 
@@ -36298,244 +19285,15 @@ emitSocialPostToAllowedUsers(
 
 
 
-/* ==========================================
-   ATOMIC SQL POST RUNTIME
-   V21F.5C
-========================================== */
 
-async function lspRunSqlRewardedPost(socket, post, ack) {
 
-  if (typeof ack !== "function") {
+socket.on("lp-post", post => {
+  const uid = socket.data.uid;
 
-    socket.emit("content-error", {
-      error: "CONTENT_ACK_REQUIRED"
-    });
+  const db = loadUsers();
+  const user = db[uid];
 
-    return;
-
-  }
-
-  lspDeletionAsyncInFlight++;
-
-  let identity;
-  let result;
-
-  try {
-
-    identity = lspVerifiedSocketIdentity(socket);
-
-    if (
-      !identity ||
-      !lspContentRuntimeReady() ||
-      !lspSqlTransferEnabled() ||
-      lspLife.state !== "ready" ||
-      lspDeletionRunning
-    ) {
-      throw new Error("CONTENT_SQL_RUNTIME_NOT_READY");
-    }
-
-    if (
-      !post ||
-      typeof post !== "object" ||
-      Array.isArray(post)
-    ) {
-      throw new Error("CONTENT_INVALID_REWARD_POST");
-    }
-
-const images = post.images ?? [];
-const video = post.video ?? "";
-
-if (
-  !Array.isArray(images) ||
-  images.length > 5 ||
-  new Set(images).size !== images.length ||
-  typeof video !== "string"
-) {
-  throw new Error("CONTENT_INVALID_POST_MEDIA");
-}
-
-await Promise.all([
-
-  ...images.map(url =>
-
-    r2MediaCleanup.verifyOwnedMedia(
-      identity.uid,
-      "post-image",
-      url
-    )
-
-  ),
-
-  ...(video ? [
-
-    r2MediaCleanup.verifyOwnedMedia(
-      identity.uid,
-      "post-video",
-      video
-    )
-
-  ] : [])
-
-]);
-
-    function authorized() {
-
-      const latest =
-        lspVerifiedSocketIdentity(socket);
-
-      return (
-        lspContentRuntimeReady() &&
-        lspSqlTransferEnabled() &&
-        lspLife.state === "ready" &&
-        !lspDeletionRunning &&
-        socket.connected === true &&
-        latest?.uid === identity.uid &&
-        latest.sessionId === identity.sessionId &&
-        latest.authVersion === identity.authVersion &&
-        !lspLoginDeletionBlocked(identity.uid)
-      );
-
-    }
-
-    result = await getSqlContentWriter()
-      .createRewardedPost({
-
-        actorUid: identity.uid,
-
-        authVersion: identity.authVersion,
-
-        requestId: post.requestId,
-
-      text: post.text,
-
-images,
-
-video,
-
-assertAuthorized: authorized
-
-      });
-
-    lspContentFeedEpoch++;
-
-  } catch (error) {
-
-    const code = error.code || error.message;
-
-    console.error("[SQL REWARD POST]", code);
-
-    return ack({
-
-      ok: false,
-
-      error: /^CONTENT_[A-Z0-9_]+$/.test(code)
-        ? code
-        : "CONTENT_POST_FAILED"
-
-    });
-
-  } finally {
-
-    lspDeletionAsyncInFlight--;
-
-  }
-
-  // Transaction has already committed.
-
-  ack({
-
-    ok: true,
-
-    requestId: post.requestId,
-
-    postId: result.postId,
-
-    revision: result.revision,
-
-    rewarded: result.rewarded,
-
-    amount: result.amount,
-
-    day: result.day,
-
-    replayed: result.replayed
-
-  });
-
-  try {
-
-    emitCoinUpdate(identity.uid);
-
-    await lspSendSqlContentFeeds(
-      io.sockets.sockets.values()
-    );
-
-  } catch (error) {
-
-    console.warn(
-      "[SQL POST] Synchronization pending"
-    );
-
-  }
-
-}
-
-
-socket.on("lp-post", async (post, ack) => {
-
-if (lspContentSqlRequested()) {
-
-  return lspRunSqlRewardedPost(
-    socket,
-    post,
-    ack
-  );
-
-}
-
-if (
-  lspSqlAccountReadRequested() ||
-  lspWalletAuthority.status().sqlAuthoritative
-) {
-
-  socket.emit("content-error", {
-    error: "CONTENT_POST_REWARD_RUNTIME_NOT_READY"
-  });
-
-  return;
-
-}
-
-
-const identity =
-  lspVerifiedSocketIdentity(socket);
-
-const uid = identity?.uid;
-
-if (
-  !uid ||
-  lspLoginDeletionBlocked(uid) ||
-  !post ||
-  typeof post !== "object" ||
-  Array.isArray(post)
-) {
-  return;
-}
-
-const db = loadUsers();
-
-if (!Object.hasOwn(db, uid)) return;
-
-const user = db[uid];
-
-if (
-  !user?.profile ||
-  user.profile.accountBlocked
-) {
-  return;
-}
-
-
+  if (!uid || !user || !post) return;
 
   const text = String(post.text || "").trim();
 
@@ -36658,7 +19416,7 @@ try {
 
 
 
-lspRegisterPostAction(socket, "lp-like", async ({ postId, uid }) => {
+socket.on("lp-like", async ({ postId, uid }) => {
   lspDeletionAsyncInFlight++;
   try {
 
@@ -36706,7 +19464,7 @@ emitPrivateSocialEvent(
 });
 
 
-lspRegisterPostAction(socket, "lp-comment", async ({ postId, uid, name, avatar, text }) => {
+socket.on("lp-comment", async ({ postId, uid, name, avatar, text }) => {
   lspDeletionAsyncInFlight++;
   try {
 
@@ -36763,7 +19521,7 @@ emitPrivateSocialEvent(
 
 
 
-lspRegisterPostAction(socket, "lp-reply", async ({ postId, commentIndex, uid, name, avatar, text }) => {
+socket.on("lp-reply", async ({ postId, commentIndex, uid, name, avatar, text }) => {
   lspDeletionAsyncInFlight++;
   try {
 
@@ -36819,7 +19577,7 @@ emitPrivateSocialEvent(
 
 
 
-lspRegisterPostAction(socket, "lp-delete-comment", ({ postId, index, uid })=>{
+socket.on("lp-delete-comment", ({ postId, index, uid })=>{
   const post = getPost(postId);
   if(!post || !post.comments || !post.comments[index]) return;
 
@@ -36849,7 +19607,7 @@ emitPrivateSocialEvent(
 
 
 
-lspRegisterPostAction(socket, "lp-delete-reply", ({ postId, commentIndex, replyId, uid })=>{
+socket.on("lp-delete-reply", ({ postId, commentIndex, replyId, uid })=>{
   const post = getPost(postId);
   if(!post) return;
 
@@ -36886,7 +19644,7 @@ emitPrivateSocialEvent(
 
 
 
-lspRegisterPostAction(socket, "lp-delete-reply-child", ({ postId, commentIndex, replyId, childId, uid })=>{
+socket.on("lp-delete-reply-child", ({ postId, commentIndex, replyId, childId, uid })=>{
   const post = getPost(postId);
   if(!post) return;
 
@@ -36926,7 +19684,7 @@ emitPrivateSocialEvent(
 });
 
 
-lspRegisterPostAction(socket, "lp-like-reply-child", async ({ postId, commentIndex, replyId, childId, uid }) => {
+socket.on("lp-like-reply-child", async ({ postId, commentIndex, replyId, childId, uid }) => {
   lspDeletionAsyncInFlight++;
   try {
 
@@ -36987,72 +19745,8 @@ emitPrivateSocialEvent(
 
 
 
-socket.on("private-message", async (data, ack) => {
-
-  /* SQL authority */
-
-  if (lspContentSqlRequested()) {
-
-    return lspRunSqlPrivateMessage(
-      socket,
-      data,
-      ack
-    );
-
-  }
-
-
-  /* No mixed authority */
-
-  if (lspSqlAccountReadRequested()) {
-
-    if (typeof ack === "function") {
-
-      ack({
-
-        ok: false,
-
-        error: "INBOX_SQL_RUNTIME_NOT_READY"
-
-      });
-
-    }
-
-    return;
-
-  }
-
-
-  /* ======================================
-     LEGACY JSON COMPATIBILITY
-  ====================================== */
-
-  const {
-    to,
-    text,
-    type,
-    media,
-    msgId
-  } = data || {};
-
-  let acknowledged = false;
-
-  function respond(payload) {
-
-    if (acknowledged) return;
-
-    acknowledged = true;
-
-    if (typeof ack === "function") {
-
-      ack(payload);
-
-    }
-
-  }
-
+socket.on("private-message", async ({ to, text, type, media, msgId }) => {
   lspDeletionAsyncInFlight++;
-
   try {
 
 
@@ -37060,24 +19754,10 @@ socket.on("private-message", async (data, ack) => {
   if (blockIfLocked(socket)) return;
 
 
-const fromUid =
-  lspVerifiedSocketIdentity(socket)?.uid;
+  const fromUid = socket.data.uid;
+if (!fromUid || !to) return;
 
-if (
 
-  !fromUid ||
-
-  !lspValidLoginUid(to) ||
-
-  fromUid === to ||
-
-  lspLoginDeletionBlocked(to)
-
-) {
-
-  return;
-
-}
 
 
 
@@ -37087,65 +19767,6 @@ const me = db[fromUid];
 const you = db[to];
 
 if (!me || !you) return;
-
-
-/* ==========================================
-   SQL PRIVATE MESSAGE PERMISSION
-========================================== */
-
-if (lspSocialSqlRequested()) {
-
-  const relation =
-    lspGetSqlRelationship(fromUid, to);
-
-  const sender =
-    lspGetSqlSocialAccount(fromUid);
-
-  const receiver =
-    lspGetSqlSocialAccount(to);
-
-  if (
-
-    !relation ||
-
-    !sender ||
-
-    !receiver ||
-
-    relation.blockedByViewer ||
-
-    relation.blockedByTarget
-
-  ) {
-
-    socket.emit("msg-blocked", {
-      reason: "blocked",
-      to
-    });
-
-    return;
-
-  }
-
-  const isSqlAdmin =
-
-    sender.role === "admin" ||
-
-    receiver.role === "admin";
-
-  if (!isSqlAdmin && !relation.canChat) {
-
-    socket.emit("msg-blocked", {
-      reason: "not_friend",
-      to
-    });
-
-    return;
-
-  }
-
-} else {
-
 
 // 🚫 BLOCK CHECK (2 chiều)
 me.profile.blockedUsers ||= [];
@@ -37194,8 +19815,6 @@ if (
 }
 
 
-}
-
 
 // 🔥 CHUẨN HOÁ NỘI DUNG TIN NHẮN
 let payloadText = text || "";
@@ -37228,33 +19847,6 @@ const existingMessage = (
 );
 
 if (existingMessage) {
-
-
-  if (existingMessage.text !== payloadText) {
-
-  respond({
-
-    ok: false,
-
-    error: "INBOX_REQUEST_CONFLICT"
-
-  });
-
-  return;
-
-}
-
-respond({
-
-  ok: true,
-
-  message: { ...existingMessage },
-
-  replayed: true
-
-});
-
-
 
   console.log(
     "[CHAT] Duplicate message ignored:",
@@ -37308,24 +19900,6 @@ for (const uid of new Set([fromUid, to])) {
 }
 
 saveInbox(Object.fromEntries(userInbox));
-
-respond({
-
-  ok: true,
-
-  message: {
-
-    ...msg,
-
-    seen: true
-
-  },
-
-  replayed: false
-
-});
-
-
 
   // 2️⃣ GỬI REALTIME NẾU ONLINE
   const sockets = activeUsers.get(to);
@@ -37394,228 +19968,19 @@ await sendPushToUser(to, {
     status: sockets ? "delivered" : "stored"
   });
 
-  } catch (error) {
-
-    console.error(
-
-      "[PRIVATE MESSAGE]",
-
-      error.code || error.name
-
-    );
-
-  } finally {
-
-    if (!acknowledged) {
-
-      respond({
-
-        ok: false,
-
-        error: "INBOX_SEND_FAILED"
-
-      });
-
-    }
-
-    lspDeletionAsyncInFlight--;
-
-  }
-
+  } finally { lspDeletionAsyncInFlight--; }
 });
 
 
-
-
-
-/* ==========================================
-   SQL FRIENDS API RESPONSE BUILDER
-========================================== */
-
-async function lspReadSqlFriendsResponse(req) {
-
-  const identity = req.auth;
-
-  const uid = identity.uid;
-
-  if (!lspGetSqlSocialAccount(uid)) {
-
-    throw new Error("SOCIAL_ACCOUNT_UNAVAILABLE");
-
-  }
-
-  const directory =
-    await getSqlAccountReader().readDirectory();
-
-  await lspRelationshipProvider.refresh();
-
-  const latest =
-    securityAuth.getIdentity(req.headers.cookie);
-
-  if (
-
-    !latest ||
-
-    latest.uid !== uid ||
-
-    latest.sessionId !== identity.sessionId ||
-
-    latest.authVersion !== identity.authVersion ||
-
-    !lspGetSqlSocialAccount(uid)
-
-  ) {
-
-    throw new Error("SOCIAL_SESSION_CHANGED");
-
-  }
-
-
-  const me = lspRelationshipProvider.get(uid);
-
-  if (!me) {
-
-    throw new Error("SOCIAL_ACCOUNT_UNAVAILABLE");
-
-  }
-
-  const accounts = new Map(
-
-    directory.map(account => [
-      account.uid,
-      account
-    ])
-
-  );
-
-  function project(uid, request = false) {
-
-    const account = accounts.get(uid);
-
-    if (
-      !account ||
-      lspLoginDeletionBlocked(uid)
-    ) {
-      return null;
-    }
-
-    const profile = {
-
-      uid,
-
-      name: account.name,
-
-      avatar: request
-        ? account.avatar
-        : normalizeAvatar(account.avatar),
-
-      level: account.level || 1
-
-    };
-
-    if (!request) {
-
-      profile.verified =
-        account.verified === true;
-
-    }
-
-    return profile;
-
-  }
-
-
-  const sentRequests = [];
-
-  for (const account of directory) {
-
-    if (account.uid === uid) continue;
-
-    const relation =
-      lspRelationshipProvider.get(
-        account.uid
-      );
-
-    if (
-      relation?.friendRequests.includes(uid)
-    ) {
-
-      sentRequests.push(account.uid);
-
-    }
-
-  }
-
-  return {
-
-    friends:
-      me.friends
-        .map(uid => project(uid))
-        .filter(Boolean),
-
-    requests:
-      me.friendRequests
-        .map(uid => project(uid, true))
-        .filter(Boolean),
-
-    sentRequests,
-
-    blocked: [...me.blockedUsers],
-
-    blockedProfiles:
-      me.blockedUsers
-        .map(uid => project(uid))
-        .filter(Boolean)
-
-  };
-
-}
 
 
 app.get(
   "/api/friends/:uid",
   securityAuth.requireAuth,
   securityAuth.requireSelf,
-  async (req, res) => {
-
+  (req, res) => {
   const uid = req.auth.uid;
-
-  if (lspSocialSqlRequested()) {
-
-    res.setHeader("Cache-Control", "no-store");
-
-    try {
-
-      const data =
-        await lspReadSqlFriendsResponse(req);
-
-      return res.json({
-
-        friends: data.friends,
-
-        requests: data.requests,
-
-        sentRequests: data.sentRequests,
-
-        blocked: data.blocked
-
-      });
-
-    } catch {
-
-      return res.status(503).json({
-
-        error: "SOCIAL_RUNTIME_UNAVAILABLE"
-
-      });
-
-    }
-
-  }
-
   const db = loadUsers();
-
-
   const me = db[uid];
   if (!me) return res.json({ friends: [], requests: [] });
 
@@ -37683,39 +20048,9 @@ app.get(
   "/api/blocked/:uid",
   securityAuth.requireAuth,
   securityAuth.requireSelf,
-  async (req, res) => {
-
+  (req, res) => {
   const uid = req.auth.uid;
-
-  if (lspSocialSqlRequested()) {
-
-    res.setHeader("Cache-Control", "no-store");
-
-    try {
-
-      const data =
-        await lspReadSqlFriendsResponse(req);
-
-      return res.json({
-
-        blocked: data.blockedProfiles
-
-      });
-
-    } catch {
-
-      return res.status(503).json({
-
-        error: "SOCIAL_RUNTIME_UNAVAILABLE"
-
-      });
-
-    }
-
-  }
-
   const db = loadUsers();
-
   const me = db[uid];
   if (!me) return res.json({ blocked: [] });
 
@@ -37736,243 +20071,42 @@ const blocked = (me.profile.blockedUsers || []).map(bid => {
 });
 
 
-/* ==========================================
-   VERIFIED MESSAGE SEEN AUTHORITY
-   V21E.6C.2C
-========================================== */
 
-socket.on("msg-seen", async (data, ack) => {
+socket.on("msg-seen", ({ to, msgId }) => {
 
-  const identity =
-    lspVerifiedSocketIdentity(socket);
-
-  const peer = data?.to;
-  const msgId = data?.msgId;
-
-  function respond(payload) {
-    if (typeof ack === "function") {
-      ack(payload);
-    }
-  }
-
-  if (
-    !identity ||
-    !lspValidLoginUid(peer) ||
-    identity.uid === peer ||
-    typeof msgId !== "string" ||
-    msgId.length < 1 ||
-    msgId.length > 128
-  ) {
-
-    return respond({
-      ok: false,
-      error: "INBOX_INVALID_SEEN_REQUEST"
-    });
-
-  }
-
-  const uid = identity.uid;
-
-  function authorized() {
-
-    const latest =
-      lspVerifiedSocketIdentity(socket);
-
-    return (
-      socket.connected === true &&
-      latest?.uid === uid &&
-      latest.sessionId === identity.sessionId &&
-      latest.authVersion === identity.authVersion &&
-      !lspLoginDeletionBlocked(uid)
-    );
-
-  }
-
-  lspDeletionAsyncInFlight++;
-
-  try {
-
-    /* ======================================
-       POSTGRESQL AUTHORITY
-    ====================================== */
-
-    if (lspContentSqlRequested()) {
-
-      if (!lspContentRuntimeReady()) {
-        throw new Error(
-          "CONTENT_SQL_RUNTIME_NOT_READY"
-        );
-      }
-
-await getSqlContentWriter()
-  .controlMessage({
-
-    actorUid: uid,
-
-    authVersion: identity.authVersion,
-
-    peer,
-
-    msgId,
-
-    action: "seen_message",
-
-    assertAuthorized: () =>
-
-      lspContentRuntimeReady() &&
-
-      authorized()
-
-  });
-
-
-    } else {
-
-      /* ====================================
-         LEGACY JSON AUTHORITY
-      ==================================== */
-
-      if (lspSqlAccountReadRequested()) {
-        throw new Error(
-          "INBOX_SQL_RUNTIME_NOT_READY"
-        );
-      }
-
-      const inbox = userInbox.get(uid);
-
-      if (!Array.isArray(inbox)) {
-        throw new Error(
-          "INBOX_MESSAGE_NOT_FOUND"
-        );
-      }
-
-      const matches = inbox.filter(m =>
-
-        m.id === msgId &&
-        m.from === peer &&
-        m.to === uid
-
-      );
-
-      if (matches.length !== 1) {
-        throw new Error(
-          "INBOX_MESSAGE_ACCESS_DENIED"
-        );
-      }
-
-      if (!authorized()) {
-        throw new Error(
-          "INBOX_AUTH_REQUIRED"
-        );
-      }
-
-      if (matches[0].seen !== true) {
-
-        const updated = inbox.map(m =>
-
-          m === matches[0]
-
-            ? { ...m, seen: true }
-
-            : m
-
-        );
-
-        userInbox.set(uid, updated);
-
-        try {
-
-          saveInbox(
-            Object.fromEntries(userInbox)
-          );
-
-        } catch (error) {
-
-          userInbox.set(uid, inbox);
-
-          throw error;
-
-        }
-
-      }
-
-    }
-
-    /* ======================================
-       REALTIME AFTER CONFIRMED WRITE
-    ====================================== */
-
-    if (!authorized()) return;
-
-    const targets = activeUsers.get(peer);
-
-    if (targets) {
-
-      for (const sid of targets) {
-
-        const client =
-          io.sockets.sockets.get(sid);
-
-        if (!client) continue;
-
-        const verified =
-          lspVerifiedSocketIdentity(client);
-
-        if (verified?.uid !== peer) continue;
-
-client.emit("msg-status", {
-
-  msgId,
-
-  peer: uid,
-
-  status: "seen"
-
-});
-
-      }
-
-    }
-
-    respond({
-
-      ok: true,
-
+const sockets = activeUsers.get(to);
+if (sockets) {
+  for (const sid of sockets) {
+    io.to(sid).emit("msg-status", {
       msgId,
-
       status: "seen"
-
     });
+  }
+}
 
-  } catch (error) {
 
-    const code = error.code || error.message;
-
-    console.error(
-      "[MESSAGE SEEN]",
-      code
-    );
-
-    respond({
-
-      ok: false,
-
-      error:
-        code === "CONTENT_COMMIT_OUTCOME_UNKNOWN"
-
-          ? code
-
-          : "INBOX_SEEN_FAILED"
-
-    });
-
-  } finally {
-
-    lspDeletionAsyncInFlight--;
-
+  // 🔥 update inbox
+  const uid = socket.data.uid;
+  
+ const inbox = userInbox.get(uid);
+if(inbox){
+  for(const m of inbox){
+    if(m.id === msgId){
+      m.seen = true;
+      break;
+    }
   }
 
+saveInbox(Object.fromEntries(userInbox));
+  // nếu hết tin chưa đọc → tắt badge
+  const unread = inbox.filter(m=>!m.seen).length;
+  if(unread === 0){
+    socket.emit("inbox-clear");
+  }
+}
+
 });
+
 
 
 function isGuest(socket) {
@@ -37991,29 +20125,22 @@ function blockGuest(socket, feature){
 }
 
 
-function blockIfLocked(socket) {
-
+function blockIfLocked(socket){
   const uid = socket.data.uid;
-
   if (!uid) return false;
 
-  const identity =
-    lspVerifiedSocketIdentity(socket);
-
-  if (!identity) {
+  const db = loadUsers();
+ if (lspDeletionTombstones.has(String(uid)) || db[uid]?.profile?.accountBlocked ||
+     (socket.data.authenticated === true && !db[uid]?.profile)) {
 
     socket.emit("account-blocked", {
-      message:
-        "Your account is unavailable. Please sign in again."
+      message: "Your account has been locked"
     });
-
     return true;
-
   }
-
   return false;
-
 }
+
 
 
 if(socket.data.uid?.startsWith("guest_")){
@@ -38021,276 +20148,35 @@ if(socket.data.uid?.startsWith("guest_")){
 }
 
 
-socket.on("get-inbox", async () => {
-
-  const identity =
-    lspVerifiedSocketIdentity(socket);
-
-  if (!identity) {
-
+  socket.on("get-inbox", ()=>{
+  const uid = socket.data.uid;
+  if(!uid){
     socket.emit("inbox-data", []);
-
     return;
-
   }
-
-  try {
-
-    const list =
-      await lspReadOwnInboxRuntime(identity);
-
-    const latest =
-      lspVerifiedSocketIdentity(socket);
-
-    if (
-
-      !socket.connected ||
-
-      !latest ||
-
-      latest.uid !== identity.uid ||
-
-      latest.sessionId !== identity.sessionId ||
-
-      latest.authVersion !== identity.authVersion
-
-    ) {
-
-      return;
-
-    }
-
-    socket.emit("inbox-data", list);
-
-  } catch {
-
-    socket.emit("inbox-error", {
-
-      error: "INBOX_RUNTIME_UNAVAILABLE"
-
-    });
-
-  }
-
+  socket.emit("inbox-data", userInbox.get(uid) || []);
 });
 
 
-
-socket.on("msg-seen-all", async () => {
-
-  const identity =
-    lspVerifiedSocketIdentity(socket);
-
-  if (!identity) return;
-
-  const uid = identity.uid;
-
-
-  /* ======================================
-     SQL INBOX SEEN AUTHORITY
-  ====================================== */
-
-  if (lspContentSqlRequested()) {
-
-    lspDeletionAsyncInFlight++;
-
-    try {
-
-      if (!lspContentRuntimeReady()) {
-
-        throw new Error(
-          "CONTENT_SQL_RUNTIME_NOT_READY"
-        );
-
-      }
-
-      const rows =
-        await lspContentReader.readOwnInbox(
-
-          uid,
-
-          identity.authVersion
-
-        );
-
-      const unread = rows.filter(
-
-        row => row.item.seen !== true
-
-      );
-
-
-      if (unread.length) {
-
-        await getSqlContentWriter()
-          .markOwnInboxSeen({
-
-            actorUid: uid,
-
-            authVersion: identity.authVersion,
-
-            rows: unread,
-
-            assertAuthorized: () => {
-
-              const latest =
-                lspVerifiedSocketIdentity(socket);
-
-              return (
-
-                lspContentRuntimeReady() &&
-
-                socket.connected === true &&
-
-                latest?.uid === uid &&
-
-                latest.sessionId ===
-                  identity.sessionId &&
-
-                latest.authVersion ===
-                  identity.authVersion &&
-
-                !lspLoginDeletionBlocked(uid)
-
-              );
-
-            }
-
-          });
-
-      }
-
-
-      /* Recheck unread items after COMMIT */
-
-      const latestRows =
-        await lspContentReader.readOwnInbox(
-
-          uid,
-
-          identity.authVersion
-
-        );
-
-      const latest =
-        lspVerifiedSocketIdentity(socket);
-
-      if (
-
-        latest?.uid === uid &&
-
-        latest.sessionId === identity.sessionId &&
-
-        latest.authVersion === identity.authVersion &&
-
-        latestRows.every(
-          row => row.item.seen === true
-        )
-
-      ) {
-
-        emitToUser(
-          uid,
-          "inbox-clear",
-          {}
-        );
-
-      }
-
-    } catch (error) {
-
-      console.error(
-
-        "[INBOX SEEN]",
-
-        error.code || error.name
-
-      );
-
-      socket.emit("inbox-error", {
-
-        error:
-          error.code ===
-            "CONTENT_COMMIT_OUTCOME_UNKNOWN"
-
-            ? error.code
-
-            : "INBOX_SEEN_FAILED"
-
-      });
-
-    } finally {
-
-      lspDeletionAsyncInFlight--;
-
-    }
-
-    return;
-
-  }
-
-
-  /* Never write stale JSON under SQL authority */
-
-  if (lspSqlAccountReadRequested()) {
-
-    return;
-
-  }
-
-
-  /* ======================================
-     LEGACY JSON COMPATIBILITY
-  ====================================== */
+socket.on("msg-seen-all", ()=>{
+  const uid = socket.data.uid;
+  if(!uid) return;
 
   const inbox = userInbox.get(uid);
+  if(!inbox) return;
 
-  if (!inbox) return;
+  let changed = false;
 
-  const changed = inbox.some(
-
-    item => item.seen !== true
-
-  );
-
-  if (!changed) return;
-
-  const updated = inbox.map(item => ({
-
-    ...item,
-
-    seen: true
-
-  }));
-
-  userInbox.set(uid, updated);
-
-  try {
-
-    saveInbox(
-      Object.fromEntries(userInbox)
-    );
-
-  } catch {
-
-    userInbox.set(uid, inbox);
-
-    socket.emit("inbox-error", {
-
-      error: "INBOX_SAVE_FAILED"
-
-    });
-
-    return;
-
+  for(const m of inbox){
+    if(!m.seen){
+      m.seen = true;
+      changed = true;
+    }
   }
 
-  emitToUser(
-    uid,
-    "inbox-clear",
-    {}
-  );
-
+  if(changed){
+    socket.emit("inbox-clear"); // 🔴 tắt badge
+  }
 });
 
 
@@ -38326,40 +20212,16 @@ socket.on("auth-login", () => {
   }
   
 
-const db = lspSqlAccountReadRequested()
+  const db = loadUsers();
+  if (db[uid]) {
+    socket.data.profile = {
+      ...db[uid].profile,
+      ...socket.data.profile
+    };
+  }
 
-  ? null
-
-  : loadUsers();
-
-if (!LSP_AUTH_SQL_ENABLED && db?.[uid]?.profile) {
-
-  socket.data.profile = {
-    ...socket.data.profile,
-    ...db[uid].profile,
-    uid
-  };
-
-}
-/* ==========================================
-   CONNECTION ROLE PROTECTION V1.6
-========================================== */
-
-const identity =
-  lspVerifiedSocketIdentity(socket);
-
-if (!identity) {
-
-  socket.disconnect(true);
-
-  return;
-
-}
-
-lspApplySocketAccountRole(
-  socket,
-  identity.role
-);
+    // 🔥 GẮN ROLE CHUẨN VÀO SOCKET (FIX ADMIN CHAT)
+  socket.data.role = db[uid]?.role || "user";
 
 
   // ✅ KHÔNG ĐÁ – CHỈ GHI ĐÈ SOCKET MỚI
@@ -38369,67 +20231,46 @@ lspApplySocketAccountRole(
 activeUsers.get(uid).add(socket.id);
 
 
-/* ==========================================
-   LEGACY OFFLINE MESSAGE DELIVERY
-   V21E.6C.2B
-========================================== */
+ // 🔥 GỬI TIN OFFLINE – CHỈ 1 LẦN
+const inbox = userInbox.get(uid);
+if (inbox && inbox.length) {
 
-if (
-  !lspContentSqlRequested() &&
-  !lspSqlAccountReadRequested()
-) {
+  // 👉 CHỈ LẤY TIN CHƯA GỬI
+  const toSend = inbox.filter(m => !m.delivered);
 
-  const inbox = userInbox.get(uid);
+  if (toSend.length) {
 
-  if (inbox && inbox.length) {
-
-    // Chỉ lấy tin nhắn chưa gửi
-    const toSend = inbox.filter(m => !m.delivered);
-
-    if (toSend.length) {
-
-      // Gắn verified cho sender
-      for (const m of toSend) {
-
-        const u = db?.[m.from];
-
-        m.verified = !!u?.profile?.verified;
-
-      }
-
-      socket.emit("offline-messages", toSend);
-
-      // Đánh dấu đã gửi
-      for (const m of toSend) {
-
-        m.delivered = true;
-
-      }
-
-      saveInbox(Object.fromEntries(userInbox));
-
-      // Badge tin nhắn chưa xem
-      const unread = inbox.filter(m => !m.seen).length;
-
-      if (unread > 0) {
-
-        socket.emit("inbox-new", {
-          count: unread
-        });
-
-      }
-
+    // gắn verified cho sender
+    for (const m of toSend) {
+      const u = db[m.from];
+      m.verified = !!u?.profile?.verified;
     }
 
+    socket.emit("offline-messages", toSend);
+
+    // ✅ ĐÁNH DẤU ĐÃ GỬI
+    for (const m of toSend) {
+      m.delivered = true;
+    }
+
+
+    saveInbox(Object.fromEntries(userInbox)); // ✅ FIX QUAN TRỌNG
+
+    // 🔴 badge chỉ khi còn tin CHƯA XEM
+    const unread = inbox.filter(m => !m.seen).length;
+    if (unread > 0) {
+      socket.emit("inbox-new", { count: unread });
+    }
   }
 
-}
+  }
 
 // UID already verified and bound
 emitActiveUsers();
 emitCoinUpdate(uid);
 emitAllUsers();
 });
+
 
 
 
@@ -38538,543 +20379,33 @@ socket.on("host-profile-update", ({ roomId, level }) => {
 });
 
 
-socket.on("profile-update", async (data) => {
+socket.on("profile-update", ({ name, avatar, level, cover, bio }) => {
 
-  lspDeletionAsyncInFlight++;
 
-  try {
-
-    /* ========================================
-       VERIFIED SESSION
-    ======================================== */
-
-    const identity =
-      securityAuth.getSocketIdentity(socket);
-
-    const uid = identity?.uid;
-
-    if (
-
-      !uid ||
-
-      socket.data.authenticated !== true ||
-
-      socket.data.uid !== uid ||
-
-      lspDeletionTombstones.has(uid)
-
-    ) {
-
-      return;
-
-    }
-
-
-    /* ========================================
-       PROFILE AUTHORITY GUARD
-    ======================================== */
-
-    if (
-
-      LSP_PROFILE_SQL_READ_ENABLED ||
-
-      !lspWalletAuthority.status()
-        .jsonAuthoritative
-
-    ) {
-
-      return socket.emit(
-        "profile-update-fail",
-        {
-
-          code: "PROFILE_SQL_RUNTIME_NOT_READY"
-
-        }
-      );
-
-    }
-
-
-    /* ========================================
-       INPUT VALIDATION
-    ======================================== */
-
-    if (
-
-      !data ||
-
-      typeof data !== "object" ||
-
-      Array.isArray(data)
-
-    ) {
-
-      return;
-
-    }
-
-
-    /* ========================================
-       INITIAL PROFILE SNAPSHOT
-    ======================================== */
-
-    const initialDb = loadUsers();
-
-    const initialAccount =
-
-      Object.hasOwn(initialDb, uid)
-
-        ? initialDb[uid]
-
-        : null;
-
-    if (
-
-      !initialAccount?.profile ||
-
-      initialAccount.profile.accountBlocked
-
-    ) {
-
-      return;
-
-    }
-
-    const initialProfile =
-      initialAccount.profile;
-
-
-    /* ========================================
-       NORMALIZE EDITABLE TEXT FIELDS
-    ======================================== */
-
-    const textPatch = {};
-
-    if (
-
-      typeof data.name === "string" &&
-
-      data.name.trim()
-
-    ) {
-
-      textPatch.name = data.name;
-
-    }
-
-    if (typeof data.bio === "string") {
-
-      textPatch.bio = data.bio;
-
-    }
-
-    const normalized =
-
-      lspProfileRuntime.normalizeTextPatch(
-        textPatch
-      );
-
-    const changes = {};
-
-
-    /* Only process genuinely changed fields */
-
-    for (const [key, value] of
-
-      Object.entries(normalized)
-
-    ) {
-
-      if (initialProfile[key] !== value) {
-
-        changes[key] = value;
-
-      }
-
-    }
-
-
-    /* ========================================
-       SECURE AVATAR / COVER PATCH
-    ======================================== */
-
-    for (const kind of [
-
-      "avatar",
-
-      "cover"
-
-    ]) {
-
-      if (!Object.hasOwn(data, kind)) {
-
-        continue;
-
-      }
-
-      const value = data[kind];
-
-      if (
-
-        typeof value !== "string" ||
-
-        !value.length ||
-
-        value.length > 2048
-
-      ) {
-
-        continue;
-
-      }
-
-      const current = initialProfile[kind];
-
-      const normalizedCurrent =
-
-        kind === "avatar"
-
-          ? normalizeAvatar(current)
-
-          : normalizeCover(current);
-
-
-      /*
-        Preserve existing and legacy media.
-        Do not verify unchanged references.
-      */
-
-      if (
-
-        value === current ||
-
-        value === normalizedCurrent
-
-      ) {
-
-        continue;
-
-      }
-
-      changes[kind] = value;
-
-    }
-
-
-    /* ========================================
-       EXPECTED FIELD SNAPSHOT
-    ======================================== */
-
-    const expected = {};
-
-    for (const key of Object.keys(changes)) {
-
-      expected[key] =
-
-        initialProfile[key] ?? null;
-
-    }
-
-
-    /* ========================================
-       R2 MEDIA OWNERSHIP VALIDATION
-    ======================================== */
-
-    for (const kind of [
-
-      "avatar",
-
-      "cover"
-
-    ]) {
-
-      if (!Object.hasOwn(changes, kind)) {
-
-        continue;
-
-      }
-
-      const value = changes[kind];
-
-      const defaultValue =
-
-        kind === "avatar"
-
-          ? DEFAULT_AVATAR
-
-          : DEFAULT_COVER;
-
-
-      /* Server-approved local default */
-
-      if (value === defaultValue) {
-
-        continue;
-
-      }
-
-
-      /* Physical object and owner verification */
-
-      await r2MediaCleanup.verifyProfileMedia(
-
-        uid,
-
-        kind,
-
-        value
-
-      );
-
-    }
-
-
-    /* ========================================
-       REVALIDATE SESSION AFTER ASYNC WORK
-    ======================================== */
-
-    const latestIdentity =
-
-      securityAuth.getSocketIdentity(socket);
-
-    if (
-
-      !socket.connected ||
-
-      latestIdentity?.uid !== uid ||
-
-      socket.data.uid !== uid ||
-
-      socket.data.authenticated !== true ||
-
-      lspDeletionTombstones.has(uid) ||
-
-      lspLife.state !== "ready" ||
-
-      LSP_MAINTENANCE
-
-    ) {
-
-      return;
-
-    }
-
-    if (
-
-      LSP_PROFILE_SQL_READ_ENABLED ||
-
-      !lspWalletAuthority.status()
-        .jsonAuthoritative
-
-    ) {
-
-      throw new Error(
-
-        "PROFILE_SQL_RUNTIME_NOT_READY"
-
-      );
-
-    }
-
-
-    /* ========================================
-       FRESH ACCOUNT SNAPSHOT
-
-       IMPORTANT:
-       NEVER SAVE initialDb AFTER AWAIT.
-    ======================================== */
-
-    const db = loadUsers();
-
-    const account =
-
-      Object.hasOwn(db, uid)
-
-        ? db[uid]
-
-        : null;
-
-    if (
-
-      !account?.profile ||
-
-      account.profile.accountBlocked
-
-    ) {
-
-      return;
-
-    }
-
-    const deletion =
-      readAccountDeleteRequest(uid);
-
-    if (
-
-      deletion?.stage === "ready" ||
-
-      deletion?.status === "completed"
-
-    ) {
-
-      throw new Error(
-        "PROFILE_ACCOUNT_UNAVAILABLE"
-      );
-
-    }
-
-    const profile = account.profile;
-
-
-    /* ========================================
-       CONCURRENT UPDATE PROTECTION
-    ======================================== */
-
-    for (const key of Object.keys(changes)) {
-
-      const current = profile[key] ?? null;
-
-
-      /* Desired value already committed */
-
-      if (current === changes[key]) {
-
-        continue;
-
-      }
-
-
-      /* Reject conflicting field updates */
-
-      if (current !== expected[key]) {
-
-        throw new Error(
-
-          "PROFILE_UPDATE_CONFLICT"
-
-        );
-
-      }
-
-    }
-
-
-    /* ========================================
-       ATOMIC LEGACY COMMIT
-
-       No await from fresh read through save.
-       Preserve latest wallet and metadata.
-    ======================================== */
-
-    const changed = Object.entries(changes)
-
-      .some(([key, value]) =>
-
-        profile[key] !== value
-
-      );
-
-    if (changed) {
-
-      Object.assign(profile, changes);
-
-      saveUsers(db);
-
-    }
-
-
-    /* ========================================
-       TRUSTED SYNC VALUES
-    ======================================== */
-
-    const name = changes.name;
-
-    const avatar = changes.avatar;
-
-    const cover = changes.cover;
-
-    const level = profile.level || 1;
-
-  /* ========================================
-     SYNC SOCKET AFTER SUCCESSFUL SAVE
-  ======================================== */
-
-  socket.data.profile ||= {};
-
-  if (name) socket.data.profile.name = name;
-
+  // ===== 1. Cập nhật profile realtime cho lobby =====
+  if (!socket.data.profile) socket.data.profile = {};
+  if (name)   socket.data.profile.name   = safeName(name);
   if (avatar) socket.data.profile.avatar = avatar;
-
+  if (level)  socket.data.profile.level  = Number(level) || socket.data.profile.level;
   if (cover) socket.data.profile.cover = cover;
 
-  socket.data.profile.level = level;
+  // ===== 2. Lưu vĩnh viễn vào users.json =====
+  const uid = socket.data.uid;
+  if (uid) {
+    const db = loadUsers();
+    for (const k in db) {
+      if (db[k].profile?.uid === uid) {
+        if (name)   db[k].profile.name   = safeName(name);
+        if (avatar) db[k].profile.avatar = avatar;
+        if (level)  db[k].profile.level  = Number(level) || db[k].profile.level;
+        if (cover) db[k].profile.cover = cover;
+        if (bio !== undefined) {db[k].profile.bio = String(bio).slice(0, 500);}
 
-  if (Object.hasOwn(changes, "bio")) {
-
-    socket.data.profile.bio = changes.bio;
-
-  }
-
-
-  /* ========================================
-   MULTI-DEVICE PROFILE SYNC
-======================================== */
-
-const profileSockets =
-  activeUsers.get(uid);
-
-if (profileSockets) {
-
-  for (const sid of profileSockets) {
-
-    const peer =
-      io.sockets.sockets.get(sid);
-
-    if (
-
-      !peer ||
-
-      peer.data.authenticated !== true ||
-
-      peer.data.uid !== uid
-
-    ) {
-
-      continue;
-
-    }
-
-    peer.data.profile ||= {};
-
-    Object.assign(
-
-      peer.data.profile,
-
-      {
-
-        name: profile.name,
-
-        bio: profile.bio,
-
-        avatar: normalizeAvatar(
-          profile.avatar
-        ),
-
-        cover: normalizeCover(
-          profile.cover
-        ),
-
-        level
-
+        saveUsers(db);
+        break;
       }
-
-    );
-
+    }
   }
-
-}
-
-
 
     // ===== SYNC AVATAR VÀO TOÀN BỘ SOCIAL POSTS =====
   if (uid && avatar) {
@@ -39181,90 +20512,23 @@ if (uid && name) {
   }
 
 
-emitFullViewerList(room);
+      const list = Array.from(safeMap(room.viewerProfiles).values());
 
-      
+      for (const v of list) {
+        if (!v.mini) {
+          io.to(v.socketId).emit("viewer-list", {
+            viewers: list.filter(x => !x.mini)
+          });
+        }
+      }
     }
   }
 
-    /* ========================================
-       REFRESH PLAYER LOBBY
-    ======================================== */
-
-    emitActiveUsers();
-
-    emitAllUsers();
-
-
-    /* ========================================
-       PROFILE UPDATE CONFIRMATION
-    ======================================== */
-
-    socket.emit("profile-update-ok", {
-
-      ok: true,
-
-      changed,
-
-      profile: {
-
-        uid,
-
-        name: profile.name,
-
-        bio: profile.bio,
-
-        avatar: normalizeAvatar(profile.avatar),
-
-        cover: normalizeCover(profile.cover)
-
-      }
-
-    });
-
-  } catch (error) {
-
-    const raw = String(
-
-      error?.code ||
-
-      error?.message ||
-
-      ""
-
-    );
-
-    const code =
-
-      /^PROFILE_[A-Z0-9_]{1,64}$/.test(raw)
-
-        ? raw
-
-        : "PROFILE_UPDATE_FAILED";
-
-    console.warn(
-
-      "[LSP PROFILE UPDATE]",
-
-      code
-
-    );
-
-    socket.emit("profile-update-fail", {
-
-      ok: false,
-
-      code
-
-    });
-
-  } finally {
-
-    lspDeletionAsyncInFlight--;
-
-  }
-
+  // ===== 4. Luôn refresh Sảnh người chơi =====
+  emitActiveUsers();
+  emitAllUsers();   // 🔥 THÊM DÒNG NÀY
 });
+
 
 
 
@@ -39443,11 +20707,18 @@ const uid = socket.data.authenticated
 
   emitViewerCount(roomId);
 
-emitFullViewerList(room);
+  // ✅ CHỈ emit 1 lần cho cả phòng (đỡ spam)
+ const list = Array.from(safeMap(room.viewerProfiles).values());
 
-scheduleLobbyUpdate();
 
+for (const v of list) {
+  if (v.mini) continue;   // ⛔ viewer thu nhỏ không nhận
+  io.to(v.socketId).emit("viewer-list", {
+    viewers: list.filter(x => !x.mini)
+  });
+}
 
+  emitLobbyUpdate();
 });
 
 
@@ -39471,111 +20742,11 @@ for (const v of safeMap(room.viewerProfiles).values()) {
 
 
 
-/* LIVE JOIN ACCOUNT AUTHORITY V21F.11F.2 */
-
-async function lspReadLiveJoinAccount(includeWallet = false) {
-
-  const identity = lspVerifiedSocketIdentity(socket);
-
-  if (!identity) return null;
-
-  const uid = identity.uid;
-
-  const sql =
-    lspGameHistorySqlRequested() ||
-    lspSocialSqlRequested();
-
-  try {
-
-    let profile;
-
-    if (sql) {
-
-      if (
-        !lspSqlAccountReady() ||
-        !lspSocialRuntimeReady() ||
-        !await lspGameHistoryAccountValid(identity)
-      ) return null;
-
-      profile = lspProfileProvider.get(uid);
-
-      if (!profile) return null;
-
-      if (includeWallet) {
-
-        const wallet = await getSqlAccountReader()
-          .readOwnWallet(uid, identity.authVersion);
-
-/* STRICT WALLET VALIDATION V22.0A */
-
-if (
-  !wallet ||
-  !(
-    typeof wallet.coins === "number" ||
-    (
-      typeof wallet.coins === "string" &&
-      /^\d+$/.test(wallet.coins)
-    )
-  ) ||
-  !Number.isSafeInteger(Number(wallet.coins)) ||
-  Number(wallet.coins) < 0
-) return null;
-
-        profile = {
-          ...profile,
-          coins: Number(wallet.coins)
-        };
-
-      }
-
-    } else {
-
-      profile = loadUsers()[uid]?.profile;
-
-      if (
-        !profile ||
-        profile.accountBlocked
-      ) return null;
-
-    }
-
-    const latest =
-      lspVerifiedSocketIdentity(socket);
-
-    if (
-      !socket.connected ||
-      lspLife.state !== "ready" ||
-      LSP_MAINTENANCE ||
-      lspDeletionRunning ||
-      lspLoginDeletionBlocked(uid) ||
-      latest?.uid !== uid ||
-      latest.sessionId !== identity.sessionId ||
-      latest.authVersion !== identity.authVersion ||
-      (
-        sql &&
-        (
-          !lspSqlAccountReady() ||
-          !lspSocialRuntimeReady()
-        )
-      )
-    ) return null;
-
-    return { uid, profile, sql };
-
-  } catch {
-
-    return null;
-
-  }
-
-}
-
-
 /* ==========================================
    SERVER GENERATED ROOM ID
 ========================================== */
 
-socket.on("room-generate-id", async (_, cb) => {
+socket.on("room-generate-id", (_, cb) => {
 
   if (typeof cb !== "function") return;
 
@@ -39593,12 +20764,12 @@ socket.on("room-generate-id", async (_, cb) => {
 
   }
 
-const account = await lspReadLiveJoinAccount();
+  const account = loadUsers()[uid];
 
-if (
-  !account?.profile ||
-  account.uid !== uid
-) {
+  if (
+    !account?.profile ||
+    account.profile.accountBlocked
+  ) {
 
     return cb({
       ok: false,
@@ -40126,13 +21297,9 @@ socket.on("lobby-get", (data = {}) => {
 
   }
 
-const db = lspLobbySqlSelected()
+  const db = loadUsers();
 
-  ? null
-
-  : loadUsers();
-
-const list = getLobbyList();
+  const list = getLobbyList();
 
   socket.emit("lobby-update", {
 
@@ -40308,9 +21475,7 @@ saveLiveState(state);
 
 
   // Join room with role: broadcaster | viewer | guest
-socket.on("join-room", async (data = {}) => {
-
-  let { roomId, role } = data || {};
+socket.on("join-room", ({ roomId, role, profile }) => {
 
   if (blockIfLocked(socket)) return;
 
@@ -40324,38 +21489,6 @@ socket.on("join-room", async (data = {}) => {
     return;
   }
 
-
-
-  if (socket.data.lspLiveJoinPending) return;
-
-socket.data.lspLiveJoinPending = true;
-
-let verifiedAccount;
-
-try {
-
-  verifiedAccount =
-    await lspReadLiveJoinAccount(true);
-
-} finally {
-
-  socket.data.lspLiveJoinPending = false;
-
-}
-
-if (
-  !verifiedAccount ||
-  !socket.connected ||
-  verifiedAccount.uid !== socket.data.uid
-) {
-
-  socket.emit("room-error", {
-    message: "Account unavailable."
-  });
-
-  return;
-
-}
 /* ==========================================
    SECURE AUTO ROOM ID VALIDATION
 ========================================== */
@@ -40515,7 +21648,7 @@ if (!room.mediaMode) {
       return;
     }
 
-   const account = verifiedAccount;
+    const account = loadUsers()[uid];
 
     if (
       !account?.profile ||
@@ -40601,35 +21734,26 @@ autoRoomReservations.delete(roomId);
   socket.data.role = role;
   socket.role = role;
 
-socket.data.userName = safeName(
-
-  verifiedAccount.profile.name ||
-
-  (role === "broadcaster" ? "Host" : "Viewer")
-
+    // store profile (name/coins) for Gift Engine
+   socket.data.userName = safeName(
+  profile?.name || (role === "broadcaster" ? "Host" : "Viewer")
 );
 
-socket.data.coins = verifiedAccount.sql
+const verifiedAccount = socket.data.uid
+  ? loadUsers()[socket.data.uid]
+  : null;
 
-  ? verifiedAccount.profile.coins
-
-  : clampInt(
+socket.data.coins = verifiedAccount?.profile
+  ? clampInt(
       verifiedAccount.profile.coins,
       0,
       1_000_000_000
-    );
+    )
+  : 0;
 
-if (verifiedAccount.sql) {
+    // sync wallet to this socket
+    socket.emit("wallet-sync", { coins: socket.data.coins });
 
-  emitCoinUpdate(verifiedAccount.uid);
-
-} else {
-
-  socket.emit("wallet-sync", {
-    coins: socket.data.coins
-  });
-
-}
 
 
     
@@ -40682,9 +21806,25 @@ if (room.liveStartTs) {
   io.to(roomId).emit("host-back-online");
 }
 
-const hostUid = verifiedAccount.uid;
 
-const hostAccount = verifiedAccount;
+       // ✅ Lưu profile host
+    const name = String(profile?.name || "").trim().slice(0, 20);
+    const avatar = String(profile?.avatar || "").trim();
+
+const hostUid = socket.data.uid;
+const hostAccount = hostUid
+  ? loadUsers()[hostUid]
+  : null;
+
+if (
+  !socket.data.authenticated ||
+  !hostAccount?.profile
+) {
+  socket.emit("need-login", {
+    feature: "join-as-host"
+  });
+  return;
+}
 
 room.ownerUid = hostUid;
 
@@ -40854,22 +21994,17 @@ socket.on("host-stream-ready", (data = {}, ack) => {
 
 
 
-socket.on("disconnect", () => {
+  socket.on("disconnect", () => {
 
   const roomId = socket.data.roomId;
-
+  const role = socket.data.role;
   if (!roomId) return;
 
   const room = rooms.get(roomId);
-
   if (!room) return;
 
-
-  /* ==========================================
-     VERIFIED VIEWER CLEANUP V1.6
-  ========================================== */
-
-  if (room.viewers.has(socket.id)) {
+  /* ========= VIEWER ========= */
+  if (role === "viewer") {
     // xoá khỏi viewers set
     room.viewers.delete(socket.id);
 
@@ -40884,9 +22019,18 @@ socket.on("disconnect", () => {
 
     emitViewerCount(roomId);
 
-emitFullViewerList(room);
+const list = Array.from(safeMap(room.viewerProfiles).values());
 
-scheduleLobbyUpdate();
+
+for (const v of list) {
+  if (v.mini) continue;   // ⛔ viewer thu nhỏ không nhận
+  io.to(v.socketId).emit("viewer-list", {
+    viewers: list.filter(x => !x.mini)
+  });
+}
+
+
+    emitLobbyUpdate();
    
 
   }
@@ -40894,11 +22038,14 @@ scheduleLobbyUpdate();
 
 
 
-/* ==========================================
-   VERIFIED HOST CLEANUP V1.6
-========================================== */
 
-if (room.broadcasterId === socket.id) {
+/* ========= HOST ========= */
+if (role === "broadcaster") {
+
+  // Ignore disconnects from outdated host sockets.
+  if (room.broadcasterId !== socket.id) {
+    return;
+  }
 
   // Mark the host as offline immediately.
   room.broadcasterId = null;
@@ -41132,163 +22279,44 @@ app.post("/api/w8share/sfu-token", async (req, res) => {
 
 
 
-
-/* ==========================================
-   W8 SHARE ACCOUNT AUTHORITY V21F.11A
-========================================== */
-
-async function lspW8ShareIdentity(socket) {
-
-  try {
-
-    const identity =
-      lspVerifiedSocketIdentity(socket);
-
-    if (
-      !identity ||
-      !socket.connected ||
-      lspLife.state !== "ready" ||
-      LSP_MAINTENANCE ||
-      lspLoginDeletionBlocked(identity.uid)
-    ) return null;
-
-    if (lspGameHistorySqlRequested()) {
-
-      if (!await lspGameHistoryAccountValid(identity)) {
-        return null;
-      }
-
-    } else {
-
-      const user = loadUsers()[identity.uid];
-
-      if (
-        !user?.profile ||
-        user.profile.accountBlocked
-      ) return null;
-
-    }
-
-    const latest =
-      lspVerifiedSocketIdentity(socket);
-
-    if (
-      !socket.connected ||
-      lspLife.state !== "ready" ||
-      LSP_MAINTENANCE ||
-      lspDeletionRunning ||
-      latest?.uid !== identity.uid ||
-      latest.sessionId !== identity.sessionId ||
-      latest.authVersion !== identity.authVersion ||
-      lspLoginDeletionBlocked(identity.uid)
-    ) return null;
-
-    return latest;
-
-  } catch {
-
-    return null;
-
-  }
-
-}
-
-
-async function getW8ActiveShareList() {
-
-  const active = [...wheel8ScreenShares].filter(
-    ([, session]) =>
-      session.hostId &&
-      io.sockets.sockets.has(session.hostId)
-  );
-
-  if (!active.length) return [];
-
-  const ids = [...new Set(
-    active.map(([, session]) => session.hostUid)
-  )];
-
-  const sql = lspGameHistorySqlRequested();
-
-  const accounts = sql
-
-    ? await lspReadSqlGiftAccounts(ids)
-
-    : loadUsers();
-
+function getW8ActiveShareList() {
+  const users = loadUsers();
   const result = [];
 
-  for (const [token, session] of active) {
+  for (const [token, session] of wheel8ScreenShares) {
 
+    // Chỉ công bố phiên có người phát đang kết nối
     if (
-      wheel8ScreenShares.get(token) !== session ||
       !session.hostId ||
-      !io.sockets.sockets.has(session.hostId) ||
-      lspLoginDeletionBlocked(session.hostUid)
+      !io.sockets.sockets.has(session.hostId)
     ) continue;
 
-    const profile = sql
-
-      ? accounts.get(session.hostUid)
-
-      : accounts[session.hostUid]?.profile;
-
-    if (!profile || profile.accountBlocked) {
-      continue;
-    }
+    const user = users[session.hostUid];
+    if (!user?.profile) continue;
 
     result.push({
-
       token,
-
       uid: String(session.hostUid),
-
       name: String(
-        profile.name || "Player"
+        user.profile.name || "Player"
       ).slice(0, 60),
-
       viewers: session.viewers.size
-
     });
-
   }
 
   return result;
-
 }
-
-
-let lspW8ShareDirectoryGeneration = 0;
 
 function emitW8ShareDirectory() {
 
-  const generation =
-    ++lspW8ShareDirectoryGeneration;
-
-  void getW8ActiveShareList()
-
-    .then(shares => {
-
-      if (
-        generation !== lspW8ShareDirectoryGeneration
-      ) return;
-
-      io.to(W8_SHARE_DIRECTORY_ROOM).emit(
-        "w8share:directory:update",
-        shares
-      );
-
-    })
-
-    .catch(() => {
-
-      console.warn(
-        "[W8 SHARE DIRECTORY] UNAVAILABLE"
-      );
-
-    });
+  io.to(W8_SHARE_DIRECTORY_ROOM).emit(
+    "w8share:directory:update",
+    getW8ActiveShareList()
+  );
 
 }
+
+
 
 // Keep disconnected broadcasters' sessions for 5 minutes.
 const W8_SHARE_GRACE_MS = 5 * 60 * 1000;
@@ -41323,80 +22351,159 @@ io.on("connection", (socket) => {
 
 
 
-socket.on("sfu:join-ack", async (data, cb) => {
+socket.on("sfu:join-ack", (data, cb) => {
 
   if (typeof cb !== "function") return;
 
-  const accounts =
-    await lspReadSfuRoomAccounts(data?.roomId);
+  const roomId = normRoomId(data?.roomId);
+  const role = data?.role;
 
-  if (!accounts) {
+  const room = rooms.get(roomId);
 
-    return cb({
-      ok: false,
-      error: "ACCESS_DENIED"
-    });
+  if (
+    !room ||
+    !socket.data.authenticated ||
+    !socket.data.uid ||
+    !socket.rooms.has(roomId) ||
+    socket.data.roomId !== roomId
+  ) {
+    return cb({ ok: false });
+  }
+
+  const uid = String(socket.data.uid);
+
+
+ // ==========================================
+// SFU - VERIFIED HOST PROFILE
+// ==========================================
+
+const usersForHost = loadUsers();
+
+const hostUid = String(room.ownerUid || "");
+const hostAccount = usersForHost[hostUid];
+const viewerAccount = usersForHost[uid];
+
+const viewerFriends =
+  viewerAccount?.profile?.friends || [];
+
+const hostRequests =
+  hostAccount?.profile?.friendRequests || [];
+
+const sfuHostInfo = hostAccount?.profile
+  ? {
+      uid: hostUid,
+      name: String(
+        hostAccount.profile.name || "Live Host"
+      ).slice(0, 50),
+      avatar: normalizeAvatar(
+        hostAccount.profile.avatar || ""
+      ),
+      isFriend: viewerFriends
+        .map(String)
+        .includes(hostUid),
+      requested: hostRequests
+        .map(String)
+        .includes(uid)
+    }
+  : null; 
+
+
+const currentViewers = getSfuActiveViewers(room);
+const currentViewerCount = currentViewers.length;
+
+
+
+  if (role === "host") {
+
+    const authorized =
+      room.ownerUid === uid &&
+      room.broadcasterId === socket.id;
+
+
+return cb({
+  ok: authorized,
+  ...(authorized
+    ? {
+viewerCount: currentViewerCount,
+viewers: currentViewers,
+host: sfuHostInfo
+      }
+    : {})
+});
 
   }
 
-  const { access, host } = accounts;
-  const room = access.room;
+if (role === "viewer") {
 
-  const expectedRole =
-    access.isHost ? "host" : "viewer";
 
-  if (data?.role !== expectedRole) {
-
-    return cb({
-      ok: false,
-      error: "INVALID_ROOM_ROLE"
-    });
-
-  }
-
-  const viewers =
-    getSfuActiveViewers(room);
+if (
+  !canAccessLiveRoomById(
+    room,
+    uid,
+    usersForHost
+  )
+) {
 
   return cb({
 
-    ok: true,
+    ok: false,
 
-    viewerCount: viewers.length,
-
-    viewers,
-
-    host,
-
-    ...(!access.isHost
-      ? {
-          cameraFacing:
-            room.sfuCameraFacing || "environment"
-        }
-      : {})
+    error: "ACCESS_DENIED"
 
   });
 
+}
+
+  if (!canSocketAccessPrivateRoom(room, socket)) {
+
+    return cb({
+
+      ok: false,
+
+      error: "ROOM_PASSWORD_REQUIRED"
+
+    });
+
+  }
+
+  const viewer = room.viewerProfiles?.get(uid);
+
+    const authorized =
+      !!viewer &&
+      viewer.socketId === socket.id &&
+      room.viewers.has(socket.id);
+
+
+
+return cb({
+  ok: authorized,
+  ...(authorized
+    ? {
+        viewerCount: currentViewerCount,
+        viewers: currentViewers,
+        host: sfuHostInfo,
+
+        cameraFacing:
+          room.sfuCameraFacing || "environment"
+      }
+    : {})
 });
+
+
+
+  }
+
+  return cb({ ok: false });
+});
+
 
 
 /* ==========================================
    SFU PK - SOCKET ACTIONS
 ========================================== */
 
-socket.on("sfu:pk:invite", async (data, ack) => {
+socket.on("sfu:pk:invite", (data, ack) => {
   if (typeof ack !== "function") return;
-
-if (
-lspGameHistorySqlRequested() &&
-!lspPkSqlRuntimeReady()
-) {
-
-  return ack({
-    ok: false,
-    error: "PK_SQL_INTEGRATION_REQUIRED"
-  });
-
-}
 
   const from = pkHost(data?.roomId, socket.id);
   const targetId = normRoomId(data?.targetRoomId);
@@ -41422,70 +22529,6 @@ lspGameHistorySqlRequested() &&
   message: "This room does not exist or the host is not live."
 });
   }
-
-
-  let name;
-
-if (lspSqlTransferEnabled()) {
-
-  try {
-
-    const accounts = await lspReadSqlGiftAccounts([
-
-      String(from.room.ownerUid),
-
-      String(target.room.ownerUid)
-
-    ]);
-
-    if (
-      accounts.size !== 2 ||
-      pkHost(from.id, socket.id)?.room !== from.room ||
-      pkHost(targetId, target.host.id)?.room !== target.room
-    ) {
-
-      return ack({
-        ok: false,
-        error: "PK_HOST_UNAVAILABLE"
-      });
-
-    }
-
-    name = String(
-      accounts.get(String(from.room.ownerUid))?.name ||
-      "Host"
-    ).slice(0, 50);
-
-  } catch {
-
-    return ack({
-      ok: false,
-      error: "PK_SQL_UNAVAILABLE"
-    });
-
-  }
-
-} else {
-
-  name = String(
-    loadUsers()[from.room.ownerUid]?.profile?.name ||
-    "Host"
-  ).slice(0, 50);
-
-}
-
-if (
-  lspPkOpening.has(from.id) ||
-  lspPkOpening.has(targetId)
-) {
-
-  return ack({
-    ok: false,
-    error: "PK_OPENING"
-  });
-
-}
-
 
 pkPruneInvites();
 
@@ -41521,7 +22564,10 @@ if (
 
   pkInvites.set(targetId, invite);
 
-
+  const users = loadUsers();
+  const name = String(
+    users[from.room.ownerUid]?.profile?.name || "Host"
+  ).slice(0, 50);
 
   io.to(target.host.id).emit("sfu:pk:invite", {
     inviteId: invite.id,
@@ -41543,20 +22589,8 @@ ack({
 
 
 
-socket.on("sfu:pk:respond", async (data, ack) => {
+socket.on("sfu:pk:respond", (data, ack) => {
   if (typeof ack !== "function") return;
-
-if (
-lspGameHistorySqlRequested() &&
-!lspPkSqlRuntimeReady()
-) {
-
-  return ack({
-    ok: false,
-    error: "PK_SQL_INTEGRATION_REQUIRED"
-  });
-
-}
 
   const target = pkHost(data?.roomId, socket.id);
 
@@ -41601,33 +22635,11 @@ pkPruneInvites();
     return ack({ ok: false, error: "PK already active." });
   }
 
-if (lspSqlTransferEnabled()) {
+  const users = loadUsers();
 
-  const started = await lspStartSqlPkRound(
-    from,
-    target,
-    invite.id
-  );
-
-  return ack({
-
-    ok: started,
-
-    ...(started
-      ? {}
-      : { error: "PK_OPEN_FAILED" })
-
-  });
-
-}
-
-
-// Legacy PK only: SQL branch has already returned.
-const users = loadUsers();
-
-const match = {
-  id: crypto.randomUUID(),
-  rooms: [from.id, target.id],
+  const match = {
+    id: crypto.randomUUID(),
+    rooms: [from.id, target.id],
     names: [
       String(users[from.room.ownerUid]?.profile?.name || "Host A").slice(0, 50),
       String(users[target.room.ownerUid]?.profile?.name || "Host B").slice(0, 50)
@@ -41685,18 +22697,6 @@ match.timer = setTimeout(
 socket.on("sfu:pk:rematch-invite", (data, ack) => {
 
   if (typeof ack !== "function") return;
-
- if (
-lspGameHistorySqlRequested() &&
-!lspPkSqlRuntimeReady()
-) {
-
-  return ack({
-    ok: false,
-    error: "PK_SQL_INTEGRATION_REQUIRED"
-  });
-
-}
 
   const host = pkHost(data?.roomId, socket.id);
 
@@ -41793,21 +22793,9 @@ lspGameHistorySqlRequested() &&
    PK - ACCEPT / DECLINE REMATCH
 ========================================== */
 
-socket.on("sfu:pk:rematch-respond", async (data, ack) => {
+socket.on("sfu:pk:rematch-respond", (data, ack) => {
 
   if (typeof ack !== "function") return;
-
-if (
-lspGameHistorySqlRequested() &&
-!lspPkSqlRuntimeReady()
-) {
-
-  return ack({
-    ok: false,
-    error: "PK_SQL_INTEGRATION_REQUIRED"
-  });
-
-}
 
   const host = pkHost(data?.roomId, socket.id);
 
@@ -41873,16 +22861,7 @@ lspGameHistorySqlRequested() &&
     });
   }
 
-const started = lspSqlTransferEnabled()
-
-  ? await lspStartSqlPkRound(
-      inviter,
-      receiver,
-      invite.id,
-      match
-    )
-
-  : pkStartNextRound(match);
+  const started = pkStartNextRound(match);
 
   if (!started) {
     return ack({
@@ -41916,7 +22895,7 @@ socket.on("sfu:pk:state", (data, ack) => {
   });
 });
 
-socket.on("sfu:pk:stop", async (data, ack) => {
+socket.on("sfu:pk:stop", (data, ack) => {
   if (typeof ack !== "function") return;
 
   const host = pkHost(data?.roomId, socket.id);
@@ -41927,34 +22906,7 @@ socket.on("sfu:pk:stop", async (data, ack) => {
 
   const match = pkMatches.get(host.id);
 
-const opening = lspPkOpening.get(host.id);
-
-if (opening) {
-  opening.cancelled = true;
-}
-
-if (match?.sqlRoundId) {
-
-  const finished = await lspFinalizeSqlPkMatch(
-    match,
-    "host_stopped"
-  );
-
-  if (!finished) {
-
-    return ack({
-      ok: false,
-      error: "PK_SETTLEMENT_PENDING"
-    });
-
-  }
-
-} else if (match) {
-
-  pkFinish(match, "host_stopped");
-
-}
-
+  if (match) pkFinish(match, "host_stopped");
 pkClearInvitesFor(host.id);
 
   ack({ ok: true });
@@ -41988,182 +22940,6 @@ socket.on("disconnect", () => {
 /* ==========================================
    SFU LIVESTREAM - REALTIME COMMENTS
 ========================================== */
-
-
-/* ==========================================
-   SFU ACCOUNT AUTHORITY V21F.11D
-========================================== */
-
-async function lspReadSfuRoomAccounts(roomId) {
-
-  try {
-
-    const identity =
-      lspVerifiedSocketIdentity(socket);
-
-    const access =
-      getAuthorizedSfuChatRoom(roomId);
-
-    if (
-      !identity ||
-      !access ||
-      identity.uid !== String(access.uid) ||
-      !socket.connected ||
-      lspLife.state !== "ready" ||
-      LSP_MAINTENANCE ||
-      lspDeletionRunning
-    ) return null;
-
-    const uid = identity.uid;
-    const hostUid = String(access.room.ownerUid || "");
-    const liveSession = access.room.liveStartTs;
-
-    if (
-      !lspValidLoginUid(hostUid) ||
-      lspLoginDeletionBlocked(uid) ||
-      lspLoginDeletionBlocked(hostUid)
-    ) return null;
-
-    const sql =
-      lspGameHistorySqlRequested() ||
-      lspSocialSqlRequested();
-
-    let actor;
-    let host;
-    let relation;
-
-    if (sql) {
-
-      if (
-        !lspSqlAccountReady() ||
-        !lspSocialRuntimeReady()
-      ) return null;
-
-      const accounts =
-        await lspReadSqlGiftAccounts([uid, hostUid]);
-
-      actor = accounts.get(uid);
-      host = accounts.get(hostUid);
-
-      if (
-        !actor ||
-        !host ||
-        actor.auth_version !== identity.authVersion
-      ) return null;
-
-      if (uid === hostUid) {
-
-        if (!lspGetSqlSocialAccount(uid)) return null;
-
-        relation = {
-          friends: false,
-          following: false
-        };
-
-      } else {
-
-        relation =
-          lspGetSqlRelationship(uid, hostUid);
-
-        if (
-          !relation ||
-          relation.blockedByViewer ||
-          relation.blockedByTarget
-        ) return null;
-
-      }
-
-    } else {
-
-      const users = loadUsers();
-
-      actor = users[uid]?.profile;
-      host = users[hostUid]?.profile;
-
-      if (
-        !actor ||
-        !host ||
-        actor.accountBlocked ||
-        host.accountBlocked ||
-        !canAccessLiveRoomById(access.room, uid, users)
-      ) return null;
-
-      relation = {
-
-        friends:
-          Array.isArray(actor.friends) &&
-          actor.friends.includes(hostUid),
-
-        following:
-          Array.isArray(host.friendRequests) &&
-          host.friendRequests.includes(uid)
-
-      };
-
-    }
-
-    /* REVALIDATE AFTER DATABASE READ */
-
-    const latest =
-      lspVerifiedSocketIdentity(socket);
-
-    const current =
-      getAuthorizedSfuChatRoom(roomId);
-
-    if (
-      !latest ||
-      !current ||
-      !socket.connected ||
-      lspLife.state !== "ready" ||
-      LSP_MAINTENANCE ||
-      lspDeletionRunning ||
-      latest.uid !== uid ||
-      latest.sessionId !== identity.sessionId ||
-      latest.authVersion !== identity.authVersion ||
-      current.room !== access.room ||
-      current.isHost !== access.isHost ||
-      current.room.liveStartTs !== liveSession ||
-      String(current.room.ownerUid) !== hostUid ||
-      lspLoginDeletionBlocked(uid) ||
-      lspLoginDeletionBlocked(hostUid) ||
-      lspSqlAuthMutationPending.has(uid) ||
-      lspSqlAuthMutationPending.has(hostUid)
-    ) return null;
-
-    if (
-      !current.isHost &&
-      !canSocketAccessPrivateRoom(current.room, socket)
-    ) return null;
-
-    return {
-
-      access: current,
-
-      actor: {
-        uid,
-        name: String(actor.name || "Viewer").slice(0,50),
-        avatar: normalizeAvatar(actor.avatar),
-        verified: actor.verified === true
-      },
-
-      host: {
-        uid: hostUid,
-        name: String(host.name || "Live Host").slice(0,50),
-        avatar: normalizeAvatar(host.avatar),
-        isFriend: relation.friends === true,
-        requested: relation.following === true
-      }
-
-    };
-
-  } catch {
-
-    return null;
-
-  }
-
-}
-
 
 // Kiểm tra thành viên thực tế của phòng.
 function getAuthorizedSfuChatRoom(roomId) {
@@ -42215,87 +22991,139 @@ function getAuthorizedSfuChatRoom(roomId) {
    SFU LIVE - SECURE ADD FRIEND
 ========================================== */
 
-/* ==========================================
-   SFU LIVE - UNIFIED FRIEND REQUEST
-========================================== */
-
 socket.on("sfu:friend:request", (data, ack) => {
 
   if (typeof ack !== "function") return;
 
-  const identity =
-    lspVerifiedSocketIdentity(socket);
-
-  if (!identity) {
-
-    return ack({
-      ok: false,
-      error: "AUTH_REQUIRED"
-    });
-
-  }
-
-
-  /* Verify real room membership */
-
+  // Validate actual membership of this live room.
   const access = getAuthorizedSfuChatRoom(
     data?.roomId
   );
 
-  if (
-    !access ||
-    String(access.uid) !== identity.uid
-  ) {
-
+  if (!access) {
     return ack({
       ok: false,
       error: "Room access denied."
     });
-
   }
 
   if (access.isHost) {
-
     return ack({
       ok: false,
       error: "You cannot add yourself."
     });
-
   }
 
+  const from = String(access.uid);
+  const to = String(access.room.ownerUid || "");
 
-  /* Target UID always comes from server room state */
-
-  const targetUid = String(
-    access.room.ownerUid || ""
-  );
-
-  if (
-    !targetUid ||
-    targetUid === identity.uid
-  ) {
-
+  if (!to || from === to) {
     return ack({
       ok: false,
       error: "Invalid host account."
     });
-
   }
 
+  const db = loadUsers();
 
-  return lspRunRelationshipAction(
+  const sender = db[from];
+  const receiver = db[to];
 
-    socket,
+  if (
+    !sender?.profile ||
+    !receiver?.profile
+  ) {
+    return ack({
+      ok: false,
+      error: "Account not available."
+    });
+  }
 
-    targetUid,
+  if (
+    sender.profile.accountBlocked ||
+    receiver.profile.accountBlocked
+  ) {
+    return ack({
+      ok: false,
+      error: "Account unavailable."
+    });
+  }
 
-    "request",
+  const senderBlocked =
+    (sender.profile.blockedUsers || [])
+      .map(String);
 
-    ack
+  const receiverBlocked =
+    (receiver.profile.blockedUsers || [])
+      .map(String);
 
-  );
+  if (
+    senderBlocked.includes(to) ||
+    receiverBlocked.includes(from)
+  ) {
+    return ack({
+      ok: false,
+      error: "Friend request unavailable."
+    });
+  }
 
+  sender.profile.friends ||= [];
+  receiver.profile.friends ||= [];
+  receiver.profile.friendRequests ||= [];
+
+  const alreadyFriends =
+    sender.profile.friends.map(String).includes(to) ||
+    receiver.profile.friends.map(String).includes(from);
+
+  if (alreadyFriends) {
+    return ack({
+      ok: true,
+      status: "friends"
+    });
+  }
+
+  if (
+    receiver.profile.friendRequests
+      .map(String)
+      .includes(from)
+  ) {
+    return ack({
+      ok: true,
+      status: "pending"
+    });
+  }
+
+receiver.profile.friendRequests.push(from);
+
+saveUsers(db);
+
+// REALTIME - FRIEND NOTIFICATION
+emitToUser(String(to), "friend-updated", {});
+emitToUser(String(from), "friend-updated", {});
+
+// REALTIME - FOLLOW LIVE ROOM
+emitLobbyUpdate();
+
+// REALTIME - FOLLOW SOCIAL POSTS
+refreshSocialFeedForUser(from);
+
+  // Reuse the existing realtime friend notification.
+  emitToUser(to, "friend-request", {
+    from,
+    name: sender.profile.name || "Player",
+    avatar: normalizeAvatar(
+      sender.profile.avatar || ""
+    )
+  });
+
+  return ack({
+    ok: true,
+    status: "pending"
+  });
 });
+
+
+
 /* ==========================================
    SFU VOICE REQUEST - SOCKET ACTIONS
 ========================================== */
@@ -42331,14 +23159,12 @@ socket.on("sfu:voice:state", (data, ack) => {
 });
 
 
-socket.on("sfu:voice:request", async (data, ack) => {
-
+socket.on("sfu:voice:request", (data, ack) => {
   if (typeof ack !== "function") return;
 
-  const accounts =
-    await lspReadSfuRoomAccounts(data?.roomId);
-
-  const access = accounts?.access;
+  const access = getAuthorizedSfuChatRoom(
+    data?.roomId
+  );
 
   if (!access || access.isHost) {
     return ack({
@@ -42381,7 +23207,11 @@ socket.on("sfu:voice:request", async (data, ack) => {
     });
   }
 
-const name = accounts.actor.name;
+  const db = loadUsers();
+
+  const name = String(
+    db[uid]?.profile?.name || "Viewer"
+  ).slice(0, 50);
 
   state.pending.set(uid, {
     uid,
@@ -43260,14 +24090,11 @@ ack({
 
 
 // Gửi bình luận.
-socket.on("sfu:chat:send", async (data, ack) => {
+socket.on("sfu:chat:send", (data, ack) => {
 
   if (typeof ack !== "function") return;
 
-  const accounts =
-    await lspReadSfuRoomAccounts(data?.roomId);
-
-  const access = accounts?.access;
+  const access = getAuthorizedSfuChatRoom(data?.roomId);
 
   if (!access) {
     return ack({
@@ -43350,9 +24177,8 @@ if (
     });
   }
 
-const account = {
-  profile: accounts.actor
-};
+  const db = loadUsers();
+  const account = db[access.uid];
 
   if (!account?.profile) {
     return ack({
@@ -43556,145 +24382,42 @@ const SFU_LIVE_GIFTS = Object.freeze({
 /* ==========================================
    LINKED LIVE - GIFT CATALOG
 ========================================== */
-/* ==========================================
-   UNIFIED LINKED LIVE GIFT CATALOG
-   V21F.7C
-========================================== */
 
-socket.on("virtual-live:gift:catalog", async (data, ack) => {
+socket.on("virtual-live:gift:catalog", (data, ack) => {
 
   if (typeof ack !== "function") return;
-
-  const fail = error => ack({
-    ok: false,
-    error
-  });
 
   try {
 
     const roomId = String(data?.roomId || "");
 
-    function roomValid() {
-
-      return (
-        socket.connected &&
-        Object.hasOwn(VIRTUAL_LIVE_ROOMS, roomId) &&
-        socket.rooms.has(
-          virtualLiveChannel(roomId)
-        )
-      );
-
-    }
-
-    if (!roomValid()) {
-      return fail("Room access required.");
-    }
-
-    const identity =
-      lspVerifiedSocketIdentity(socket);
-
-    const uid = identity?.uid || null;
-
-    const sqlMode =
-      lspSqlAccountReadRequested() ||
-      lspSqlTransferEnabled();
-
-    let owner = null;
-    let authenticated = false;
-    let coins = 0;
-
-    /* ======================================
-       POSTGRESQL AUTHORITY
-    ====================================== */
-
-    if (sqlMode) {
-
-      if (!lspSqlAccountReady()) {
-        return fail("Gift service unavailable.");
-      }
-
-      owner = await lspReadLinkedLiveOwner(roomId);
-
-      if (uid) {
-
-        const accounts =
-          await lspReadSqlGiftAccounts([uid]);
-
-        authenticated = accounts.has(uid);
-
-        if (authenticated) {
-
-          const wallet = await lspRunSqlTransfer(
-            service =>
-              service.repository.getWallet(uid)
-          );
-
-          coins = Number(wallet.coins);
-
-        }
-
-      }
-
-    } else {
-
-      /* LEGACY JSON AUTHORITY */
-
-      const db = loadUsers();
-
-      owner = getLinkedLiveOwner(roomId, db);
-
-      const account = uid ? db[uid] : null;
-
-      authenticated = Boolean(
-        uid &&
-        account?.profile &&
-        !account.profile.accountBlocked
-      );
-
-      coins = authenticated
-        ? Number(account.profile.coins || 0)
-        : 0;
-
-    }
-
-    /* Revalidate after asynchronous SQL reads */
-
-    const latest =
-      lspVerifiedSocketIdentity(socket);
-
     if (
-
-      !roomValid() ||
-
-      (latest?.uid || null) !== uid ||
-
-      latest?.sessionId !== identity?.sessionId ||
-
-      latest?.authVersion !== identity?.authVersion ||
-
-      (uid && lspLoginDeletionBlocked(uid)) ||
-
-      (
-        owner &&
-        (
-          lspLoginDeletionBlocked(owner.uid) ||
-          String(
-            VIRTUAL_LIVE_ROOMS[roomId]?.ownerUid || ""
-          ).trim() !== owner.uid
-        )
-      ) ||
-
-      !Number.isSafeInteger(coins) ||
-
-      coins < 0
-
+      !Object.hasOwn(VIRTUAL_LIVE_ROOMS, roomId) ||
+      !socket.rooms.has(virtualLiveChannel(roomId))
     ) {
-
-      return fail("Session changed.");
-
+      return ack({
+        ok: false,
+        error: "Room access required."
+      });
     }
 
-    return ack({
+    const uid = getVerifiedTransferUid(socket);
+
+    const db = loadUsers();
+
+    const owner = getLinkedLiveOwner(roomId, db);
+
+    const account = uid ? db[uid] : null;
+
+    const authenticated = Boolean(
+      uid &&
+      socket.data.authenticated === true &&
+      socket.data.uid === uid &&
+      account?.profile &&
+      !account.profile.accountBlocked
+    );
+
+    ack({
 
       ok: true,
 
@@ -43709,19 +24432,16 @@ socket.on("virtual-live:gift:catalog", async (data, ack) => {
         isLinkedLiveActive(roomId)
       ),
 
-      senderUid: authenticated ? uid : null,
-
-      coins,
+      coins: authenticated
+        ? Number(account.profile.coins || 0)
+        : 0,
 
       gifts: Object.entries(SFU_LIVE_GIFTS)
         .map(([id, gift]) => ({
 
           id,
-
           name: gift.name,
-
           emoji: gift.emoji,
-
           cost: gift.cost
 
         }))
@@ -43730,27 +24450,26 @@ socket.on("virtual-live:gift:catalog", async (data, ack) => {
 
   } catch (error) {
 
-    console.error(
-      "[LINKED GIFT CATALOG]",
-      error.code || error.name
-    );
+    console.error("[LINKED GIFT CATALOG]", error);
 
-    return fail("Unable to load gifts.");
+    ack({
+      ok: false,
+      error: "Unable to load gifts."
+    });
 
   }
 
 });
 
 
+
 /* ==========================================
    LINKED LIVE - SECURE GIFT TRANSACTION
 ========================================== */
 
-socket.on("virtual-live:gift:send", async (data, ack) => {
+socket.on("virtual-live:gift:send", (data, ack) => {
 
   if (typeof ack !== "function") return;
-
-
 
   const fail = error => ack({
     ok: false,
@@ -43775,15 +24494,6 @@ socket.on("virtual-live:gift:send", async (data, ack) => {
     ) {
       return fail("Please sign in first.");
     }
-
-
-if (data?.expectedSenderUid !== uid) {
-
-  return fail(
-    "Account changed. Please verify the transaction."
-  );
-
-}
 
 
     /* VALIDATE ROOM */
@@ -43823,9 +24533,7 @@ if (data?.expectedSenderUid !== uid) {
 
     /* TRANSACTION ID */
 
-  const requestId = String(
-  data?.requestId || ""
-).toLowerCase();
+    const requestId = String(data?.requestId || "");
 
     if (
       !/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i
@@ -43833,100 +24541,6 @@ if (data?.expectedSenderUid !== uid) {
     ) {
       return fail("Invalid transaction ID.");
     }
-
-
-    /* ==========================================
-   SQL LINKED LIVE GIFT ROUTER
-========================================== */
-
-if (lspSqlAccountReadRequested()) {
-
-  if (!lspSqlAccountReady()) {
-    return fail("Gift service unavailable.");
-  }
-
-  const hostUid = String(
-    VIRTUAL_LIVE_ROOMS[roomId]?.ownerUid || ""
-  ).trim();
-
-  if (
-    !hostUid ||
-    hostUid === uid ||
-    data.expectedOwnerUid !== hostUid ||
-    data.expectedCost !== cost ||
-    !isLinkedLiveActive(roomId)
-  ) {
-    return fail("Gift details changed.");
-  }
-
-  const videoId =
-    getLinkedLiveState(roomId)?.videoId;
-
-  const accounts = await lspReadSqlGiftAccounts([
-    uid,
-    hostUid
-  ]);
-
-  if (accounts.size !== 2) {
-    return fail("Account unavailable.");
-  }
-
-  function authorizeRoom() {
-
-    return Boolean(
-
-      socket.rooms.has(
-        virtualLiveChannel(roomId)
-      ) &&
-
-      String(
-        VIRTUAL_LIVE_ROOMS[roomId]?.ownerUid || ""
-      ).trim() === hostUid &&
-
-      isLinkedLiveActive(roomId) &&
-
-      getLinkedLiveState(roomId)?.videoId === videoId
-
-    );
-
-  }
-
-  if (!authorizeRoom()) {
-    return fail("Livestream session changed.");
-  }
-
-  return await lspSendSqlGift(
-
-    socket,
-
-    ack,
-
-    {
-      fromUid: uid,
-      toUid: hostUid,
-      requestId,
-      source: "linked-live",
-      roomId,
-      giftId,
-      quantity,
-      unitCost: String(gift.cost)
-    },
-
-    gift,
-
-    String(
-      accounts.get(uid)?.name || "Viewer"
-    ).slice(0, 50),
-
-    null,
-
-    authorizeRoom
-
-  );
-
-}
-
-/* LEGACY JSON AUTHORITY */
 
 
     /* LOAD ACCOUNTS */
@@ -43947,38 +24561,31 @@ if (lspSqlAccountReadRequested()) {
 
     /* PREVENT DUPLICATE PAYMENT */
 
-const previous = lspFindLegacyGift(
-  sp,
-  requestId
-);
+    sp.linkedGiftReceipts ||= {};
 
-if (previous) {
+    const previous = sp.linkedGiftReceipts[requestId];
 
-  if (
-    Number(data.expectedCost) !==
-      Number(previous.amount)
-  ) {
-    return fail("Transaction ID already used.");
-  }
+    if (previous) {
 
-  return lspReplayLegacyGift(
-    ack,
-    sp,
-    previous,
-    {
-      fromUid: uid,
-      toUid: data.expectedOwnerUid,
-      requestId,
-      source: "linked-live",
-      roomId,
-      giftId,
-      quantity,
-      unitCost: String(gift.cost),
-      liveSession: null
+      if (
+        previous.roomId !== roomId ||
+        previous.giftId !== giftId ||
+        previous.quantity !== quantity ||
+        previous.toUid !== data?.expectedOwnerUid ||
+        previous.amount !== data?.expectedCost
+      ) {
+        return fail("Transaction ID already used.");
+      }
+
+      return ack({
+        ok: true,
+        duplicate: true,
+        transactionId: requestId,
+        coins: Number(sp.coins || 0)
+      });
+
     }
-  );
 
-}
 
     /* SERVER CONTROLLED RECIPIENT */
 
@@ -44010,7 +24617,6 @@ if (previous) {
     if (!isLinkedLiveActive(roomId)) {
       return fail("The livestream is offline.");
     }
-
 
 
     /* RATE LIMIT */
@@ -44097,9 +24703,7 @@ if (previous) {
     };
 
 
-   sp.linkedGiftReceipts ||= {};
-
-sp.linkedGiftReceipts[requestId] = transaction;
+    sp.linkedGiftReceipts[requestId] = transaction;
 
 
     sp.liveGiftHistory = [
@@ -44144,11 +24748,7 @@ sp.linkedGiftReceipts[requestId] = transaction;
 
     console.error("[LINKED LIVE GIFT]", error);
 
-    return ack({
-  ok: false,
-  error: "Gift status unconfirmed.",
-  retryWithSameRequestId: true
-});
+    return fail("Unable to process gift.");
 
   }
 
@@ -44213,124 +24813,34 @@ sp.linkedGiftReceipts[requestId] = transaction;
 });
 
 // Return authenticated viewer's real balance.
-socket.on("sfu:gift:balance", async (data, ack) => {
-
+socket.on("sfu:gift:balance", (data, ack) => {
   if (typeof ack !== "function") return;
 
-  const access = getAuthorizedSfuChatRoom(
-    data?.roomId
-  );
+  const access = getAuthorizedSfuChatRoom(data?.roomId);
 
-  if (
-    !access ||
-    access.isHost ||
-    !access.room.liveStartTs ||
-    getVerifiedTransferUid(socket) !== access.uid
-  ) {
-
-    return ack({
-      ok: false,
-      error: "Viewer access required."
-    });
-
+  if (!access || access.isHost) {
+    return ack({ ok: false, error: "Viewer access required." });
   }
 
-const sqlMode =
-  lspSqlAccountReadRequested();
+  const account = loadUsers()[access.uid];
 
-const account = sqlMode
-
-  ? null
-
-  : loadUsers()[access.uid];
-
-if (
-
-  sqlMode
-
-    ? (
-        !lspSqlAccountReady() ||
-        !lspGetSqlSocialAccount(access.uid)
-      )
-
-    : (
-        !account?.profile ||
-        account.profile.accountBlocked
-      )
-
-) {
-
-    return ack({
-      ok: false,
-      error: "Account unavailable."
-    });
-
+  if (!account?.profile) {
+    return ack({ ok: false, error: "Account unavailable." });
   }
 
-  const ownerUid = String(access.room.ownerUid);
-
-  const liveSession = String(
-    access.room.liveStartTs
-  );
-
-  try {
-
-    const coins = lspSqlTransferEnabled()
-
-      ? Number(
-          (
-            await lspRunSqlTransfer(
-              service =>
-                service.repository.getWallet(
-                  access.uid
-                )
-            )
-          ).coins
-        )
-
-      : Number(account.profile.coins);
-
-    if (
-      !Number.isSafeInteger(coins) ||
-      coins < 0 ||
-      getVerifiedTransferUid(socket) !== access.uid ||
-      getAuthorizedSfuChatRoom(data?.roomId)?.room !==
-        access.room ||
-      String(access.room.liveStartTs) !== liveSession ||
-      String(access.room.ownerUid) !== ownerUid
-    ) {
-
-      return ack({
-        ok: false,
-        error: "Wallet unavailable."
-      });
-
-    }
-
-    return ack({
-      ok: true,
-      coins,
-      senderUid: access.uid,
-      ownerUid,
-      liveSession
-    });
-
-  } catch {
-
-    return ack({
-      ok: false,
-      error: "Wallet temporarily unavailable."
-    });
-
-  }
-
+  ack({
+    ok: true,
+    coins: Math.max(0, Math.floor(Number(account.profile.coins) || 0))
+  });
 });
+
+
 
 /* ==========================================
    SFU - GET DAILY SUPPORTERS
 ========================================== */
 
-socket.on("sfu:supporters:get", async (data, ack) => {
+socket.on("sfu:supporters:get", (data, ack) => {
 
   if (typeof ack !== "function") return;
 
@@ -44348,32 +24858,24 @@ socket.on("sfu:supporters:get", async (data, ack) => {
 
   try {
 
-const db = lspSqlAccountReadRequested()
-  ? null
-  : loadUsers();
+    const db = loadUsers();
 
-const profile =
-  db?.[access.room.ownerUid]?.profile;
+    const profile =
+      db[access.room.ownerUid]?.profile;
 
-const stats = await lspGetSfuGiftStats(
-  access.room,
-  profile
-);
+    return ack({
 
-if (
-  getVerifiedTransferUid(socket) !== access.uid ||
-  getAuthorizedSfuChatRoom(data?.roomId)?.room !==
-    access.room
-) {
-  return ack({ ok: false });
-}
+      ok: true,
 
-return ack({
-  ok: true,
-  roomId: access.id,
-  dayTs: stats.dayTs,
-  supporters: stats.supporters
-});
+      roomId: access.id,
+
+      ...getSfuDailySupporters(
+        access.room,
+        profile
+      )
+
+    });
+
   } catch (error) {
 
     console.error(
@@ -44391,12 +24893,9 @@ return ack({
 
 
 
-socket.on("sfu:gift:send", async (data, ack) => {
+socket.on("sfu:gift:send", (data, ack) => {
 
   if (typeof ack !== "function") return;
-
-
-
 
   const reply = (error) => ack({
     ok: false,
@@ -44478,148 +24977,11 @@ if (
 
 
 
-const requestId = String(
-  data?.requestId || ""
-).toLowerCase();
+  const requestId = String(data?.requestId || "");
 
-if (
-
-  getVerifiedTransferUid(socket) !== access.uid ||
-
-  data?.expectedSenderUid !== access.uid ||
-
-  data?.expectedOwnerUid !== hostUid ||
-
-  data?.expectedCost !== cost ||
-
-  data?.expectedLiveSession !==
-    String(room.liveStartTs)
-
-) {
-
-  return reply(
-    "Gift details changed. Please verify the transaction."
-  );
-
-}
-
-  if (
-  !/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i
-    .test(requestId)
-) {
-
-
+  if (!/^[a-f0-9-]{36}$/i.test(requestId)) {
     return reply("Invalid transaction ID.");
   }
-
-
-  /* ==========================================
-   AUTHORITATIVE SFU GIFT ROUTER
-========================================== */
-
-if (lspSqlAccountReadRequested()) {
-
-  try {
-
-    if (!lspSqlAccountReady()) {
-      return reply("Gift service unavailable.");
-    }
-
-    const liveSession = String(room.liveStartTs);
-
-    const accounts = await lspReadSqlGiftAccounts([
-      access.uid,
-      hostUid
-    ]);
-
-    if (accounts.size !== 2) {
-      return reply("Account unavailable.");
-    }
-
-    function authorizeRoom() {
-
-      const current =
-        getAuthorizedSfuChatRoom(access.id);
-
-      const host = io.sockets.sockets.get(
-        room.broadcasterId
-      );
-
-      return Boolean(
-
-        current &&
-
-        !current.isHost &&
-
-        current.uid === access.uid &&
-
-        current.room === room &&
-
-        rooms.get(access.id) === room &&
-
-        String(room.liveStartTs) === liveSession &&
-
-        String(room.ownerUid) === hostUid &&
-
-        host?.connected &&
-
-        lspVerifiedSocketIdentity(host)?.uid === hostUid &&
-
-        (
-  lspPkSqlRuntimeReady() ||
-  pkMatches.get(access.id)?.phase !== "playing"
-)
-
-      );
-
-    }
-
-    if (!authorizeRoom()) {
-      return reply("Room or gift session changed.");
-    }
-
-    return await lspSendSqlGift(
-
-      socket,
-
-      ack,
-
-      {
-        fromUid: access.uid,
-        toUid: hostUid,
-        requestId,
-     source: "sfu",
-roomId: access.id,
-liveSession,
-giftId,
-quantity,
-unitCost: String(gift.cost),
-
-autoPk: true
-      },
-
-      gift,
-
-      String(
-        accounts.get(access.uid)?.name || "Viewer"
-      ).slice(0, 50),
-
-      room,
-
-      authorizeRoom
-
-    );
-
-  } catch {
-
-    return reply("Gift service unavailable.");
-
-  }
-
-}
-
-/* LEGACY JSON AUTHORITY */
-
 
   const db = loadUsers();
 
@@ -44642,41 +25004,20 @@ autoPk: true
     ? senderProfile.liveGiftHistory
     : [];
 
-
-
-/* ==========================================
-   UNIFIED GIFT REQUEST
-========================================== */
-
-const input = {
-  fromUid: access.uid,
-  toUid: hostUid,
-  requestId,
-  source: "sfu",
-  roomId: access.id,
-  liveSession: String(room.liveStartTs),
-  giftId,
-  quantity,
-  unitCost: String(gift.cost)
-};
-
-const previous = lspFindLegacyGift(
-  senderProfile,
-  requestId
-);
-
-if (previous) {
-
-  return lspReplayLegacyGift(
-    ack,
-    senderProfile,
-    previous,
-    input
+  // Idempotency: an acknowledged transaction cannot
+  // be charged again if the same request is retried.
+  const previous = history.find(
+    tx => tx.id === requestId && tx.direction === "sent"
   );
 
-}
-
-
+  if (previous) {
+    return ack({
+      ok: true,
+      duplicate: true,
+      transactionId: requestId,
+      coins: Math.floor(Number(senderProfile.coins) || 0)
+    });
+  }
 
   const now = Date.now();
 
@@ -44749,9 +25090,7 @@ hostProfile.coinReceived = hostWallet + cost;
 
 const transaction = {
   id: requestId,
-  source: "sfu",
   roomId: access.id,
-  liveSession: String(room.liveStartTs),
 
   giftId,
   giftName: gift.name,
@@ -44764,14 +25103,6 @@ const transaction = {
   toUid: hostUid,
   ts
 };
-
-
-/* Persistent receipt: do not prune with history */
-
-senderProfile.lspSfuGiftReceipts ||= {};
-
-senderProfile.lspSfuGiftReceipts[requestId] =
-  transaction;
 
   // Maintain recent audit history on both accounts.
   senderProfile.liveGiftHistory = [
@@ -44872,11 +25203,7 @@ hostProfile.sfuDailySupporters = {
     saveUsers(db);
   } catch (error) {
     console.error("[SFU GIFT SAVE]", error);
-   return ack({
-  ok: false,
-  error: "Gift status unconfirmed.",
-  retryWithSameRequestId: true
-});
+    return reply("Unable to save gift transaction.");
   }
 
   socket.data.lastSfuGiftAt = now;
@@ -44952,62 +25279,27 @@ io.to(access.id).emit("sfu:supporters:daily", {
 // ACTIVE SCREEN SHARE DIRECTORY
 // ======================================
 
-socket.on("w8share:directory:join", async (ack) => {
+socket.on("w8share:directory:join", (ack) => {
 
   if (typeof ack !== "function") return;
 
-  try {
+  const uid = socket.data.uid;
 
-    const identity =
-      await lspW8ShareIdentity(socket);
-
-    if (!identity) {
-
-      return ack({
-        ok: false,
-        error: "Login required."
-      });
-
-    }
-
-    const shares = await getW8ActiveShareList();
-
-    const latest =
-      await lspW8ShareIdentity(socket);
-
-    if (
-      !latest ||
-      latest.uid !== identity.uid ||
-      latest.sessionId !== identity.sessionId ||
-      latest.authVersion !== identity.authVersion
-    ) {
-
-      return ack({
-        ok: false,
-        error: "Session changed."
-      });
-
-    }
-
-    socket.join(W8_SHARE_DIRECTORY_ROOM);
-
-    ack({
-      ok: true,
-      shares
-    });
-
-  } catch {
-
-    ack({
+  if (!uid || !loadUsers()[uid]?.profile) {
+    return ack({
       ok: false,
-      error: "Directory unavailable."
+      error: "Login required."
     });
-
   }
 
+  socket.join(W8_SHARE_DIRECTORY_ROOM);
+
+  ack({
+    ok: true,
+    shares: getW8ActiveShareList()
+  });
+
 });
-
-
 
 socket.on("w8share:directory:leave", () => {
   socket.leave(W8_SHARE_DIRECTORY_ROOM);
@@ -45016,16 +25308,12 @@ socket.on("w8share:directory:leave", () => {
 
 
   // Người chơi bắt đầu chia sẻ
-socket.on("w8share:start", async (_data, ack) => {
-
+  socket.on("w8share:start", (_data, ack) => {
     if (typeof ack !== "function") return;
 
-    const identity =
-      await lspW8ShareIdentity(socket);
+    const uid = socket.data.uid;
 
-    const uid = identity?.uid;
-
-    if (!uid) {
+    if (!uid || !loadUsers()[uid]?.profile) {
       return ack({
         ok: false,
         error: "You must log in to share your screen."
@@ -45067,18 +25355,13 @@ emitW8ShareDirectory();
 
 
 // Restore an existing LIVE session after reconnecting.
-socket.on("w8share:resume", async (data, ack) => {
+socket.on("w8share:resume", (data, ack) => {
 
   if (typeof ack !== "function") return;
 
   const token = String(data?.token || "");
-
-  const identity =
-    await lspW8ShareIdentity(socket);
-
-  const uid = identity?.uid;
-
   const session = wheel8ScreenShares.get(token);
+  const uid = socket.data.uid;
 
   if (!session) {
     return ack({
@@ -45089,12 +25372,11 @@ socket.on("w8share:resume", async (data, ack) => {
   }
 
   // Only the authenticated owner can restore the session.
-if (
+  if (
     !uid ||
-    session.hostUid !== uid
+    session.hostUid !== uid ||
+    !loadUsers()[uid]?.profile
   ) {
-
-
     return ack({
       ok: false,
       error: "Not authorized to restore this LIVE session."
@@ -45771,445 +26053,6 @@ function spiritPublicState(user) {
   };
 }
 
-
-/* ==========================================
-   SPIRIT BEAST AUTHORITY GUARD
-   V21F.9A
-========================================== */
-
-
-/* ==========================================
-   SPIRIT SQL RUNTIME BRIDGE V21F.9B
-========================================== */
-
-function lspSpiritRuntimeReady() {
-
-  return (
-
-    process.env.LSP_SPIRIT_SQL_ENABLED === "true" &&
-
-    lspSqlAccountReady() &&
-
-    lspSqlLifecycleReady() &&
-
-    lspSqlTransferEnabled() &&
-
-    lspLife.state === "ready" &&
-
-    !LSP_MAINTENANCE &&
-
-    !lspDeletionRunning
-
-  );
-
-}
-
-async function lspRunSqlSpiritMutation(input) {
-
-  if (!lspSpiritRuntimeReady()) {
-
-    throw new Error(
-      "SPIRIT_SQL_RUNTIME_NOT_READY"
-    );
-
-  }
-
-  return lspRunSqlTransfer(service => {
-
-    const runtime =
-      service.repository.spiritRuntime;
-
-    if (!runtime) {
-
-      throw new Error(
-        "SPIRIT_RUNTIME_UNAVAILABLE"
-      );
-
-    }
-
-    return runtime.execute(input);
-
-  });
-
-}
-
-async function lspReadSqlSpiritOwners() {
-
-  if (!lspSpiritRuntimeReady()) {
-
-    throw new Error(
-      "SPIRIT_SQL_RUNTIME_NOT_READY"
-    );
-
-  }
-
-  return lspRunSqlTransfer(service => {
-
-    const runtime =
-      service.repository.spiritRuntime;
-
-    if (!runtime) {
-
-      throw new Error(
-        "SPIRIT_RUNTIME_UNAVAILABLE"
-      );
-
-    }
-
-    return runtime.listActiveOwners();
-
-  });
-
-}
-
-
-
-/* ==========================================
-   SPIRIT SQL API CONTROLLER V21F.9C
-========================================== */
-
-function lspSpiritAccountAvailable(uid) {
-
-  return Boolean(
-
-    uid &&
-    lspSpiritRuntimeReady() &&
-    !lspLoginDeletionBlocked(uid) &&
-    !lspSqlAuthMutationPending.has(uid)
-
-  );
-
-}
-
-async function lspHandleSqlSpirit(req, res) {
-
-  res.set("Cache-Control", "no-store");
-
-  const identity = req.auth;
-  const uid = identity?.uid;
-
-  const fail = (status, code) =>
-
-    res.status(status).json({
-      ok: false,
-      code,
-      message: "Spirit Beast operation unavailable."
-    });
-
-  if (
-    !uid ||
-    typeof identity.authVersion !== "string"
-  ) {
-    return fail(401, "AUTH_REQUIRED");
-  }
-
-  function sessionValid() {
-
-    const latest = securityAuth.getIdentity(
-      req.headers.cookie
-    );
-
-    return Boolean(
-
-      lspSpiritAccountAvailable(uid) &&
-      !req.aborted &&
-      !res.destroyed &&
-      latest?.uid === uid &&
-      latest.sessionId === identity.sessionId &&
-      latest.authVersion === identity.authVersion
-
-    );
-
-  }
-
-  async function authorized(accountUid) {
-
-    if (
-      accountUid !== uid ||
-      !sessionValid()
-    ) return false;
-
-    const accounts =
-      await lspReadSqlGiftAccounts([uid]);
-
-    return (
-
-      sessionValid() &&
-
-      accounts.get(uid)?.auth_version ===
-        identity.authVersion
-
-    );
-
-  }
-
-  const actions = {
-
-    "/buy": "buy",
-    "/care": "care",
-    "/release": "release"
-
-  };
-
-  const isRead =
-    req.method === "GET" &&
-    req.path === "/state";
-
-  const isWrite =
-    req.method === "POST" &&
-    Object.hasOwn(actions, req.path);
-
-  if (!isRead && !isWrite) {
-    return fail(404, "SPIRIT_ROUTE_NOT_FOUND");
-  }
-
-  const action = isRead
-    ? "tick"
-    : actions[req.path];
-
-  const requestId = isRead
-    ? crypto.randomUUID()
-    : req.body?.requestId;
-
-  if (isWrite) {
-
-    if (
-      req.body?.expectedActorUid !== uid ||
-      !isLspAllowedOrigin(req.get("origin"))
-    ) {
-      return fail(403, "IDENTITY_CHANGED");
-    }
-
-    if (
-
-      typeof requestId !== "string" ||
-
-      !/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/
-        .test(requestId)
-
-    ) {
-      return fail(400, "INVALID_REQUEST_ID");
-    }
-
-  }
-
-  try {
-
-    const result = await lspRunSqlSpiritMutation({
-
-      uid,
-      action,
-      requestId,
-
-      type: req.body?.type,
-      expectedPrice: req.body?.expectedPrice,
-
-      id: req.body?.id,
-      care: req.body?.action,
-
-      assertAuthorized: authorized
-
-    });
-
-    const receipt = result.receipt;
-
-    if (
-
-      receipt.ownerUid !== uid ||
-      receipt.requestId !== requestId ||
-      receipt.action !== action
-
-    ) {
-      throw new Error("INVALID_SPIRIT_RECEIPT");
-    }
-
-    if (
-      !result.reused &&
-      receipt.entries.length
-    ) {
-      emitCoinUpdate(uid);
-    }
-
-    /* Never return an old wallet snapshot
-       from a replayed operation. */
-
-    let current = receipt;
-
-    if (result.reused) {
-
-      const fresh =
-        await lspRunSqlSpiritMutation({
-
-          uid,
-
-          action: "tick",
-
-          requestId: crypto.randomUUID(),
-
-          assertAuthorized: authorized
-
-        });
-
-      current = fresh.receipt;
-
-      if (
-        !fresh.reused &&
-        current.entries.length
-      ) {
-        emitCoinUpdate(uid);
-      }
-
-    }
-
-    if (!await authorized(uid)) {
-      return fail(401, "SESSION_CHANGED");
-    }
-
-    const messages = {
-
-      HABITAT_FULL:
-        "Your habitat is full.",
-
-      INSUFFICIENT_BALANCE:
-        "Not enough diamonds.",
-
-      BEAST_PRICE_CHANGED:
-        "The beast price has changed.",
-
-      BEAST_NOT_FOUND:
-        "Spirit beast not found.",
-
-      CARE_COOLDOWN:
-        "Please wait before caring again."
-
-    };
-
-    return res.status(
-      receipt.ok ? 200 : 409
-    ).json({
-
-      ok: receipt.ok,
-
-      confirmed: true,
-
-      requestId,
-
-      reused: result.reused === true,
-
-      viewerUid: uid,
-
-      code: receipt.error || null,
-
-      message: receipt.ok
-        ? "Success."
-        : messages[receipt.error] ||
-          "Operation rejected.",
-
-      remainingMs: receipt.remainingMs || 0,
-
-      balance: Number(current.balance),
-
-      walletRevision: current.walletRevision,
-
-      spiritRevision: current.spiritRevision,
-
-      pets: current.pets,
-
-      types: SPIRIT_TYPES,
-
-      serverTime: current.createdAt
-
-    });
-
-  } catch (error) {
-
-    console.warn(
-      "[SQL SPIRIT API]",
-      error.code || error.message
-    );
-
-    return fail(
-      503,
-      "SPIRIT_OPERATION_UNCONFIRMED"
-    );
-
-  }
-
-}
-
-
-
-function lspSpiritSqlRequested() {
-  return (
-    lspSqlAccountReadRequested() ||
-    lspSqlTransferEnabled() ||
-    process.env.LSP_SPIRIT_SQL_ENABLED === "true"
-  );
-}
-
-/* ==========================================
-   SPIRIT AUTHORITY ROUTER V21F.9C
-========================================== */
-
-app.use("/api/spirit", (req, res, next) => {
-
-  if (!lspSpiritSqlRequested()) {
-
-    if (
-      req.get("x-lsp-spirit-runtime") === "sql-v1"
-    ) {
-
-      return res.status(503).json({
-
-        ok: false,
-
-        error: "SPIRIT_SQL_NOT_READY"
-
-      });
-
-    }
-
-    return next();
-
-  }
-
-  if (!lspSpiritRuntimeReady()) {
-
-    return res.status(503).json({
-
-      ok: false,
-
-      error: "SPIRIT_SQL_RUNTIME_NOT_READY"
-
-    });
-
-  }
-
-  return spiritAuth(req, res, () => {
-
-    void lspHandleSqlSpirit(req, res)
-      .catch(error => {
-
-        console.warn(
-          "[SPIRIT ROUTER]",
-          error.code || error.name
-        );
-
-        if (!res.headersSent) {
-
-          res.status(503).json({
-            ok: false,
-            error: "SPIRIT_UNAVAILABLE"
-          });
-
-        }
-
-      });
-
-  });
-
-});
-
 app.get("/api/spirit/state", spiritAuth, (req, res) => {
   try {
     const db = loadUsers();
@@ -46534,152 +26377,10 @@ pet[field] = now;
   }
 });
 
-
-/* ==========================================
-   SQL SPIRIT OFFLINE REWARD WORKER
-   V21F.9C
-========================================== */
-
-let lspSpiritWorkerRunning = false;
-
-async function lspRunSpiritRewardWorker() {
-
-  if (
-    lspSpiritWorkerRunning ||
-    !lspSpiritRuntimeReady()
-  ) return;
-
-  lspSpiritWorkerRunning = true;
-
-  try {
-
-    const owners =
-      await lspReadSqlSpiritOwners();
-
-
-      if (!owners.length) return;
-
-
-    const accounts =
-      await lspReadSqlGiftAccounts(owners);
-
-    for (const uid of owners) {
-
-      if (!lspSpiritRuntimeReady()) break;
-
-      if (
-        !accounts.has(uid) ||
-        !lspSpiritAccountAvailable(uid)
-      ) continue;
-
-      async function authorized(accountUid) {
-
-        if (
-
-          accountUid !== uid ||
-
-          !lspSpiritAccountAvailable(uid)
-
-        ) return false;
-
-        const latest =
-          await lspReadSqlGiftAccounts([uid]);
-
-        return (
-
-          latest.has(uid) &&
-
-          lspSpiritAccountAvailable(uid)
-
-        );
-
-      }
-
-      try {
-
-        const result =
-          await lspRunSqlSpiritMutation({
-
-            uid,
-
-            action: "tick",
-
-            requestId: crypto.randomUUID(),
-
-            assertAuthorized: authorized
-
-          });
-
-        const receipt = result.receipt;
-
-        if (
-
-          !result.reused &&
-
-          receipt.entries.length
-
-        ) {
-
-          emitCoinUpdate(uid);
-
-        }
-
-      } catch (error) {
-
-        console.warn(
-
-          "[SPIRIT WORKER ACCOUNT]",
-
-          error.code || error.message
-
-        );
-
-      }
-
-    }
-
-  } catch (error) {
-
-    console.warn(
-
-      "[SPIRIT SQL WORKER]",
-
-      error.code || error.message
-
-    );
-
-  } finally {
-
-    lspSpiritWorkerRunning = false;
-
-  }
-
-}
-
-const lspSpiritRewardTimer = setInterval(
-
-  () => void lspRunSpiritRewardWorker(),
-
-  60000
-
-);
-
-lspSpiritRewardTimer.unref();
-
-
-// SPIRIT BEAST — SAFE BACKGROUND WORKER
+// Server kiểm tra thú offline mỗi 60 giây.
+// Khởi động lại server vẫn tính đúng theo timestamp.
 
 setInterval(() => {
-
-  if (
-    LSP_MAINTENANCE ||
-    lspSpiritSqlRequested() ||
-    lspLife.state !== "ready" ||
-    lspDeletionRunning
-  ) {
-    return;
-  }
-
   try {
     const db = loadUsers();
     let changed = false;
@@ -46766,68 +26467,6 @@ const VIRTUAL_LIVE_ROOMS = Object.freeze({
 /* ==========================================
    LINKED LIVE - ACCOUNT MANAGEMENT
 ========================================== */
-
-/* ==========================================
-   LINKED LIVE SQL OWNER PROVIDER
-   V21F.7C
-========================================== */
-
-async function lspReadLinkedLiveOwner(roomId) {
-
-  if (!Object.hasOwn(VIRTUAL_LIVE_ROOMS, roomId)) {
-    return null;
-  }
-
-  if (!lspSqlAccountReadRequested()) {
-    return getLinkedLiveOwner(roomId);
-  }
-
-  if (!lspSqlAccountReady()) {
-    throw new Error("LINKED_LIVE_SQL_NOT_READY");
-  }
-
-  const uid = String(
-    VIRTUAL_LIVE_ROOMS[roomId].ownerUid || ""
-  ).trim();
-
-  if (
-    !lspValidLoginUid(uid) ||
-    lspLoginDeletionBlocked(uid) ||
-    lspSqlAuthMutationPending.has(uid)
-  ) {
-    return null;
-  }
-
-  const accounts =
-    await lspReadSqlGiftAccounts([uid]);
-
-  const account = accounts.get(uid);
-
-  if (
-    !account ||
-    lspLoginDeletionBlocked(uid) ||
-    lspSqlAuthMutationPending.has(uid) ||
-    String(
-      VIRTUAL_LIVE_ROOMS[roomId]?.ownerUid || ""
-    ).trim() !== uid
-  ) {
-    return null;
-  }
-
-  return {
-
-    uid,
-
-    name: account.name || "User",
-
-    avatar: normalizeAvatar(account.avatar),
-
-    verified: account.verified === true
-
-  };
-
-}
-
 
 function getLinkedLiveOwner(roomId, db = loadUsers()) {
 
@@ -46948,18 +26587,12 @@ async function yt3Api(endpoint, params) {
     );
   }
 
-return await response.json();
+  return response.json();
 
   } finally { lspDeletionAsyncInFlight--; }
 }
 
 async function refreshYoutube3() {
-
-  if (lspLife.state === "draining") {
-  return yt3State;
-}
-
-
   lspDeletionAsyncInFlight++;
   try {
 
@@ -47110,11 +26743,6 @@ let yt2State = {
 };
 
 async function refreshYoutube2() {
-
-  if (lspLife.state === "draining") {
-  return yt2State;
-}
-
   lspDeletionAsyncInFlight++;
   try {
 
@@ -47307,12 +26935,6 @@ let yt1State = {
 };
 
 async function refreshYoutube1() {
-
-  if (lspLife.state === "draining") {
-  return yt1State;
-}
-
-
   lspDeletionAsyncInFlight++;
   try {
 
@@ -47555,22 +27177,7 @@ if (
       ? await refreshYoutube2()
       : await refreshYoutube3();
 
-let linkedOwner;
-
-try {
-
-  linkedOwner =
-    await lspReadLinkedLiveOwner(roomId);
-
-} catch (error) {
-
-  return res.status(503).json({
-
-    error: "LINKED_LIVE_OWNER_UNAVAILABLE"
-
-  });
-
-}
+const linkedOwner = getLinkedLiveOwner(roomId);
 
 return res.json({
 
@@ -47797,570 +27404,9 @@ setInterval(
 ).unref();
 
 
-/* ==========================================
-   LIVESTREAM PRO
-   SOCKET TRAFFIC MONITOR V1.3
-========================================== */
-
-function lspSocketTrafficStats() {
-
-  const result = {
-
-    connected: 0,
-
-    websocket: 0,
-
-    polling: 0,
-
-    other: 0,
-
-    notWritable: 0,
-
-    queueKnown: 0,
-
-    queuedPackets: 0,
-
-    maxQueuedPackets: 0,
-
-    congestedSockets: 0
-
-  };
-
-  for (
-    const client
-    of io.sockets.sockets.values()
-  ) {
-
-    if (!client.connected) continue;
-
-    result.connected++;
-
-    const transport =
-      client.conn?.transport;
-
-
-    /* TRANSPORT TYPE */
-
-    if (transport?.name === "websocket") {
-
-      result.websocket++;
-
-    } else if (
-      transport?.name === "polling"
-    ) {
-
-      result.polling++;
-
-    } else {
-
-      result.other++;
-
-    }
-
-
-    /* WRITABLE STATUS */
-
-    if (transport?.writable === false) {
-
-      result.notWritable++;
-
-    }
-
-
-    /* ENGINE.IO WRITE BUFFER */
-
-    const queue =
-      client.conn?.writeBuffer;
-
-    if (!Array.isArray(queue)) continue;
-
-    result.queueKnown++;
-
-    result.queuedPackets += queue.length;
-
-    result.maxQueuedPackets = Math.max(
-
-      result.maxQueuedPackets,
-
-      queue.length
-
-    );
-
-    if (queue.length >= 50) {
-
-      result.congestedSockets++;
-
-    }
-
-  }
-
-  return result;
-
-}
-
-
-/* ==========================================
-   LIVESTREAM PRO
-   GRACEFUL SHUTDOWN ENGINE V1.7
-========================================== */
-
-function lspPendingWork() {
-
-  return {
-
-    http:
-      lspLife.httpActive,
-
-    asyncJobs:
-      lspDeletionAsyncInFlight,
-
-    uploads:
-      lspUploadJobs.size,
-
-    deletion:
-      lspDeletionRunning,
-
-    r2Cleanup:
-      lspR2CleanupBusy
-
-  };
-
-}
-
-
-/* ==========================================
-   CHECK ACTIVE WORK
-========================================== */
-
-function lspDrainIdle() {
-
-  const work = lspPendingWork();
-
-  return Object.values(work)
-
-    .every(value => !value);
-
-}
-
-
-/* ==========================================
-   CONTROLLED SHUTDOWN
-========================================== */
-
-function lspShutdown(signal) {
-
-  // Prevent duplicate shutdown handlers.
-
-  if (lspLife.state === "draining") {
-
-    return;
-
-  }
-
-
-  lspLife.state = "draining";
-
-  stopSqlSessionProvider();
-  stopSqlSocialProvider();
-
-/* Stop accepting new wallet shadow reads */
-
-void lspRuntimeWalletShadow?.close()
-  .catch(() => {});
-
-  lspLifeLog("DRAIN_START", {
-
-    signal,
-
-    ...lspPendingWork()
-
-  });
-
-
-  let closing = false;
-
-  let transportClosed = false;
-
-  let finished = false;
-
-let writerPoolClosing = false;
-let writerPoolClosed = false;
-
-let accountPoolsClosing = false;
-
-let accountPoolsClosed = false;
-  /* MAXIMUM SHUTDOWN DEADLINE */
-
-  const deadline = setTimeout(
-
-    () => finish(
-      1,
-      "DRAIN_TIMEOUT"
-    ),
-
-    25000
-
-  );
-
-
-  /* CHECK ACTIVE REQUESTS */
-
-  const poll = setInterval(
-    check,
-    250
-  );
-
-
-  /* ==========================================
-     FINISH PROCESS
-  ========================================== */
-
-  function finish(code, event) {
-
-    if (finished) return;
-
-    finished = true;
-
-    clearTimeout(deadline);
-
-    clearInterval(poll);
-
-    lspLifeLog(
-
-      event,
-
-      lspPendingWork()
-
-    );
-
-    process.exit(code);
-
-  }
-
-
-  /* ==========================================
-     WAIT FOR ACTIVE TASKS
-  ========================================== */
-
-function check() {
-
-  if (!lspDrainIdle()) return;
-
-  /* ==========================================
-   CLOSE ACCOUNT SQL CONNECTION POOLS
-========================================== */
-
-if (
-
-(
-  lspSqlAuthWriter ||
-  lspSqlRegistration ||
-  lspSqlLifecycleWriter ||
-lspSqlSocialWriter ||
-lspSqlContentWriter
-) &&
-
-  !accountPoolsClosed
-
-) {
-
-  if (!accountPoolsClosing) {
-
-    accountPoolsClosing = true;
-
-void Promise.all([
-
-  lspSqlAuthWriter?.close(),
-
-  lspSqlRegistration?.close(),
-
-  lspSqlLifecycleWriter?.close(),
-
- lspSqlSocialWriter?.close(),
-
-lspSqlContentWriter?.close()
-
-])
-
-      .then(() => {
-
-        accountPoolsClosed = true;
-
-      })
-
-      .catch(() => {
-
-        finish(
-          1,
-          "ACCOUNT_POOL_CLOSE_FAILED"
-        );
-
-      });
-
-  }
-
-  return;
-
-}
-
-  /* ======================================
-     WAIT FOR SQL TRANSACTIONS
-     BEFORE CLOSING WRITER POOL
-  ====================================== */
-
-  if (
-    lspRuntimeTransferService &&
-    !writerPoolClosed
-  ) {
-
-    if (!writerPoolClosing) {
-
-      writerPoolClosing = true;
-
-      void lspRuntimeTransferService
-
-        .repository
-
-        .close()
-
-        .then(() => {
-
-          writerPoolClosed = true;
-
-        })
-
-        .catch(() => {
-
-          finish(
-            1,
-            "WRITER_POOL_CLOSE_FAILED"
-          );
-
-        });
-
-    }
-
-    return;
-
-  }
-
-
-    /* CLOSE SOCKET.IO AND HTTP SERVER */
-
-    if (!closing) {
-
-      closing = true;
-
-      try {
-
-        Promise.resolve(
-
-          io.close(error => {
-
-            if (
-
-              error &&
-
-              error.code !==
-                "ERR_SERVER_NOT_RUNNING"
-
-            ) {
-
-              return finish(
-                1,
-                "CLOSE_FAILED"
-              );
-
-            }
-
-            transportClosed = true;
-
-          })
-
-        ).catch(() => {
-
-          finish(
-            1,
-            "CLOSE_FAILED"
-          );
-
-        });
-
-      } catch {
-
-        finish(
-          1,
-          "CLOSE_FAILED"
-        );
-
-      }
-
-      return;
-
-    }
-
-
-    /* VERIFY BEFORE EXIT */
-
-    if (transportClosed) {
-
-      finish(
-        0,
-        "DRAIN_COMPLETE"
-      );
-
-    }
-
-  }
-
-
-  check();
-
-}
-
-
-/* ==========================================
-   RENDER RESTART SIGNALS
-========================================== */
-
-process.on("SIGTERM", () => {
-
-  lspShutdown("SIGTERM");
-
-});
-
-
-process.on("SIGINT", () => {
-
-  lspShutdown("SIGINT");
-
-});
-
-
-
 const PORT = process.env.PORT || 3000;
 
-server.listen(PORT, async () => {
-
-  if (lspLife.state === "draining") {
-
-  return;
-
-}
-
-
-/* ==========================================
-   ACCOUNT RUNTIME STARTUP
-========================================== */
-
-try {
-
-
-  /* POSTGRESQL STARTUP PREFLIGHT V21F.11E.2 */
-
-if (
-  process.env.LSP_WALLET_AUTHORITY === "POSTGRESQL"
-) {
-
-  const authority = lspWalletAuthority.status();
-
-  if (
-    !authority.sqlAuthoritative ||
-    !authority.cutoverReady ||
-    !authority.runtimeWriterEnabled
-  ) {
-    throw new Error(
-      "SQL_STARTUP_AUTHORITY_NOT_READY"
-    );
-  }
-
-  const backup = require("./lsp-pg-backup");
-  const database = require("./lsp-database");
-
-  const client = await database.getPool().connect();
-
-  try {
-
-    await client.query(
-      "BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY"
-    );
-
-    await client.query(
-      "SET LOCAL TIME ZONE 'UTC'"
-    );
-
-    const manifest =
-      await backup.selectBackupManifest(client);
-
-    if (
-      backup.minimumManifest() < 10 ||
-      manifest < 10
-    ) {
-      throw new Error(
-        "SQL_STARTUP_MANIFEST_NOT_READY"
-      );
-    }
-
-    await backup.fingerprint(client, manifest);
-
-    await client.query("ROLLBACK");
-
-    lspLifeLog(
-      "SQL_DATABASE_PREFLIGHT_OK",
-      { manifest }
-    );
-
-  } finally {
-
-    client.release(true);
-
-  }
-
-}
-
-
-  await startSqlSessionProvider();
-
-  await startSqlSocialProvider();
-
-
-
-  if (LSP_PROFILE_SQL_READ_ENABLED) {
-
-    await lspProfileProvider.initialize();
-
-  }
-
-  if (lspLife.state === "draining") {
-
-    stopSqlSessionProvider();
-
-    stopSqlSocialProvider();
-    return;
-
-  }
-
-} catch (error) {
-
-  console.error(
-
-    "[ACCOUNT RUNTIME STARTUP FAILED]",
-
-    error.code || error.name
-
-  );
-
-  stopSqlSessionProvider();
-  stopSqlSocialProvider();
-
-  lspShutdown("ACCOUNT_RUNTIME_STARTUP_FAILED");
-
-  return;
-
-}
-
-
-
+server.listen(PORT, () => {
 
   console.log(
     `Server running on http://localhost:${PORT}`
@@ -48370,189 +27416,6 @@ if (
   /* ========================================
      DATABASE BACKUP SERVICE
   ======================================== */
-
-  /* ==========================================
-   START PERFORMANCE ENGINE V1.0
-========================================== */
-
-lspPerformance.start(
-  () => io.sockets.sockets.size
-);
-
-
-
-/* ==========================================
-   START MEMORY CLEANUP V1.1
-========================================== */
-
-setInterval(() => {
-
-  const removed = lspSweepTransientMemory();
-
-  console.log("[LSP MEMORY V1.1]", JSON.stringify({
-
-    removed,
-
-    maps: {
-
-      adminAttempts:
-        lspAdminAttempts.size,
-
-      adminSessions:
-        lspAdminSessions.size,
-
-      paymentAttempts:
-        pgCreateAttempts.size,
-
-      transferAttempts:
-        transferSecurityAttempts.size,
-
-      activeUsers:
-        activeUsers.size,
-
-      rooms:
-        rooms.size,
-
-      roomReservations:
-        autoRoomReservations.size,
-
-      voiceRooms:
-        sfuVoiceRooms.size,
-
-      pkInviteEntries:
-        pkInvites.size,
-
-      pkMatchEntries:
-        pkMatches.size,
-
-      inboxUsers:
-        userInbox.size,
-
-      pushUsers:
-        pushSubs.size
-
-    }
-
-  }));
-
-}, 60000).unref();
-
-console.log(
-  "[LSP MEMORY V1.1] ENABLED"
-);
-
-console.log(
-  "[LSP DATABASE I/O V1.2] OPTIMIZED"
-);
-
-
-/* ==========================================
-   START SOCKET TRAFFIC MONITOR V1.3
-========================================== */
-
-setInterval(() => {
-
-  const lobby = {
-
-    requests:
-      lspLobbyRefreshRequests,
-
-    merged:
-      lspLobbyRefreshMerged
-
-  };
-
-  lspLobbyRefreshRequests = 0;
-
-  lspLobbyRefreshMerged = 0;
-
-  console.log(
-
-    "[LSP SOCKET V1.3]",
-
-    JSON.stringify({
-
-      ...lspSocketTrafficStats(),
-
-      lobby
-
-    })
-
-  );
-
-}, 60000).unref();
-
-
-console.log(
-  "[LSP SOCKET V1.3] ENABLED"
-);
-
-/* ==========================================
-   BACKGROUND TASK OPTIMIZATION V1.4
-========================================== */
-
-console.log(
-  "[LSP BACKGROUND V1.4] OPTIMIZED"
-);
-
-
-/* ==========================================
-   START MEDIA UPLOAD MONITOR V1.5
-========================================== */
-
-setInterval(() => {
-
-  console.log(
-
-    "[LSP UPLOAD V1.5]",
-
-    JSON.stringify(
-
-      lspUploadStats()
-
-    )
-
-  );
-
-}, 60000).unref();
-
-
-console.log(
-
-  "[LSP UPLOAD V1.5] ENABLED"
-
-);
-
-/* ==========================================
-   START CONNECTION MONITOR V1.6
-========================================== */
-
-setInterval(() => {
-
-  console.log(
-
-    "[LSP CONNECTION V1.6]",
-
-    JSON.stringify({
-
-      ...lspConnectionCounters,
-
-      connected:
-        io.sockets.sockets.size
-
-    })
-
-  );
-
-}, 60000).unref();
-
-
-console.log(
-
-  "[LSP CONNECTION V1.6] ENABLED"
-
-);
-
 
   securityDatabase.start();
 
@@ -48606,126 +27469,6 @@ console.log(
 
   });
 
-
-  /* ==========================================
-     LSP LIFECYCLE READY V1.7
-  ========================================== */
-
-  /* ==========================================
-   SQL PK RECOVERY BEFORE SERVER READY
-========================================== */
-
-if (lspSqlTransferEnabled()) {
-
-  try {
-
-   /* ==========================================
-   PRODUCTION GAME RECOVERY GATE
-   V21F.10C.1
-========================================== */
-
-const recovery =
-  getRuntimeTransferService()
-    .repository.gameRecovery;
-
-if (!recovery) {
-
-  throw new Error(
-    "GAME_RECOVERY_READER_UNAVAILABLE"
-  );
-
-}
-
-
-/* DTP RECOVERY BEFORE SERVER READY */
-
-if (
-
-  !LSP_MAINTENANCE &&
-
-  process.env.LSP_DTP_SQL_ENABLED === "true"
-
-) {
-
-  const runtime =
-    getRuntimeTransferService()
-      .repository.dtpRuntime;
-
-  lspDtpSqlService =
-    require("./lsp-dtp-round-service")
-      .createDtpRoundService(
-
-        runtime,
-
-        process.env.LSP_DTP_RESULT_SECRET
-
-      );
-
-  await lspDtpSqlService.recoverExisting();
-
-}
-
-
-const report = await recovery.assertClear();
-
-lspLifeLog(
-  "GAME_RECOVERY_CLEAR",
-  report
-);
-
-await lspRecoverSqlPkRounds();
-
-  } catch (error) {
-
-    lspLifeLog("SQL_RECOVERY_FAILED", {
-
-      code: error.code || error.name
-
-    });
-
-    process.exit(1);
-
-  }
-
-}
-
-
-  lspLife.state = "ready";
-
-
-  lspLifeLog("READY", {
-
-    maintenance:
-      LSP_MAINTENANCE
-
-  });
-
-
-/* ==========================================
-   CRASH & LIFECYCLE MONITOR V1.7.1
-========================================== */
-
-setInterval(() => {
-
-  lspLifeLog("STATUS", {
-
-    state:
-      lspLife.state,
-
-    ...lspPendingWork(),
-
-    youtubeChecks:
-
-      Number(Boolean(yt1Checking)) +
-
-      Number(Boolean(yt2Checking)) +
-
-      Number(Boolean(yt3Checking))
-
-  });
-
-}, 60000).unref();
-
 });
 
 
@@ -48742,16 +27485,3 @@ setInterval(()=>{
 
 
 
-/* ==========================================
-   POSTGRESQL AUTOMATIC BACKUP V3.0H.7
-========================================== */
-
-if (
-  process.env.LSP_PG_BACKUP_ENABLED === "true"
-) {
-
-  require(
-    "./lsp-pg-backup-scheduler"
-  ).start();
-
-}

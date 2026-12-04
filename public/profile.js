@@ -2211,143 +2211,6 @@ function closeTransfer(){
 
 let pendingTransfer = null;
 
-let verifiedTransferRecipient = null;
-
-let latestTransferPreviewId = null;
-
-
-/* ==========================================
-   PERSISTENT TRANSFER REQUEST STORAGE
-========================================== */
-
-function getTransferStorageKey(uid, target, amount) {
-
-  return "lsp-transfer-request-v1:" +
-
-    encodeURIComponent(
-
-      JSON.stringify([uid, target, amount])
-
-    );
-
-}
-
-
-function getPersistentTransferRequest(target, amount) {
-
-  const uid = String(
-    __profileAuth.uid || ""
-  );
-
-  if (!uid) {
-
-    throw new Error(
-      "Please sign in again."
-    );
-
-  }
-
-  if (
-
-    !target ||
-
-    !Number.isSafeInteger(amount) ||
-
-    amount <= 0
-
-  ) {
-
-    throw new Error(
-      "Invalid transfer information."
-    );
-
-  }
-
-  const key = getTransferStorageKey(
-
-    uid,
-
-    target,
-
-    amount
-
-  );
-
-  const stored = localStorage.getItem(key);
-
-  if (stored) {
-
-    const requestId = stored;
-
-    if (
-      !/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i
-        .test(requestId)
-    ) {
-
-      throw new Error(
-        "Invalid saved request. Please contact support."
-      );
-
-    }
-
-    return {
-
-      key,
-
-      requestId,
-
-      reused: true
-
-    };
-
-  }
-
-  const requestId = crypto.randomUUID();
-
-  localStorage.setItem(
-
-    key,
-
-    requestId
-
-  );
-
-  if (localStorage.getItem(key) !== requestId) {
-
-    throw new Error(
-      "Unable to preserve transfer request."
-    );
-
-  }
-
-  return {
-
-    key,
-
-    requestId,
-
-    reused: false
-
-  };
-
-}
-
-
-function clearPersistentTransferRequest(request) {
-
-  if (
-
-    localStorage.getItem(request.key) ===
-      request.requestId
-
-  ) {
-
-    localStorage.removeItem(request.key);
-
-  }
-
-}
-
 function submitTransfer(){
 
   const target = document
@@ -2359,11 +2222,7 @@ function submitTransfer(){
     document.getElementById("transferAmount").value
   );
 
-if (
-  !target ||
-  !Number.isSafeInteger(amount) ||
-  amount <= 0
-) {
+  if(!target || !amount || amount <= 0){
     showMsg("Please enter a character name or UID.");
     return;
   }
@@ -2383,33 +2242,8 @@ const name =
     return;
   }
 
-/* Recipient must match the latest preview */
-
-if (
-
-  !verifiedTransferRecipient ||
-
-  verifiedTransferRecipient.target !== target ||
-
-  !verifiedTransferRecipient.uid
-
-) {
-
-  showMsg(
-    "Please verify the recipient again."
-  );
-
-  return;
-
-}
-
-pendingTransfer = {
-
-  target: verifiedTransferRecipient.uid,
-
-  amount
-
-};
+  // lưu tạm
+  pendingTransfer = {target,amount};
 
   // render confirm modal
   document.getElementById("confirmAvatar").src = avatar;
@@ -2544,48 +2378,7 @@ function confirmTransfer() {
     return;
   }
 
-if (!socket.connected) {
-
-  showTransferSecurityError(
-    "Connection unavailable. Please try again."
-  );
-
-  return;
-
-}
-
-const request = {
-  ...pendingTransfer
-};
-
-let persistentRequest;
-
-try {
-
-  persistentRequest =
-    getPersistentTransferRequest(
-
-      request.target,
-
-      request.amount
-
-    );
-
-} catch (error) {
-
-  showTransferSecurityError(
-
-    error.message ||
-    "Unable to save request ID."
-
-  );
-
-  return;
-
-}
-
-request.requestId =
-  persistentRequest.requestId;
+  const request = { ...pendingTransfer };
 
   const avatar = document.getElementById(
     "confirmAvatar"
@@ -2612,19 +2405,13 @@ request.requestId =
     btn.textContent = "VERIFYING...";
   }
 
-socket.timeout(15000).emit(
+  socket.timeout(10000).emit(
     "coin-transfer",
-{
-  target: request.target,
-
-  amount,
-
-  securityCode,
-
-  requestId: request.requestId,
-
-  expectedSenderUid: __profileAuth.uid
-},
+    {
+      target: request.target,
+      amount,
+      securityCode
+    },
     (err, result) => {
 
       transferSubmitting = false;
@@ -2636,23 +2423,14 @@ socket.timeout(15000).emit(
         btn.disabled = false;
         btn.textContent = "Submit Transfer Request";
       }
-if (err) {
 
-  /* Never discard the request ID on timeout */
+      if (err) {
+        showTransferSecurityError(
+          "The request timed out. Check your transfer history before trying again."
+        );
+        return;
+      }
 
-  showTransferSecurityError(
-
-    "Connection interrupted. Enter your security code " +
-
-    "and retry the same request. Do not change the " +
-
-    "recipient or amount."
-
-  );
-
-  return;
-
-}
       if (!result?.ok) {
 
         showTransferSecurityError(
@@ -2663,65 +2441,6 @@ if (err) {
         securityInput?.focus();
         return;
       }
-
-/* ==========================================
-   CONFIRMED SERVER RECEIPT
-========================================== */
-
-if (
-
-  !["pending", "approved", "rejected"]
-    .includes(result.status) ||
-
-  typeof result.id !== "string"
-
-) {
-
-  showTransferSecurityError(
-    "Unable to confirm transaction status."
-  );
-
-  return;
-
-}
-
-try {
-
-  clearPersistentTransferRequest(
-    persistentRequest
-  );
-
-} catch {
-
-  // Do not report a committed transfer as failed.
-
-  console.warn(
-    "[TRANSFER] Unable to clear saved request"
-  );
-
-}
-
-if (result.status !== "pending") {
-
-  pendingTransfer = null;
-
-  closeTransferConfirm();
-
-  closeTransfer();
-
-  showMsg(
-
-    result.status === "approved"
-
-      ? "This transfer has already been approved."
-
-      : "This transfer has been rejected and refunded."
-
-  );
-
-  return;
-
-}
 
       document.getElementById(
         "successAvatar"
@@ -2759,118 +2478,45 @@ function closeTransferSuccess(){
 }
 
 
-/* ==========================================
-   SECURE RECIPIENT PREVIEW V2.0
-========================================== */
-
-const targetInput =
-  document.getElementById("transferTarget");
-
-const transferPreviewBox =
-  document.getElementById("transferPreview");
-
-targetInput.addEventListener("input", () => {
-
-  verifiedTransferRecipient = null;
-
-  latestTransferPreviewId = null;
-
-  transferPreviewBox?.classList.add(
-    "hidden"
-  );
-
-});
-
+const targetInput = document.getElementById("transferTarget");
 
 targetInput.addEventListener("blur", () => {
 
   const target = targetInput.value.trim();
+  if(!target) return;
 
-  if (!target || !socket.connected) return;
+  socket.emit("transfer-preview",{target});
 
-  latestTransferPreviewId =
-    crypto.randomUUID();
+});
 
-  socket.emit("transfer-preview", {
+socket.on("transfer-preview-result",(data)=>{
 
-    target,
+  const box = document.getElementById("transferPreview");
 
-    previewId: latestTransferPreviewId
+  if(!data.ok){
+    box.classList.add("hidden");
+    showMsg("❌ Không tìm thấy người chơi");
+    return;
+  }
 
-  });
+  document.getElementById("previewAvatar").src = data.avatar;
+
+document.getElementById("previewName").textContent =
+  data.name || "Người dùng";
+
+document.getElementById("previewLevel").textContent =
+  "Cấp độ " + (Number(data.level) || 1);
+
+document.getElementById("previewCoins").textContent =
+  "Số dư: " +
+  Number(data.coins || 0).toLocaleString("en-US");
+
+
+  box.classList.remove("hidden");
 
 });
 
 
-socket.on("transfer-preview-result", data => {
-
-  /* Ignore outdated asynchronous responses */
-
-  if (
-
-    !data ||
-
-    data.previewId !== latestTransferPreviewId ||
-
-    data.target !== targetInput.value.trim()
-
-  ) {
-
-    return;
-
-  }
-
-  if (!data.ok || !data.uid) {
-
-    verifiedTransferRecipient = null;
-
-    transferPreviewBox?.classList.add(
-      "hidden"
-    );
-
-    showMsg("Recipient not found.");
-
-    return;
-
-  }
-
-  verifiedTransferRecipient = {
-
-    uid: String(data.uid),
-
-    target: data.target
-
-  };
-
-  document.getElementById(
-    "previewAvatar"
-  ).src = data.avatar || "/icons/icon-192.png";
-
-  document.getElementById(
-    "previewName"
-  ).textContent = data.name || data.uid;
-
-  document.getElementById(
-    "previewLevel"
-  ).textContent =
-
-    "Level " + (Number(data.level) || 1);
-
-  const previewCoins =
-    document.getElementById("previewCoins");
-
-  if (previewCoins) {
-
-    previewCoins.textContent =
-      "UID: " + data.uid;
-
-  }
-
-  transferPreviewBox?.classList.remove(
-    "hidden"
-  );
-
-});
 
 const btnTransferHistory =
 document.getElementById("btnTransferHistory")
