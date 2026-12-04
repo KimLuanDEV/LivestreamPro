@@ -859,6 +859,201 @@
         }
 
       }
+
+
+
+      /* ==========================================
+   LIVESTREAM PRO
+   SOLO LIVE & PK BATTLE SHOWCASE
+========================================== */
+
+.live-showcase {
+  background: linear-gradient(
+    180deg,
+    #FCFAF5,
+    #FAF6E9
+  );
+
+  border-bottom: 1px solid var(--line);
+}
+
+.live-showcase-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 24px;
+
+  max-width: 900px;
+  margin: auto;
+}
+
+.live-showcase-card {
+  overflow: hidden;
+
+  background: #fff;
+
+  border: 1px solid var(--line);
+  border-radius: 22px;
+
+  box-shadow: var(--shadow);
+}
+
+.live-showcase-preview {
+  position: relative;
+
+  display: flex;
+  justify-content: center;
+  align-items: center;
+
+  padding: 24px;
+
+  background: linear-gradient(
+    145deg,
+    #FFFDF7,
+    #F0DFB5
+  );
+}
+
+.live-showcase-phone {
+  position: relative;
+
+  width: min(100%, 300px);
+  aspect-ratio: 430 / 870;
+
+  overflow: hidden;
+
+  background: #F1E8D5;
+
+  border: 4px solid #DCC18A;
+  border-radius: 24px;
+
+  box-shadow:
+    0 12px 30px rgba(112, 83, 29, .15);
+}
+
+.live-showcase-phone img {
+  display: block;
+
+  width: 100%;
+  height: 100%;
+
+  object-fit: contain;
+  object-position: center;
+}
+
+.live-showcase-info {
+  padding: 20px;
+  text-align: center;
+}
+
+.live-showcase-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+
+  margin-bottom: 10px;
+
+  padding: 5px 10px;
+
+  border-radius: 20px;
+
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 1px;
+
+  color: #947025;
+  background: #F8EBC9;
+}
+
+.live-showcase-info h3 {
+  font: 700 26px/1.2 Georgia, serif;
+  color: var(--text);
+
+  margin-bottom: 7px;
+}
+
+.live-showcase-info p {
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.live-showcase-features {
+  display: flex;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 6px;
+
+  margin-top: 14px;
+}
+
+.live-showcase-features span {
+  padding: 5px 9px;
+
+  background: var(--cream);
+  border: 1px solid var(--line);
+  border-radius: 20px;
+
+  color: var(--dark);
+  font-size: 10px;
+  font-weight: 650;
+}
+
+.live-showcase-action {
+  display: flex;
+  justify-content: center;
+
+  margin-top: 24px;
+}
+
+/* MOBILE */
+
+@media (max-width: 620px) {
+
+  .live-showcase-grid {
+    gap: 10px;
+  }
+
+  .live-showcase-card {
+    border-radius: 15px;
+  }
+
+  .live-showcase-preview {
+    padding: 8px;
+  }
+
+  .live-showcase-phone {
+    border-width: 2px;
+    border-radius: 12px;
+  }
+
+  .live-showcase-info {
+    padding: 12px 8px;
+  }
+
+  .live-showcase-info h3 {
+    font-size: 19px;
+  }
+
+  .live-showcase-info p {
+    font-size: 11px;
+  }
+
+  .live-showcase-label {
+    font-size: 9px;
+    letter-spacing: .5px;
+  }
+
+  .live-showcase-features {
+    gap: 4px;
+    margin-top: 10px;
+  }
+
+  .live-showcase-features span {
+    padding: 4px 6px;
+    font-size: 9px;
+  }
+}
+
+
     </style>
   </head>
   <body>
@@ -866,7 +1061,8 @@
       <div class="container header-inner">
         <a class="brand" href="/" aria-label="Livestream Pro home"><img alt="" height="42" src="/icons/icon-192.png" width="42"/>LIVESTREAM PRO</a>
         <nav class="nav-links" aria-label="Main navigation">
-          <a href="#about">About</a>
+         <a href="#live-experience">Live & PK</a>
+<a href="#about">About</a>
           <a href="#features">Features</a>
           <a href="#scan-qr">Scan QR</a>
           <a href="#how-it-works">How It Works</a>
@@ -879,7 +1075,8 @@
         <details class="menu">
           <summary aria-label="Navigation menu"><svg aria-hidden="true" viewbox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"></path></svg></summary>
           <nav class="dropdown" aria-label="Mobile navigation">
-            <a href="#about">About</a>
+           <a href="#live-experience">Live & PK</a>
+<a href="#about">About</a>
             <a href="#features">Features</a>
             <a href="#scan-qr">Scan QR</a>
             <a href="#how-it-works">How It Works</a>
@@ -912,6 +1109,142 @@
           </figure>
         </div>
       </section>
+
+
+
+      <!-- ==========================================
+     LIVE STREAMING & PK BATTLE
+========================================== -->
+
+<section
+  class="section live-showcase"
+  id="live-experience">
+
+  <div class="container">
+
+    <div class="section-heading">
+
+      <div class="eyebrow">
+        LIVE ENTERTAINMENT
+      </div>
+
+      <h2 class="section-title">
+        Go Live.
+        <span class="gold">
+          Battle Together.
+        </span>
+      </h2>
+
+      <p>
+        Share your moments and connect in real time.
+      </p>
+
+    </div>
+
+    <div class="live-showcase-grid">
+
+      <!-- SOLO LIVE -->
+
+      <article class="live-showcase-card">
+
+        <div class="live-showcase-preview">
+
+          <div class="live-showcase-phone">
+
+            <img
+              src="/assets/landing/solo-live.webp"
+              alt="Livestream Pro Solo Live interface"
+              width="430"
+              height="870"
+              loading="lazy"
+              decoding="async">
+
+          </div>
+
+        </div>
+
+        <div class="live-showcase-info">
+
+          <span class="live-showcase-label">
+            SOLO LIVE
+          </span>
+
+          <h3>Own the Moment.</h3>
+
+          <p>
+            Go live and connect with your audience.
+          </p>
+
+          <div class="live-showcase-features">
+            <span>HD Video</span>
+            <span>Live Chat</span>
+            <span>Virtual Gifts</span>
+          </div>
+
+        </div>
+
+      </article>
+
+
+      <!-- PK BATTLE -->
+
+      <article class="live-showcase-card">
+
+        <div class="live-showcase-preview">
+
+          <div class="live-showcase-phone">
+
+            <img
+              src="/assets/landing/pk-battle.webp"
+              alt="Livestream Pro two-host PK Battle interface"
+              width="430"
+              height="870"
+              loading="lazy"
+              decoding="async">
+
+          </div>
+
+        </div>
+
+        <div class="live-showcase-info">
+
+          <span class="live-showcase-label">
+            PK BATTLE
+          </span>
+
+          <h3>Better Together.</h3>
+
+          <p>
+            Challenge other hosts in real time.
+          </p>
+
+          <div class="live-showcase-features">
+            <span>Dual Hosts</span>
+            <span>Live Scores</span>
+            <span>PK Timer</span>
+          </div>
+
+        </div>
+
+      </article>
+
+    </div>
+
+    <div class="live-showcase-action">
+
+      <a
+        class="btn btn-primary"
+        href="/login.html">
+
+        Explore Live
+
+      </a>
+
+    </div>
+
+  </div>
+
+</section>
 
       <!-- QR ACCESS: local image, no external QR service -->
       <section class="section qr-section" id="scan-qr">
@@ -1088,7 +1421,8 @@
       <div class="container footer-main">
         <a class="brand" href="/" aria-label="Livestream Pro home"><img alt="" height="42" src="/icons/icon-192.png" width="42"/>LIVESTREAM PRO</a>
         <nav class="footer-links" aria-label="Footer navigation">
-          <a href="#about">About</a>
+          <a href="#live-experience">Live & PK</a>
+<a href="#about">About</a>
           <a href="#features">Features</a>
           <a href="#scan-qr">Scan QR</a>
           <a href="#how-it-works">How It Works</a>
