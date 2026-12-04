@@ -11878,6 +11878,19 @@ body.sfu-role-viewer #sfuPkPeerMedia {
 
 }
 
+
+/* ==========================================
+   SFU - DISABLE VOICE CHAT DURING PK
+========================================== */
+
+.studio.sfu-pk-active #sfuVoiceToggle,
+.studio.sfu-pk-active #sfuVoiceOverlay {
+
+  display: none !important;
+
+}
+
+
 </style>
 
 
@@ -20462,9 +20475,18 @@ lkRoom.on(
 
 
 
- lkRoom.on(
+lkRoom.on(
   RoomEvent.TrackSubscribed,
   (track, publication, participant) => {
+
+    if (
+      pkMatch &&
+      participant.identity.startsWith("viewer_")
+    ) {
+
+      return;
+
+    }
 
     if (isViewer) {
       addRemoteTrack(track);
@@ -21692,8 +21714,14 @@ async function joinAsViewer() {
     await joinSignalingRoom();
     await connectSFU();
 
-    for (const participant of lkRoom.remoteParticipants.values()) {
-      for (const publication of participant.trackPublications.values()) {
+  for (const participant of lkRoom.remoteParticipants.values()) {
+
+  if (
+    pkMatch &&
+    participant.identity.startsWith("viewer_")
+  ) continue;
+
+  for (const publication of participant.trackPublications.values()) {
         if (publication.track) {
           addRemoteTrack(publication.track);
         }
@@ -23620,7 +23648,19 @@ async function pkConnectPeer(match) {
 
 
 
-    room.on(RoomEvent.TrackSubscribed, track => {
+    room.on(
+  RoomEvent.TrackSubscribed,
+  (track, publication, participant) => {
+
+    /* ONLY ACCEPT OPPONENT HOST MEDIA */
+
+    if (
+      !participant.identity.startsWith("host_")
+    ) {
+
+      return;
+
+    }
       if (
         track.kind !== Track.Kind.Video &&
         track.kind !== Track.Kind.Audio
@@ -23706,13 +23746,26 @@ pkPeerRoom = room;
 }
 
 async function pkBegin(state) {
-  if (!state || !state.rooms?.includes(roomId)) return;
 
-const sameMatch = pkMatch?.id === state.id;
+  if (
+    !state ||
+    !state.rooms?.includes(roomId)
+  ) return;
 
-pkMatch = state;
+  const sameMatch =
+    pkMatch?.id === state.id;
 
-pkDraw(state);
+  pkMatch = state;
+
+
+  /* DISABLE VIEWER VOICE IMMEDIATELY */
+
+  disableSfuVoiceForPkClient();
+
+
+  pkDraw(state);
+
+
 pkUpdateTimer();
 pkUpdateRoundUI();
 
@@ -23781,6 +23834,11 @@ if (result.winnerRoom === roomId) {
 pkMatch = null;
 pkInvite = null;
 pkRematchInvite = null;
+
+
+/* RESTORE SOLO LIVE VOICE CHAT */
+
+restoreSfuVoiceAfterPk();
 
 pkCloseDialog();
 pkUpdateRoundUI();
@@ -24029,6 +24087,148 @@ let sfuVoicePending = false;
 let sfuVoiceMicOn = false;
 let sfuVoiceBusy = false;
 
+/* ==========================================
+   SFU PK VOICE LOCK - CLIENT
+========================================== */
+
+let sfuVoicePkEpoch = 0;
+
+
+function disableSfuVoiceForPkClient(
+  hideControls = true
+) {
+
+  sfuVoicePkEpoch++;
+
+  sfuVoiceApproved = false;
+  sfuVoicePending = false;
+  sfuVoiceMicOn = false;
+
+
+  /* CLOSE VOICE INTERFACE */
+
+  voiceUI.overlay.classList.add("hidden");
+
+  if (hideControls) {
+
+    voiceUI.toggle.classList.add("hidden");
+
+  }
+
+  voiceUI.badge.classList.add("hidden");
+
+
+  /* CLEAR OLD SPEAKERS AND REQUESTS */
+
+  renderVoiceRequests([]);
+
+  renderVoiceSpeakers([]);
+
+  updateVoiceViewerUI();
+
+  voiceFeedback(
+    "Voice chat is disabled during PK."
+  );
+
+
+  /* STOP VIEWER MICROPHONE ONLY */
+
+  if (isViewer && lkRoom) {
+
+    lkRoom.localParticipant
+      .setMicrophoneEnabled(false)
+      .catch(error => {
+
+        console.warn(
+          "[PK MIC STOP]",
+          error
+        );
+
+      });
+
+  }
+
+
+  /* REMOVE EXISTING VIEWER AUDIO */
+
+  if (lkRoom) {
+
+    for (
+      const participant of
+      lkRoom.remoteParticipants.values()
+    ) {
+
+      if (
+        !participant.identity.startsWith(
+          "viewer_"
+        )
+      ) continue;
+
+      for (
+        const publication of
+        participant.trackPublications.values()
+      ) {
+
+        if (
+          publication.track?.kind !==
+          Track.Kind.Audio
+        ) continue;
+
+        publication.track.detach()
+          .forEach(element => element.remove());
+
+      }
+
+    }
+
+  }
+
+  if (!isViewer) {
+
+    hideHostVoiceAudioUnlock();
+
+  }
+
+}
+
+
+function restoreSfuVoiceAfterPk() {
+
+  sfuVoicePkEpoch++;
+
+  sfuVoiceApproved = false;
+  sfuVoicePending = false;
+  sfuVoiceMicOn = false;
+
+  voiceUI.overlay.classList.add("hidden");
+
+  const available =
+
+    !pkMatch &&
+
+    sfuChatLive &&
+
+    (isViewer ? viewerConnected : started);
+
+  voiceUI.toggle.classList.toggle(
+    "hidden",
+    !available
+  );
+
+  voiceFeedback("");
+
+  updateVoiceViewerUI();
+
+  if (available) {
+
+    void syncSfuVoice();
+
+  }
+
+}
+
+
+
 function voiceFeedback(message) {
   voiceUI.feedback.textContent =
     String(message || "");
@@ -24204,7 +24404,8 @@ function renderVoiceSpeakers(list) {
 }
 
 async function respondVoice(uid, approve) {
-  if (sfuVoiceBusy) return;
+
+  if (pkMatch || sfuVoiceBusy) return;
 
   sfuVoiceBusy = true;
 
@@ -24251,6 +24452,7 @@ async function revokeVoice(uid) {
 
 async function requestToSpeak() {
   if (
+    pkMatch ||
     !isViewer ||
     !viewerConnected ||
     sfuVoicePending ||
@@ -24261,9 +24463,16 @@ async function requestToSpeak() {
   sfuVoiceBusy = true;
 
   try {
-    await voiceRequest("sfu:voice:request");
+const epoch = sfuVoicePkEpoch;
 
-    sfuVoicePending = true;
+await voiceRequest("sfu:voice:request");
+
+if (
+  pkMatch ||
+  epoch !== sfuVoicePkEpoch
+) return;
+
+sfuVoicePending = true;
     voiceFeedback("Request sent to host.");
 
   } catch (error) {
@@ -24277,6 +24486,7 @@ async function requestToSpeak() {
 
 async function toggleViewerVoiceMic() {
   if (
+    pkMatch ||
     !isViewer ||
     !sfuVoiceApproved ||
     !lkRoom ||
@@ -24286,12 +24496,34 @@ async function toggleViewerVoiceMic() {
   sfuVoiceBusy = true;
 
   try {
-    const enabled = !sfuVoiceMicOn;
+const enabled = !sfuVoiceMicOn;
 
-    await lkRoom.localParticipant
-      .setMicrophoneEnabled(enabled);
+const epoch = sfuVoicePkEpoch;
 
-    sfuVoiceMicOn = enabled;
+const participant = lkRoom.localParticipant;
+
+await participant.setMicrophoneEnabled(enabled);
+
+
+/* PK MAY HAVE STARTED DURING MIC ACTIVATION */
+
+if (
+  pkMatch ||
+  epoch !== sfuVoicePkEpoch ||
+  !sfuVoiceApproved
+) {
+
+  await participant
+    .setMicrophoneEnabled(false)
+    .catch(() => {});
+
+  sfuVoiceMicOn = false;
+
+  return;
+
+}
+
+sfuVoiceMicOn = enabled;
 
     voiceFeedback(
       enabled
@@ -24340,12 +24572,40 @@ async function leaveVoiceChat() {
 }
 
 async function syncSfuVoice() {
+
   if (!socket.connected) return;
 
+  if (pkMatch) {
+
+    disableSfuVoiceForPkClient();
+
+    return;
+
+  }
+
+  const epoch = sfuVoicePkEpoch;
+
   try {
+
     const state = await voiceRequest(
       "sfu:voice:state"
     );
+
+    if (epoch !== sfuVoicePkEpoch) {
+
+      return;
+
+    }
+
+    if (pkMatch || state.pkLocked) {
+
+      disableSfuVoiceForPkClient(
+        Boolean(pkMatch)
+      );
+
+      return;
+
+    }
 
     if (isViewer) {
       sfuVoiceApproved =
@@ -24373,6 +24633,8 @@ async function syncSfuVoice() {
 ========================================== */
 
 voiceUI.toggle.onclick = () => {
+
+  if (pkMatch) return;
 
   // Host tap can unlock Safari audio.
   if (!isViewer) {
@@ -24417,7 +24679,8 @@ socket.on("sfu:voice:room-state", state => {
 });
 
 socket.on("sfu:voice:approved", () => {
-  if (!isViewer) return;
+
+  if (!isViewer || pkMatch) return;
 
   sfuVoiceApproved = true;
   sfuVoicePending = false;

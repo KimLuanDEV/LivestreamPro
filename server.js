@@ -10517,6 +10517,217 @@ const SFU_VOICE_MAX = 3;
 
 const sfuVoiceRooms = new Map();
 
+
+/* ==========================================
+   SFU PK VOICE LOCK V1.0
+========================================== */
+
+const sfuPkVoiceStarting = new Set();
+
+const sfuVoiceGrantTasks = new Map();
+
+
+function isSfuPkVoiceLocked(roomId) {
+
+  const id = normRoomId(roomId);
+
+  return (
+    pkMatches.has(id) ||
+    sfuPkVoiceStarting.has(id)
+  );
+
+}
+
+
+/* Track microphone permission operations */
+
+async function setSfuVoicePermission(
+  roomId,
+  uid,
+  enabled
+) {
+
+  const id = normRoomId(roomId);
+
+  if (
+    enabled &&
+    isSfuPkVoiceLocked(id)
+  ) {
+    throw new Error("VOICE_DISABLED_DURING_PK");
+  }
+
+  if (!enabled) {
+    return setSfuVoicePermissionRaw(
+      id,
+      uid,
+      false
+    );
+  }
+
+  if (!sfuVoiceGrantTasks.has(id)) {
+    sfuVoiceGrantTasks.set(id, new Set());
+  }
+
+  const tasks = sfuVoiceGrantTasks.get(id);
+
+  const task = setSfuVoicePermissionRaw(
+    id,
+    uid,
+    true
+  );
+
+  tasks.add(task);
+
+  try {
+
+    await task;
+
+  } finally {
+
+    tasks.delete(task);
+
+    if (!tasks.size) {
+      sfuVoiceGrantTasks.delete(id);
+    }
+
+  }
+
+}
+
+
+/* Revoke all viewer microphone permissions */
+
+async function disableSfuVoiceForPk(roomId) {
+
+  const id = normRoomId(roomId);
+
+  const state = getSfuVoiceRoom(id);
+
+  const room = rooms.get(id);
+
+  if (!room) {
+    throw new Error("LIVE_ROOM_NOT_FOUND");
+  }
+
+
+  /* CANCEL PENDING REQUESTS */
+
+  for (const uid of state.pending.keys()) {
+
+    const viewer =
+      room.viewerProfiles?.get(uid);
+
+    if (viewer?.socketId) {
+
+      io.to(viewer.socketId).emit(
+        "sfu:voice:declined"
+      );
+
+    }
+
+  }
+
+  state.pending.clear();
+
+  emitSfuVoiceState(id);
+
+
+  /* WAIT FOR IN-FLIGHT MICROPHONE GRANTS */
+
+  const pendingTasks =
+    sfuVoiceGrantTasks.get(id);
+
+  if (pendingTasks?.size) {
+
+    await Promise.allSettled(
+      [...pendingTasks]
+    );
+
+  }
+
+
+  /* CHECK ACTUAL LIVEKIT PARTICIPANTS */
+
+  const service = pkRoomServiceClient();
+
+  if (!service) {
+    throw new Error("LIVEKIT_NOT_CONFIGURED");
+  }
+
+  const participants =
+    await service.listParticipants(
+      `lsp_${id}`
+    );
+
+
+  /* ONLY VIEWERS - NEVER HOSTS */
+
+  const viewers = participants.filter(
+    participant =>
+      participant.identity.startsWith("viewer_")
+  );
+
+
+  /* REVOKE LIVEKIT PUBLISH PERMISSIONS */
+
+  const results = await Promise.allSettled(
+
+    viewers.map(async participant => {
+
+      const uid =
+        participant.identity.slice(7);
+
+      await setSfuVoicePermission(
+        id,
+        uid,
+        false
+      );
+
+      state.speakers.delete(uid);
+
+      const viewer =
+        room.viewerProfiles?.get(uid);
+
+      if (viewer?.socketId) {
+
+        io.to(viewer.socketId).emit(
+          "sfu:voice:revoked"
+        );
+
+      }
+
+    })
+
+  );
+
+  emitSfuVoiceState(id);
+
+
+  /* FAIL CLOSED IF REVOCATION FAILED */
+
+  if (
+    results.some(
+      result => result.status === "rejected"
+    )
+  ) {
+
+    throw new Error(
+      "PK_VOICE_REVOCATION_FAILED"
+    );
+
+  }
+
+
+  /* CLEAR REMAINING STALE SPEAKERS */
+
+  state.speakers.clear();
+
+  emitSfuVoiceState(id);
+
+}
+
+
+
 function getSfuVoiceRoom(roomId) {
   const id = normRoomId(roomId);
 
@@ -10563,7 +10774,7 @@ function emitSfuVoiceState(roomId) {
   });
 }
 
-async function setSfuVoicePermission(
+async function setSfuVoicePermissionRaw(
   roomId,
   uid,
   enabled
@@ -17308,7 +17519,11 @@ viewerSocket.data.roomId !== roomId ||
     );
 
 const approvedSpeaker =
+
   requestedRole === "viewer" &&
+
+  !isSfuPkVoiceLocked(roomId) &&
+
   getSfuVoiceRoom(roomId)
     .speakers.has(String(uid));
 
@@ -22988,8 +23203,8 @@ const hasPendingInvite = [...pkInvites.values()].some(
 );
 
 if (
-  pkMatches.has(from.id) ||
-  pkMatches.has(targetId) ||
+  isSfuPkVoiceLocked(from.id) ||
+  isSfuPkVoiceLocked(targetId) ||
   hasPendingInvite
 ) {
   return ack({
@@ -23035,7 +23250,7 @@ ack({
 
 
 
-socket.on("sfu:pk:respond", (data, ack) => {
+socket.on("sfu:pk:respond", async (data, ack) => {
   if (typeof ack !== "function") return;
 
   const target = pkHost(data?.roomId, socket.id);
@@ -23074,12 +23289,71 @@ pkPruneInvites();
     return ack({ ok: true });
   }
 
+if (
+  isSfuPkVoiceLocked(from.id) ||
+  isSfuPkVoiceLocked(target.id)
+) {
+  return ack({
+    ok: false,
+    error: "PK already active."
+  });
+}
+
+
+/* LOCK VOICE IN BOTH ROOMS */
+
+sfuPkVoiceStarting.add(from.id);
+sfuPkVoiceStarting.add(target.id);
+
+lspDeletionAsyncInFlight++;
+
+try {
+
+  const results = await Promise.allSettled([
+
+    disableSfuVoiceForPk(from.id),
+
+    disableSfuVoiceForPk(target.id)
+
+  ]);
+
+
   if (
-    pkMatches.has(from.id) ||
-    pkMatches.has(target.id)
+    results.some(
+      result => result.status === "rejected"
+    )
   ) {
-    return ack({ ok: false, error: "PK already active." });
+
+    throw new Error(
+      "PK_VOICE_REVOCATION_FAILED"
+    );
+
   }
+
+
+  /* REVALIDATE BOTH HOSTS */
+
+  const currentFrom = pkHost(
+    from.id,
+    from.host.id
+  );
+
+  const currentTarget = pkHost(
+    target.id,
+    target.host.id
+  );
+
+  if (
+    !currentFrom ||
+    !currentTarget ||
+    currentFrom.room !== from.room ||
+    currentTarget.room !== target.room
+  ) {
+
+    throw new Error("PK_HOST_OFFLINE");
+
+  }
+
 
   const users = loadUsers();
 
@@ -23125,13 +23399,38 @@ match.timer = setTimeout(
   PK_DURATION
 );
 
-  pkBroadcast(
-    match,
-    "sfu:pk:started",
-    pkPublicState(match)
+pkBroadcast(
+  match,
+  "sfu:pk:started",
+  pkPublicState(match)
+);
+
+ack({ ok: true });
+
+} catch (error) {
+
+  console.error(
+    "[PK VOICE LOCK]",
+    error
   );
 
-  ack({ ok: true });
+  from.host.emit("sfu:pk:cancelled");
+
+  ack({
+    ok: false,
+    error: "Unable to prepare PK voice permissions."
+  });
+
+} finally {
+
+  sfuPkVoiceStarting.delete(from.id);
+
+  sfuPkVoiceStarting.delete(target.id);
+
+  lspDeletionAsyncInFlight--;
+
+}
+
 });
 
 
@@ -23590,9 +23889,12 @@ socket.on("sfu:voice:state", (data, ack) => {
 
   const state = sfuVoiceSummary(access.id);
 
-  ack({
-    ok: true,
-    isHost: access.isHost,
+ack({
+  ok: true,
+
+  pkLocked: isSfuPkVoiceLocked(access.id),
+
+  isHost: access.isHost,
     approved: state.speakers.some(
       x => x.uid === String(access.uid)
     ),
@@ -23629,8 +23931,24 @@ socket.on("sfu:voice:request", (data, ack) => {
     });
   }
 
-  const state = getSfuVoiceRoom(access.id);
-  const uid = String(access.uid);
+  /* DISABLE VIEWER VOICE DURING PK */
+
+if (isSfuPkVoiceLocked(access.id)) {
+
+  return ack({
+
+    ok: false,
+
+    error: "VOICE_DISABLED_DURING_PK"
+
+  });
+
+}
+
+const state = getSfuVoiceRoom(access.id);
+const uid = String(access.uid);
+
+
 
   if (state.speakers.has(uid)) {
     return ack({
@@ -23688,8 +24006,20 @@ socket.on("sfu:voice:respond", async (data, ack) => {
     });
   }
 
-  const uid = String(data?.uid || "");
-  const approve = data?.approve === true;
+if (isSfuPkVoiceLocked(access.id)) {
+
+  return ack({
+
+    ok: false,
+
+    error: "VOICE_DISABLED_DURING_PK"
+
+  });
+
+}
+
+const uid = String(data?.uid || "");
+const approve = data?.approve === true;
 
   const state = getSfuVoiceRoom(access.id);
   const request = state.pending.get(uid);
@@ -23766,8 +24096,14 @@ socket.on("sfu:voice:respond", async (data, ack) => {
     const currentViewer =
       currentRoom?.viewerProfiles?.get(uid);
 
-    const stillAuthorized =
-      currentRoom === access.room &&
+const stillAuthorized =
+
+  !isSfuPkVoiceLocked(access.id) &&
+
+  latest.pending.get(uid) === request &&
+
+  currentRoom === access.room &&
+
       currentRoom.broadcasterId === socket.id &&
       currentViewer?.socketId === target.id &&
       target.connected &&
