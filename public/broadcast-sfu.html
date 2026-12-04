@@ -11756,6 +11756,128 @@ body:has(#sfuChatPanel.hidden)
 
 
 
+
+/* ==========================================
+   SFU FLOATING HEARTS V1.0
+========================================== */
+
+#sfuHeartLayer {
+  position: absolute;
+  inset: 0;
+  z-index: 7;
+
+  overflow: hidden;
+
+  pointer-events: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+
+/* DISABLE DOUBLE TAP ZOOM ON VIDEO */
+
+body.sfu-role-viewer .video-area,
+body.sfu-role-viewer #sfuPkPeerMedia {
+  touch-action: manipulation;
+}
+
+
+/* FLOATING HEART */
+
+.sfu-floating-heart {
+  position: absolute;
+
+  width: var(--heart-size, 30px);
+  height: var(--heart-size, 30px);
+
+  color: var(--heart-color, #FF547D);
+
+  pointer-events: none;
+
+  transform: translate(-50%, -50%);
+
+  animation:
+    sfuHeartFloat
+    var(--heart-duration, 2000ms)
+    ease-out forwards;
+}
+
+.sfu-floating-heart svg {
+  display: block;
+
+  width: 100%;
+  height: 100%;
+
+  fill: currentColor;
+
+  filter:
+    drop-shadow(0 0 4px currentColor);
+}
+
+
+/* HEART ANIMATION */
+
+@keyframes sfuHeartFloat {
+
+  0% {
+    opacity: .9;
+
+    transform:
+      translate(-50%, -50%)
+      scale(.45)
+      rotate(0deg);
+  }
+
+  15% {
+    opacity: 1;
+
+    transform:
+      translate(-50%, -65%)
+      scale(1.1)
+      rotate(-8deg);
+  }
+
+  45% {
+    opacity: .95;
+
+    transform:
+      translate(
+        calc(-50% + var(--heart-drift) * .4),
+        calc(-50% - var(--heart-rise) * .4)
+      )
+      scale(1)
+      rotate(8deg);
+  }
+
+  75% {
+    opacity: .65;
+  }
+
+  100% {
+    opacity: 0;
+
+    transform:
+      translate(
+        calc(-50% + var(--heart-drift)),
+        calc(-50% - var(--heart-rise))
+      )
+      scale(.65)
+      rotate(var(--heart-rotate));
+  }
+
+}
+
+
+/* ACCESSIBILITY */
+
+@media (prefers-reduced-motion: reduce) {
+
+  .sfu-floating-heart {
+    animation: none !important;
+  }
+
+}
+
 </style>
 
 
@@ -11810,6 +11932,13 @@ body:has(#sfuChatPanel.hidden)
 </svg>
 
 <main class="studio">
+
+  <!-- SFU FLOATING HEARTS -->
+
+  <div
+    id="sfuHeartLayer"
+    aria-hidden="true">
+  </div>
 
 
 <!-- ==========================================
@@ -16539,6 +16668,396 @@ let sfuChatUnreadCount = 0;
 
 let sfuChatLive = false;
 
+/* ==========================================
+   SFU FLOATING HEARTS V1.0
+   CLIENT SIDE - ZERO SERVER REQUEST
+========================================== */
+
+const sfuHeartLayer =
+  document.getElementById("sfuHeartLayer");
+
+const SFU_HEART_MAX = 24;
+
+const SFU_HEART_COLORS = [
+  "#FF416C",
+  "#FF6B91",
+  "#FF8CB4",
+  "#FF385C",
+  "#E6B85C",
+  "#FFD98A",
+  "#BA83FF"
+];
+
+const sfuHeartTimers = new Map();
+
+
+/* RANDOM NUMBER */
+
+function sfuHeartRandom(min, max) {
+
+  return min + Math.random() * (max - min);
+
+}
+
+
+/* REMOVE HEART */
+
+function removeSfuHeart(heart) {
+
+  clearTimeout(
+    sfuHeartTimers.get(heart)
+  );
+
+  sfuHeartTimers.delete(heart);
+
+  heart.remove();
+
+}
+
+
+/* CLEAR ALL HEARTS */
+
+function clearSfuHearts() {
+
+  for (const timer of sfuHeartTimers.values()) {
+
+    clearTimeout(timer);
+
+  }
+
+  sfuHeartTimers.clear();
+
+  sfuHeartLayer.replaceChildren();
+
+}
+
+
+/* CREATE FLOATING HEART */
+
+function createSfuHeart(clientX, clientY) {
+
+  if (!sfuChatLive || document.hidden) {
+    return;
+  }
+
+
+  /* LIMIT ACTIVE HEARTS */
+
+  while (
+    sfuHeartLayer.childElementCount >=
+    SFU_HEART_MAX
+  ) {
+
+    removeSfuHeart(
+      sfuHeartLayer.firstElementChild
+    );
+
+  }
+
+
+  /* EXACT TOUCH POSITION */
+
+  const rect =
+    sfuHeartLayer.getBoundingClientRect();
+
+  const x = clientX - rect.left;
+  const y = clientY - rect.top;
+
+  if (
+    x < 0 ||
+    y < 0 ||
+    x > rect.width ||
+    y > rect.height
+  ) {
+    return;
+  }
+
+
+  /* RANDOM APPEARANCE */
+
+  const color =
+    SFU_HEART_COLORS[
+      Math.floor(
+        Math.random() * SFU_HEART_COLORS.length
+      )
+    ];
+
+  const size =
+    sfuHeartRandom(22, 36);
+
+  const rise =
+    sfuHeartRandom(140, 240);
+
+  const drift =
+    sfuHeartRandom(-45, 45);
+
+  const rotate =
+    sfuHeartRandom(-25, 25);
+
+  const duration =
+    Math.round(
+      sfuHeartRandom(1800, 2400)
+    );
+
+
+  /* CREATE HEART ELEMENT */
+
+  const heart =
+    document.createElement("span");
+
+  heart.className =
+    "sfu-floating-heart";
+
+  heart.style.left = `${x}px`;
+
+  heart.style.top = `${y}px`;
+
+
+  heart.style.setProperty(
+    "--heart-color",
+    color
+  );
+
+  heart.style.setProperty(
+    "--heart-size",
+    `${size}px`
+  );
+
+  heart.style.setProperty(
+    "--heart-rise",
+    `${rise}px`
+  );
+
+  heart.style.setProperty(
+    "--heart-drift",
+    `${drift}px`
+  );
+
+  heart.style.setProperty(
+    "--heart-rotate",
+    `${rotate}deg`
+  );
+
+  heart.style.setProperty(
+    "--heart-duration",
+    `${duration}ms`
+  );
+
+
+  /* LIGHTWEIGHT SVG HEART */
+
+  heart.innerHTML = `
+    <svg
+      viewBox="0 0 24 24"
+      aria-hidden="true">
+
+      <path d="
+        M12 21
+        C10 19.4 2 14.2 2 8.4
+        C2 5 4.5 3 7.4 3
+        C9.3 3 11 4.1 12 5.7
+        C13 4.1 14.7 3 16.6 3
+        C19.5 3 22 5 22 8.4
+        C22 14.2 14 19.4 12 21
+        Z
+      "/>
+
+      <ellipse
+        cx="7"
+        cy="7"
+        rx="2"
+        ry="1"
+        fill="#FFFFFF"
+        opacity=".35"
+        transform="rotate(-35 7 7)"
+      />
+
+    </svg>
+  `;
+
+
+  sfuHeartLayer.appendChild(heart);
+
+
+  /* REMOVE AFTER ANIMATION */
+
+  heart.addEventListener(
+    "animationend",
+    () => removeSfuHeart(heart),
+    { once: true }
+  );
+
+
+  /* FALLBACK CLEANUP */
+
+  const reducedMotion =
+    window.matchMedia(
+      "(prefers-reduced-motion: reduce)"
+    ).matches;
+
+  const timer = setTimeout(() => {
+
+    removeSfuHeart(heart);
+
+  }, reducedMotion ? 500 : duration + 100);
+
+  sfuHeartTimers.set(heart, timer);
+
+}
+
+
+/* ==========================================
+   VIEWER TAP DETECTION
+========================================== */
+
+function isSfuHeartTapTarget(target) {
+
+  if (!(target instanceof Element)) {
+    return false;
+  }
+
+  // Only accept the actual video surfaces.
+
+  return target.matches(`
+    .video-area,
+    #remoteMedia,
+    #remoteMedia video,
+    #sfuPkPeer,
+    #sfuPkPeerMedia,
+    #sfuPkPeerMedia video
+  `);
+
+}
+
+
+if (isViewer) {
+
+  const heartStudio =
+    document.querySelector(".studio");
+
+  let heartTap = null;
+
+
+  /* TOUCH START */
+
+  heartStudio.addEventListener(
+    "pointerdown",
+    event => {
+
+      heartTap = null;
+
+      if (!sfuChatLive) return;
+
+      if (!event.isPrimary) return;
+
+      if (event.button !== 0) return;
+
+      if (
+        !isSfuHeartTapTarget(event.target)
+      ) {
+        return;
+      }
+
+      heartTap = {
+        id: event.pointerId,
+        x: event.clientX,
+        y: event.clientY,
+        ts: performance.now()
+      };
+
+    },
+    { passive: true, capture: true }
+  );
+
+
+  /* TOUCH END */
+
+  heartStudio.addEventListener(
+    "pointerup",
+    event => {
+
+      const tap = heartTap;
+
+      heartTap = null;
+
+      if (!tap || !sfuChatLive) return;
+
+      if (tap.id !== event.pointerId) return;
+
+      if (
+        !isSfuHeartTapTarget(event.target)
+      ) {
+        return;
+      }
+
+
+      /* IGNORE SWIPE AND LONG PRESS */
+
+      const distance = Math.hypot(
+        event.clientX - tap.x,
+        event.clientY - tap.y
+      );
+
+      const elapsed =
+        performance.now() - tap.ts;
+
+      if (distance > 12 || elapsed > 500) {
+        return;
+      }
+
+
+      createSfuHeart(
+        event.clientX,
+        event.clientY
+      );
+
+    },
+    { passive: true, capture: true }
+  );
+
+
+  /* CANCEL INVALID TOUCH */
+
+  heartStudio.addEventListener(
+    "pointercancel",
+    () => {
+
+      heartTap = null;
+
+    },
+    { passive: true }
+  );
+
+}
+
+
+/* ==========================================
+   CLEANUP
+========================================== */
+
+document.addEventListener(
+  "visibilitychange",
+  () => {
+
+    if (document.hidden) {
+
+      clearSfuHearts();
+
+    }
+
+  }
+);
+
+window.addEventListener(
+  "pagehide",
+  clearSfuHearts
+);
+
+socket.on(
+  "disconnect",
+  clearSfuHearts
+);
+
 
 /* ==========================================
    SFU - LIVE PIN CONTENT V1.0
@@ -17066,6 +17585,12 @@ function setSfuChatLive(isLive) {
 
   const wasLive = sfuChatLive;
   sfuChatLive = Boolean(isLive);
+
+  if (!sfuChatLive) {
+
+    clearSfuHearts();
+
+  }
 
   // SFU PIN CONTENT
 
