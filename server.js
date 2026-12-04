@@ -25676,6 +25676,10 @@ const payload = {
 
   donor: senderName,
 
+  donorAvatar: normalizeAvatar(
+    senderProfile.avatar
+  ),
+
   giftId,
   giftName: gift.name,
   emoji: gift.emoji,

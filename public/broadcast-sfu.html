@@ -11512,6 +11512,249 @@ body.sfu-role-host #sfuPinnedContent.dragging {
   );
 }
 
+/* ==========================================
+   SFU - GIFT BANNER V2.0
+   LUXURY COMPACT
+========================================== */
+
+#sfuGiftAnnouncement {
+  position: absolute;
+  z-index: 16;
+
+  top: auto;
+  right: auto;
+
+  left: calc(
+    10px + env(safe-area-inset-left, 0px)
+  );
+
+  bottom: calc(
+    66px + min(220px, 38dvh) +
+    env(safe-area-inset-bottom, 0px)
+  );
+
+  transform: none;
+
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 5px;
+
+  width: min(220px, 65vw);
+  max-width: none;
+
+  padding: 0;
+  margin: 0;
+
+  border: none;
+  border-radius: 0;
+
+  background: transparent;
+  box-shadow: none;
+  backdrop-filter: none;
+
+  text-align: left;
+  pointer-events: none;
+}
+
+
+/* WHEN COMMENTS ARE HIDDEN */
+
+body:has(#sfuChatPanel.hidden)
+#sfuGiftAnnouncement {
+  bottom: calc(
+    66px + env(safe-area-inset-bottom, 0px)
+  );
+}
+
+
+/* INDIVIDUAL GIFT BANNER */
+
+.sfu-gift-banner {
+  position: relative;
+
+  display: flex;
+  align-items: center;
+  gap: 7px;
+
+  width: 100%;
+  height: 42px;
+
+  padding: 3px 9px 3px 4px;
+
+  border: 1px solid rgba(235,197,131,.65);
+  border-radius: 999px;
+
+  background: linear-gradient(
+    100deg,
+    rgba(24,20,17,.94),
+    rgba(45,34,22,.88) 65%,
+    rgba(47,34,19,.65)
+  );
+
+  box-shadow:
+    0 2px 8px rgba(0,0,0,.25),
+    inset 0 1px 0 rgba(255,231,180,.12);
+
+  overflow: hidden;
+
+  animation: sfuGiftBannerEnter .25s ease-out;
+}
+
+
+/* SENDER AVATAR */
+
+.sfu-gift-banner-avatar {
+  flex: 0 0 32px;
+
+  width: 32px;
+  height: 32px;
+
+  border: 1px solid rgba(235,197,131,.8);
+  border-radius: 50%;
+
+  object-fit: cover;
+  background: #302920;
+}
+
+
+/* SENDER NAME & GIFT NAME */
+
+.sfu-gift-banner-info {
+  flex: 1;
+  min-width: 0;
+
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 2px;
+}
+
+.sfu-gift-banner-info strong {
+  display: block;
+
+  color: #F4D59F;
+
+  font-size: 11px;
+  font-weight: 800;
+  line-height: 1.2;
+
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sfu-gift-banner-info span {
+  display: block;
+
+  color: #E5DED3;
+
+  font-size: 10px;
+  font-weight: 500;
+  line-height: 1.2;
+
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+
+/* GIFT IMAGE */
+
+.sfu-gift-banner-image {
+  flex: 0 0 36px;
+
+  width: 36px;
+  height: 36px;
+
+  object-fit: contain;
+}
+
+
+/* COMBO QUANTITY */
+
+.sfu-gift-banner-quantity {
+  flex-shrink: 0;
+
+  min-width: 24px;
+
+  color: #FFDA91;
+
+  font-size: 20px;
+  font-weight: 900;
+  font-style: italic;
+  line-height: 1;
+
+  white-space: nowrap;
+
+  text-shadow:
+    0 1px 3px rgba(0,0,0,.6);
+}
+
+
+/* SLIDE IN */
+
+@keyframes sfuGiftBannerEnter {
+  from {
+    opacity: 0;
+    transform: translateX(-24px);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+
+/* SMALL MOBILE */
+
+@media (max-width: 360px) {
+
+  #sfuGiftAnnouncement {
+    width: 190px;
+  }
+
+  .sfu-gift-banner {
+    height: 38px;
+    gap: 5px;
+  }
+
+  .sfu-gift-banner-avatar {
+    flex-basis: 28px;
+    width: 28px;
+    height: 28px;
+  }
+
+  .sfu-gift-banner-image {
+    flex-basis: 30px;
+    width: 30px;
+    height: 30px;
+  }
+
+  .sfu-gift-banner-quantity {
+    font-size: 17px;
+  }
+
+}
+
+
+/* HIDE OLD LARGE ROCKET NOTIFICATION */
+
+#sfuRocketEffect .sfu-rocket-sender {
+  display: none !important;
+}
+
+
+@media (prefers-reduced-motion: reduce) {
+
+  .sfu-gift-banner {
+    animation: none;
+  }
+
+}
+
+
 
 </style>
 
@@ -15480,7 +15723,14 @@ let selectedLiveGift = null;
 let liveGiftSending = false;
 let liveGiftBalanceValue = null;
 let pendingLiveGiftRequest = null;
-let giftAnnouncementTimer = null;
+/* ==========================================
+   SFU GIFT BANNER - STATE
+========================================== */
+
+const SFU_GIFT_BANNER_MAX = 2;
+const SFU_GIFT_BANNER_DURATION = 3500;
+
+const sfuGiftBannerTimers = new Map();
 
 
 /* ==========================================
@@ -15759,11 +16009,13 @@ giftConfirm.addEventListener("click", () => {
 
       giftFeedback.textContent = "";
 
-      showMessage(
-        response.duplicate
-          ? "Gift transaction already completed."
-          : `Successfully sent ${quantity} ${gift.name}!`
-      );
+if (response.duplicate) {
+
+  showMessage(
+    "Gift transaction already completed."
+  );
+
+}
 
       giftOverlay.classList.add("hidden");
 
@@ -16065,75 +16317,214 @@ function enqueueRocketGift(data) {
 
 }
 
-// Show successful gifts to everyone in this room.
+/* ==========================================
+   SFU - GIFT BANNER V2.0
+========================================== */
+
+function removeSfuGiftBanner(banner) {
+
+  const timer = sfuGiftBannerTimers.get(banner);
+
+  clearTimeout(timer);
+
+  sfuGiftBannerTimers.delete(banner);
+
+  banner.remove();
+
+  if (!giftAnnouncement.childElementCount) {
+    giftAnnouncement.classList.add("hidden");
+  }
+
+}
+
+
+function clearSfuGiftBanners() {
+
+  for (const timer of sfuGiftBannerTimers.values()) {
+    clearTimeout(timer);
+  }
+
+  sfuGiftBannerTimers.clear();
+
+  giftAnnouncement.replaceChildren();
+
+  giftAnnouncement.classList.add("hidden");
+
+}
+
+
+function showSfuGiftBanner(data) {
+
+  const donor = String(
+    data.donor || "Viewer"
+  ).slice(0, 50);
+
+
+  const gift = Object.hasOwn(
+    LIVE_GIFT_OPTIONS,
+    data.giftId
+  )
+    ? LIVE_GIFT_OPTIONS[data.giftId]
+    : null;
+
+
+  const quantity =
+    Number.isSafeInteger(data.quantity) &&
+    data.quantity > 0
+      ? data.quantity
+      : 1;
+
+
+  /* LIMIT VISIBLE BANNERS */
+
+  while (
+    giftAnnouncement.childElementCount >=
+    SFU_GIFT_BANNER_MAX
+  ) {
+
+    removeSfuGiftBanner(
+      giftAnnouncement.firstElementChild
+    );
+
+  }
+
+
+  /* CREATE BANNER */
+
+  const banner = document.createElement("div");
+
+  banner.className = "sfu-gift-banner";
+
+
+  /* SENDER AVATAR */
+
+  const avatar = document.createElement("img");
+
+  avatar.className = "sfu-gift-banner-avatar";
+
+  avatar.src = safeSfuViewerAvatar(
+    data.donorAvatar
+  );
+
+  avatar.alt = "";
+  avatar.decoding = "async";
+  avatar.draggable = false;
+
+  avatar.onerror = () => {
+
+    avatar.onerror = null;
+
+    avatar.src = SFU_DEFAULT_AVATAR;
+
+  };
+
+
+  /* SENDER INFORMATION */
+
+  const info = document.createElement("div");
+
+  info.className = "sfu-gift-banner-info";
+
+
+  const name = document.createElement("strong");
+
+  name.textContent = donor;
+
+
+  const description = document.createElement("span");
+
+  description.textContent =
+    `sent ${gift?.name || data.giftName || "a gift"}`;
+
+
+  info.append(name, description);
+
+
+  /* GIFT IMAGE */
+
+  const image = document.createElement("img");
+
+  image.className = "sfu-gift-banner-image";
+
+  image.src =
+    gift?.image ||
+    "/assets/live-gifts/gift-box.webp";
+
+  image.alt = "";
+  image.decoding = "async";
+  image.draggable = false;
+
+
+  /* COMBO QUANTITY */
+
+  const combo = document.createElement("strong");
+
+  combo.className = "sfu-gift-banner-quantity";
+
+  combo.textContent = `×${quantity}`;
+
+
+  /* BUILD HORIZONTAL BANNER */
+
+  banner.append(
+    avatar,
+    info,
+    image,
+    combo
+  );
+
+
+  giftAnnouncement.appendChild(banner);
+
+  giftAnnouncement.classList.remove("hidden");
+
+
+  /* AUTO DISMISS */
+
+  const timer = setTimeout(() => {
+
+    removeSfuGiftBanner(banner);
+
+  }, SFU_GIFT_BANNER_DURATION);
+
+
+  sfuGiftBannerTimers.set(
+    banner,
+    timer
+  );
+
+}
+
+
+
+/* ==========================================
+   SFU - REALTIME GIFT EVENT
+========================================== */
+
 socket.on("sfu:gift:new", data => {
 
   if (data?.roomId !== roomId) return;
 
-  // Rocket special animation
-if (data.giftId === "rocket") {
-  enqueueRocketGift(data);
-}
+
+  /* KEEP SERVER EARNINGS */
+
+  updateSfuLiveEarnings(data.totalCoins);
 
 
-  // Server là nguồn xác thực tổng kim cương.
-updateSfuLiveEarnings(data.totalCoins);
+  /* KEEP ROCKET SPECIAL EFFECT */
+
+  if (data.giftId === "rocket") {
+
+    enqueueRocketGift(data);
+
+  }
 
 
-  const donor = String(data.donor || "Viewer")
-    .slice(0, 50);
+  /* DISPLAY COMPACT GIFT BANNER */
 
-  const cost = Number(data.cost) || 0;
-
-
-const gift = Object.prototype.hasOwnProperty.call(
-  LIVE_GIFT_OPTIONS,
-  data.giftId
-)
-  ? LIVE_GIFT_OPTIONS[data.giftId]
-  : null;
-
-giftAnnouncement.replaceChildren();
-
-const image = document.createElement("img");
-image.className = "sfu-gift-announcement-image";
-image.src = gift?.image || "/assets/live-gifts/gift-box.webp";
-image.alt = "";
-image.decoding = "async";
-
-const details = document.createElement("div");
-details.className = "sfu-gift-announcement-details";
-
-const sender = document.createElement("strong");
-sender.textContent = donor;
-
-
-const description = document.createElement("span");
-
-const quantity = Number.isSafeInteger(data.quantity) &&
-  data.quantity > 0
-    ? data.quantity
-    : 1;
-
-description.textContent =
-  `sent ${gift?.name || "a gift"} ×${quantity} to Host · ` +
-  `${cost.toLocaleString("en-US")} diamonds`;
-
-
-details.append(sender, description);
-giftAnnouncement.append(image, details);
-
-
-  giftAnnouncement.classList.remove("hidden");
-
-  clearTimeout(giftAnnouncementTimer);
-
-  giftAnnouncementTimer = setTimeout(() => {
-    giftAnnouncement.classList.add("hidden");
-  }, 3500);
+  showSfuGiftBanner(data);
 
 });
-
 
 
 let sfuChatReady = false;
@@ -16709,8 +17100,11 @@ giftToggle.classList.toggle(
 );
 
 if (!sfuChatLive) {
+
   giftOverlay.classList.add("hidden");
-  giftAnnouncement.classList.add("hidden");
+
+  clearSfuGiftBanners();
+
 }
 
 updateLiveGiftButton();
