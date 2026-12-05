@@ -27623,6 +27623,44 @@ return {
 
 }
 
+
+
+/* ==========================================
+   STORAGE ENGINE V1.3A.4E.1
+   SPIRIT BEAST WRITE CONFLICT HANDLER
+========================================== */
+
+function spiritHandleWriteConflict(res, error) {
+
+  if (
+    error.code !== "LSP_WRITE_VERSION_CONFLICT"
+  ) {
+
+    return false;
+
+  }
+
+  const stale =
+    error.kind === "stale";
+
+  res.status(stale ? 409 : 503).json({
+
+    ok: false,
+
+    error: stale
+      ? "ACCOUNT_STATE_CHANGED"
+      : "STORAGE_UNAVAILABLE",
+
+    message:
+      "Account state changed or storage unavailable. Refresh your habitat and balance."
+
+  });
+
+  return true;
+
+}
+
+
 function spiritPublicState(user) {
   return {
     balance: Math.floor(Number(user.profile.coins || 0)),
@@ -27640,7 +27678,7 @@ app.get("/api/spirit/state", spiritAuth, (req, res) => {
     const result = spiritTickUser(user, Date.now());
 
     if (result.changed) {
-      saveUsers(db);
+      saveUsers(db, true);
       if (result.earned) emitCoinUpdate(req.spiritUid, db);
     }
 
@@ -27650,7 +27688,9 @@ app.get("/api/spirit/state", spiritAuth, (req, res) => {
     });
 
   } catch (error) {
-    console.error("[SPIRIT STATE]", error);
+    if (spiritHandleWriteConflict(res, error)) return;
+
+console.error("[SPIRIT STATE]", error);
     res.status(500).json({
       ok: false,
       message: "Unable to load spirit beasts."
@@ -27680,7 +27720,7 @@ const tickResult = spiritTickUser(user, now);
 
 // Persist changes even if the purchase is rejected later.
 if (tickResult.changed) {
-  saveUsers(db);
+  saveUsers(db, true);
 
   if (tickResult.earned > 0) {
     emitCoinUpdate(req.spiritUid, db);
@@ -27732,7 +27772,7 @@ careActions: {
       diedAt: null
     });
 
-    saveUsers(db);
+    saveUsers(db, true);
     emitCoinUpdate(req.spiritUid, db);
 
     res.json({
@@ -27742,10 +27782,20 @@ careActions: {
     });
 
   } catch (error) {
-    console.error("[SPIRIT BUY]", error);
-    res.status(500).json({
-      ok: false, message: "Purchase failed."
-    });
+if (spiritHandleWriteConflict(res, error)) return;
+
+console.error("[SPIRIT BUY]", error);
+
+res.status(500).json({
+
+  ok: false,
+
+  error: "PURCHASE_UNCONFIRMED",
+
+  message:
+    "Purchase could not be confirmed. Refresh your habitat and balance before buying again."
+
+});
   }
 });
 
@@ -27799,7 +27849,7 @@ app.post("/api/spirit/release", spiritAuth, (req, res) => {
     if (index === -1) {
 
       if (tickResult.changed) {
-        saveUsers(db);
+        saveUsers(db, true);
 
         if (tickResult.earned > 0) {
           emitCoinUpdate(uid, db);
@@ -27816,7 +27866,7 @@ app.post("/api/spirit/release", spiritAuth, (req, res) => {
     const [releasedBeast] = pets.splice(index, 1);
 
     // Save updated user data
-    saveUsers(db);
+    saveUsers(db, true);
 
     // Notify balance change only if pending rewards were added
     if (tickResult.earned > 0) {
@@ -27839,7 +27889,9 @@ app.post("/api/spirit/release", spiritAuth, (req, res) => {
 
   } catch (error) {
 
-    console.error("[SPIRIT RELEASE]", error);
+    if (spiritHandleWriteConflict(res, error)) return;
+
+console.error("[SPIRIT RELEASE]", error);
 
     return res.status(500).json({
       ok: false,
@@ -27871,7 +27923,7 @@ app.post("/api/spirit/care", spiritAuth, (req, res) => {
     const pet = user.spiritBeasts.find(p => p.id === id);
 
     if (!pet) {
-      if (result.changed) saveUsers(db);
+      if (result.changed) saveUsers(db, true);
       if (result.earned) emitCoinUpdate(req.spiritUid, db);
       return res.status(404).json({
         ok: false, message: "Beast not found."
@@ -27879,7 +27931,7 @@ app.post("/api/spirit/care", spiritAuth, (req, res) => {
     }
 
     if (pet.dead) {
-      if (result.changed) saveUsers(db);
+      if (result.changed) saveUsers(db, true);
       if (result.earned) emitCoinUpdate(req.spiritUid, db);
       return res.status(400).json({
         ok: false,
@@ -27916,7 +27968,7 @@ const remaining =
 
 if (lastActionAt > 0 && remaining > 0) {
 
-  if (result.changed) saveUsers(db);
+  if (result.changed) saveUsers(db, true);
   if (result.earned) emitCoinUpdate(req.spiritUid, db);
 
   return res.status(400).json({
@@ -27939,7 +27991,7 @@ pet.careActions[action] = now;
 pet[field] = now;
 
 
-    saveUsers(db);
+    saveUsers(db, true);
     if (result.earned) emitCoinUpdate(req.spiritUid, db);
 
     res.json({
@@ -27949,7 +28001,9 @@ pet[field] = now;
     });
 
   } catch (error) {
-    console.error("[SPIRIT CARE]", error);
+  if (spiritHandleWriteConflict(res, error)) return;
+
+console.error("[SPIRIT CARE]", error);
     res.status(500).json({
       ok: false, message: "Care action failed."
     });
@@ -27976,7 +28030,7 @@ setInterval(() => {
     }
 
     if (changed) {
-      saveUsers(db);
+      saveUsers(db, true);
 
       for (const uid of credited) {
         emitCoinUpdate(uid, db);
