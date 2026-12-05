@@ -19079,6 +19079,337 @@ body.page-profile
 }
 
 
+
+/* ==========================================
+   LIVESTREAM PRO — PROFILE CLEAN V2.0
+   PREMIUM CHAMPAGNE GOLD
+========================================== */
+
+body.page-profile {
+  color-scheme: light;
+  padding-bottom: calc(92px + env(safe-area-inset-bottom)) !important;
+}
+
+
+/* ==========================================
+   01. COVER & PROFILE HEADER
+========================================== */
+
+body.page-profile .profile-cover {
+  height: 190px !important;
+}
+
+body.page-profile .profile-cover .cover-actions {
+  top: max(12px, env(safe-area-inset-top)) !important;
+}
+
+body.page-profile > .container {
+  margin: -34px auto 0 !important;
+  padding: 0 14px !important;
+}
+
+body.page-profile .profile-shell {
+  width: 100% !important;
+  height: auto !important;
+  min-height: 0 !important;
+  margin: 0 !important;
+  padding: 0 !important;
+}
+
+body.page-profile .profile-header.fb-style {
+  flex-direction: row !important;
+  align-items: flex-end !important;
+  gap: 12px !important;
+  margin: 0 0 16px !important;
+  padding: 0 4px !important;
+}
+
+body.page-profile .avatar-wrap.fb-avatar {
+  flex: 0 0 88px !important;
+  width: 88px !important;
+  height: 88px !important;
+  margin: 0 !important;
+  padding: 0 !important;
+}
+
+body.page-profile .avatar-camera {
+  width: 28px !important;
+  height: 28px !important;
+}
+
+body.page-profile .profile-info.fb-info {
+  flex: 1;
+  width: auto !important;
+  min-width: 0;
+  padding: 0 0 8px !important;
+  text-align: left !important;
+}
+
+body.page-profile .profile-name {
+  justify-content: flex-start !important;
+  font-size: 21px !important;
+  overflow-wrap: anywhere;
+}
+
+body.page-profile #profileNameText {
+  font-size: inherit !important;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+body.page-profile .name-input {
+  margin: 0 !important;
+  max-width: 100% !important;
+}
+
+
+/* ==========================================
+   02. PERSONAL INFORMATION CARD
+========================================== */
+
+body.page-profile .royal-dashboard {
+  gap: 14px !important;
+}
+
+body.page-profile .royal-dashboard .pf-identity {
+  min-width: 0;
+  padding: 12px 14px;
+  border: 1px solid #EAE0C8;
+  border-radius: 18px;
+  background: #FFFFFF;
+}
+
+body.page-profile .royal-dashboard .pf-identity .profile-level,
+body.page-profile .royal-dashboard .pf-identity .royal-bio {
+  margin: 0 !important;
+  padding: 0 !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+}
+
+body.page-profile .royal-dashboard .pf-identity .profile-level {
+  gap: 6px !important;
+}
+
+body.page-profile .royal-dashboard .pf-identity .level-left {
+  margin: 0 !important;
+}
+
+body.page-profile .royal-dashboard .pf-identity .exp-card {
+  padding: 0 !important;
+}
+
+body.page-profile .royal-dashboard .pf-identity .exp-head {
+  margin-bottom: 5px !important;
+}
+
+
+/* ABOUT */
+
+body.page-profile .royal-dashboard .pf-identity .royal-bio {
+  margin-top: 12px !important;
+  padding-top: 12px !important;
+  border-top: 1px solid #F0E9D9 !important;
+}
+
+body.page-profile .royal-dashboard .pf-identity .bio-label {
+  display: block;
+  margin: 0 0 5px !important;
+}
+
+body.page-profile .royal-dashboard .pf-identity #bioInput {
+  min-height: 58px !important;
+  height: auto !important;
+  margin: 0 !important;
+  padding: 8px 10px !important;
+  box-shadow: none !important;
+  font-size: 16px !important;
+}
+
+
+/* FRIENDS */
+
+body.page-profile .royal-dashboard .pf-identity .btn-profile-friends {
+  min-height: 44px !important;
+  padding: 8px 0 0 !important;
+  margin: 8px 0 0 !important;
+
+  border: 0 !important;
+  border-top: 1px solid #F0E9D9 !important;
+  border-radius: 0 !important;
+
+  background: transparent !important;
+  justify-content: flex-start !important;
+}
+
+body.page-profile .royal-dashboard .pf-identity .profile-friend-actions {
+  margin: 10px 0 0 !important;
+}
+
+body.page-profile .royal-dashboard .pf-identity .profile-friend-actions button {
+  flex: 1 1 120px;
+}
+
+
+/* ==========================================
+   03. ACCOUNT DASHBOARD
+========================================== */
+
+body.page-profile .royal-dashboard .royal-section-title {
+  margin: 0 !important;
+}
+
+body.page-profile .royal-dashboard .profile-stats {
+  display: grid !important;
+  grid-template-columns: repeat(2,minmax(0,1fr)) !important;
+  gap: 9px !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  border: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+}
+
+body.page-profile .royal-dashboard .profile-stats .stat-box {
+  width: 100% !important;
+  min-height: 94px !important;
+  padding: 12px !important;
+
+  align-items: flex-start !important;
+  justify-content: flex-start !important;
+
+  gap: 5px !important;
+  border-radius: 15px !important;
+  text-align: left !important;
+  box-shadow: none !important;
+}
+
+
+/* PRIMARY BALANCES */
+
+body.page-profile .royal-dashboard .profile-stats #btnTopupCoin,
+body.page-profile .royal-dashboard .profile-stats #btnWithdraw {
+  min-height: 118px !important;
+}
+
+body.page-profile .royal-dashboard .profile-stats #btnTopupCoin {
+  background: #F8EBC9 !important;
+  border-color: #E4D09D !important;
+}
+
+
+/* LABELS */
+
+body.page-profile .royal-dashboard .profile-stats .stat-label {
+  margin: 0 !important;
+  color: #766D5B !important;
+  font-size: 12px !important;
+  line-height: 1.35 !important;
+  font-weight: 600 !important;
+  opacity: 1 !important;
+}
+
+
+/* BALANCE VALUES */
+
+body.page-profile .royal-dashboard .profile-stats .stat-val {
+  display: block !important;
+  width: 100% !important;
+  min-width: 0 !important;
+  margin: 0 !important;
+
+  font-size: 21px !important;
+  line-height: 1.3 !important;
+  letter-spacing: -.35px !important;
+
+  white-space: nowrap !important;
+  overflow: hidden !important;
+  font-variant-numeric: tabular-nums;
+}
+
+
+/* ACTION LABELS */
+
+body.page-profile .royal-dashboard .profile-stats .stat-badge {
+  margin: auto 0 0 !important;
+  padding: 2px 0 !important;
+
+  background: transparent !important;
+  color: #805F21 !important;
+
+  font-size: 12px !important;
+  letter-spacing: 0 !important;
+}
+
+body.page-profile .royal-dashboard .profile-stats #btnTopupCoin .stat-badge {
+  padding: 5px 10px !important;
+  color: #FFFFFF !important;
+  background: #805F21 !important;
+  border-radius: 8px !important;
+}
+
+
+/* ==========================================
+   04. COMPACT QUICK ACTIONS
+========================================== */
+
+body.page-profile .royal-dashboard .profile-stats .pf-quick {
+  min-height: 58px !important;
+  flex-direction: row !important;
+  align-items: center !important;
+  justify-content: flex-start !important;
+
+  padding: 10px !important;
+  gap: 7px !important;
+}
+
+body.page-profile .royal-dashboard .profile-stats .pf-quick-icon {
+  flex: 0 0 26px;
+  display: grid;
+  place-items: center;
+  height: 26px;
+  border-radius: 8px;
+  background: #FAF0D7;
+  color: #805F21;
+}
+
+body.page-profile .royal-dashboard .profile-stats .pf-quick-icon svg {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+body.page-profile .royal-dashboard .profile-stats .pf-quick .stat-label {
+  flex: 1;
+  min-width: 0;
+  color: #29251D !important;
+  font-weight: 650 !important;
+  white-space: normal !important;
+  overflow-wrap: anywhere;
+}
+
+body.page-profile .royal-dashboard .profile-stats .pf-quick .royal-action-arrow {
+  position: static !important;
+  margin: 0 !important;
+  flex: none;
+}
+
+
+/* ACCESSIBILITY */
+
+body.page-profile .royal-dashboard button:focus-visible {
+  outline: 2px solid #947025;
+  outline-offset: 2px;
+}
+
+/* ===== END PROFILE CLEAN V2.0 ===== */
+
 </style>
 
 
@@ -19143,151 +19474,181 @@ body.page-profile
 
 
 
+
 <!-- ===== ROYAL PROFILE DASHBOARD ===== -->
 <section class="royal-dashboard">
 
-  <!-- GIỚI THIỆU -->
-  <div class="royal-bio">
-    <div class="bio-label">
-      <span style="color:#dec18a;font-size:13px">ABOUT</span>
-    </div>
+  <!-- PERSONAL INFORMATION -->
+  <div class="pf-identity">
 
-    <textarea
-      id="bioInput"
-      placeholder="Viết vài dòng về bạn..."
-      rows="3"></textarea>
-  </div>
+    <!-- LEVEL / EXPERIENCE -->
+    <div class="profile-level">
 
-  <!-- BẠN BÈ -->
-  <button class="btn-profile-friends"
-          onclick="location.href='/friends.html'">
+      <div class="level-left">
+        <div class="level-badge">
+          LEVEL <b id="levelVal">1</b>
+        </div>
 
-    <span class="icon">👥</span>
-    <span class="text">Friends</span>
-
-    <span class="friend-badge"
-          id="friendCount" hidden>0</span>
-
-    <span class="friend-req-badge"
-          id="friendReqCount" hidden>0</span>
-
-    <span class="royal-arrow">›</span>
-  </button>
-
-  <!-- HÀNH ĐỘNG VỚI NGƯỜI KHÁC -->
-  <div class="profile-friend-actions"
-       id="profileFriendActions">
-
-    <button class="btn-msg" id="btnMsgFriend">
-      💬 Inbox
-    </button>
-
-    <button class="btn-primary" id="btnAddFriend">
-      ➕ Add friend
-    </button>
-
-    <button class="btn-waiting" id="btnFriendPending">
-      ⏳ sent a friend request
-    </button>
-
-    <button class="btn-danger" id="btnUnfriend">
-      🚫 Delete friend
-    </button>
-
-    <button class="btn-danger-outline" id="btnBlock">
-      ⛔ Block
-    </button>
-  </div>
-
-  <!-- LEVEL / EXP -->
-  <div class="profile-level">
-
-    <div class="level-left">
-      <div class="level-badge">
-        ✦ LEVEL <b id="levelVal">1</b>
+        <div id="vipBadgeBox"></div>
       </div>
 
-      <div id="vipBadgeBox"></div>
+      <div class="exp-card">
+        <div class="exp-head">
+          <span>Experience</span>
+          <span id="expText">0 / 100</span>
+        </div>
+
+        <div class="exp-bar">
+          <div class="exp-bar__fill" id="expFill"></div>
+        </div>
+      </div>
+
     </div>
 
-    <div class="exp-card">
-      <div class="exp-head">
-        <span>Experience</span>
-        <span id="expText">0 / 100</span>
-      </div>
+    <!-- ABOUT -->
+    <div class="royal-bio">
+      <label class="bio-label" for="bioInput">
+        <span>About me</span>
+      </label>
 
-      <div class="exp-bar">
-        <div class="exp-bar__fill" id="expFill"></div>
-      </div>
+      <textarea
+        id="bioInput"
+        placeholder="Viết vài dòng về bạn..."
+        rows="2"></textarea>
+    </div>
+
+    <!-- FRIENDS -->
+    <button type="button"
+            class="btn-profile-friends"
+            onclick="location.href='/friends.html'">
+
+      <span class="icon">👥</span>
+      <span class="text">Friends</span>
+      <span class="friend-badge" id="friendCount" hidden>0</span>
+      <span class="friend-req-badge" id="friendReqCount" hidden>0</span>
+      <span class="royal-arrow">›</span>
+
+    </button>
+
+    <!-- PUBLIC PROFILE ACTIONS -->
+    <div class="profile-friend-actions"
+         id="profileFriendActions"
+         style="display:none">
+
+      <button type="button" class="btn-msg" id="btnMsgFriend">
+        💬 Inbox
+      </button>
+
+      <button type="button" class="btn-primary" id="btnAddFriend">
+        ➕ Add friend
+      </button>
+
+      <button type="button" class="btn-waiting" id="btnFriendPending">
+        ⏳ Request sent
+      </button>
+
+      <button type="button" class="btn-danger" id="btnUnfriend">
+        🚫 Delete friend
+      </button>
+
+      <button type="button" class="btn-danger-outline" id="btnBlock">
+        ⛔ Block
+      </button>
+
     </div>
 
   </div>
 
-  <!-- TIÊU ĐỀ TÀI KHOẢN -->
+  <!-- ACCOUNT -->
   <div class="royal-section-title">
-    <span>✦ My Account</span>
-    <small>QUẢN LÝ TÀI SẢN</small>
+    <span>My Account</span>
   </div>
 
-  <!-- TÀI SẢN VÀ CHỨC NĂNG -->
   <div class="profile-stats">
 
-    <div class="stat-box clickable badge-topup"
-         id="btnTopupCoin">
-      <span class="stat-badge">TOP UP</span>
-      <div class="stat-label">Diamonds</div>
-      <div class="stat-val" id="coinVal">0</div>
-    </div>
+    <!-- DIAMONDS -->
+    <button type="button"
+            class="stat-box clickable badge-topup"
+            id="btnTopupCoin">
 
-    <div class="stat-box gold clickable badge-invest"
-         id="btnInvest">
-      <span class="stat-badge">INVEST</span>
-      <div class="stat-label">Used Diamonds</div>
-      <div class="stat-val" id="coinSentVal">0</div>
-    </div>
+      <span class="stat-label">Diamonds</span>
+      <span class="stat-val" id="coinVal">0</span>
+      <span class="stat-badge">Top up ›</span>
 
-    <div class="stat-box blue clickable badge-withdraw"
-         id="btnWithdraw">
-      <span class="stat-badge">WITHDRAW</span>
-      <div class="stat-label">Wallet</div>
-      <div class="stat-val" id="coinReceivedVal">0</div>
-    </div>
+    </button>
 
-<div class="stat-box green clickable"
-     id="btnDepositHistory">
+    <!-- WALLET -->
+    <button type="button"
+            class="stat-box blue clickable badge-withdraw"
+            id="btnWithdraw">
 
-  <span class="stat-badge">DEPOSITS</span>
+      <span class="stat-label">Wallet</span>
+      <span class="stat-val" id="coinReceivedVal">0</span>
+      <span class="stat-badge">Withdraw ›</span>
 
-  <div class="stat-label">
-    Today's Deposits
-  </div>
+    </button>
 
-  <div class="stat-val" id="coinDepositVal">
-    0
-  </div>
+    <!-- USED DIAMONDS -->
+    <button type="button"
+            class="stat-box gold clickable badge-invest"
+            id="btnInvest">
 
-</div>
+      <span class="stat-label">Used Diamonds</span>
+      <span class="stat-val" id="coinSentVal">0</span>
+      <span class="stat-badge">Invest ›</span>
 
-    <div class="stat-box purple clickable"
-         id="btnTransferCoin">
-      <span class="stat-badge">SEND</span>
-      <div class="stat-label">Transfer</div>
-      <div class="royal-action-arrow">↗</div>
-    </div>
+    </button>
 
-    <div class="stat-box purple clickable"
-         id="btnTransferHistory">
-      <span class="stat-badge">HISTORY</span>
-      <div class="stat-label">Transactions</div>
-      <div class="royal-action-arrow">↗</div>
-    </div>
+    <!-- DEPOSITS -->
+    <button type="button"
+            class="stat-box green clickable"
+            id="btnDepositHistory">
 
+      <span class="stat-label">Today's Deposits</span>
+      <span class="stat-val" id="coinDepositVal">0</span>
+      <span class="stat-badge">History ›</span>
 
+    </button>
+
+    <!-- TRANSFER -->
+    <button type="button"
+            class="stat-box purple clickable pf-quick"
+            id="btnTransferCoin">
+
+      <span class="pf-quick-icon" aria-hidden="true">
+        <svg viewBox="0 0 24 24">
+          <path d="m22 2-7 20-4-9-9-4 20-7ZM22 2 11 13"/>
+        </svg>
+      </span>
+
+      <span class="stat-label">Transfer</span>
+      <span class="royal-action-arrow">›</span>
+
+    </button>
+
+    <!-- TRANSACTION HISTORY -->
+    <button type="button"
+            class="stat-box purple clickable pf-quick"
+            id="btnTransferHistory">
+
+      <span class="pf-quick-icon" aria-hidden="true">
+        <svg viewBox="0 0 24 24">
+          <circle cx="12" cy="12" r="9"/>
+          <path d="M12 7v5l3 2"/>
+        </svg>
+      </span>
+
+      <span class="stat-label">Transactions</span>
+      <span class="royal-action-arrow">›</span>
+
+    </button>
 
   </div>
 
 </section>
 <!-- ===== END ROYAL PROFILE DASHBOARD ===== -->
+
+
 
 
 

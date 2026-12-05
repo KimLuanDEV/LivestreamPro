@@ -52,7 +52,65 @@ const dir = fs.mkdtempSync(
 const USERS_FILE =
   path.join(dir, "users.json");
 
-const disk = Object.create(fs);
+/* ==========================================
+   STORAGE LAB - WINDOWS DIRECTORY FSYNC
+   SYNTHETIC DATA ONLY
+========================================== */
+
+const labFs = Object.create(fs);
+
+if (process.platform === "win32") {
+
+  const fakeDirFd = Symbol("LAB_DIRECTORY_FD");
+
+  labFs.openSync = (filename, ...args) => {
+
+    if (
+
+      typeof filename === "string" &&
+
+      path.resolve(filename) === path.resolve(dir) &&
+
+      args[0] === "r"
+
+    ) {
+
+      return fakeDirFd;
+
+    }
+
+    return fs.openSync(filename, ...args);
+
+  };
+
+
+  labFs.fsyncSync = fd => {
+
+    if (fd === fakeDirFd) return;
+
+    return fs.fsyncSync(fd);
+
+  };
+
+
+  labFs.closeSync = fd => {
+
+    if (fd === fakeDirFd) return;
+
+    return fs.closeSync(fd);
+
+  };
+
+
+  console.log(
+
+    "[LSP LAB] Windows directory fsync simulated"
+
+  );
+
+}
+
+const disk = Object.create(labFs);
 
 const tombstones = new Set();
 
@@ -468,7 +526,7 @@ try {
 
       }
 
-      fs.fsyncSync(fd);
+      labFs.fsyncSync(fd);
 
     };
 
