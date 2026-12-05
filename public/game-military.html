@@ -8663,8 +8663,6 @@ let lastWinMulti = 0
 let roundResults = {}
 
 
-let lastBetSlot = 0
-let lastBetValue = 0
 
 
 const myBets = [0,0,0,0,0,0,0,0]
@@ -9062,14 +9060,6 @@ if(myBetHistory.length > 200){
 }
 
 
-// =========================
-// 🧠 CHỈ LƯU PENDING
-// =========================
-
-lastBetSlot = slot
-lastBetValue = currentBet
-
-// ❌ KHÔNG update UI ở đây nữa
 
 }
 /* RESULT */
@@ -10499,24 +10489,10 @@ renderMyBetHistory()
 
 })
 
+function closeResult() {
 
-function closeResult(){
-
-document.getElementById("resultModal").style.display="none"
-
-// reset bet sau khi xem kết quả
-for(let i=1;i<=8;i++){
-
-const el = document.getElementById("mybet"+i)
-
-if(el){
-el.textContent = 0
-el.style.display = "none"
-}
-
-myBets[i-1] = 0
-
-}
+  document.getElementById("resultModal")
+    .style.display = "none";
 
 }
 
@@ -10545,7 +10521,9 @@ w8ClearHotSlot();
 // Đã tắt chức năng dự đoán
 // hidePrediction()
 
-currentRoundId = data.roundId
+currentRoundId = data.roundId;
+
+w8ApplyMyBets(Array(8).fill(0));
 
 
 isBetLocked = false
@@ -10586,35 +10564,57 @@ socket.on("wheel8-prediction", (data) => {
 });
 
 
+/* ==========================================
+   WHEEL8 AUTHORITATIVE BET DISPLAY
+========================================== */
 
-socket.on("wheel8-my-bets",(bets)=>{
+function w8ApplyMyBets(bets) {
 
-for(let i=0;i<8;i++){
+  if (
 
-myBets[i] = bets[i]
+    !Array.isArray(bets) ||
 
-const el = document.getElementById("mybet"+(i+1))
+    bets.length !== 8 ||
 
-if(el){
+    bets.some(v =>
+      !Number.isSafeInteger(v) || v < 0
+    )
 
-const value = bets[i]
+  ) return;
 
-el.textContent = value
+  for (let i = 0; i < 8; i++) {
 
-if(value > 0){
-  el.style.display = "flex"
-  el.classList.add("active")
-}else{
-  el.style.display = "none"
-  el.classList.remove("active")
+    const value = bets[i];
+
+    myBets[i] = value;
+
+    const el =
+      document.getElementById(
+        "mybet" + (i + 1)
+      );
+
+    if (el) {
+
+      el.textContent = value;
+
+      el.style.display =
+        value > 0 ? "flex" : "none";
+
+      el.classList.toggle(
+        "active",
+        value > 0
+      );
+
+    }
+
+  }
+
 }
 
-
-}
-
-}
-
-})
+socket.on(
+  "wheel8-my-bets",
+  w8ApplyMyBets
+);
 
 
 
@@ -10769,47 +10769,34 @@ d.roundId
 socket.emit("wheel8-get-my-history")
 
 
+/* ==========================================
+   WHEEL8 CONFIRMED BET DISPLAY
 
-socket.on("wheel8-bet-ok",()=>{
-
-if(!lastBetSlot) return
-
-myBets[lastBetSlot-1] += lastBetValue
-
-const el = document.getElementById("mybet"+lastBetSlot)
-
-if(el){
-
-const value = myBets[lastBetSlot-1]
-
-el.textContent = value
-el.style.display = value > 0 ? "block" : "none"
-
-}
-
-// reset
-lastBetSlot = 0
-lastBetValue = 0
-
-})
+   Only wheel8-my-bets updates slot values.
+========================================== */
 
 
-socket.on("wheel8-bet-fail",(data)=>{
+socket.on("wheel8-bet-fail", (data) => {
 
-const modal = document.getElementById("betClosedModal")
-const text  = document.getElementById("betClosedText")
+  const modal =
+    document.getElementById("betClosedModal");
 
-text.textContent = data.message || "BET FAILED"
+  const text =
+    document.getElementById("betClosedText");
 
-modal.style.display = "flex"
+  text.textContent =
+    data?.message || "BET FAILED";
 
-setTimeout(()=> modal.style.display = "none",2000)
+  modal.style.display = "flex";
 
-// reset
-lastBetSlot = 0
-lastBetValue = 0
+  setTimeout(() => {
 
-})
+    modal.style.display = "none";
+
+  }, 2000);
+
+});
+
 
 function openMyBetHistory(){
 
