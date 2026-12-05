@@ -20884,7 +20884,273 @@ body.page-profile .pf-finance button:focus-visible {
 /* ===== END PREMIUM WALLET V5.2 ===== */
 
 
-/* ===== END COVER & IDENTITY FIX ===== */
+
+/* ==========================================
+   PROFILE V5.3 - UNIFIED WALLET
+========================================== */
+
+/* ONE MAIN CARD */
+
+body.page-profile .pf-finance {
+
+  gap: 0 !important;
+  padding: 14px !important;
+
+  background: #FFFFFF !important;
+
+  border: 1px solid #EDE7DA !important;
+  border-radius: 22px !important;
+
+  box-shadow:
+    0 4px 15px rgba(90,70,30,.04);
+}
+
+
+/* TITLE INSIDE CARD */
+
+body.page-profile .royal-dashboard
+.pf-finance .royal-section-title {
+
+  margin: 0 0 14px !important;
+  padding: 0 !important;
+}
+
+
+/* REMOVE INNER CARD */
+
+body.page-profile .pf-finance-card {
+
+  padding: 0 !important;
+
+  background: transparent !important;
+  border: none !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+}
+
+
+/* BALANCE AREA */
+
+body.page-profile .pf-balances {
+
+  padding: 3px 0 15px !important;
+
+  background: transparent !important;
+
+  border: none !important;
+  border-bottom: 1px solid #F0EAE0 !important;
+  border-radius: 0 !important;
+}
+
+body.page-profile .pf-balance {
+
+  padding: 0 10px !important;
+  gap: 6px !important;
+}
+
+body.page-profile .pf-balance + .pf-balance {
+
+  border-left: 1px solid #EAE4D7 !important;
+  text-align: center;
+}
+
+body.page-profile .pf-finance #coinVal {
+  color: #947025 !important;
+}
+
+body.page-profile .pf-finance #coinReceivedVal {
+  color: #29251D !important;
+}
+
+
+/* QUICK ACTIONS */
+
+body.page-profile .pf-finance-actions {
+
+  padding: 10px 0 8px !important;
+  gap: 3px !important;
+}
+
+body.page-profile .pf-finance-icon {
+
+  width: 39px !important;
+  height: 39px !important;
+  flex-basis: 39px !important;
+
+  border-radius: 12px !important;
+}
+
+
+/* MERGE ACTIVITY INTO MAIN CARD */
+
+body.page-profile .pf-activity {
+
+  padding: 0 !important;
+
+  background: transparent !important;
+
+  border: none !important;
+  border-top: 1px solid #F0EAE0 !important;
+  border-radius: 0 !important;
+
+  box-shadow: none !important;
+}
+
+
+/* COMPACT ACTIVITY ROWS */
+
+body.page-profile .royal-dashboard
+.pf-finance .pf-activity
+:is(#btnInvest,#btnDepositHistory) {
+
+  min-height: 58px !important;
+  padding: 10px 0 !important;
+
+  grid-template-columns:
+    25px
+    minmax(0,1fr)
+    minmax(0,32%)
+    10px !important;
+}
+
+body.page-profile .pf-activity-icon {
+
+  width: 25px !important;
+  height: 25px !important;
+
+  background: transparent !important;
+  border-radius: 0 !important;
+}
+
+
+/* SMALL MOBILE */
+
+@media (max-width: 360px) {
+
+  body.page-profile .pf-finance {
+    padding: 11px !important;
+  }
+
+  body.page-profile .pf-finance-icon {
+    width: 35px !important;
+    height: 35px !important;
+    flex-basis: 35px !important;
+  }
+}
+
+/* ===== END UNIFIED WALLET V5.3 ===== */
+
+
+
+/* ==========================================
+   LIVESTREAM PRO - UNIFIED PROFILE V5.4
+========================================== */
+
+
+/* MAIN UNIFIED CONTAINER */
+
+body.page-profile .royal-dashboard {
+
+  width: auto !important;
+  max-width: none !important;
+
+  margin: 0 -13px !important;
+  padding: 0 !important;
+
+  gap: 0 !important;
+
+  background: #FFFFFF !important;
+
+  border: none !important;
+  border-radius: 0 0 22px 22px !important;
+
+  box-shadow: none !important;
+}
+
+
+/* PERSONAL INFORMATION */
+
+body.page-profile .royal-dashboard .pf-identity {
+
+  margin: 0 !important;
+  padding: 16px !important;
+
+  background: transparent !important;
+
+  border: none !important;
+  border-radius: 0 !important;
+
+  box-shadow: none !important;
+}
+
+
+/* MERGE WALLET INTO PROFILE */
+
+body.page-profile .royal-dashboard .pf-finance {
+
+  width: 100% !important;
+
+  margin: 0 !important;
+  padding: 16px !important;
+
+  gap: 0 !important;
+
+  background: transparent !important;
+
+  border: none !important;
+  border-top: 1px solid #EFEAE0 !important;
+  border-radius: 0 !important;
+
+  box-shadow: none !important;
+}
+
+
+/* WALLET TITLE */
+
+body.page-profile .royal-dashboard
+.pf-finance .royal-section-title {
+
+  margin: 0 0 13px !important;
+}
+
+
+/* REMOVE NESTED CARDS */
+
+body.page-profile .pf-finance-card,
+body.page-profile .pf-activity {
+
+  background: transparent !important;
+
+  border-radius: 0 !important;
+  box-shadow: none !important;
+}
+
+
+/* KEEP COVER SEPARATE */
+
+body.page-profile > .container {
+  margin: 0 auto !important;
+}
+
+
+/* SMALL MOBILE */
+
+@media (max-width: 360px) {
+
+  body.page-profile .royal-dashboard {
+    margin: 0 -10px !important;
+  }
+
+  body.page-profile .royal-dashboard .pf-identity,
+  body.page-profile .royal-dashboard .pf-finance {
+
+    padding: 13px !important;
+  }
+
+}
+
+/* ===== END UNIFIED PROFILE V5.4 ===== */
+
 </style>
 
 
@@ -21078,11 +21344,11 @@ body.page-profile .pf-finance button:focus-visible {
 
 <!-- ACCOUNT -->
 
-<div class="royal-section-title">
-  <span>Wallet &amp; Assets</span>
-</div>
-
 <div class="pf-finance">
+
+  <div class="royal-section-title">
+    <span>Wallet &amp; Assets</span>
+  </div>
 
   <!-- BALANCES & QUICK ACTIONS -->
 
