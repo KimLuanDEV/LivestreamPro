@@ -15,6 +15,7 @@ const vm = require("node:vm");
 const assert = require("node:assert/strict");
 
 process.env.LSP_WRITE_VERSION_OBSERVE = "true";
+process.env.LSP_WRITE_VERSION_ENFORCE_PILOT = "true";
 process.env.LSP_USERS_CACHE_ENABLED = "true";
 process.env.LSP_STORAGE_AUDIT_ENABLED = "true";
 
@@ -415,9 +416,270 @@ try {
   });
 
 
-  console.log(
-    `[LSP VERSION LAB] ${passed}/9 PASS (observe only)`
+
+/* ==========================================
+   V1.3A.2 - PROTECTED WRITE TESTS
+========================================== */
+
+function blocked(fn, kind) {
+
+  const before =
+    version.getStats().blocked;
+
+  assert.throws(
+
+    fn,
+
+    error =>
+      error.code === "LSP_WRITE_VERSION_CONFLICT" &&
+      error.kind === kind
+
   );
+
+  assert.equal(
+
+    version.getStats().blocked,
+
+    before + 1
+
+  );
+
+}
+
+
+/* TEST 10 */
+
+test("PILOT_FRESH_WRITE", () => {
+
+  replace(200);
+
+  const d = load();
+
+  d.alice.profile.coins = 210;
+
+  save(d, true);
+
+  assert.equal(
+    read().alice.profile.coins,
+    210
+  );
+
+});
+
+
+/* TEST 11 */
+
+test("PILOT_STALE_WRITE_BLOCKED", () => {
+
+  const a = load();
+  const b = load();
+
+  a.alice.profile.coins = 220;
+
+  save(a, true);
+
+  b.alice.profile.name = "Stale";
+
+  blocked(
+    () => save(b, true),
+    "stale"
+  );
+
+  assert.equal(
+    read().alice.profile.coins,
+    220
+  );
+
+});
+
+
+/* TEST 12 */
+
+test("PILOT_UNTRACKED_BLOCKED", () => {
+
+  blocked(
+
+    () => save({
+
+      alice: {
+        profile: {
+          coins: 999
+        }
+      }
+
+    }, true),
+
+    "untracked"
+
+  );
+
+  assert.equal(
+    read().alice.profile.coins,
+    220
+  );
+
+});
+
+
+/* TEST 13 */
+
+test("PILOT_MISSING_FILE_BLOCKED", () => {
+
+  const d = load();
+
+  fs.unlinkSync(file);
+
+  blocked(
+    () => save(d, true),
+    "unavailable"
+  );
+
+  assert.equal(
+    fs.existsSync(file),
+    false
+  );
+
+  replace(230);
+
+});
+
+
+/* TEST 14 */
+
+test("PILOT_EXTERNAL_CHANGE_BLOCKED", () => {
+
+  const d = load();
+
+  replace(240);
+
+  blocked(
+    () => save(d, true),
+    "stale"
+  );
+
+  assert.equal(
+    read().alice.profile.coins,
+    240
+  );
+
+});
+
+
+/* TEST 15 */
+
+test("PILOT_POST_RENAME_RETRY_BLOCKED", () => {
+
+  const d = load();
+
+  d.alice.profile.coins = 250;
+
+  let n = 0;
+
+  disk.fsyncSync = fd => {
+
+    if (++n === 2) {
+
+      throw Error(
+        "LAB_FSYNC_FAIL"
+      );
+
+    }
+
+    fs.fsyncSync(fd);
+
+  };
+
+  try {
+
+    assert.throws(
+
+      () => save(d, true),
+
+      /LAB_FSYNC_FAIL/
+
+    );
+
+  } finally {
+
+    delete disk.fsyncSync;
+
+  }
+
+  assert.equal(
+    read().alice.profile.coins,
+    250
+  );
+
+  blocked(
+    () => save(d, true),
+    "stale"
+  );
+
+  assert.equal(
+    read().alice.profile.coins,
+    250
+  );
+
+});
+
+
+/* TEST 16 */
+
+test("PILOT_READ_ONLY_REJECTED", () => {
+
+  assert.throws(
+
+    () => save(read(), true),
+
+    /READ_ONLY_SNAPSHOT_WRITE_REJECTED/
+
+  );
+
+  assert.equal(
+    read().alice.profile.coins,
+    250
+  );
+
+});
+
+
+/* TEST 17 */
+
+test("PILOT_STATS_RECONCILIATION", () => {
+
+  const s = version.getStats();
+
+  assert.equal(
+    s.protectedAttempts,
+    8
+  );
+
+  assert.equal(
+    s.blocked,
+    5
+  );
+
+  assert.equal(
+
+    s.fresh +
+    s.stale +
+    s.untracked +
+    s.unavailable,
+
+    s.commits +
+    s.failures +
+    s.blocked
+
+  );
+
+});
+
+
+console.log(
+
+  `[LSP VERSION LAB] ${passed}/17 PASS (observe + pilot guard)`
+
+);
 
 
 } finally {

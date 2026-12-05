@@ -11755,12 +11755,15 @@ function lspLoadUsersRaw() {
 
 
 
+
 /* ==========================================
-   STORAGE ENGINE V1.3A.1
-   VERSION MONITOR + CACHE INVALIDATION
+   LIVESTREAM PRO STORAGE ENGINE V1.3A.2
+   SELECTIVE WRITE VERSION PROTECTION
 ========================================== */
 
-function saveUsers(db) {
+function saveUsers(db, requireFresh = false) {
+
+  // Reject immutable RAM snapshots.
 
   if (lspUsersCache.isSnapshot(db)) {
 
@@ -11769,6 +11772,8 @@ function saveUsers(db) {
     );
 
   }
+
+  // Invalidate before any write attempt.
 
   lspUsersCache.invalidate();
 
@@ -11784,7 +11789,9 @@ function saveUsers(db) {
 
         value,
 
-        lspSaveUsersRaw
+        lspSaveUsersRaw,
+
+        requireFresh
 
       ),
 
@@ -11793,6 +11800,9 @@ function saveUsers(db) {
     );
 
   } finally {
+
+    // Invalidate even if the write fails
+    // or the version guard rejects it.
 
     lspUsersCache.invalidate();
 
@@ -14676,12 +14686,17 @@ app.post(
          UPDATE SECURITY CODE
       ==================================== */
 
-      user.securityCode = newHash;
+     /* ==========================================
+   STORAGE V1.3A.2 - PROTECTED MUTATION
+========================================== */
 
-      user.securityCodeChangedAt = Date.now();
+user.securityCode = newHash;
 
+user.securityCodeChangedAt = Date.now();
 
-      saveUsers(db);
+// Require fresh snapshot when pilot is enabled.
+
+saveUsers(db, true);
 
 
       console.log(
@@ -14702,11 +14717,32 @@ app.post(
       });
 
 
-    } catch (error) {
+} catch (error) {
 
-      console.error(
+  /* STORAGE V1.3A.2 */
 
-        "[CHANGE SECURITY CODE] Failed",
+  if (
+    error.code === "LSP_WRITE_VERSION_CONFLICT"
+  ) {
+
+    return res.status(
+      error.kind === "stale" ? 409 : 503
+    ).json({
+
+      ok: false,
+
+      error: "ACCOUNT_STATE_CHANGED",
+
+      message:
+        "Account state changed. Please try again."
+
+    });
+
+  }
+
+  console.error(
+
+    "[CHANGE SECURITY CODE] Failed",
 
         error.name
 
@@ -17178,24 +17214,137 @@ app.post("/api/change-password", async (req,res)=>{
   lspDeletionAsyncInFlight++;
   try {
 
-  const { username, securityCode, newPassword } = req.body;
-  if(!username || !securityCode || !newPassword)
-    return res.json({ error:"missing" });
 
-  const db = loadUsers();
+/* ==========================================
+   STORAGE ENGINE V1.3A.2
+   PASSWORD MUTATION SNAPSHOT SAFETY
+========================================== */
 
-  const acc = db[username];
-if(!acc) return res.json({ error:"notfound" });
+const {
+  username,
+  securityCode,
+  newPassword
+} = req.body || {};
 
-const ok = await bcrypt.compare(String(securityCode), acc.securityCode);
-if(!ok) return res.json({ error:"invalid" });
+if (
+  typeof username !== "string" ||
+  !username ||
+  !securityCode ||
+  !newPassword
+) {
 
-acc.password = await bcrypt.hash(String(newPassword), 10);
+  return res.json({
+    error: "missing"
+  });
 
-// Revoke all previous account sessions
+}
+
+
+// READ INITIAL ACCOUNT
+
+const initial = loadUsers();
+
+const account = Object.hasOwn(initial, username)
+  ? initial[username]
+  : null;
+
+if (!account) {
+
+  return res.json({
+    error: "notfound"
+  });
+
+}
+
+
+// Preserve credentials for revalidation.
+
+const originalSecurityCode =
+  account.securityCode;
+
+const originalPassword =
+  account.password;
+
+
+// VERIFY SECURITY CODE
+
+const ok = await bcrypt.compare(
+
+  String(securityCode),
+
+  originalSecurityCode
+
+);
+
+if (!ok) {
+
+  return res.json({
+    error: "invalid"
+  });
+
+}
+
+
+// HASH NEW PASSWORD
+
+const newHash = await bcrypt.hash(
+
+  String(newPassword),
+
+  10
+
+);
+
+
+// =========================================
+// RELOAD LATEST DATA AFTER ALL AWAIT CALLS
+// =========================================
+
+const db = loadUsers();
+
+const acc = Object.hasOwn(db, username)
+  ? db[username]
+  : null;
+
+
+// Reject if the account was deleted
+// or its credentials changed meanwhile.
+
+if (
+
+  !acc ||
+
+  acc.securityCode !== originalSecurityCode ||
+
+  acc.password !== originalPassword ||
+
+  lspDeletionTombstones.has(username)
+
+) {
+
+  return res.status(409).json({
+
+    error: "state_changed"
+
+  });
+
+}
+
+
+// UPDATE LATEST ACCOUNT ONLY
+
+acc.password = newHash;
+
+
+// Preserve existing session revocation.
+
 securityAuth.revokeAccount(acc);
 
-  saveUsers(db);
+
+// COMMIT LATEST SNAPSHOT
+
+saveUsers(db);
+
 
   // Disconnect existing authenticated sockets
 for (const client of io.sockets.sockets.values()) {
@@ -17223,9 +17372,25 @@ res.clearCookie("lsp_spirit_sid", {
   path: "/"
 });
 
-  res.json({ ok:true });
+res.json({ ok:true });
 
-  } finally { lspDeletionAsyncInFlight--; }
+} catch (error) {
+
+  console.error(
+    "[CHANGE PASSWORD] Failed",
+    error.name
+  );
+
+  return res.status(503).json({
+    error: "unavailable"
+  });
+
+} finally {
+
+  lspDeletionAsyncInFlight--;
+
+}
+
 });
 
 

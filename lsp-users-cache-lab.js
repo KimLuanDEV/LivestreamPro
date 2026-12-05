@@ -33,7 +33,7 @@ const source = fs.readFileSync(
 process.env.LSP_USERS_CACHE_ENABLED = "true";
 process.env.LSP_STORAGE_AUDIT_ENABLED = "true";
 process.env.LSP_WRITE_VERSION_OBSERVE = "false";
-
+process.env.LSP_WRITE_VERSION_ENFORCE_PILOT = "false";
 const cachePath = path.join(
   root,
   "lsp-users-cache.js"

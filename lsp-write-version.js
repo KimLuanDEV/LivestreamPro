@@ -8,8 +8,17 @@
 
 const fs = require("node:fs");
 
+/* ==========================================
+   LSP STORAGE ENGINE V1.3A.2
+   SELECTIVE WRITE VERSION PROTECTION
+========================================== */
+
+const enforcePilot =
+  process.env.LSP_WRITE_VERSION_ENFORCE_PILOT === "true";
+
 const enabled =
-  process.env.LSP_WRITE_VERSION_OBSERVE === "true";
+  process.env.LSP_WRITE_VERSION_OBSERVE === "true" ||
+  enforcePilot;
 
 const versions = new WeakMap();
 
@@ -23,9 +32,13 @@ const stats = {
   untracked: 0,
   unavailable: 0,
   commits: 0,
-  failures: 0
-};
+  failures: 0,
 
+  // V1.3A.2
+
+  protectedAttempts: 0,
+  blocked: 0
+};
 
 /* ==========================================
    FILE VERSION IDENTIFICATION
@@ -103,7 +116,7 @@ function read(file, load) {
    WRITE VERSION MONITOR
 ========================================== */
 
-function write(file, db, save) {
+function write(file, db, save, requireFresh = false) {
 
   if (!enabled) return save(db);
 
@@ -157,12 +170,38 @@ function write(file, db, save) {
 
   }
 
-  // OBSERVE MODE:
-  // Preserve existing production behavior.
+/* ==========================================
+   V1.3A.2 - SELECTIVE WRITE GUARD
+========================================== */
 
-  try {
+if (enforcePilot && requireFresh === true) {
 
-    const result = save(db);
+  stats.protectedAttempts++;
+
+  if (kind !== "fresh") {
+
+    stats.blocked++;
+
+    const error = new Error(
+      "LSP_WRITE_VERSION_CONFLICT"
+    );
+
+    error.code = "LSP_WRITE_VERSION_CONFLICT";
+    error.kind = kind;
+
+    throw error;
+
+  }
+
+}
+
+/* ==========================================
+   EXECUTE ORIGINAL ATOMIC SAVE
+========================================== */
+
+try {
+
+  const result = save(db);
 
     stats.commits++;
 
@@ -207,9 +246,15 @@ function start() {
 
   if (!enabled || timer) return;
 
-  console.log(
-    "[LSP WRITE VERSION] V1.3A.1 OBSERVE enabled"
-  );
+console.log(
+
+  "[LSP WRITE VERSION] V1.3A.2",
+
+  enforcePilot
+    ? "PILOT enabled"
+    : "OBSERVE enabled"
+
+);
 
   timer = setInterval(() => {
 
