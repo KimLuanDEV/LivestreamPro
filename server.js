@@ -13951,11 +13951,34 @@ function pgLoadOrders() {
   return data;
 }
 
+/* ==========================================
+   STORAGE ENGINE V1.3A.4D.1
+   PAYMENT WRITE VERSION PROTECTION
+========================================== */
+
 function pgAtomicSave(filename, data) {
-  if (filename === USERS_FILE) return saveUsers(data);
-  const temp = filename + "." + process.pid + ".tmp";
-  fs.writeFileSync(temp, JSON.stringify(data, null, 2), { mode: 0o600 });
+
+  // Protect wallet mutations.
+
+  if (filename === USERS_FILE) {
+
+    return saveUsers(data, true);
+
+  }
+
+  // Preserve existing payment order storage.
+
+  const temp =
+    filename + "." + process.pid + ".tmp";
+
+  fs.writeFileSync(
+    temp,
+    JSON.stringify(data, null, 2),
+    { mode: 0o600 }
+  );
+
   fs.renameSync(temp, filename);
+
 }
 
 function pgVerifySecret(actual, expected) {
@@ -14299,14 +14322,42 @@ app.post("/api/card-topup/ipn", (req, res) => {
 
     return res.json({ success: true });
 
-  } catch (error) {
+} catch (error) {
 
-    console.error("[PAYMENT IPN]", error.message);
+    /* ==========================================
+       STORAGE ENGINE V1.3A.4D.1
+       PAYMENT WRITE CONFLICT HANDLER
+    ========================================== */
+
+    if (
+      error.code === "LSP_WRITE_VERSION_CONFLICT"
+    ) {
+
+      console.warn(
+        "[PAYMENT WRITE CONFLICT]",
+        error.kind
+      );
+
+      return res.status(503).json({
+
+        success: false
+
+      });
+
+    }
+
+    console.error(
+      "[PAYMENT IPN]",
+      error.message
+    );
 
     return res.status(500).json({
+
       success: false
+
     });
-  }
+
+}
 });
 
 /* ==========================================
