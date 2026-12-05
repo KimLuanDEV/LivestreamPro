@@ -3339,12 +3339,15 @@ function countdown(ms) {
 }
 
 async function request(url, data) {
-  const options = {
-    credentials: "same-origin",
-    headers: {
-      "Content-Type": "application/json"
-    }
-  };
+const options = {
+  credentials: "same-origin",
+  cache: "no-store",
+  headers: {
+    "Content-Type": "application/json"
+  }
+};
+
+  if (arguments[2]) options.signal = arguments[2];
 
   if (data !== undefined) {
     options.method = "POST";
@@ -3371,11 +3374,25 @@ if (response.status === 503) {
   );
 }
 
+
 if (!response.ok || !result?.ok) {
-  throw new Error(
+
+  const error = new Error(
     result?.message ||
     `Unable to connect to the server (${response.status}).`
   );
+
+  if (
+    response.status === 400 ||
+    response.status === 404
+  ) {
+
+    error.spiritResponse = result;
+
+  }
+
+  throw error;
+
 }
 
 
@@ -3431,20 +3448,792 @@ function showError(error) {
   openDialog("NOTICE", error.message);
 }
 
-async function execute(url, data) {
+
+
+/* ==========================================
+   STORAGE ENGINE V1.6D
+   SPIRIT ACTION REQUEST RECOVERY
+========================================== */
+
+async function executeSpiritAction(scope, id, action) {
+
+  if (busy) return;
+
+  busy = true;
+
+  let key;
+  let record;
+
+  try {
+
+    /* ACCOUNT CONSISTENCY */
+
+    if (scope !== gameState?.purchaseScope) {
+
+      throw new Error(
+        "Account changed. Refresh the game."
+      );
+
+    }
+
+    // Reuse V1.6C scope validation.
+
+    spiritPendingPrefix(scope);
+
+    if (
+      typeof id !== "string" ||
+      !id ||
+      id.length > 128 ||
+      !["feed", "clean", "rest", "release"].includes(action)
+    ) {
+
+      throw new Error(
+        "Invalid spirit beast action."
+      );
+
+    }
+
+    /* ACCOUNT + BEAST + ACTION ISOLATION */
+
+    key =
+      "lsp.spirit.action.v1:" +
+      scope +
+      ":" +
+      encodeURIComponent(id) +
+      ":" +
+      action;
+
+    const raw = localStorage.getItem(key);
+
+    record = raw === null
+
+      ? {
+
+          requestId: crypto.randomUUID(),
+
+          petId: id,
+
+          action
+
+        }
+
+      : JSON.parse(raw);
+
+    /* VALIDATE EXISTING PENDING RECORD */
+
+    if (
+
+      !spiritClientPurchaseId(record?.requestId) ||
+
+      record.petId !== id ||
+
+      record.action !== action
+
+    ) {
+
+      throw new Error(
+        "Saved action needs verification."
+      );
+
+    }
+
+    /* PERSIST BEFORE SENDING */
+
+    localStorage.setItem(
+      key,
+      JSON.stringify(record)
+    );
+
+    const url = action === "release"
+
+      ? "/api/spirit/release"
+
+      : "/api/spirit/care";
+
+    /* SEND ORIGINAL REQUEST ID */
+
+    const result = await request(url, {
+
+      id,
+
+      action,
+
+      requestId: record.requestId,
+
+      purchaseScope: scope
+
+    });
+
+    /* VERIFY SERVER RECEIPT */
+
+    const receipt = result.actionReceipt;
+
+    if (
+
+      result.purchaseScope !== scope ||
+
+      receipt?.requestId !== record.requestId ||
+
+      receipt.petId !== id ||
+
+      receipt.action !== action ||
+
+      !Number.isSafeInteger(receipt.committedAt) ||
+
+      receipt.committedAt <= 0
+
+    ) {
+
+      throw new Error(
+        "Action receipt could not be verified."
+      );
+
+    }
+
+    /* CLEAR ONLY MATCHING PENDING RECORD */
+
+    if (
+      localStorage.getItem(key) ===
+      JSON.stringify(record)
+    ) {
+
+      localStorage.removeItem(key);
+
+    }
+
+    if (gameState?.purchaseScope === scope) {
+
+      applyState(result);
+
+    }
+
+  } catch (error) {
+
+    const result = error.spiritResponse;
+
+    /* DEFINITIVE REJECTION */
+
+    if (
+
+      key &&
+
+      record &&
+
+      result?.actionOutcome === "rejected" &&
+
+      result.requestId === record.requestId &&
+
+      result.purchaseScope === scope &&
+
+      result.petId === id &&
+
+      result.action === action
+
+    ) {
+
+      try {
+
+        if (
+          localStorage.getItem(key) ===
+          JSON.stringify(record)
+        ) {
+
+          localStorage.removeItem(key);
+
+        }
+
+      } catch {
+
+        // Retain pending record if unavailable.
+
+      }
+
+    }
+
+    /* UNKNOWN OUTCOME:
+       Keep the original requestId. */
+
+    showError(error);
+
+  } finally {
+
+    busy = false;
+
+  }
+
+}
+
+
+
+/* ==========================================
+   STORAGE ENGINE V1.6C
+   SPIRIT PURCHASE REQUEST RECOVERY
+========================================== */
+
+function spiritPendingPrefix(scope) {
+
+  if (
+    typeof scope !== "string" ||
+    !/^[0-9a-f]{64}$/.test(scope)
+  ) {
+
+    throw new Error(
+      "Refresh the game before purchasing."
+    );
+
+  }
+
+  return "lsp.spirit.buy.v1:" + scope + ":";
+
+}
+
+
+function spiritClientPurchaseId(id) {
+
+  return (
+
+    typeof id === "string" &&
+
+    /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(id)
+
+  );
+
+}
+
+
+/* FIND EXISTING UNCONFIRMED PURCHASE */
+
+function spiritPendingPurchase(scope, type) {
+
+  const prefix = spiritPendingPrefix(scope);
+
+  const matches = [];
+
+  for (
+    let i = 0;
+    i < localStorage.length;
+    i++
+  ) {
+
+    const key = localStorage.key(i);
+
+    if (
+      !key ||
+      !key.startsWith(prefix)
+    ) continue;
+
+    const raw = localStorage.getItem(key);
+
+    if (raw === null) continue;
+
+    const record = JSON.parse(raw);
+
+    if (
+
+      !record ||
+
+      !spiritClientPurchaseId(
+        record.requestId
+      ) ||
+
+      key !== prefix + record.requestId ||
+
+      typeof record.type !== "string" ||
+
+      !Number.isSafeInteger(record.createdAt)
+
+    ) {
+
+      throw new Error(
+        "Saved purchase needs verification."
+      );
+
+    }
+
+    if (record.type === type) {
+
+      matches.push(record);
+
+    }
+
+  }
+
+  matches.sort(
+    (a, b) =>
+      a.createdAt - b.createdAt ||
+      a.requestId.localeCompare(b.requestId)
+  );
+
+  return matches[0] || null;
+
+}
+
+
+/* PURCHASE CONFIRMATION */
+
+function confirmSpiritPurchase(type, kind) {
+
+  if (busy) return;
+
+  try {
+
+    const scope = gameState?.purchaseScope;
+
+    const pending =
+      spiritPendingPurchase(scope, type);
+
+    openDialog(
+
+      "CONFIRM PURCHASE",
+
+      pending
+
+        ? "A previous purchase of " +
+          kind.name +
+          " is not completed or unconfirmed. Retry the same purchase request?"
+
+        : "Purchase " +
+          kind.name +
+          " for " +
+          formatNum(kind.price) +
+          " diamonds?",
+
+      () => executeSpiritPurchase(
+        scope,
+        type,
+        pending
+      )
+
+    );
+
+  } catch (error) {
+
+    showError(error);
+
+  }
+
+}
+
+
+/* EXECUTE OR RECOVER PURCHASE */
+
+async function executeSpiritPurchase(
+  scope,
+  type,
+  pending
+) {
+
+  if (busy) return;
+
+  busy = true;
+
+  let record = pending;
+  let key;
+
+  try {
+
+    /* ACCOUNT CONSISTENCY */
+
+    if (scope !== gameState?.purchaseScope) {
+
+      throw new Error(
+        "Account changed. Refresh the game."
+      );
+
+    }
+
+    const prefix = spiritPendingPrefix(scope);
+
+    /* CREATE A NEW REQUEST ONLY IF NEEDED */
+
+    if (!record) {
+
+      if (spiritPendingPurchase(scope, type)) {
+
+        throw new Error(
+          "A purchase is already pending. Open the shop and confirm retry."
+        );
+
+      }
+
+      record = {
+
+        requestId: crypto.randomUUID(),
+
+        type,
+
+        createdAt: Date.now()
+
+      };
+
+    }
+
+    key = prefix + record.requestId;
+
+    /* IMPORTANT:
+       Persist before sending the request.
+
+       If localStorage fails,
+       do not send the purchase.
+    */
+
+    localStorage.setItem(
+      key,
+      JSON.stringify(record)
+    );
+
+    /* SEND THE SAME REQUEST ID */
+
+    const result = await request(
+
+      "/api/spirit/buy",
+
+      {
+
+        type,
+
+        requestId: record.requestId,
+
+        purchaseScope: scope
+
+      }
+
+    );
+
+    /* VERIFY SERVER RECEIPT */
+
+    const receipt = result.purchaseReceipt;
+
+    if (
+
+      result.purchaseScope !== scope ||
+
+      receipt?.requestId !== record.requestId ||
+
+      receipt.type !== type
+
+    ) {
+
+      throw new Error(
+        "Purchase receipt could not be verified."
+      );
+
+    }
+
+    /* CLEAR ONLY AFTER VERIFIED SUCCESS */
+
+    if (
+      localStorage.getItem(key) ===
+      JSON.stringify(record)
+    ) {
+      localStorage.removeItem(key);
+    }
+
+    if (gameState?.purchaseScope === scope) {
+      applyState(result);
+    }
+
+  } catch (error) {
+
+    // Keep the same requestId on every
+    // failed or unconfirmed response.
+
+    showError(error);
+
+  } finally {
+
+    busy = false;
+
+  }
+
+}
+
+
+
+
+/* ==========================================
+   STORAGE ENGINE V1.6F
+   READ-ONLY PENDING RECONCILIATION
+========================================== */
+
+let spiritRecoveryCursor = 0;
+
+function spiritRecoveryBatch(scope) {
+  const buyPrefix = spiritPendingPrefix(scope);
+
+  const actionPrefix =
+    "lsp.spirit.action.v1:" + scope + ":";
+
+  const pending = [];
+
+  for (let i = 0; i < localStorage.length; i++) {
+    const key = localStorage.key(i);
+
+    if (
+      !key ||
+      (
+        !key.startsWith(buyPrefix) &&
+        !key.startsWith(actionPrefix)
+      )
+    ) {
+      continue;
+    }
+
+    const raw = localStorage.getItem(key);
+
+    if (raw === null) continue;
+
+    let r;
+
+    try {
+      r = JSON.parse(raw);
+    } catch {
+      continue;
+    }
+
+    if (!spiritClientPurchaseId(r?.requestId)) {
+      continue;
+    }
+
+    /* PURCHASE PENDING */
+
+    if (key.startsWith(buyPrefix)) {
+
+      if (
+        key !== buyPrefix + r.requestId ||
+        typeof r.type !== "string" ||
+        !r.type ||
+        r.type.length > 64
+      ) {
+        continue;
+      }
+
+      pending.push({
+        key,
+        raw,
+
+        query: {
+          kind: "purchase",
+          requestId: r.requestId,
+          type: r.type
+        }
+      });
+
+    } else {
+
+      /* ACTION PENDING */
+
+      if (
+        typeof r.petId !== "string" ||
+        !r.petId ||
+        r.petId.length > 128 ||
+        !["feed", "clean", "rest", "release"].includes(r.action)
+      ) {
+        continue;
+      }
+
+      let encodedId;
+
+      try {
+        encodedId = encodeURIComponent(r.petId);
+      } catch {
+        continue;
+      }
+
+      if (
+        key !== actionPrefix + encodedId + ":" + r.action
+      ) {
+        continue;
+      }
+
+      pending.push({
+        key,
+        raw,
+
+        query: {
+          kind: "action",
+          requestId: r.requestId,
+          petId: r.petId,
+          action: r.action
+        }
+      });
+    }
+  }
+
+  if (!pending.length) {
+    spiritRecoveryCursor = 0;
+    return [];
+  }
+
+  /* BOUNDED ROUND-ROBIN LOOKUP */
+
+  const start =
+    spiritRecoveryCursor % pending.length;
+
+  const size =
+    Math.min(32, pending.length);
+
+  spiritRecoveryCursor =
+    (start + size) % pending.length;
+
+  return Array.from(
+    { length: size },
+    (_, i) => pending[(start + i) % pending.length]
+  );
+}
+
+
+function spiritRecoveryMatches(query, result) {
+  const r = result?.receipt;
+
+  if (
+    result?.status !== "committed" ||
+    result.kind !== query.kind ||
+    result.requestId !== query.requestId ||
+    r?.requestId !== query.requestId ||
+    !Number.isSafeInteger(r.committedAt) ||
+    r.committedAt <= 0
+  ) {
+    return false;
+  }
+
+  return query.kind === "purchase"
+
+    ? r.type === query.type &&
+      spiritClientPurchaseId(r.petId) &&
+      Number.isSafeInteger(r.price) &&
+      r.price > 0
+
+    : r.petId === query.petId &&
+      r.action === query.action;
+}
+
+
+async function reconcileSpiritPending(scope) {
+
+  if (gameState?.purchaseScope !== scope) {
+    return;
+  }
+
+  const batch = spiritRecoveryBatch(scope);
+
+  if (!batch.length) return;
+
+  const controller = new AbortController();
+
+  const timeout = setTimeout(
+    () => controller.abort(),
+    8000
+  );
+
+  try {
+
+    const result = await request(
+      "/api/spirit/receipts",
+      {
+        purchaseScope: scope,
+        requests: batch.map(entry => entry.query)
+      },
+      controller.signal
+    );
+
+    if (
+      result.purchaseScope !== scope ||
+      gameState?.purchaseScope !== scope ||
+      !Array.isArray(result.results) ||
+      result.results.length !== batch.length
+    ) {
+      return;
+    }
+
+    const confirmed = batch.filter(
+      (entry, i) =>
+        spiritRecoveryMatches(
+          entry.query,
+          result.results[i]
+        )
+    );
+
+    if (!confirmed.length) return;
+
+    /*
+       Only the current server state
+       determines which pets exist.
+    */
+
+    const state = await request(
+      "/api/spirit/state",
+      undefined,
+      controller.signal
+    );
+
+    if (
+      state.purchaseScope !== scope ||
+      gameState?.purchaseScope !== scope
+    ) {
+      return;
+    }
+
+    applyState(state);
+
+    /* CLEAR ONLY UNCHANGED VERIFIED PENDING */
+
+    for (const entry of confirmed) {
+
+      if (
+        localStorage.getItem(entry.key) === entry.raw
+      ) {
+        localStorage.removeItem(entry.key);
+      }
+
+    }
+
+  } finally {
+
+    clearTimeout(timeout);
+
+  }
+}
+
+
+async function syncSpiritState() {
+
   if (busy) return;
 
   busy = true;
 
   try {
-    const result = await request(url, data);
-    applyState(result);
-  } catch (error) {
-    showError(error);
+
+    const state = await request(
+      "/api/spirit/state"
+    );
+
+    applyState(state);
+
+    try {
+
+      await reconcileSpiritPending(
+        state.purchaseScope
+      );
+
+    } catch {
+
+      /*
+         Keep unresolved records.
+         Retry at the next normal refresh.
+      */
+
+    }
+
   } finally {
+
     busy = false;
+
   }
 }
+
+
+
 
 function makeCard(pet) {
   const kind = gameState.types[pet.type];
@@ -3529,6 +4318,9 @@ releaseButton.onclick = () => {
 
   const beastName = kind?.name || "Spirit Beast";
 
+const scope = gameState?.purchaseScope;
+
+
   openDialog(
     "RELEASE SPIRIT BEAST",
 
@@ -3536,10 +4328,11 @@ releaseButton.onclick = () => {
     `This action is permanent. ` +
     `Your purchase will not be refunded.`,
 
-    () => execute(
-      "/api/spirit/release",
-      { id: pet.id }
-    )
+() => executeSpiritAction(
+  scope,
+  pet.id,
+  "release"
+)
   );
 
 };
@@ -3604,12 +4397,9 @@ reward.textContent =
 
 
 button.onclick = () => {
-  openDialog(
-    "CONFIRM PURCHASE",
-    `Purchase ${kind.name} for ` +
-    `${formatNum(kind.price)} diamonds?`,
-    () => execute("/api/spirit/buy", {type})
-  );
+
+  confirmSpiritPurchase(type, kind);
+
 };
 
 
@@ -3830,10 +4620,13 @@ document.querySelectorAll("[data-care]")
 
       const action = button.dataset.care;
 
-      execute("/api/spirit/care",{
-        id:pet.id,
-        action
-      });
+executeSpiritAction(
+  gameState?.purchaseScope,
+  pet.id,
+  action
+);
+
+      
     });
   });
 
@@ -4135,12 +4928,19 @@ el("exitBtn").onclick = () => {
 };
 
 async function refresh() {
+
+  if (busy || !spiritLoadingComplete) return;
+
   try {
-    const result = await request("/api/spirit/state");
-    applyState(result);
+
+    await syncSpiritState();
+
   } catch (error) {
+
     showError(error);
+
   }
+
 }
 
 /* ==========================================
@@ -4296,13 +5096,20 @@ async function startSpiritGame() {
 
   try {
     // Load image and actual game state.
-    const [, result] = await Promise.all([
+    const outcomes = await Promise.allSettled([
       preloadSpiritBackground(),
-      request("/api/spirit/state")
+      syncSpiritState()
     ]);
 
-    // Render the real server state.
-    applyState(result);
+    for (const outcome of outcomes) {
+
+      if (outcome.status === "rejected") {
+
+        throw outcome.reason;
+
+      }
+
+    }
 
     // Loading is complete only after render.
     await finishSpiritLoading();

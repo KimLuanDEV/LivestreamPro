@@ -33652,147 +33652,522 @@ const SPIRIT_TYPES = Object.freeze({
 // Trả thưởng tại các mốc 24 giờ nếu được
 // cho ăn và vệ sinh đúng hạn.
 
-function spiritTickUser(user, now) {
-  if (!Array.isArray(user.spiritBeasts)) {
-    user.spiritBeasts = [];
+/* ==========================================
+   STORAGE ENGINE V1.6B
+   SPIRIT BEAST PROTECTED COMMIT
+========================================== */
+
+function spiritReadBalance(user) {
+
+  const raw = user?.profile?.coins;
+
+  const balance =
+    typeof raw === "number"
+      ? raw
+      : typeof raw === "string" && /^\d+$/.test(raw)
+        ? Number(raw)
+        : NaN;
+
+  if (
+    !Number.isSafeInteger(balance) ||
+    balance < 0
+  ) {
+
+    const error = new Error(
+      "SPIRIT_INVALID_BALANCE"
+    );
+
+    error.code = "SPIRIT_INVALID_BALANCE";
+
+    throw error;
+
   }
+
+  return balance;
+
+}
+
+
+function spiritCommitUsers(db) {
+
+  if (
+    process.env.LSP_WRITE_VERSION_ENFORCE_PILOT !== "true"
+  ) {
+
+    const error = new Error(
+      "SPIRIT_PROTECTED_WRITE_REQUIRED"
+    );
+
+    error.code = "SPIRIT_PROTECTED_WRITE_REQUIRED";
+
+    throw error;
+
+  }
+
+  return saveUsers(db, true, true);
+
+}
+
+/* ==========================================
+   STORAGE ENGINE V1.6E
+   ATOMIC REWARD & DEATH ENGINE
+========================================== */
+
+function spiritRewardStateError(field) {
+
+  const error = new Error(
+    "SPIRIT_INVALID_REWARD_STATE: " + field
+  );
+
+  error.code = "SPIRIT_INVALID_REWARD_STATE";
+
+  throw error;
+
+}
+
+
+function spiritRewardInt(raw, field, min = 0) {
+
+  const value =
+    typeof raw === "number"
+      ? raw
+      : typeof raw === "string" && /^\d+$/.test(raw)
+        ? Number(raw)
+        : NaN;
+
+  if (!Number.isSafeInteger(value) || value < min) {
+
+    spiritRewardStateError(field);
+
+  }
+
+  return value;
+
+}
+
+
+/* ==========================================
+   SPIRIT REWARD & DEATH TRANSACTION
+========================================== */
+
+function spiritTickUser(user, now) {
+
+  now = spiritRewardInt(now, "now", 1);
+
+  if (!user?.profile) {
+
+    spiritRewardStateError("account");
+
+  }
+
+  const original = user.spiritBeasts === undefined
+    ? []
+    : user.spiritBeasts;
+
+  if (!Array.isArray(original)) {
+
+    spiritRewardStateError("spiritBeasts");
+
+  }
+
+  /* ======================================
+     STAGE ALL CHANGES
+
+     Do not mutate the original account
+     until every validation succeeds.
+  ====================================== */
+
+  const staged = [];
+
+  const ids = new Set();
 
   let changed = false;
+
   let earned = 0;
 
-  for (const pet of user.spiritBeasts) {
-    if (pet.dead) continue;
+  let removedCount = 0;
 
-    const kind = SPIRIT_TYPES[pet.type];
-    if (!kind) continue;
+  for (const originalPet of original) {
 
-    const deathAt = pet.lastFedAt + SPIRIT_DEATH;
+    /* VALIDATE BEAST IDENTITY */
 
-    // Không trả thưởng sau thời điểm lẽ ra đã chết.
-    const maxTime = Math.min(now, deathAt);
+    if (
+
+      !originalPet ||
+
+      typeof originalPet !== "object" ||
+
+      Array.isArray(originalPet) ||
+
+      typeof originalPet.id !== "string" ||
+
+      !originalPet.id ||
+
+      originalPet.id.length > 128 ||
+
+      ids.has(originalPet.id)
+
+    ) {
+
+      spiritRewardStateError("pet identity");
+
+    }
+
+    ids.add(originalPet.id);
+
+    if (
+
+      originalPet.dead !== undefined &&
+
+      typeof originalPet.dead !== "boolean"
+
+    ) {
+
+      spiritRewardStateError("pet.dead");
+
+    }
+
+    /* CLEAN UP ALREADY-DEAD BEASTS */
+
+    if (originalPet.dead === true) {
+
+      removedCount++;
+
+      changed = true;
+
+      continue;
+
+    }
+
+    /* VALIDATE BEAST TYPE */
+
+    if (
+
+      typeof originalPet.type !== "string" ||
+
+      !Object.hasOwn(
+        SPIRIT_TYPES,
+        originalPet.type
+      )
+
+    ) {
+
+      spiritRewardStateError("pet.type");
+
+    }
+
+    const kind = SPIRIT_TYPES[originalPet.type];
+
+    const pet = { ...originalPet };
+
+    /* ======================================
+       VALIDATE AND NORMALIZE TIMESTAMPS
+
+       Support legacy safe integer strings.
+       Never concatenate timestamp strings.
+    ====================================== */
+
+    for (const field of [
+
+      "lastFedAt",
+
+      "lastCleanAt",
+
+      "nextRewardAt"
+
+    ]) {
+
+      const value = spiritRewardInt(
+        pet[field],
+        field,
+        1
+      );
+
+      if (pet[field] !== value) {
+
+        changed = true;
+
+      }
+
+      pet[field] = value;
+
+    }
+
+    /* VALIDATE REWARD CYCLES */
+
+    const cycles = spiritRewardInt(
+
+      pet.rewardCycles,
+
+      "rewardCycles"
+
+    );
+
+    if (cycles > SPIRIT_MAX_REWARDS) {
+
+      spiritRewardStateError("rewardCycles");
+
+    }
+
+    /* VALIDATE HISTORICAL EARNINGS */
+
+    const total = spiritRewardInt(
+
+      pet.totalEarned === undefined && cycles === 0
+        ? 0
+        : pet.totalEarned,
+
+      "totalEarned"
+
+    );
+
+    if (
+
+      pet.rewardCycles !== cycles ||
+
+      pet.totalEarned !== total
+
+    ) {
+
+      changed = true;
+
+    }
+
+    pet.rewardCycles = cycles;
+
+    pet.totalEarned = total;
+
+    /* CALCULATE DEATH BOUNDARY */
+
+    const deathAt =
+      pet.lastFedAt + SPIRIT_DEATH;
+
+    if (!Number.isSafeInteger(deathAt)) {
+
+      spiritRewardStateError("deathAt");
+
+    }
+
+    const maxTime = Math.min(
+      now,
+      deathAt
+    );
+
+    /* KEEP ORIGINAL 30-DAY REWARD BUDGET */
+
+    const maxTotalReward = kind.reward * 30;
+
+    if (
+
+      !Number.isSafeInteger(maxTotalReward) ||
+
+      maxTotalReward < 0 ||
+
+      !Number.isSafeInteger(
+        maxTotalReward * SPIRIT_MAX_REWARDS
+      )
+
+    ) {
+
+      spiritRewardStateError("reward policy");
+
+    }
+
+    /* ======================================
+       REWARD ENGINE
+
+       Original 8-hour reward interval.
+       Original 90-cycle reward limit.
+    ====================================== */
 
     while (
+
       pet.rewardCycles < SPIRIT_MAX_REWARDS &&
+
       pet.nextRewardAt <= maxTime
+
     ) {
+
       const due = pet.nextRewardAt;
 
-      // Phải cho ăn và vệ sinh trong 24 giờ
-      // tính tới thời điểm trả thưởng.
-const fed =
-  pet.lastFedAt <= due &&
-  due - pet.lastFedAt <= SPIRIT_FEED;
+      const fed =
 
-const clean =
-  pet.lastCleanAt <= due &&
-  due - pet.lastCleanAt <= SPIRIT_CLEAN;
+        pet.lastFedAt <= due &&
 
+        due - pet.lastFedAt <= SPIRIT_FEED;
 
-/* ==========================================
-   SPIRIT BEAST - REWARD EVERY 8 HOURS
-   90 CYCLES / 30 DAYS
-   KEEP ORIGINAL TOTAL REWARD
-========================================== */
+      const clean =
 
-if (fed && clean) {
+        pet.lastCleanAt <= due &&
 
-  // Tổng thưởng theo chính sách cũ:
-  // 30 ngày x thưởng mỗi ngày
-  const maxTotalReward = kind.reward * 30;
+        due - pet.lastCleanAt <= SPIRIT_CLEAN;
 
-  const nextCycle = pet.rewardCycles + 1;
+      if (fed && clean) {
 
-  // Phân bổ nguyên kim cương cho 90 chu kỳ
-  const previousTarget = Math.floor(
-    maxTotalReward * pet.rewardCycles /
-    SPIRIT_MAX_REWARDS
-  );
+        const previousTarget = Math.floor(
 
-  const currentTarget = Math.floor(
-    maxTotalReward * nextCycle /
-    SPIRIT_MAX_REWARDS
-  );
+          maxTotalReward *
 
-  const plannedReward =
-    currentTarget - previousTarget;
+          pet.rewardCycles /
 
-  // Không cho vượt tổng thưởng đã quy định
-  const alreadyEarned = Math.max(
-    0,
-    Number(pet.totalEarned || 0)
-  );
+          SPIRIT_MAX_REWARDS
 
-  const remainingBudget = Math.max(
-    0,
-    maxTotalReward - alreadyEarned
-  );
+        );
 
-  const rewardAmount = Math.max(
-    0,
-    Math.min(plannedReward, remainingBudget)
-  );
+        const nextTarget = Math.floor(
 
-  if (rewardAmount > 0) {
-    earned += rewardAmount;
+          maxTotalReward *
 
-    pet.totalEarned =
-      alreadyEarned + rewardAmount;
-  }
-}
+          (pet.rewardCycles + 1) /
 
+          SPIRIT_MAX_REWARDS
+
+        );
+
+        const rewardAmount = Math.max(
+
+          0,
+
+          Math.min(
+
+            nextTarget - previousTarget,
+
+            Math.max(
+              0,
+              maxTotalReward - pet.totalEarned
+            )
+
+          )
+
+        );
+
+        /* SAFE INTEGER PROTECTION */
+
+        if (
+
+          !Number.isSafeInteger(rewardAmount) ||
+
+          !Number.isSafeInteger(
+            earned + rewardAmount
+          ) ||
+
+          !Number.isSafeInteger(
+            pet.totalEarned + rewardAmount
+          )
+
+        ) {
+
+          spiritRewardStateError("reward amount");
+
+        }
+
+        earned += rewardAmount;
+
+        pet.totalEarned += rewardAmount;
+
+      }
+
+      /* ADVANCE REWARD CURSOR */
+
+      const nextDue =
+        pet.nextRewardAt + SPIRIT_DAY;
+
+      if (!Number.isSafeInteger(nextDue)) {
+
+        spiritRewardStateError(
+          "nextRewardAt overflow"
+        );
+
+      }
 
       pet.rewardCycles++;
-      pet.nextRewardAt += SPIRIT_DAY;
+
+      pet.nextRewardAt = nextDue;
+
       changed = true;
+
     }
+
+    /* ======================================
+       DEATH ENGINE
+
+       Eligible rewards before death
+       have already been calculated.
+    ====================================== */
 
     if (now >= deathAt) {
-      pet.dead = true;
-      pet.diedAt = deathAt;
+
+      removedCount++;
+
       changed = true;
+
+      continue;
+
     }
+
+    /* KEEP SURVIVING BEAST */
+
+    staged.push(pet);
+
   }
 
+  /* ======================================
+     VALIDATE COMPLETE WALLET DELTA
+  ====================================== */
 
-/* ==========================================
-   SPIRIT BEAST - AUTO REMOVE DEAD BEASTS
-   RELEASE HABITAT SLOTS
-========================================== */
+  let nextBalance;
 
-// Remove deceased beasts from the active habitat.
-// Rewards earned before death remain unchanged.
+  if (earned > 0) {
 
-const originalCount = user.spiritBeasts.length;
+    nextBalance =
+      spiritReadBalance(user) + earned;
 
-user.spiritBeasts = user.spiritBeasts.filter(
-  pet => pet && pet.dead !== true
-);
+    if (!Number.isSafeInteger(nextBalance)) {
 
-const removedCount =
-  originalCount - user.spiritBeasts.length;
+      const error = new Error(
+        "SPIRIT_INVALID_BALANCE"
+      );
 
-if (removedCount > 0) {
-  changed = true;
+      error.code = "SPIRIT_INVALID_BALANCE";
 
-  console.log(
-    `[SPIRIT] Removed ${removedCount} deceased beast(s).`
-  );
+      throw error;
+
+    }
+
+  }
+
+  /* ======================================
+     PUBLISH STAGED ACCOUNT STATE
+
+     Only after all validations succeed.
+  ====================================== */
+
+  if (
+    changed ||
+    user.spiritBeasts === undefined
+  ) {
+
+    user.spiritBeasts = staged;
+
+  }
+
+  if (earned > 0) {
+
+    user.profile.coins = nextBalance;
+
+  }
+
+  return {
+
+    changed,
+
+    earned,
+
+    removedCount
+
+  };
+
 }
-
-// Preserve all earned diamonds.
-if (earned > 0) {
-  user.profile.coins =
-    Number(user.profile.coins || 0) + earned;
-}
-
-return {
-  changed,
-  earned,
-  removedCount
-};
-
-}
-
 
 
 /* ==========================================
@@ -33801,6 +34176,28 @@ return {
 ========================================== */
 
 function spiritHandleWriteConflict(res, error) {
+
+if (
+  error.code === "SPIRIT_PROTECTED_WRITE_REQUIRED" ||
+  error.message === "DTP_PROTECTED_WRITE_REQUIRED" ||
+  error.code === "SPIRIT_INVALID_BALANCE" ||
+  error.code === "SPIRIT_INVALID_REWARD_STATE"
+) {
+
+    res.status(503).json({
+
+      ok: false,
+
+      error: "STORAGE_UNAVAILABLE",
+
+      message:
+        "Account storage is temporarily unavailable. Refresh your habitat and balance."
+
+    });
+
+    return true;
+
+  }
 
   if (
     error.code !== "LSP_WRITE_VERSION_CONFLICT"
@@ -33831,14 +34228,102 @@ function spiritHandleWriteConflict(res, error) {
 }
 
 
-function spiritPublicState(user) {
-  return {
-    balance: Math.floor(Number(user.profile.coins || 0)),
-    pets: user.spiritBeasts || [],
-    types: SPIRIT_TYPES,
-    serverTime: Date.now()
-  };
+/* ==========================================
+   STORAGE ENGINE V1.6C
+   SPIRIT PURCHASE RECEIPTS
+========================================== */
+
+function spiritPurchaseScope(uid) {
+
+  return crypto
+    .createHash("sha256")
+    .update(String(uid))
+    .digest("hex");
+
 }
+
+
+function spiritValidPurchaseId(id) {
+
+  return (
+    typeof id === "string" &&
+    /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(id)
+  );
+
+}
+
+
+function spiritReadPurchaseReceipts(user) {
+
+  const receipts = user.spiritPurchaseReceipts;
+
+  if (receipts === undefined) {
+
+    return {};
+
+  }
+
+  if (
+    !receipts ||
+    typeof receipts !== "object" ||
+    Array.isArray(receipts)
+  ) {
+
+    throw new Error(
+      "SPIRIT_PURCHASE_RECEIPTS_INVALID"
+    );
+
+  }
+
+  return receipts;
+
+}
+
+
+function spiritValidPurchaseReceipt(receipt, requestId) {
+
+  return (
+
+    receipt &&
+
+    typeof receipt === "object" &&
+
+    receipt.requestId === requestId &&
+
+    typeof receipt.type === "string" &&
+
+    spiritValidPurchaseId(receipt.petId) &&
+
+    Number.isSafeInteger(receipt.price) &&
+    receipt.price > 0 &&
+
+    Number.isSafeInteger(receipt.committedAt) &&
+    receipt.committedAt > 0
+
+  );
+
+}
+
+
+function spiritPublicState(user, uid) {
+
+  return {
+
+    balance: Math.floor(Number(user.profile.coins || 0)),
+
+    pets: user.spiritBeasts || [],
+
+    types: SPIRIT_TYPES,
+
+    purchaseScope: spiritPurchaseScope(uid),
+
+    serverTime: Date.now()
+
+  };
+
+}
+
+
 
 app.get("/api/spirit/state", spiritAuth, (req, res) => {
   try {
@@ -33847,15 +34332,15 @@ app.get("/api/spirit/state", spiritAuth, (req, res) => {
 
     const result = spiritTickUser(user, Date.now());
 
-    if (result.changed) {
-      saveUsers(db, true);
-      if (result.earned) emitCoinUpdate(req.spiritUid, db);
-    }
+  if (result.changed) {
+  spiritCommitUsers(db);
+  if (result.earned) emitCoinUpdate(req.spiritUid, db);
+}
 
-    res.json({
-      ok: true,
-      ...spiritPublicState(user)
-    });
+res.json({
+  ok: true,
+  ...spiritPublicState(user, req.spiritUid)
+});
 
   } catch (error) {
     if (spiritHandleWriteConflict(res, error)) return;
@@ -33868,204 +34353,320 @@ console.error("[SPIRIT STATE]", error);
   }
 });
 
+
+
+
 app.post("/api/spirit/buy", spiritAuth, (req, res) => {
-  try {
-    const type = String(req.body?.type || "");
-    const kind = SPIRIT_TYPES[type];
-
-    if (!kind) {
-      return res.status(400).json({
-        ok: false, message: "Invalid beast type."
-      });
-    }
-
-    const db = loadUsers();
-    const user = db[req.spiritUid];
-
-  
-const now = Date.now();
-
-// Update rewards and remove deceased beasts.
-const tickResult = spiritTickUser(user, now);
-
-// Persist changes even if the purchase is rejected later.
-if (tickResult.changed) {
-  saveUsers(db, true);
-
-  if (tickResult.earned > 0) {
-    emitCoinUpdate(req.spiritUid, db);
-  }
-}
-
-// The habitat now contains only living beasts.
-const pets = user.spiritBeasts;
-
-
-    if (pets.length >= SPIRIT_MAX) {
-      return res.status(400).json({
-        ok: false, message: "Your habitat is full."
-      });
-    }
-
-    const balance = Number(user.profile.coins || 0);
-
-    if (!Number.isSafeInteger(balance) ||
-        balance < kind.price) {
-      return res.status(400).json({
-        ok: false, message: "Not enough diamonds."
-      });
-    }
-
-    user.profile.coins = balance - kind.price;
-
-    pets.push({
-      id: crypto.randomUUID(),
-      type,
-      name: kind.name,
-      level: 1,
-      createdAt: now,
-      lastFedAt: now,
-      lastCleanAt: now,
-      lastRestAt: now,
-
-// Lần chăm sóc đầu tiên không cần chờ
-careActions: {
-  feed: 0,
-  clean: 0,
-  rest: 0
-},
-
-      nextRewardAt: now + SPIRIT_DAY,
-      rewardCycles: 0,
-      totalEarned: 0,
-      dead: false,
-      diedAt: null
-    });
-
-    saveUsers(db, true);
-    emitCoinUpdate(req.spiritUid, db);
-
-    res.json({
-      ok: true,
-      message: "Beast purchased successfully.",
-      ...spiritPublicState(user)
-    });
-
-  } catch (error) {
-if (spiritHandleWriteConflict(res, error)) return;
-
-console.error("[SPIRIT BUY]", error);
-
-res.status(500).json({
-
-  ok: false,
-
-  error: "PURCHASE_UNCONFIRMED",
-
-  message:
-    "Purchase could not be confirmed. Refresh your habitat and balance before buying again."
-
-});
-  }
-});
-
-
-
-
-/* ==========================================
-   SPIRIT BEAST - RELEASE BEAST API
-   REMOVE OWNED BEAST / FREE HABITAT SLOT
-========================================== */
-
-app.post("/api/spirit/release", spiritAuth, (req, res) => {
 
   try {
 
-    // Beast ID supplied by the client
-    const id = String(req.body?.id || "");
-
-    if (!id || id.length > 128) {
-      return res.status(400).json({
-        ok: false,
-        message: "Invalid beast ID."
-      });
-    }
-
-    // Get authenticated user from server session
     const uid = req.spiritUid;
 
-    const db = loadUsers();
-    const user = db[uid];
+    const {
+      type,
+      requestId,
+      purchaseScope
+    } = req.body || {};
 
-    if (!user || !user.profile) {
+    /* VALIDATE BEAST TYPE */
+
+    const kind =
+      typeof type === "string" &&
+      Object.hasOwn(SPIRIT_TYPES, type)
+        ? SPIRIT_TYPES[type]
+        : null;
+
+    if (
+      !kind ||
+      !Number.isSafeInteger(kind.price) ||
+      kind.price <= 0
+    ) {
+
+      return res.status(400).json({
+        ok: false,
+        message: "Invalid beast type."
+      });
+
+    }
+
+    /* VALIDATE REQUEST ID */
+
+    if (!spiritValidPurchaseId(requestId)) {
+
+      return res.status(400).json({
+
+        ok: false,
+
+        error: "INVALID_PURCHASE_REQUEST",
+
+        message:
+          "Invalid purchase request. Refresh the game."
+
+      });
+
+    }
+
+    /* ACCOUNT BINDING */
+
+    const scope = spiritPurchaseScope(uid);
+
+    if (purchaseScope !== scope) {
+
+      return res.status(409).json({
+
+        ok: false,
+
+        error: "PURCHASE_ACCOUNT_CHANGED",
+
+        message:
+          "Account changed. Refresh the game."
+
+      });
+
+    }
+
+    /* LOAD FRESH ACCOUNT SNAPSHOT */
+
+    const db = loadUsers();
+
+    const user = Object.hasOwn(db, uid)
+      ? db[uid]
+      : null;
+
+    if (!user?.profile) {
+
       return res.status(404).json({
         ok: false,
         message: "Account not found."
       });
+
     }
+
+    /* PERSISTENT RECEIPT CHECK */
+
+    const receipts =
+      spiritReadPurchaseReceipts(user);
+
+    if (Object.hasOwn(receipts, requestId)) {
+
+      const receipt = receipts[requestId];
+
+      if (
+        !spiritValidPurchaseReceipt(
+          receipt,
+          requestId
+        )
+      ) {
+
+        throw new Error(
+          "SPIRIT_PURCHASE_RECEIPT_INVALID"
+        );
+
+      }
+
+      if (receipt.type !== type) {
+
+        return res.status(409).json({
+
+          ok: false,
+
+          error:
+            "PURCHASE_REQUEST_CONFLICT",
+
+          message:
+            "Purchase request does not match the saved receipt."
+
+        });
+
+      }
+
+      /* ALREADY COMMITTED — DO NOT DEBIT AGAIN */
+
+      return res.json({
+
+        ok: true,
+
+        message:
+          "Beast purchased successfully.",
+
+        purchaseReceipt: receipt,
+
+        replayed: true,
+
+        ...spiritPublicState(user, uid)
+
+      });
+
+    }
+
+    /* NEW PURCHASE */
 
     const now = Date.now();
 
-    // Process pending rewards and remove dead beasts
-    const tickResult = spiritTickUser(user, now);
+    spiritReadBalance(user);
+
+    const tickResult =
+      spiritTickUser(user, now);
+
+    // Preserve existing reward behavior
+    // when a purchase is rejected.
+
+    if (tickResult.changed) {
+
+      spiritCommitUsers(db);
+
+      if (tickResult.earned > 0) {
+
+        emitCoinUpdate(uid, db);
+
+      }
+
+    }
 
     const pets = user.spiritBeasts;
 
-    // Find beast owned by this user
-    const index = pets.findIndex(
-      pet => pet && pet.id === id
-    );
+    const balance = spiritReadBalance(user);
 
-    if (index === -1) {
+    /* HABITAT AND WALLET VALIDATION */
 
-      if (tickResult.changed) {
-        saveUsers(db, true);
+    if (
+      pets.length >= SPIRIT_MAX ||
+      balance < kind.price
+    ) {
 
-        if (tickResult.earned > 0) {
-          emitCoinUpdate(uid, db);
-        }
-      }
+      return res.status(400).json({
 
-      return res.status(404).json({
         ok: false,
-        message: "Spirit beast not found."
+
+        purchaseOutcome: "rejected",
+
+        requestId,
+
+        purchaseScope: scope,
+
+        message:
+          pets.length >= SPIRIT_MAX
+            ? "Your habitat is full."
+            : "Not enough diamonds."
+
       });
+
     }
 
-    // Remove ONLY the selected beast
-    const [releasedBeast] = pets.splice(index, 1);
+    /* CREATE BEAST */
 
-    // Save updated user data
-    saveUsers(db, true);
+    const petId = crypto.randomUUID();
 
-    // Notify balance change only if pending rewards were added
-    if (tickResult.earned > 0) {
-      emitCoinUpdate(uid, db);
-    }
+    user.profile.coins =
+      balance - kind.price;
 
-    console.log(
-      "[SPIRIT RELEASE]",
-      uid,
-      releasedBeast.type,
-      releasedBeast.id
-    );
+    pets.push({
 
-    // Return updated state to client
+      id: petId,
+
+      type,
+
+      name: kind.name,
+
+      level: 1,
+
+      createdAt: now,
+
+      lastFedAt: now,
+
+      lastCleanAt: now,
+
+      lastRestAt: now,
+
+      careActions: {
+
+        feed: 0,
+        clean: 0,
+        rest: 0
+
+      },
+
+      nextRewardAt: now + SPIRIT_DAY,
+
+      rewardCycles: 0,
+
+      totalEarned: 0,
+
+      dead: false,
+
+      diedAt: null
+
+    });
+
+    /* CREATE PERSISTENT PURCHASE RECEIPT */
+
+    const receipt = {
+
+      requestId,
+
+      type,
+
+      petId,
+
+      price: kind.price,
+
+      committedAt: now
+
+    };
+
+    receipts[requestId] = receipt;
+
+    user.spiritPurchaseReceipts = receipts;
+
+    /* =====================================
+       ATOMIC PURCHASE COMMIT
+
+       1. Wallet debit
+       2. New spirit beast
+       3. Persistent purchase receipt
+
+       All in the same JSON snapshot.
+    ===================================== */
+
+    spiritCommitUsers(db);
+
+    emitCoinUpdate(uid, db);
+
     return res.json({
+
       ok: true,
-      message: "Spirit beast released successfully.",
-      ...spiritPublicState(user)
+
+      message:
+        "Beast purchased successfully.",
+
+      purchaseReceipt: receipt,
+
+      replayed: false,
+
+      ...spiritPublicState(user, uid)
+
     });
 
   } catch (error) {
 
-    if (spiritHandleWriteConflict(res, error)) return;
+    if (
+      spiritHandleWriteConflict(res, error)
+    ) return;
 
-console.error("[SPIRIT RELEASE]", error);
+    console.error(
+      "[SPIRIT BUY]",
+      error
+    );
 
     return res.status(500).json({
+
       ok: false,
-      message: "Unable to release spirit beast."
+
+      error: "PURCHASE_UNCONFIRMED",
+
+      message:
+        "Purchase could not be confirmed. Retry the same purchase to check its receipt."
+
     });
 
   }
@@ -34074,144 +34675,714 @@ console.error("[SPIRIT RELEASE]", error);
 
 
 
-app.post("/api/spirit/care", spiritAuth, (req, res) => {
-  try {
-    const id = String(req.body?.id || "");
-    const action = String(req.body?.action || "");
+/* ==========================================
+   STORAGE ENGINE V1.6D
+   SPIRIT CARE & RELEASE TRANSACTIONS
+========================================== */
 
-    if (!["feed", "clean", "rest"].includes(action)) {
+function spiritReadActionReceipts(user) {
+  const receipts = user.spiritActionReceipts;
+
+  if (receipts === undefined) return {};
+
+  if (
+    !receipts ||
+    typeof receipts !== "object" ||
+    Array.isArray(receipts)
+  ) {
+    throw new Error("SPIRIT_ACTION_RECEIPTS_INVALID");
+  }
+
+  return receipts;
+}
+
+
+function spiritValidActionReceipt(receipt, requestId) {
+  return (
+    receipt &&
+    typeof receipt === "object" &&
+    receipt.requestId === requestId &&
+    typeof receipt.petId === "string" &&
+    receipt.petId.length > 0 &&
+    receipt.petId.length <= 128 &&
+    ["feed", "clean", "rest", "release"].includes(
+      receipt.action
+    ) &&
+    Number.isSafeInteger(receipt.committedAt) &&
+    receipt.committedAt > 0
+  );
+}
+
+
+function spiritExecuteAction(req, res, release) {
+
+  try {
+
+    const uid = req.spiritUid;
+
+    const {
+      id,
+      requestId,
+      purchaseScope
+    } = req.body || {};
+
+    const action = release
+      ? "release"
+      : req.body?.action;
+
+    /* VALIDATE REQUEST */
+
+    if (
+      typeof id !== "string" ||
+      !id ||
+      id.length > 128 ||
+      (
+        !release &&
+        !["feed", "clean", "rest"].includes(action)
+      ) ||
+      !spiritValidPurchaseId(requestId)
+    ) {
+
       return res.status(400).json({
-        ok: false, message: "Invalid care action."
+        ok: false,
+        error: "INVALID_SPIRIT_ACTION",
+        message: "Invalid spirit beast action."
+      });
+
+    }
+
+    /* ACCOUNT SCOPE BINDING */
+
+    const scope = spiritPurchaseScope(uid);
+
+    if (purchaseScope !== scope) {
+
+      return res.status(409).json({
+        ok: false,
+        error: "SPIRIT_ACTION_ACCOUNT_CHANGED",
+        message: "Account changed. Refresh the game."
+      });
+
+    }
+
+    /* LOAD FRESH STORAGE SNAPSHOT */
+
+    const db = loadUsers();
+
+    const user = Object.hasOwn(db, uid)
+      ? db[uid]
+      : null;
+
+    if (!user?.profile) {
+
+      return res.status(404).json({
+        ok: false,
+        message: "Account not found."
+      });
+
+    }
+
+    const receipts = spiritReadActionReceipts(user);
+
+    const message = release
+      ? "Spirit beast released successfully."
+      : "Care completed.";
+
+    /* ======================================
+       PERSISTENT RECEIPT CHECK
+
+       Must run before:
+       - Reward tick
+       - Cooldown check
+       - Beast lookup
+    ====================================== */
+
+    if (Object.hasOwn(receipts, requestId)) {
+
+      const receipt = receipts[requestId];
+
+      if (!spiritValidActionReceipt(receipt, requestId)) {
+
+        throw new Error(
+          "SPIRIT_ACTION_RECEIPT_INVALID"
+        );
+
+      }
+
+      if (
+        receipt.petId !== id ||
+        receipt.action !== action
+      ) {
+
+        return res.status(409).json({
+
+          ok: false,
+
+          error: "SPIRIT_ACTION_REQUEST_CONFLICT",
+
+          message:
+            "Action does not match the saved receipt."
+
+        });
+
+      }
+
+      /* ALREADY COMMITTED */
+
+      return res.json({
+
+        ok: true,
+
+        message,
+
+        actionReceipt: receipt,
+
+        replayed: true,
+
+        ...spiritPublicState(user, uid)
+
+      });
+
+    }
+
+    /* VALIDATE WALLET */
+
+    spiritReadBalance(user);
+
+    /* PROCESS EXISTING REWARDS AND DEATH */
+
+    const now = Date.now();
+
+    const tick = spiritTickUser(user, now);
+
+    const pets = user.spiritBeasts;
+
+    const index = pets.findIndex(
+      p => p && p.id === id
+    );
+
+    /* ======================================
+       DEFINITIVE ACTION REJECTION
+
+       Preserve existing reward and death
+       behavior even when action is rejected.
+    ====================================== */
+
+    function reject(status, details) {
+
+      if (tick.changed) {
+
+        spiritCommitUsers(db);
+
+        if (tick.earned > 0) {
+          emitCoinUpdate(uid, db);
+        }
+
+      }
+
+      return res.status(status).json({
+
+        ok: false,
+
+        actionOutcome: "rejected",
+
+        requestId,
+
+        purchaseScope: scope,
+
+        petId: id,
+
+        action,
+
+        ...details
+
+      });
+
+    }
+
+    if (index < 0) {
+
+      return reject(404, {
+
+        message: release
+          ? "Spirit beast not found."
+          : "Beast not found."
+
+      });
+
+    }
+
+    const pet = pets[index];
+
+    /* RELEASE ACTION */
+
+    if (release) {
+
+      // Remove only the selected beast.
+      // No refund.
+
+      pets.splice(index, 1);
+
+    } else {
+
+      /* CARE ACTION */
+
+      if (pet.dead) {
+
+        return reject(400, {
+
+          message: "This spirit beast has died."
+
+        });
+
+      }
+
+      const field = {
+
+        feed: "lastFedAt",
+
+        clean: "lastCleanAt",
+
+        rest: "lastRestAt"
+
+      }[action];
+
+      if (
+        !pet.careActions ||
+        typeof pet.careActions !== "object"
+      ) {
+
+        pet.careActions = {};
+
+      }
+
+      if (Array.isArray(pet.careActions)) {
+
+        throw new Error(
+          "SPIRIT_CARE_ACTIONS_INVALID"
+        );
+
+      }
+
+      const lastActionAt = Number(
+        pet.careActions[action] || 0
+      );
+
+      if (
+        !Number.isSafeInteger(lastActionAt) ||
+        lastActionAt < 0
+      ) {
+
+        throw new Error(
+          "SPIRIT_CARE_TIMESTAMP_INVALID"
+        );
+
+      }
+
+      /* KEEP ORIGINAL ONE-HOUR COOLDOWN */
+
+      const remaining =
+        60 * 60 * 1000 - (now - lastActionAt);
+
+      if (lastActionAt > 0 && remaining > 0) {
+
+        return reject(400, {
+
+          code: "CARE_COOLDOWN",
+
+          remainingMs: remaining,
+
+          message:
+            "Please wait another " +
+            Math.ceil(remaining / 60000) +
+            " minute(s) before caring for your beast again."
+
+        });
+
+      }
+
+      pet.careActions[action] = now;
+
+      pet[field] = now;
+
+    }
+
+    /* CREATE DURABLE ACTION RECEIPT */
+
+    const receipt = {
+
+      requestId,
+
+      petId: id,
+
+      action,
+
+      committedAt: now
+
+    };
+
+    receipts[requestId] = receipt;
+
+    user.spiritActionReceipts = receipts;
+
+    /* ======================================
+       ATOMIC PROTECTED COMMIT
+
+       1. Pending rewards
+       2. Wallet balance
+       3. Care or release mutation
+       4. Persistent action receipt
+    ====================================== */
+
+    spiritCommitUsers(db);
+
+    /* POST-COMMIT NOTIFICATION */
+
+    if (tick.earned > 0) {
+
+      emitCoinUpdate(uid, db);
+
+    }
+
+    if (release) {
+
+      console.log(
+        "[SPIRIT RELEASE]",
+        uid,
+        pet.type,
+        id
+      );
+
+    }
+
+    return res.json({
+
+      ok: true,
+
+      message,
+
+      actionReceipt: receipt,
+
+      replayed: false,
+
+      ...spiritPublicState(user, uid)
+
+    });
+
+  } catch (error) {
+
+    if (
+      spiritHandleWriteConflict(res, error)
+    ) return;
+
+    console.error(
+
+      release
+        ? "[SPIRIT RELEASE]"
+        : "[SPIRIT CARE]",
+
+      error
+
+    );
+
+    return res.status(500).json({
+
+      ok: false,
+
+      error: "SPIRIT_ACTION_UNCONFIRMED",
+
+      message:
+        "Action could not be confirmed. Refresh or retry the same action."
+
+    });
+
+  }
+
+}
+
+
+/* ==========================================
+   SPIRIT RELEASE API
+========================================== */
+
+app.post("/api/spirit/release", spiritAuth, (req, res) => {
+
+  return spiritExecuteAction(req, res, true);
+
+});
+
+
+/* ==========================================
+   SPIRIT CARE API
+========================================== */
+
+app.post("/api/spirit/care", spiritAuth, (req, res) => {
+
+  return spiritExecuteAction(req, res, false);
+
+});
+
+
+/* ==========================================
+   STORAGE ENGINE V1.6F
+   READ-ONLY RECEIPT RECOVERY
+========================================== */
+
+app.post("/api/spirit/receipts", spiritAuth, (req, res) => {
+  res.set("Cache-Control", "no-store");
+
+  try {
+    const uid = req.spiritUid;
+    const scope = spiritPurchaseScope(uid);
+    const { purchaseScope, requests } = req.body || {};
+
+    if (purchaseScope !== scope) {
+      return res.status(409).json({
+        ok: false,
+        error: "SPIRIT_RECOVERY_ACCOUNT_CHANGED"
+      });
+    }
+
+    if (
+      !Array.isArray(requests) ||
+      requests.length < 1 ||
+      requests.length > 32 ||
+      !requests.every(r =>
+        r && spiritValidPurchaseId(r.requestId) &&
+        (
+          (r.kind === "purchase" &&
+            typeof r.type === "string" &&
+            r.type.length > 0 && r.type.length <= 64) ||
+          (r.kind === "action" &&
+            typeof r.petId === "string" &&
+            r.petId.length > 0 && r.petId.length <= 128 &&
+            ["feed", "clean", "rest", "release"].includes(r.action))
+        )
+      )
+    ) {
+      return res.status(400).json({
+        ok: false,
+        error: "INVALID_SPIRIT_RECOVERY_REQUEST"
       });
     }
 
     const db = loadUsers();
-    const user = db[req.spiritUid];
-    const now = Date.now();
+    const user = Object.hasOwn(db, uid) ? db[uid] : null;
 
-    const result = spiritTickUser(user, now);
-    const pet = user.spiritBeasts.find(p => p.id === id);
-
-    if (!pet) {
-      if (result.changed) saveUsers(db, true);
-      if (result.earned) emitCoinUpdate(req.spiritUid, db);
+    if (!user?.profile) {
       return res.status(404).json({
-        ok: false, message: "Beast not found."
-      });
-    }
-
-    if (pet.dead) {
-      if (result.changed) saveUsers(db, true);
-      if (result.earned) emitCoinUpdate(req.spiritUid, db);
-      return res.status(400).json({
         ok: false,
-        message: "This spirit beast has died."
+        error: "ACCOUNT_NOT_FOUND"
       });
     }
 
-    const field = {
-      feed: "lastFedAt",
-      clean: "lastCleanAt",
-      rest: "lastRestAt"
-    }[action];
+    const results = requests.map(r => {
+      const purchase = r.kind === "purchase";
 
-    
+      const receipts = purchase
+        ? spiritReadPurchaseReceipts(user)
+        : spiritReadActionReceipts(user);
 
-/* ==========================================
-   SPIRIT BEAST - CARE COOLDOWN V2
-   First care is immediately available
-========================================== */
+      const base = {
+        kind: r.kind,
+        requestId: r.requestId
+      };
 
-if (!pet.careActions ||
-    typeof pet.careActions !== "object") {
-  pet.careActions = {};
-}
+      if (!Object.hasOwn(receipts, r.requestId)) {
+        return {
+          ...base,
+          status: "unknown"
+        };
+      }
 
-const lastActionAt = Number(
-  pet.careActions[action] || 0
-);
+      const receipt = receipts[r.requestId];
 
-const CARE_COOLDOWN = 60 * 60 * 1000;
+      const valid = purchase
+        ? spiritValidPurchaseReceipt(receipt, r.requestId)
+        : spiritValidActionReceipt(receipt, r.requestId);
 
-const remaining =
-  CARE_COOLDOWN - (now - lastActionAt);
+      if (!valid) {
+        return {
+          ...base,
+          status: "invalid"
+        };
+      }
 
-if (lastActionAt > 0 && remaining > 0) {
+      const matches = purchase
+        ? receipt.type === r.type
+        : receipt.petId === r.petId &&
+          receipt.action === r.action;
 
-  if (result.changed) saveUsers(db, true);
-  if (result.earned) emitCoinUpdate(req.spiritUid, db);
+      if (!matches) {
+        return {
+          ...base,
+          status: "conflict"
+        };
+      }
 
-  return res.status(400).json({
-    ok: false,
-    code: "CARE_COOLDOWN",
-    remainingMs: remaining,
+      const cleanReceipt = purchase
+        ? {
+            requestId: receipt.requestId,
+            petId: receipt.petId,
+            type: receipt.type,
+            price: receipt.price,
+            committedAt: receipt.committedAt
+          }
+        : {
+            requestId: receipt.requestId,
+            petId: receipt.petId,
+            action: receipt.action,
+            committedAt: receipt.committedAt
+          };
 
-message:
-  "Please wait another " +
-  Math.ceil(remaining / 60000) +
-  " minute(s) before caring for your beast again."
+      return {
+        ...base,
+        status: "committed",
+        receipt: cleanReceipt
+      };
+    });
 
-  });
-}
-
-// Ghi nhận thời gian thực hiện hành động
-pet.careActions[action] = now;
-
-// Cập nhật trạng thái chăm sóc
-pet[field] = now;
-
-
-    saveUsers(db, true);
-    if (result.earned) emitCoinUpdate(req.spiritUid, db);
-
-    res.json({
+    return res.json({
       ok: true,
-      message: "Care completed.",
-      ...spiritPublicState(user)
+      purchaseScope: scope,
+      results
     });
 
   } catch (error) {
-  if (spiritHandleWriteConflict(res, error)) return;
+    console.error(
+      "[SPIRIT RECEIPT RECOVERY]",
+      error.code || "READ_FAILED"
+    );
 
-console.error("[SPIRIT CARE]", error);
-    res.status(500).json({
-      ok: false, message: "Care action failed."
+    return res.status(503).json({
+      ok: false,
+      error: "SPIRIT_RECEIPTS_UNAVAILABLE"
     });
   }
 });
+
+
+
+/* ==========================================
+   STORAGE ENGINE V1.6E
+   OFFLINE REWARD ACCOUNT ISOLATION
+========================================== */
 
 // Server kiểm tra thú offline mỗi 60 giây.
 // Khởi động lại server vẫn tính đúng theo timestamp.
 
 setInterval(() => {
+
   try {
+
     const db = loadUsers();
+
+    const now = Date.now();
+
     let changed = false;
+
     const credited = [];
 
     for (const [uid, user] of Object.entries(db)) {
-      if (!user?.profile ||
-          !Array.isArray(user.spiritBeasts)) continue;
 
-      const result = spiritTickUser(user, Date.now());
+      if (
 
-      if (result.changed) changed = true;
-      if (result.earned) credited.push(uid);
+        !user?.profile ||
+
+        user.spiritBeasts === undefined
+
+      ) {
+
+        continue;
+
+      }
+
+      let result;
+
+      /* ======================================
+         ACCOUNT-LEVEL ERROR ISOLATION
+      ====================================== */
+
+      try {
+
+        result = spiritTickUser(user, now);
+
+      } catch (error) {
+
+        // Only isolate known invalid account data.
+        // Unexpected failures abort the entire batch.
+
+        if (
+
+          error.code !== "SPIRIT_INVALID_REWARD_STATE" &&
+
+          error.code !== "SPIRIT_INVALID_BALANCE"
+
+        ) {
+
+          throw error;
+
+        }
+
+        console.error(
+
+          "[SPIRIT TICK ACCOUNT SKIPPED]",
+
+          uid,
+
+          error.message
+
+        );
+
+        continue;
+
+      }
+
+      if (result.changed) {
+
+        changed = true;
+
+      }
+
+      if (result.earned > 0) {
+
+        credited.push(uid);
+
+      }
+
     }
 
+    /* ======================================
+       ONE PROTECTED BATCH COMMIT
+    ====================================== */
+
     if (changed) {
-      saveUsers(db, true);
+
+      spiritCommitUsers(db);
+
+      /* NOTIFY ONLY AFTER COMMIT */
 
       for (const uid of credited) {
+
         emitCoinUpdate(uid, db);
+
       }
+
     }
 
   } catch (error) {
-    console.error("[SPIRIT ENGINE]", error);
-  }
-}, 60000);
 
+    console.error(
+
+      "[SPIRIT ENGINE]",
+
+      error
+
+    );
+
+  }
+
+}, 60000);
 
 
 
