@@ -9604,9 +9604,12 @@ if (hasUnrecoveredWithdrawal) {
 
     });
 
-    // No await between loading, updating,
-    // and saving the balance.
-    saveUsers(db);
+/* ==========================================
+   STORAGE ENGINE V1.3A.4C
+   WITHDRAWAL WALLET PROTECTION
+========================================== */
+
+saveUsers(db, true);
 
     /* SAVE WITHDRAWAL REQUEST */
 
@@ -9667,7 +9670,36 @@ if (hasUnrecoveredWithdrawal) {
 
     });
 
-  } catch (error) {
+} catch (error) {
+
+    /* ==========================================
+       STORAGE ENGINE V1.3A.4C
+       WITHDRAWAL CONFLICT HANDLER
+    ========================================== */
+
+    if (
+      error.code === "LSP_WRITE_VERSION_CONFLICT"
+    ) {
+
+      const stale =
+        error.kind === "stale";
+
+      return res.status(
+        stale ? 409 : 503
+      ).json({
+
+        ok: false,
+
+        error: stale
+          ? "ACCOUNT_STATE_CHANGED"
+          : "STORAGE_UNAVAILABLE",
+
+        message:
+          "Withdrawal not saved. Please retry using the same transaction ID."
+
+      });
+
+    }
 
     securityTransaction.record(
       "storageErrors",
@@ -10465,9 +10497,12 @@ if (existingRefund && action !== "reject") {
 
       });
 
-      // Balance and refund marker are
-      // committed in the same JSON file.
-      saveUsers(db);
+/* ==========================================
+   STORAGE ENGINE V1.3A.4C
+   WITHDRAWAL REFUND PROTECTION
+========================================== */
+
+saveUsers(db, true);
 
     }
 
@@ -10505,7 +10540,33 @@ if (existingRefund && action !== "reject") {
 
     });
 
-  } catch (error) {
+} catch (error) {
+
+    /* ==========================================
+       STORAGE ENGINE V1.3A.4C
+       REFUND CONFLICT HANDLER
+    ========================================== */
+
+    if (
+      error.code === "LSP_WRITE_VERSION_CONFLICT"
+    ) {
+
+      const stale =
+        error.kind === "stale";
+
+      return res.status(
+        stale ? 409 : 503
+      ).json({
+
+        ok: false,
+
+        error: stale
+          ? "ACCOUNT_STATE_CHANGED"
+          : "STORAGE_UNAVAILABLE"
+
+      });
+
+    }
 
     securityTransaction.record(
       "storageErrors",
