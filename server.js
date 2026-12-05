@@ -9153,8 +9153,13 @@ if (
         ...history
       ];
 
-      // Central wallet write (no await between final read and commit).
-      saveUsers(db);
+/* ==========================================
+   STORAGE ENGINE V1.3A.4A
+   DIAMOND CONVERSION WRITE PROTECTION
+========================================== */
+
+saveUsers(db, true);
+
       securityTransaction.record("successfulTransactions", uid);
 
 
@@ -9171,6 +9176,33 @@ if (
 
 } catch (error) {
 
+  /* ==========================================
+     STORAGE ENGINE V1.3A.4A
+     WALLET WRITE CONFLICT HANDLER
+  ========================================== */
+
+  if (
+    error.code === "LSP_WRITE_VERSION_CONFLICT"
+  ) {
+
+    const stale = error.kind === "stale";
+
+    return res.status(stale ? 409 : 503).json({
+
+      ok: false,
+
+      error: stale
+        ? "ACCOUNT_STATE_CHANGED"
+        : "STORAGE_UNAVAILABLE",
+
+      message: stale
+        ? "Account state changed. Please retry using the same transaction ID."
+        : "Wallet temporarily unavailable. Please retry using the same transaction ID."
+
+    });
+
+  }
+
   securityTransaction.record(
     "storageErrors",
     uid
@@ -9185,6 +9217,7 @@ if (
     ok: false,
     message: "Conversion could not be confirmed."
   });
+
 }
 
   
