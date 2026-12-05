@@ -5912,6 +5912,487 @@ body.lobby-page .lobby-filter-bar {
 
 </style>
 
+
+
+<style>
+/* ==========================================
+   LOBBY - PREMIUM BOTTOM BAR V6.0
+   WHITE & GOLD EDITION
+========================================== */
+
+body.lobby-page {
+  --lb-nav-height: 68px;
+  --lb-nav-gap: 10px;
+  --lb-nav-safe: env(safe-area-inset-bottom, 0px);
+}
+
+
+/* ===== FLOATING BOTTOM BAR ===== */
+
+body.lobby-page .mobile-tabbar,
+body.lobby-page .mobile-tabbar.hide,
+html.ios-lobby-stable body.lobby-page .mobile-tabbar {
+
+  position: fixed !important;
+
+  top: auto !important;
+  bottom: calc(
+    var(--lb-nav-gap) + var(--lb-nav-safe)
+  ) !important;
+
+  left: 0 !important;
+  right: 0 !important;
+
+  width: calc(100% - 20px) !important;
+  max-width: 700px !important;
+
+  height: var(--lb-nav-height) !important;
+
+  margin: 0 auto !important;
+  padding: 5px 6px !important;
+
+  box-sizing: border-box;
+
+  display: grid !important;
+
+  grid-template-columns:
+    repeat(5, minmax(0, 1fr));
+
+  align-items: center;
+  gap: 3px;
+
+  background: rgba(255,253,249,.98) !important;
+  background-image: none !important;
+
+  border: 1px solid #E9DFC9 !important;
+  border-radius: 23px !important;
+
+  box-shadow:
+    0 5px 24px rgba(108,81,31,.12),
+    inset 0 1px 0 rgba(255,255,255,.95)
+    !important;
+
+  backdrop-filter: blur(24px);
+  -webkit-backdrop-filter: blur(24px);
+
+  overflow: visible !important;
+
+  transform: none !important;
+  transition: none !important;
+  animation: none !important;
+
+  opacity: 1 !important;
+  visibility: visible !important;
+  pointer-events: auto !important;
+
+  z-index: 9999 !important;
+}
+
+
+/* ===== NAVIGATION ITEMS ===== */
+
+body.lobby-page .mobile-tabbar .tab-item {
+
+  position: relative !important;
+
+  display: flex !important;
+  flex-direction: column;
+
+  align-items: center;
+  justify-content: center;
+
+  width: 100% !important;
+  height: 56px !important;
+
+  min-width: 0 !important;
+  min-height: 0 !important;
+
+  margin: 0 !important;
+  padding: 4px 0 !important;
+
+  gap: 4px;
+
+  background: transparent !important;
+
+  border: none !important;
+  border-radius: 16px !important;
+
+  color: #8D8474 !important;
+
+  box-shadow: none !important;
+
+  cursor: pointer;
+  overflow: visible !important;
+
+  -webkit-tap-highlight-color: transparent;
+
+  transition:
+    background .2s ease,
+    transform .18s ease,
+    color .2s ease;
+}
+
+
+/* ===== ICON CONTAINER ===== */
+
+body.lobby-page .mobile-tabbar .tab-icon {
+
+  display: grid !important;
+  place-items: center;
+
+  width: 28px !important;
+  height: 28px !important;
+
+  margin: 0 !important;
+  padding: 0 !important;
+
+  background: transparent !important;
+  color: inherit !important;
+
+  border: none !important;
+
+  box-shadow: none !important;
+  filter: none !important;
+}
+
+
+/* ===== SVG ICON ===== */
+
+body.lobby-page .mobile-tabbar .tab-icon .lb-icon {
+
+  display: block;
+
+  width: 23px !important;
+  height: 23px !important;
+
+  fill: none;
+  stroke: currentColor;
+
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+
+  filter: none !important;
+}
+
+
+/* ===== NAVIGATION LABEL ===== */
+
+body.lobby-page .mobile-tabbar .tab-text {
+
+  display: block;
+
+  margin: 0 !important;
+
+  font-size: 10px !important;
+  font-weight: 600 !important;
+
+  line-height: 13px;
+  letter-spacing: .1px;
+
+  color: inherit !important;
+
+  white-space: nowrap;
+}
+
+
+/* ===== ACTIVE TAB ===== */
+
+body.lobby-page .mobile-tabbar .tab-item.active {
+
+  color: #A47A29 !important;
+
+  background: linear-gradient(
+    145deg,
+    #FCF4DF,
+    #F5E7C2
+  ) !important;
+
+  border-radius: 16px !important;
+
+  box-shadow: none !important;
+}
+
+body.lobby-page .mobile-tabbar .tab-item.active .tab-icon {
+
+  color: #A47A29 !important;
+
+  background: transparent !important;
+
+  box-shadow: none !important;
+  filter: none !important;
+}
+
+body.lobby-page .mobile-tabbar .tab-item.active .tab-text {
+
+  font-weight: 750 !important;
+}
+
+
+/* ==========================================
+   CENTER CREATE LIVE BUTTON
+========================================== */
+
+body.lobby-page .mobile-tabbar #tabCreate {
+
+  position: relative !important;
+
+  justify-content: flex-end !important;
+
+  background: transparent !important;
+
+  color: #A47A29 !important;
+
+  padding-bottom: 4px !important;
+}
+
+
+/* ===== GOLD PLUS BUTTON ===== */
+
+body.lobby-page .mobile-tabbar #tabCreate .tab-plus {
+
+  position: absolute !important;
+
+  top: -19px !important;
+  left: 50% !important;
+
+  transform: translateX(-50%) !important;
+
+  display: grid !important;
+  place-items: center !important;
+
+  width: 48px !important;
+  height: 48px !important;
+
+  margin: 0 !important;
+  padding: 0 !important;
+
+  border: 1px solid #D5B064 !important;
+  border-radius: 17px !important;
+
+  background: linear-gradient(
+    145deg,
+    #FCE7AD 0%,
+    #E4BD65 48%,
+    #C79A40 100%
+  ) !important;
+
+  color: #FFFFFF !important;
+
+  box-shadow:
+    0 5px 13px rgba(174,127,35,.25),
+    inset 0 1px 1px rgba(255,255,255,.75)
+    !important;
+}
+
+
+/* ===== PLUS ICON ===== */
+
+body.lobby-page .mobile-tabbar #tabCreate .tab-plus .lb-icon {
+
+  width: 27px !important;
+  height: 27px !important;
+
+  margin: 0 !important;
+  padding: 0 !important;
+
+  stroke: currentColor;
+  stroke-width: 2.3;
+
+  transform: none !important;
+}
+
+
+/* ===== CREATE LIVE LABEL ===== */
+
+body.lobby-page .mobile-tabbar #tabCreate .tab-main-label {
+
+  display: block;
+
+  margin: 0 !important;
+  padding: 0 !important;
+
+  color: #A47A29 !important;
+
+  font-size: 10px !important;
+  font-weight: 750 !important;
+
+  line-height: 13px;
+  letter-spacing: .1px;
+
+  white-space: nowrap;
+}
+
+
+/* ==========================================
+   MESSAGE NOTIFICATION
+========================================== */
+
+body.lobby-page .mobile-tabbar
+.tab-item[data-tab="chat"].has-new::after {
+
+  content: "" !important;
+
+  position: absolute !important;
+
+  top: 4px !important;
+  right: calc(50% - 19px) !important;
+
+  display: block !important;
+
+  width: 10px !important;
+  height: 10px !important;
+
+  background: #E65B65 !important;
+
+  border: 2px solid #FFFDF9 !important;
+  border-radius: 50% !important;
+
+  box-shadow: none !important;
+
+  pointer-events: none;
+
+  z-index: 3;
+}
+
+
+/* ===== TOUCH EFFECT ===== */
+
+body.lobby-page .mobile-tabbar .tab-item:active {
+
+  transform: scale(.94);
+}
+
+
+/* ===== DESKTOP HOVER ===== */
+
+@media (hover: hover) and (pointer: fine) {
+
+  body.lobby-page .mobile-tabbar
+  .tab-item:not(.active):not(#tabCreate):hover {
+
+    background: #F7F0DF !important;
+    color: #A47A29 !important;
+  }
+
+  body.lobby-page .mobile-tabbar
+  #tabCreate:hover .tab-plus {
+
+    filter: brightness(1.05);
+  }
+
+}
+
+
+/* ===== KEYBOARD ACCESSIBILITY ===== */
+
+body.lobby-page .mobile-tabbar .tab-item:focus-visible {
+
+  outline: 2px solid #C99E4C;
+  outline-offset: 2px;
+}
+
+
+/* ==========================================
+   IOS PWA - KEEP STABLE LAYOUT
+========================================== */
+
+html.ios-lobby-stable
+body.lobby-page .mobile-tabbar {
+
+  position: absolute !important;
+
+  bottom: calc(
+    var(--lb-nav-gap) + var(--lb-nav-safe)
+  ) !important;
+
+  height: var(--lb-nav-height) !important;
+
+  padding: 5px 6px !important;
+}
+
+
+/* Chừa đủ không gian cho thanh nổi */
+
+html.ios-lobby-stable #lobbyScrollArea {
+
+  bottom: calc(
+    94px + env(safe-area-inset-bottom, 0px)
+  ) !important;
+}
+
+
+/* ==========================================
+   ROOM GRID - SAFE BOTTOM SPACING
+========================================== */
+
+body.lobby-page #grid.lobby-grid,
+body.lobby-page #skeleton.lobby-grid {
+
+  padding-bottom: calc(
+    100px + env(safe-area-inset-bottom, 0px)
+  ) !important;
+}
+
+
+/* iOS đã có vùng cuộn riêng, không cộng đệm hai lần */
+
+html.ios-lobby-stable
+body.lobby-page #grid.lobby-grid,
+
+html.ios-lobby-stable
+body.lobby-page #skeleton.lobby-grid {
+
+  padding-bottom: 12px !important;
+}
+
+
+/* ===== SMALL SCREEN ===== */
+
+@media (max-width: 360px) {
+
+  body.lobby-page .mobile-tabbar,
+  html.ios-lobby-stable body.lobby-page .mobile-tabbar {
+
+    width: calc(100% - 12px) !important;
+
+    gap: 1px;
+
+    padding-left: 3px !important;
+    padding-right: 3px !important;
+  }
+
+  body.lobby-page .mobile-tabbar .tab-text,
+  body.lobby-page .mobile-tabbar #tabCreate .tab-main-label {
+
+    font-size: 9px !important;
+  }
+
+  body.lobby-page .mobile-tabbar #tabCreate .tab-plus {
+
+    width: 44px !important;
+    height: 44px !important;
+
+    top: -15px !important;
+  }
+
+}
+
+
+/* ===== REDUCED MOTION ===== */
+
+@media (prefers-reduced-motion: reduce) {
+
+  body.lobby-page .mobile-tabbar .tab-item {
+
+    transition: none !important;
+  }
+
+}
+
+/* ===== END PREMIUM BOTTOM BAR V6.0 ===== */
+
+</style>
 </head>
 <body class="lobby-page">
   

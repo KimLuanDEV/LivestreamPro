@@ -93,13 +93,394 @@ body.market-page *,body.market-page *::before,body.market-page *::after {box-siz
 .market-page .booth-admin button {min-height:32px;min-width:0;padding:5px 8px;border:1px solid var(--mk-border);border-radius:8px;background:var(--mk-cream);color:var(--mk-gold);font-size:11px;font-weight:700;box-shadow:none}
 .market-page .booth-admin button:last-child {background:#FFF1EF;border-color:#F0D2CC;color:#B94A42}
 
-/* 04 BOTTOM NAVIGATION */
-.market-page .lp-tabbar {position:fixed;left:0;right:0;bottom:0;z-index:9000;display:flex;align-items:stretch;justify-content:space-around;width:100%;max-width:430px;height:calc(60px + env(safe-area-inset-bottom,0px));margin:0 auto;padding:4px 5px calc(4px + env(safe-area-inset-bottom,0px));background:#fff;border:0;border-top:1px solid var(--mk-border);border-radius:0;box-shadow:0 -4px 18px rgba(112,85,28,.05)}
-.market-page .lp-tabbar .lp-tab {flex:1;min-width:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;margin:0;padding:3px 1px;border:0;border-radius:0;background:transparent;color:var(--mk-muted);font-size:10px;font-weight:600;line-height:1.2;box-shadow:none}
-.market-page .lp-tabbar .lp-tab .mk-icon {box-sizing:content-box;width:22px;height:22px;padding:4px 10px;border-radius:9px;filter:none}
-.market-page .lp-tabbar .lp-tab.active {color:var(--mk-gold)}
-.market-page .lp-tabbar .lp-tab.active .mk-icon {background:var(--mk-champagne)}
+/* ==========================================
+   04 BOTTOM NAVIGATION
+   PREMIUM FLOATING BAR V6.0
+   WHITE & GOLD EDITION
+========================================== */
 
+body.market-page {
+  --mk-nav-height: 68px;
+  --mk-nav-gap: 10px;
+  --mk-nav-safe: env(safe-area-inset-bottom, 0px);
+}
+
+
+/* ===== FLOATING BOTTOM BAR ===== */
+
+.market-page .lp-tabbar {
+
+  position: fixed !important;
+
+  top: auto !important;
+  bottom: calc(
+    var(--mk-nav-gap) + var(--mk-nav-safe)
+  ) !important;
+
+  left: 0 !important;
+  right: 0 !important;
+
+  width: calc(100% - 20px) !important;
+  max-width: 410px !important;
+
+  height: var(--mk-nav-height) !important;
+
+  margin: 0 auto !important;
+  padding: 5px 6px !important;
+
+  display: grid !important;
+
+  grid-template-columns:
+    repeat(5, minmax(0, 1fr));
+
+  align-items: center;
+  gap: 3px;
+
+  box-sizing: border-box;
+
+  background: rgba(255,253,249,.98) !important;
+
+  border: 1px solid #E9DFC9 !important;
+  border-radius: 23px !important;
+
+  box-shadow:
+    0 5px 24px rgba(108,81,31,.12),
+    inset 0 1px 0 rgba(255,255,255,.95)
+    !important;
+
+  backdrop-filter: blur(24px);
+  -webkit-backdrop-filter: blur(24px);
+
+  overflow: visible !important;
+
+  transform: none !important;
+  animation: none !important;
+
+  opacity: 1 !important;
+  visibility: visible !important;
+
+  z-index: 9000 !important;
+}
+
+
+/* ===== NAVIGATION ITEMS ===== */
+
+.market-page .lp-tabbar .lp-tab {
+
+  position: relative;
+
+  display: flex !important;
+  flex-direction: column;
+
+  align-items: center;
+  justify-content: center;
+
+  width: 100%;
+  height: 56px;
+
+  min-width: 0;
+  min-height: 0;
+
+  margin: 0;
+  padding: 4px 0;
+
+  gap: 4px;
+
+  border: none !important;
+  border-radius: 16px;
+
+  background: transparent !important;
+
+  color: #8D8474 !important;
+
+  box-shadow: none !important;
+
+  overflow: visible !important;
+
+  cursor: pointer;
+
+  -webkit-tap-highlight-color: transparent;
+
+  transition:
+    background .2s ease,
+    transform .18s ease,
+    color .2s ease;
+}
+
+
+/* ===== SVG ICONS ===== */
+
+.market-page .lp-tabbar .lp-tab .mk-icon {
+
+  display: block;
+
+  box-sizing: border-box;
+
+  width: 28px !important;
+  height: 28px !important;
+
+  margin: 0;
+  padding: 2.5px !important;
+
+  background: transparent !important;
+
+  color: inherit !important;
+
+  fill: none;
+  stroke: currentColor;
+
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+
+  border: none;
+  border-radius: 0;
+
+  box-shadow: none !important;
+  filter: none !important;
+}
+
+
+/* ===== NAVIGATION LABEL ===== */
+
+.market-page .lp-tabbar .lp-tab > span {
+
+  display: block;
+
+  margin: 0;
+  padding: 0;
+
+  color: inherit !important;
+
+  font-size: 10px !important;
+  font-weight: 600;
+
+  line-height: 13px;
+  letter-spacing: .1px;
+
+  white-space: nowrap;
+}
+
+
+/* ===== REMOVE OLD DECORATIONS ===== */
+
+.market-page .lp-tabbar .lp-tab::before,
+.market-page .lp-tabbar .lp-tab::after {
+
+  content: none !important;
+  display: none !important;
+}
+
+
+/* ==========================================
+   ACTIVE MARKET TAB
+========================================== */
+
+.market-page .lp-tabbar .lp-tab.active {
+
+  color: #A47A29 !important;
+
+  background: linear-gradient(
+    145deg,
+    #FCF4DF,
+    #F5E7C2
+  ) !important;
+
+  border-radius: 16px;
+
+  box-shadow: none !important;
+}
+
+.market-page .lp-tabbar .lp-tab.active .mk-icon {
+
+  color: #A47A29 !important;
+
+  background: transparent !important;
+
+  box-shadow: none !important;
+}
+
+.market-page .lp-tabbar .lp-tab.active > span {
+
+  font-weight: 750;
+}
+
+
+/* ==========================================
+   CENTER LOBBY BUTTON
+========================================== */
+
+.market-page .lp-tabbar
+.lp-tab[data-tab="lobby"] {
+
+  position: relative;
+
+  justify-content: flex-end;
+
+  padding-bottom: 4px;
+
+  color: #A47A29 !important;
+
+  background: transparent !important;
+}
+
+
+/* ===== PREMIUM GOLD ICON ===== */
+
+.market-page .lp-tabbar
+.lp-tab[data-tab="lobby"] .mk-icon {
+
+  position: absolute !important;
+
+  top: -19px;
+  left: 50%;
+
+  transform: translateX(-50%);
+
+  box-sizing: border-box;
+
+  width: 48px !important;
+  height: 48px !important;
+
+  padding: 10px !important;
+
+  margin: 0;
+
+  border: 1px solid #D5B064 !important;
+  border-radius: 17px !important;
+
+  background: linear-gradient(
+    145deg,
+    #FCE7AD 0%,
+    #E4BD65 48%,
+    #C79A40 100%
+  ) !important;
+
+  color: #FFFFFF !important;
+
+  stroke: currentColor;
+  stroke-width: 1.9;
+
+  box-shadow:
+    0 5px 13px rgba(174,127,35,.25),
+    inset 0 1px 1px rgba(255,255,255,.75)
+    !important;
+}
+
+
+/* ===== LOBBY LABEL ===== */
+
+.market-page .lp-tabbar
+.lp-tab[data-tab="lobby"] > span {
+
+  color: #A47A29 !important;
+
+  font-weight: 750;
+}
+
+
+/* ==========================================
+   TOUCH INTERACTION
+========================================== */
+
+.market-page .lp-tabbar .lp-tab:active {
+
+  transform: scale(.94);
+}
+
+
+/* ===== DESKTOP HOVER ===== */
+
+@media (hover: hover) and (pointer: fine) {
+
+  .market-page .lp-tabbar
+  .lp-tab:not(.active):not([data-tab="lobby"]):hover {
+
+    background: #F7F0DF !important;
+
+    color: #A47A29 !important;
+  }
+
+  .market-page .lp-tabbar
+  .lp-tab[data-tab="lobby"]:hover .mk-icon {
+
+    filter: brightness(1.05) !important;
+  }
+
+}
+
+
+/* ===== KEYBOARD ACCESSIBILITY ===== */
+
+.market-page .lp-tabbar .lp-tab:focus-visible {
+
+  outline: 2px solid #C99E4C;
+  outline-offset: 2px;
+}
+
+
+/* ==========================================
+   MARKET CONTENT SAFE BOTTOM
+========================================== */
+
+.market-page #marketFloor {
+
+  padding-bottom: calc(
+    var(--mk-nav-height) +
+    var(--mk-nav-gap) +
+    var(--mk-nav-safe) +
+    22px
+  ) !important;
+}
+
+
+/* ==========================================
+   SMALL SCREEN SUPPORT
+========================================== */
+
+@media (max-width: 360px) {
+
+  .market-page .lp-tabbar {
+
+    width: calc(100% - 12px) !important;
+
+    padding-left: 3px !important;
+    padding-right: 3px !important;
+
+    gap: 1px;
+  }
+
+  .market-page .lp-tabbar .lp-tab > span {
+
+    font-size: 9px !important;
+  }
+
+  .market-page .lp-tabbar
+  .lp-tab[data-tab="lobby"] .mk-icon {
+
+    width: 44px !important;
+    height: 44px !important;
+
+    top: -15px;
+
+    padding: 9px !important;
+  }
+
+}
+
+
+/* ===== REDUCED MOTION ===== */
+
+@media (prefers-reduced-motion: reduce) {
+
+  .market-page .lp-tabbar .lp-tab {
+
+    transition: none !important;
+  }
+
+}
+
+/* ===== END PREMIUM BOTTOM BAR V6.0 ===== */
 /* 05 RENT MODAL */
 .market-page #rentBackdrop,.market-page #lpModal,.market-page #forceLogoutModal {position:fixed;inset:0;align-items:center;justify-content:center;padding:calc(14px + env(safe-area-inset-top,0px)) 14px calc(14px + env(safe-area-inset-bottom,0px))}
 .market-page #rentBackdrop {display:flex;z-index:11000;background:rgba(52,43,25,.30);backdrop-filter:blur(5px);-webkit-backdrop-filter:blur(5px)}

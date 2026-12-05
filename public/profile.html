@@ -21153,273 +21153,6 @@ body.page-profile > .container {
 
 
 
-/* ==========================================
-   LIVESTREAM PRO - FLOATING BOTTOM BAR V5.5
-========================================== */
-
-body.page-profile .mobile-tabbar {
-
-  position: fixed !important;
-
-  left: 50% !important;
-  right: auto !important;
-
-  bottom:
-    calc(8px + env(safe-area-inset-bottom))
-    !important;
-
-  transform: translateX(-50%) !important;
-
-  width: calc(100% - 20px) !important;
-  max-width: 410px !important;
-
-  height: 66px !important;
-  min-height: 66px !important;
-
-  display: flex !important;
-  align-items: center;
-
-  gap: 3px !important;
-  padding: 6px !important;
-
-  background: #FFFFFF !important;
-
-  border: 1px solid #EAE1CC !important;
-  border-radius: 21px !important;
-
-  box-shadow:
-    0 5px 24px rgba(80,60,20,.12) !important;
-
-  backdrop-filter: none !important;
-
-  transition: transform .22s ease,
-              opacity .22s ease;
-}
-
-
-/* 01. TAB ITEMS */
-
-body.page-profile .mobile-tabbar .tab-item {
-
-  display: flex;
-  flex-direction: column;
-
-  align-items: center;
-  justify-content: center;
-
-  flex: 1 1 0;
-  min-width: 0;
-
-  height: 52px;
-
-  gap: 4px !important;
-  padding: 4px 2px;
-
-  border-radius: 14px;
-
-  color: #857960 !important;
-
-  text-shadow: none !important;
-
-  cursor: pointer;
-
-  transition:
-    background .15s ease,
-    color .15s ease,
-    transform .15s ease;
-}
-
-
-/* 02. ICONS */
-
-body.page-profile .mobile-tabbar .tab-icon,
-body.page-profile .mobile-tabbar .tab-main .tab-plus {
-
-  position: relative;
-
-  display: grid !important;
-  place-items: center;
-
-  width: 28px !important;
-  height: 26px !important;
-
-  margin: 0 !important;
-  padding: 0 !important;
-
-  background: transparent !important;
-
-  border: none !important;
-  border-radius: 0 !important;
-
-  box-shadow: none !important;
-
-  color: inherit !important;
-}
-
-
-/* SVG ICON SIZE */
-
-body.page-profile .mobile-tabbar .lp-icon {
-
-  width: 23px !important;
-  height: 23px !important;
-
-  color: inherit !important;
-}
-
-body.page-profile .mobile-tabbar .lp-icon svg {
-
-  stroke-width: 1.8;
-}
-
-
-/* 03. TAB LABELS */
-
-body.page-profile .mobile-tabbar .tab-text {
-
-  font-size: 10px !important;
-  font-weight: 600 !important;
-  line-height: 1.2 !important;
-
-  color: inherit !important;
-}
-
-
-/* 04. ACTIVE TAB */
-
-body.page-profile .mobile-tabbar .tab-item.active {
-
-  background:
-    linear-gradient(
-      135deg,
-      #FAEED1,
-      #F1DCA7
-    );
-
-  color: #947025 !important;
-
-  box-shadow:
-    inset 0 0 0 1px #E9D5A3;
-}
-
-body.page-profile .mobile-tabbar
-.tab-item.active .tab-icon {
-
-  background: transparent !important;
-  color: #947025 !important;
-}
-
-body.page-profile .mobile-tabbar
-.tab-item.active .tab-text {
-
-  color: #947025 !important;
-  font-weight: 750 !important;
-}
-
-
-/* 05. SETTINGS ALIGNMENT */
-
-body.page-profile .mobile-tabbar .tab-main {
-
-  transform: none !important;
-}
-
-
-/* 06. NEW MESSAGE INDICATOR */
-
-body.page-profile .mobile-tabbar
-.tab-item.has-new .tab-icon::after {
-
-  content: "";
-
-  position: absolute;
-
-  top: -2px;
-  right: -2px;
-  left: auto;
-
-  transform: none;
-
-  width: 9px;
-  height: 9px;
-
-  background: #D95353;
-
-  border: 2px solid #FFFFFF;
-  border-radius: 50%;
-
-  box-shadow: none;
-}
-
-
-/* 07. TOUCH FEEDBACK */
-
-body.page-profile .mobile-tabbar .tab-item:active {
-
-  transform: scale(.94);
-}
-
-
-/* 08. HIDE BOTTOM BAR */
-
-body.page-profile .mobile-tabbar.hide-force,
-body.page-profile .mobile-tabbar.hide {
-
-  transform:
-    translate(-50%,calc(100% + 24px + env(safe-area-inset-bottom)))
-    !important;
-
-  opacity: 0;
-  pointer-events: none;
-}
-
-
-/* 09. BOTTOM CONTENT SPACING */
-
-body.page-profile {
-
-  padding-bottom:
-    calc(92px + env(safe-area-inset-bottom))
-    !important;
-}
-
-
-/* 10. SMALL MOBILE */
-
-@media (max-width: 360px) {
-
-  body.page-profile .mobile-tabbar {
-
-    width: calc(100% - 14px) !important;
-
-    gap: 2px !important;
-    padding: 5px !important;
-
-    border-radius: 19px !important;
-  }
-
-  body.page-profile .mobile-tabbar .lp-icon {
-
-    width: 21px !important;
-    height: 21px !important;
-  }
-
-  body.page-profile .mobile-tabbar .tab-text {
-
-    font-size: 9px !important;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-
-  body.page-profile .mobile-tabbar,
-  body.page-profile .mobile-tabbar .tab-item {
-
-    transition: none !important;
-  }
-}
-
-/* ===== END FLOATING BOTTOM BAR V5.5 ===== */
 
 
 
@@ -21502,6 +21235,500 @@ body.page-profile .royal-dashboard {
 
 
 /* ===== END PROFILE SCROLL V5.7 ===== */
+
+
+/* ==========================================
+   LIVESTREAM PRO
+   PROFILE PREMIUM BOTTOM BAR V6.0
+   WHITE & GOLD EDITION
+========================================== */
+
+body.page-profile {
+  --pf-nav-height: 68px;
+  --pf-nav-gap: 10px;
+  --pf-nav-safe: env(safe-area-inset-bottom, 0px);
+}
+
+
+/* 01. FLOATING NAVIGATION */
+
+body.page-profile .mobile-tabbar {
+
+  position: fixed !important;
+
+  top: auto !important;
+
+  bottom: calc(
+    var(--pf-nav-gap) + var(--pf-nav-safe)
+  ) !important;
+
+  left: 0 !important;
+  right: 0 !important;
+
+  width: calc(100% - 20px) !important;
+  max-width: 410px !important;
+
+  height: var(--pf-nav-height) !important;
+  min-height: var(--pf-nav-height) !important;
+
+  margin: 0 auto !important;
+  padding: 5px 6px !important;
+
+  display: grid !important;
+
+  grid-template-columns:
+    repeat(5, minmax(0, 1fr));
+
+  align-items: center;
+  gap: 3px !important;
+
+  background: rgba(255,253,249,.98) !important;
+
+  border: 1px solid #E9DFC9 !important;
+  border-radius: 23px !important;
+
+  box-shadow:
+    0 5px 24px rgba(108,81,31,.12),
+    inset 0 1px 0 rgba(255,255,255,.95)
+    !important;
+
+  backdrop-filter: blur(24px);
+  -webkit-backdrop-filter: blur(24px);
+
+  overflow: visible !important;
+
+  transform: none !important;
+  animation: none !important;
+
+  opacity: 1 !important;
+  visibility: visible !important;
+
+  pointer-events: auto;
+
+  transition: none !important;
+}
+
+
+/* 02. NAVIGATION ITEMS */
+
+body.page-profile .mobile-tabbar .tab-item {
+
+  position: relative;
+
+  display: flex !important;
+  flex-direction: column;
+
+  align-items: center;
+  justify-content: center;
+
+  width: 100%;
+  height: 56px;
+
+  min-width: 0;
+  min-height: 0;
+
+  margin: 0;
+  padding: 4px 0 !important;
+
+  gap: 4px !important;
+
+  border: none !important;
+  border-radius: 16px !important;
+
+  background: transparent !important;
+
+  color: #8D8474 !important;
+
+  box-shadow: none !important;
+  text-shadow: none !important;
+
+  overflow: visible !important;
+
+  cursor: pointer;
+
+  -webkit-tap-highlight-color: transparent;
+
+  transition:
+    background .2s ease,
+    transform .18s ease,
+    color .2s ease;
+}
+
+
+/* 03. ICON CONTAINERS */
+
+body.page-profile .mobile-tabbar .tab-icon {
+
+  position: relative;
+
+  display: grid !important;
+  place-items: center;
+
+  width: 28px !important;
+  height: 28px !important;
+
+  margin: 0 !important;
+  padding: 0 !important;
+
+  background: transparent !important;
+
+  border: none !important;
+  border-radius: 0 !important;
+
+  color: inherit !important;
+
+  box-shadow: none !important;
+  filter: none !important;
+}
+
+
+/* 04. PREMIUM SVG ICONS */
+
+body.page-profile .mobile-tabbar .tab-icon svg,
+body.page-profile .mobile-tabbar .tab-plus svg {
+
+  display: block;
+
+  width: 23px !important;
+  height: 23px !important;
+
+  margin: 0;
+  padding: 0;
+
+  fill: none !important;
+  stroke: currentColor !important;
+
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+
+  filter: none !important;
+
+  pointer-events: none;
+}
+
+
+/* 05. NAVIGATION LABELS */
+
+body.page-profile .mobile-tabbar .tab-text {
+
+  display: block;
+
+  margin: 0 !important;
+  padding: 0 !important;
+
+  color: inherit !important;
+
+  font-size: 10px !important;
+  font-weight: 600 !important;
+
+  line-height: 13px !important;
+  letter-spacing: .1px;
+
+  white-space: nowrap;
+
+  text-shadow: none !important;
+}
+
+
+/* REMOVE OLD DECORATIONS */
+
+body.page-profile .mobile-tabbar .tab-item::before,
+body.page-profile .mobile-tabbar .tab-item::after,
+body.page-profile .mobile-tabbar .tab-icon::before,
+body.page-profile .mobile-tabbar .tab-plus::before,
+body.page-profile .mobile-tabbar .tab-plus::after {
+
+  content: none !important;
+  display: none !important;
+}
+
+
+/* ==========================================
+   06. ACTIVE PROFILE TAB
+========================================== */
+
+body.page-profile .mobile-tabbar .tab-item.active {
+
+  color: #A47A29 !important;
+
+  background: linear-gradient(
+    145deg,
+    #FCF4DF,
+    #F5E7C2
+  ) !important;
+
+  border-radius: 16px !important;
+
+  box-shadow: none !important;
+}
+
+body.page-profile .mobile-tabbar
+.tab-item.active .tab-icon {
+
+  background: transparent !important;
+
+  color: #A47A29 !important;
+}
+
+body.page-profile .mobile-tabbar
+.tab-item.active .tab-text {
+
+  color: #A47A29 !important;
+
+  font-weight: 750 !important;
+}
+
+
+/* ==========================================
+   07. CENTER SETTINGS BUTTON
+========================================== */
+
+body.page-profile .mobile-tabbar #tabSettings {
+
+  position: relative;
+
+  justify-content: flex-end;
+
+  padding-bottom: 4px !important;
+
+  color: #A47A29 !important;
+
+  background: transparent !important;
+
+  transform: none !important;
+}
+
+
+/* GOLD SETTINGS ICON */
+
+body.page-profile .mobile-tabbar
+#tabSettings .tab-plus {
+
+  position: absolute !important;
+
+  top: -19px !important;
+  left: 50% !important;
+  right: auto !important;
+  bottom: auto !important;
+
+  transform: translateX(-50%) !important;
+
+  display: grid !important;
+  place-items: center;
+
+  width: 48px !important;
+  height: 48px !important;
+
+  min-width: 48px;
+  min-height: 48px;
+
+  margin: 0 !important;
+  padding: 0 !important;
+
+  border: 1px solid #D5B064 !important;
+  border-radius: 17px !important;
+
+  background: linear-gradient(
+    145deg,
+    #FCE7AD 0%,
+    #E4BD65 48%,
+    #C79A40 100%
+  ) !important;
+
+  color: #FFFFFF !important;
+
+  box-shadow:
+    0 5px 13px rgba(174,127,35,.25),
+    inset 0 1px 1px rgba(255,255,255,.75)
+    !important;
+
+  animation: none !important;
+}
+
+body.page-profile .mobile-tabbar
+#tabSettings .tab-plus svg {
+
+  width: 27px !important;
+  height: 27px !important;
+
+  stroke: #FFFFFF !important;
+  stroke-width: 1.8;
+}
+
+body.page-profile .mobile-tabbar
+#tabSettings .tab-text {
+
+  color: #A47A29 !important;
+
+  font-weight: 750 !important;
+}
+
+
+/* ==========================================
+   08. NEW MESSAGE INDICATOR
+========================================== */
+
+body.page-profile .mobile-tabbar
+.tab-item[data-tab="chat"].has-new .tab-icon::after {
+
+  content: "" !important;
+
+  display: block !important;
+
+  position: absolute;
+
+  top: -2px;
+  right: -3px;
+  left: auto;
+  bottom: auto;
+
+  width: 10px;
+  height: 10px;
+
+  transform: none !important;
+
+  background: #E34D4D !important;
+
+  border: 2px solid #FFFFFF;
+  border-radius: 50%;
+
+  box-shadow: none !important;
+}
+
+
+/* ==========================================
+   09. TOUCH INTERACTION
+========================================== */
+
+body.page-profile .mobile-tabbar .tab-item:active,
+body.page-profile .mobile-tabbar #tabSettings:active {
+
+  transform: scale(.94) !important;
+}
+
+
+@media (hover: hover) and (pointer: fine) {
+
+  body.page-profile .mobile-tabbar
+  .tab-item:not(.active):not(#tabSettings):hover {
+
+    background: #F7F0DF !important;
+
+    color: #A47A29 !important;
+  }
+
+  body.page-profile .mobile-tabbar
+  #tabSettings:hover .tab-plus {
+
+    filter: brightness(1.05) !important;
+  }
+}
+
+
+body.page-profile .mobile-tabbar
+.tab-item:focus-visible {
+
+  outline: 2px solid #C99E4C;
+  outline-offset: 2px;
+}
+
+
+/* ==========================================
+   10. KEEP NAVIGATION VISIBLE ON SCROLL
+========================================== */
+
+body.page-profile .mobile-tabbar.hide:not(.hide-force) {
+
+  transform: none !important;
+
+  opacity: 1 !important;
+  visibility: visible !important;
+
+  pointer-events: auto !important;
+}
+
+
+/* HIDE WHEN PASSWORD MODAL IS OPEN */
+
+body.page-profile .mobile-tabbar.hide-force {
+
+  opacity: 0 !important;
+  visibility: hidden !important;
+
+  pointer-events: none !important;
+}
+
+
+/* ==========================================
+   11. CONTENT SAFE BOTTOM
+========================================== */
+
+body.page-profile {
+
+  padding-bottom: calc(
+    var(--pf-nav-height) +
+    var(--pf-nav-gap) +
+    var(--pf-nav-safe) +
+    22px
+  ) !important;
+}
+
+
+/* ==========================================
+   12. SMALL MOBILE SUPPORT
+========================================== */
+
+@media (max-width: 360px) {
+
+  body.page-profile .mobile-tabbar {
+
+    width: calc(100% - 12px) !important;
+
+    padding-left: 3px !important;
+    padding-right: 3px !important;
+
+    gap: 1px !important;
+  }
+
+  body.page-profile .mobile-tabbar .tab-text {
+
+    font-size: 9px !important;
+  }
+
+  body.page-profile .mobile-tabbar
+  #tabSettings .tab-plus {
+
+    width: 44px !important;
+    height: 44px !important;
+
+    min-width: 44px;
+    min-height: 44px;
+
+    top: -15px !important;
+  }
+
+  body.page-profile .mobile-tabbar
+  #tabSettings .tab-plus svg {
+
+    width: 25px !important;
+    height: 25px !important;
+  }
+}
+
+
+/* REDUCED MOTION */
+
+@media (prefers-reduced-motion: reduce) {
+
+  body.page-profile .mobile-tabbar,
+  body.page-profile .mobile-tabbar .tab-item {
+
+    transition: none !important;
+  }
+}
+
+/* ===== END PROFILE BOTTOM BAR V6.0 ===== */
 
 </style>
 
@@ -22254,43 +22481,131 @@ body.page-profile .royal-dashboard {
 
 
 
+<!-- ==========================================
+     PREMIUM PROFILE BOTTOM BAR V6.0
+========================================== -->
 
-<!-- MOBILE TAB BAR -->
-<div class="mobile-tabbar">
-  <div class="tab-item" data-tab="lobby">
-    <div class="tab-icon">🏟</div>
-    <div class="tab-text">Lobby</div>
-  </div>
+<nav class="mobile-tabbar" aria-label="Main Navigation">
 
-<div class="tab-item"
-     data-tab="hot"
-     data-lsp-href="/social.html"
-     data-lsp-label="Đang mở Bảng tin..."
-     role="link"
-     tabindex="0">
+  <!-- LOBBY -->
+  <button type="button"
+          class="tab-item"
+          data-tab="lobby">
 
-  <div class="tab-icon">🌍</div>
-  <div class="tab-text">Social</div>
+    <span class="tab-icon">
+      <svg viewBox="0 0 24 24">
+        <path d="m3 10 9-7 9 7"/>
+        <path d="M5 9v12h14V9"/>
+        <path d="M9 21v-8h6v8"/>
+      </svg>
+    </span>
 
-</div>
+    <span class="tab-text">Lobby</span>
 
- <div class="tab-item tab-main" id="tabSettings">
-  <div class="tab-plus">⚙️</div>
-  <div class="tab-text">Settings</div>
-</div>
-
-  <div class="tab-item" data-tab="chat">
-    <div class="tab-icon">💬</div>
-    <div class="tab-text">Inbox</div>
-  </div>
-
-  <div class="tab-item active" data-tab="profile">
-    <div class="tab-icon">👤</div>
-    <div class="tab-text">Profile</div>
-  </div>
-</div>
+  </button>
 
 
+  <!-- SOCIAL -->
+  <button type="button"
+          class="tab-item"
+          data-tab="hot"
+          data-lsp-href="/social.html"
+          data-lsp-label="Opening News Feed...">
+
+    <span class="tab-icon">
+      <svg viewBox="0 0 24 24">
+        <circle cx="12" cy="12" r="9"/>
+        <path d="M3 12h18"/>
+        <path d="M12 3c-5 5-5 13 0 18"/>
+        <path d="M12 3c5 5 5 13 0 18"/>
+      </svg>
+    </span>
+
+    <span class="tab-text">Social</span>
+
+  </button>
+
+
+  <!-- SETTINGS -->
+  <button type="button"
+          class="tab-item tab-main"
+          id="tabSettings">
+
+    <span class="tab-plus">
+      <svg viewBox="0 0 24 24">
+
+        <path d="
+          M10 2h4l.6 3.1
+          2 .9 2.8-1.6
+          2.8 2.8-1.6 2.8
+          .9 2L24 13v3
+          l-3.1.6-.9 2
+          1.6 2.8-2.8 2.8
+        " display="none"/>
+
+        <path d="
+          M10 3h4l.6 2.5
+          2 .9 2.3-1.3
+          2 3.4-2 1.8
+          v2.4l2 1.8
+          -2 3.4-2.3-1.3
+          -2 .9L14 20h-4
+          l-.6-2.5-2-.9
+          -2.3 1.3-2-3.4
+          2-1.8v-2.4
+          l-2-1.8 2-3.4
+          2.3 1.3 2-.9Z
+        "/>
+
+        <circle cx="12" cy="11.5" r="3.2"/>
+
+      </svg>
+    </span>
+
+    <span class="tab-text">Settings</span>
+
+  </button>
+
+
+  <!-- INBOX -->
+  <button type="button"
+          class="tab-item"
+          data-tab="chat">
+
+    <span class="tab-icon">
+      <svg viewBox="0 0 24 24">
+        <path d="
+          M20 11a8 8 0 0 1-8 8
+          9 9 0 0 1-3.5-.8
+          L4 20l1.2-4.6
+          A8 8 0 1 1 20 11Z
+        "/>
+      </svg>
+    </span>
+
+    <span class="tab-text">Inbox</span>
+
+  </button>
+
+
+  <!-- PROFILE -->
+  <button type="button"
+          class="tab-item active"
+          data-tab="profile"
+          aria-current="page">
+
+    <span class="tab-icon">
+      <svg viewBox="0 0 24 24">
+        <circle cx="12" cy="8" r="4"/>
+        <path d="M4 21a8 8 0 0 1 16 0"/>
+      </svg>
+    </span>
+
+    <span class="tab-text">Profile</span>
+
+  </button>
+
+</nav>
 
 
 

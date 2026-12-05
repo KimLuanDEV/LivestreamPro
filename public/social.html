@@ -7130,19 +7130,18 @@ body.social-page #composeModal.keyboard-open
 
 }
 
-
-
 /* ==========================================
-   SOCIAL - MOBILE TAB BAR FIX V5.0
-   iOS / Android / PWA / Desktop
+   SOCIAL - PREMIUM BOTTOM BAR V6.0
+   White & Gold Edition
 ========================================== */
 
 :root {
-  --social-tabbar-height: 58px;
+  --social-tabbar-height: 68px;
+  --social-tabbar-gap: 10px;
   --social-safe-bottom: env(safe-area-inset-bottom, 0px);
 }
 
-/* BOTTOM NAVIGATION */
+/* ===== BOTTOM BAR ===== */
 
 body.social-page .lp-tabbar,
 body.social-page .lp-tabbar.hide {
@@ -7150,31 +7149,40 @@ body.social-page .lp-tabbar.hide {
   position: fixed !important;
 
   top: auto !important;
-  bottom: 0 !important;
+  bottom: calc(
+    var(--social-tabbar-gap) + var(--social-safe-bottom)
+  ) !important;
 
   left: 0 !important;
   right: 0 !important;
 
-  width: 100%;
-  max-width: 720px;
-
-  height: calc(
-    var(--social-tabbar-height)
-    + var(--social-safe-bottom)
-  ) !important;
+  width: calc(100% - 20px) !important;
+  max-width: 700px !important;
+  height: var(--social-tabbar-height) !important;
 
   margin: 0 auto !important;
+  padding: 5px 6px !important;
 
-  padding:
-    0
-    8px
-    var(--social-safe-bottom) !important;
+  box-sizing: border-box;
 
-  box-sizing: border-box !important;
-
-  display: flex;
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   align-items: center;
-  justify-content: space-around;
+  gap: 3px;
+
+  background: rgba(255, 253, 249, .98) !important;
+
+  border: 1px solid #E9DFC9 !important;
+  border-radius: 23px !important;
+
+  box-shadow:
+    0 5px 24px rgba(108, 81, 31, .12),
+    inset 0 1px 0 rgba(255, 255, 255, .95) !important;
+
+  backdrop-filter: blur(24px);
+  -webkit-backdrop-filter: blur(24px);
+
+  overflow: visible !important;
 
   transform: none !important;
   transition: none !important;
@@ -7187,44 +7195,354 @@ body.social-page .lp-tabbar.hide {
   z-index: 9999 !important;
 }
 
-/* TAB ITEMS */
+
+/* ===== NAVIGATION ITEM ===== */
 
 body.social-page .lp-tabbar .lp-tab {
 
-  flex: 1;
+  position: relative;
 
-  height: 100%;
+  width: 100%;
+  height: 56px;
+  min-width: 0;
   min-height: 0;
 
-  padding: 0 !important;
+  margin: 0 !important;
+  padding: 4px 0 !important;
 
   display: flex;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
 
+  gap: 4px;
+
+  background: transparent !important;
+
+  border: none !important;
+  border-radius: 16px !important;
+
+  color: #8D8474 !important;
+
+  box-shadow: none !important;
+
+  cursor: pointer;
+  overflow: visible;
+
+  -webkit-tap-highlight-color: transparent;
+
+  transition:
+    background .2s ease,
+    transform .18s ease,
+    color .2s ease;
 }
 
-/* FEED - BOTTOM SPACING */
+
+/* ===== ICON CONTAINER ===== */
+
+body.social-page .lp-tabbar .lp-tab .icon {
+
+  width: 28px !important;
+  height: 28px !important;
+
+  display: grid;
+  place-items: center;
+
+  margin: 0;
+  padding: 0;
+
+  color: inherit !important;
+  background: transparent !important;
+
+  border: none;
+  border-radius: 10px;
+
+  box-shadow: none !important;
+  filter: none !important;
+
+  line-height: 1;
+}
+
+
+/* ===== SVG ICON ===== */
+
+body.social-page .lp-tabbar .lp-tab .lp-i {
+
+  width: 23px !important;
+  height: 23px !important;
+
+  color: inherit;
+
+  stroke-width: 1.7;
+
+  filter: none !important;
+}
+
+
+/* ===== NAVIGATION LABEL ===== */
+
+body.social-page .lp-tabbar .lp-tab .txt {
+
+  display: block;
+
+  font-size: 10px !important;
+  font-weight: 600 !important;
+
+  line-height: 13px;
+  letter-spacing: .1px;
+
+  color: inherit !important;
+
+  white-space: nowrap;
+}
+
+
+/* ===== ACTIVE TAB ===== */
+
+body.social-page .lp-tabbar .lp-tab.active {
+
+  color: #A47A29 !important;
+
+  background: linear-gradient(
+    145deg,
+    #FCF4DF,
+    #F5E7C2
+  ) !important;
+
+  border-radius: 16px !important;
+}
+
+body.social-page .lp-tabbar .lp-tab.active .icon {
+
+  color: #A47A29 !important;
+
+  background: transparent !important;
+  box-shadow: none !important;
+}
+
+body.social-page .lp-tabbar .lp-tab.active .txt {
+
+  font-weight: 750 !important;
+}
+
+
+/* ===== REMOVE OLD DECORATIONS ===== */
+
+body.social-page .lp-tabbar .lp-tab::before,
+body.social-page .lp-tabbar .lp-tab::after {
+
+  content: none !important;
+  display: none !important;
+}
+
+
+/* ==========================================
+   CENTER LOBBY BUTTON
+========================================== */
+
+body.social-page .lp-tabbar
+.lp-tab[data-tab="lobby"] {
+
+  justify-content: flex-end;
+
+  background: transparent !important;
+
+  color: #A47A29 !important;
+
+  padding-bottom: 4px !important;
+}
+
+
+/* GOLD LOBBY ICON */
+
+body.social-page .lp-tabbar
+.lp-tab[data-tab="lobby"] .icon {
+
+  position: absolute;
+
+  top: -19px;
+  left: 50%;
+
+  transform: translateX(-50%);
+
+  width: 48px !important;
+  height: 48px !important;
+
+  border-radius: 17px !important;
+
+  background: linear-gradient(
+    145deg,
+    #FCE7AD 0%,
+    #E4BD65 48%,
+    #C79A40 100%
+  ) !important;
+
+  border: 1px solid #D5B064 !important;
+
+  color: #FFFFFF !important;
+
+  box-shadow:
+    0 5px 13px rgba(174, 127, 35, .25),
+    inset 0 1px 1px rgba(255, 255, 255, .75)
+    !important;
+}
+
+body.social-page .lp-tabbar
+.lp-tab[data-tab="lobby"] .lp-i {
+
+  width: 26px !important;
+  height: 26px !important;
+
+  stroke-width: 1.9;
+}
+
+body.social-page .lp-tabbar
+.lp-tab[data-tab="lobby"] .txt {
+
+  font-weight: 750 !important;
+  color: #A47A29 !important;
+}
+
+
+/* ==========================================
+   MESSAGE NOTIFICATION BADGE
+========================================== */
+
+body.social-page .lp-tabbar .lp-tab .badge {
+
+  position: absolute;
+
+  top: 1px !important;
+  right: calc(50% - 23px) !important;
+
+  width: auto;
+  height: auto;
+
+  min-width: 10px;
+  min-height: 10px;
+
+  margin: 0 !important;
+  padding: 0 3px !important;
+
+  background: #E65B65 !important;
+
+  border: 2px solid #FFFDF9 !important;
+  border-radius: 999px !important;
+
+  color: #FFFFFF !important;
+
+  font-size: 9px !important;
+  font-weight: 700 !important;
+
+  box-shadow: none !important;
+
+  z-index: 3;
+}
+
+
+/* ===== TOUCH EFFECT ===== */
+
+body.social-page .lp-tabbar .lp-tab:active {
+
+  transform: scale(.94);
+}
+
+
+/* ===== DESKTOP HOVER ===== */
+
+@media (hover: hover) and (pointer: fine) {
+
+  body.social-page .lp-tabbar
+  .lp-tab:not(.active):not([data-tab="lobby"]):hover {
+
+    background: #F7F0DF !important;
+    color: #A47A29 !important;
+  }
+
+  body.social-page .lp-tabbar
+  .lp-tab[data-tab="lobby"]:hover .icon {
+
+    filter: brightness(1.05) !important;
+  }
+
+}
+
+
+/* ===== KEYBOARD ACCESSIBILITY ===== */
+
+body.social-page .lp-tabbar .lp-tab:focus-visible {
+
+  outline: 2px solid #C99E4C;
+  outline-offset: 2px;
+}
+
+
+/* ==========================================
+   FEED - BOTTOM SAFE SPACING
+========================================== */
 
 body.social-page #lpFeed {
 
   padding-bottom: calc(
     var(--social-tabbar-height)
+    + var(--social-tabbar-gap)
     + var(--social-safe-bottom)
-    + 16px
+    + 22px
   ) !important;
 
 }
 
-/* HIDE TAB BAR WHEN CREATING POST */
+
+/* ===== HIDE WHILE CREATING POST ===== */
 
 body.social-page.lp-compose-open .lp-tabbar {
 
   display: none !important;
+}
+
+
+/* ===== SMALL SCREEN OPTIMIZATION ===== */
+
+@media (max-width: 360px) {
+
+  body.social-page .lp-tabbar {
+
+    width: calc(100% - 12px) !important;
+
+    gap: 1px;
+    padding-left: 3px !important;
+    padding-right: 3px !important;
+  }
+
+  body.social-page .lp-tabbar .lp-tab .txt {
+
+    font-size: 9px !important;
+  }
+
+  body.social-page .lp-tabbar
+  .lp-tab[data-tab="lobby"] .icon {
+
+    width: 44px !important;
+    height: 44px !important;
+
+    top: -15px;
+  }
 
 }
 
 
+/* ===== REDUCED MOTION ===== */
+
+@media (prefers-reduced-motion: reduce) {
+
+  body.social-page .lp-tabbar .lp-tab {
+
+    transition: none !important;
+  }
+
+}
+
+/* ===== END PREMIUM BOTTOM BAR V6.0 ===== */
 
 
 </style>

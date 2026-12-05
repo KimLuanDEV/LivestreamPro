@@ -1486,48 +1486,27 @@ if (bioInput) {
 
 
 
-let lastScroll = 0;
+/* ==========================================
+   PROFILE BOTTOM BAR V6.0
+   ALWAYS VISIBLE
+========================================== */
 
 const tabbar =
-  document.querySelector(".mobile-tabbar") ||
-  document.querySelector(".lp-tabbar");
+  document.querySelector(".mobile-tabbar");
 
-function isNearBottom() {
+function restoreProfileBottomBar() {
 
-  const root =
-    document.scrollingElement ||
-    document.documentElement;
+  if (!tabbar) return;
 
-  const remaining =
-    root.scrollHeight -
-    root.clientHeight -
-    root.scrollTop;
-
-  return remaining <= 120;
+  tabbar.classList.remove("hide");
 }
 
-window.addEventListener("scroll", ()=>{
-  if(!tabbar) return;
+restoreProfileBottomBar();
 
-  const cur = window.scrollY;
-
-  // 🔽 Vuốt xuống → ẩn
-  if(cur > lastScroll + 10){
-    tabbar.classList.add("hide");
-  }
-  // 🔼 Vuốt lên → hiện
-  else if(cur < lastScroll - 10){
-    tabbar.classList.remove("hide");
-  }
-
-  // 🧲 Gần đáy → ép hiện lại
-  if(isNearBottom()){
-    tabbar.classList.remove("hide");
-  }
-
-  lastScroll = cur;
-},{ passive:true });
-
+window.addEventListener(
+  "pageshow",
+  restoreProfileBottomBar
+);
 
 
 
