@@ -20298,6 +20298,141 @@ body.page-profile .pf-name-row #nameInput {
 /* ===== END PROFILE SIGNATURE V3.0 ===== */
 
 
+
+/* ==========================================
+   PROFILE V4.1 - PUBLIC PROFILE ACTIONS
+========================================== */
+
+body.page-profile .royal-dashboard
+.pf-identity #profileFriendActions {
+
+  flex-wrap: wrap;
+  align-items: center;
+
+  width: 100%;
+
+  gap: 8px !important;
+  margin: 12px 0 0 !important;
+}
+
+
+/* ALL BUTTONS */
+
+body.page-profile #profileFriendActions button {
+
+  flex: 1 1 calc(50% - 4px);
+  width: auto !important;
+  min-width: 0 !important;
+
+  min-height: 41px !important;
+  padding: 10px 8px !important;
+
+  border-radius: 12px !important;
+
+  font-size: 13px !important;
+  font-weight: 600 !important;
+  line-height: 1.4 !important;
+
+  text-align: center !important;
+  box-shadow: none !important;
+
+  transition: background .15s ease,
+              transform .15s ease;
+}
+
+
+/* MAIN ACTIONS - FULL WIDTH */
+
+body.page-profile #profileFriendActions #btnMsgFriend,
+body.page-profile #profileFriendActions #btnAddFriend {
+
+  flex: 1 1 100%;
+
+  min-height: 45px !important;
+
+  background:
+    linear-gradient(
+      135deg,
+      #F8E9C2,
+      #EACD88
+    ) !important;
+
+  color: #61491D !important;
+
+  border: 1px solid #E3C786 !important;
+
+  font-size: 14px !important;
+  font-weight: 700 !important;
+}
+
+
+/* REQUEST SENT */
+
+body.page-profile #profileFriendActions #btnFriendPending {
+
+  flex: 1 1 100%;
+
+  min-height: 45px !important;
+
+  background: #F5F0E4 !important;
+  color: #947025 !important;
+
+  border: 1px solid #EAE0C8 !important;
+}
+
+
+/* DELETE FRIEND */
+
+body.page-profile #profileFriendActions #btnUnfriend {
+
+  background: #FAF8F3 !important;
+  color: #766D5B !important;
+
+  border: 1px solid #EAE0C8 !important;
+}
+
+
+/* BLOCK */
+
+body.page-profile #profileFriendActions #btnBlock {
+
+  background: #FFF3F1 !important;
+  color: #C95353 !important;
+
+  border: 1px solid #F2D8D3 !important;
+}
+
+
+/* PREMIUM ICONS */
+
+body.page-profile #profileFriendActions .lp-icon {
+
+  width: 17px !important;
+  height: 17px !important;
+
+  color: inherit !important;
+
+  margin-right: 3px;
+  vertical-align: middle;
+}
+
+
+/* TOUCH EFFECT */
+
+body.page-profile #profileFriendActions button:active {
+  transform: scale(.97);
+}
+
+@media (prefers-reduced-motion: reduce) {
+
+  body.page-profile #profileFriendActions button {
+    transition: none !important;
+  }
+}
+
+/* ===== END PUBLIC PROFILE ACTIONS V4.1 ===== */
+
+
 </style>
 
 
