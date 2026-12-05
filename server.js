@@ -10026,16 +10026,51 @@ recipient.transferHistory =
   request.processedAt = now;
   request.processedBy = adminUid;
 
-  try {
-    saveUsers(users);
-  } catch (err) {
-    console.error("[TRANSFER APPROVAL SAVE]", err);
+/* ==========================================
+   STORAGE ENGINE V1.3A.4B
+   DIAMOND TRANSFER SETTLEMENT PROTECTION
+========================================== */
 
-    return res.status(500).json({
+try {
+
+  saveUsers(users, true);
+
+} catch (err) {
+
+  if (
+    err.code === "LSP_WRITE_VERSION_CONFLICT"
+  ) {
+
+    const stale =
+      err.kind === "stale";
+
+    return res.status(
+      stale ? 409 : 503
+    ).json({
+
       ok: false,
-      error: "SAVE_FAILED"
+
+      error: stale
+        ? "ACCOUNT_STATE_CHANGED"
+        : "STORAGE_UNAVAILABLE"
+
     });
+
   }
+
+  console.error(
+    "[TRANSFER APPROVAL SAVE]",
+    err
+  );
+
+  return res.status(500).json({
+
+    ok: false,
+    error: "SAVE_FAILED"
+
+  });
+
+}
 
   emitCoinUpdate(request.fromUid);
 
@@ -19609,16 +19644,46 @@ if (
     note: ""
   });
 
- try {
+try {
 
-  saveUsers(users);
+  /* ==========================================
+     STORAGE ENGINE V1.3A.4B
+     DIAMOND TRANSFER HOLD PROTECTION
+  ========================================== */
+
+  saveUsers(users, true);
 
   securityTransaction.record(
     "successfulTransactions",
     fromUid
   );
 
+
 } catch (err) {
+
+  /* ==========================================
+     STORAGE ENGINE V1.3A.4B
+     TRANSFER WRITE CONFLICT HANDLER
+  ========================================== */
+
+  if (
+    err.code === "LSP_WRITE_VERSION_CONFLICT"
+  ) {
+
+    return respond({
+
+      ok: false,
+
+      error: err.kind === "stale"
+        ? "ACCOUNT_STATE_CHANGED"
+        : "STORAGE_UNAVAILABLE",
+
+      message:
+        "Account data changed or unavailable. Transfer not saved. Please try again."
+
+    });
+
+  }
 
   securityTransaction.record(
     "storageErrors",
@@ -19631,12 +19696,19 @@ if (
   );
 
   return respond({
+
     ok: false,
-    message: "Unable to save transfer request."
+
+    error: "TRANSACTION_UNCONFIRMED",
+
+    id,
+
+    message:
+      "Transfer could not be confirmed. Check your transfer history and balance before sending again."
+
   });
 
 }
-
   emitCoinUpdate(fromUid);
 
   respond({
