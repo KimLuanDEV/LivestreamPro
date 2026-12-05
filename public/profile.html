@@ -21422,52 +21422,87 @@ body.page-profile {
 /* ===== END FLOATING BOTTOM BAR V5.5 ===== */
 
 
+
 /* ==========================================
-   PROFILE V5.6 - SCROLL BOTTOM FIX
+   PROFILE V5.7 - DESKTOP & MOBILE SCROLL
 ========================================== */
 
+/* ROOT SCROLL */
+
 html {
+  width: 100% !important;
+  height: auto !important;
+  min-height: 100% !important;
+
+  overflow-x: hidden !important;
+  overflow-y: auto !important;
+
   overscroll-behavior-y: none;
+  scroll-behavior: auto;
 }
+
+
+/* PROFILE BODY */
 
 body.page-profile {
+  position: relative !important;
+
+  width: 100% !important;
+  max-width: 430px !important;
+
   height: auto !important;
+  min-height: 100vh !important;
   min-height: 100dvh !important;
+  max-height: none !important;
+
+  margin: 0 auto !important;
 
   padding-bottom:
-    calc(82px + env(safe-area-inset-bottom))
+    calc(82px + env(safe-area-inset-bottom, 0px))
     !important;
 
+  overflow: visible !important;
+
+  touch-action: pan-y;
   overscroll-behavior-y: none;
 }
 
 
-/* LOẠI BỎ CHIỀU CAO THỪA */
+/* CONTENT - NATURAL HEIGHT */
 
-body.page-profile > .container {
-  height: auto !important;
-  min-height: 0 !important;
-
-  margin-bottom: 0 !important;
-  padding-bottom: 0 !important;
-}
-
+body.page-profile > .container,
 body.page-profile .profile-shell {
   height: auto !important;
   min-height: 0 !important;
+  max-height: none !important;
 
   margin-bottom: 0 !important;
   padding-bottom: 0 !important;
+
+  overflow: visible !important;
 }
 
 
-/* NỘI DUNG KẾT THÚC ĐÚNG VỊ TRÍ */
+/* STOP AT END OF CONTENT */
 
 body.page-profile .royal-dashboard {
   margin-bottom: 0 !important;
 }
 
-/* ===== END SCROLL BOTTOM FIX V5.6 ===== */
+
+/* DESKTOP MOUSE SCROLL */
+
+@media (hover: hover) and (pointer: fine) {
+
+  body.page-profile {
+    touch-action: auto;
+  }
+
+}
+
+
+/* ===== END PROFILE SCROLL V5.7 ===== */
+
 </style>
 
 
@@ -23213,7 +23248,7 @@ body.page-profile .royal-dashboard {
 
 
 
-<script src="/profile.js?v=20261206-02"></script>
+<script src="/profile.js?v=20261206-03"></script>
 <script src="/push-init.js"></script>
 <script src="/app-entry-guard.js"></script>
 

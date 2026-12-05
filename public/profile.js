@@ -812,15 +812,16 @@ socket.on("coin-update", data => {
 });
 
 
-// 🧯 WATCHDOG – chống treo UI vĩnh viễn
+// 🧯 WATCHDOG – PROFILE UI RECOVERY
 setInterval(() => {
+
   if (__coverUploading) {
     console.warn("⚠️ watchdog reset coverUploading");
     __coverUploading = false;
   }
 
   document.body.style.pointerEvents = "auto";
-  document.body.style.overflow = "auto";
+
 }, 3000);
 
 
@@ -1491,12 +1492,18 @@ const tabbar =
   document.querySelector(".mobile-tabbar") ||
   document.querySelector(".lp-tabbar");
 
-function isNearBottom(){
-  const scrollY = window.scrollY;
-  const winH = window.innerHeight;
-  const docH = document.body.scrollHeight;
+function isNearBottom() {
 
-  return scrollY + winH >= docH - 120; // cách đáy 120px
+  const root =
+    document.scrollingElement ||
+    document.documentElement;
+
+  const remaining =
+    root.scrollHeight -
+    root.clientHeight -
+    root.scrollTop;
+
+  return remaining <= 120;
 }
 
 window.addEventListener("scroll", ()=>{
