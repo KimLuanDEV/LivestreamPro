@@ -3438,13 +3438,85 @@ function loadTimeRaceRoundCount(){
   }
 }
 
-function saveTimeRaceRoundCount(data){
-  try{
-    fs.writeFileSync(
-      TIME_RACE_ROUND_FILE,
-      JSON.stringify(data,null,2)
+
+/* ==========================================
+   LSP STORAGE ENGINE V1.3A.4F.3
+   TIME RACE ATOMIC JSON WRITER
+========================================== */
+
+function timeRaceSaveJsonAtomic(file, data) {
+
+  const temp =
+    file +
+    "." +
+    crypto.randomUUID() +
+    ".tmp";
+
+  let fd;
+
+  try {
+
+    fd = fs.openSync(
+      temp,
+      "wx",
+      0o600
     );
-  }catch(e){}
+
+    fs.writeFileSync(
+      fd,
+      JSON.stringify(data, null, 2),
+      "utf8"
+    );
+
+    fs.fsyncSync(fd);
+
+    fs.closeSync(fd);
+
+    fd = undefined;
+
+    fs.renameSync(temp, file);
+
+    const parent = fs.openSync(
+      path.dirname(file),
+      "r"
+    );
+
+    try {
+
+      fs.fsyncSync(parent);
+
+    } finally {
+
+      fs.closeSync(parent);
+
+    }
+
+  } finally {
+
+    if (fd !== undefined) {
+
+      try {
+        fs.closeSync(fd);
+      } catch {}
+
+    }
+
+    try {
+      fs.unlinkSync(temp);
+    } catch {}
+
+  }
+
+}
+
+
+function saveTimeRaceRoundCount(data) {
+
+  return timeRaceSaveJsonAtomic(
+    TIME_RACE_ROUND_FILE,
+    data
+  );
+
 }
 
 
@@ -3591,15 +3663,17 @@ function loadTimeRaceHistory(){
   }
 }
 
-function saveTimeRaceHistory(list){
-  try{
-    fs.writeFileSync(
-      TIME_RACE_HISTORY_FILE,
-      JSON.stringify(list,null,2)
-    );
-  }catch(e){
-    console.error("❌ Save time race history failed",e);
-  }
+/* ==========================================
+   TIME RACE ATOMIC GLOBAL HISTORY
+========================================== */
+
+function saveTimeRaceHistory(list) {
+
+  return timeRaceSaveJsonAtomic(
+    TIME_RACE_HISTORY_FILE,
+    list
+  );
+
 }
 
 let timeRaceHistory = loadTimeRaceHistory();
@@ -3656,10 +3730,662 @@ function createTimeRaceRound(){
   };
 }
 
+
 let timeRaceRound = createTimeRaceRound();
+
+/* ==========================================
+   LSP STORAGE ENGINE V1.3A.4F.1
+   TIME RACE ATOMIC BET PROTECTION
+========================================== */
+
+
+
+let timeRacePendingBet = null;
+
+/* ==========================================
+   LSP STORAGE ENGINE V1.3A.4F.4
+   TIME RACE PERSISTENT ROUND RECOVERY
+========================================== */
+
+let timeRaceRecoveryReady = false;
+
+let timeRaceRecoveryRetryAt = 0;
+
+
+/* VALIDATE PERSISTENT JOURNAL */
+
+function timeRaceJournalMatches(
+  journal,
+  roundKey,
+  roundId,
+  betId,
+  bet
+) {
+
+  return (
+    !!journal &&
+    typeof journal.betId === "string" &&
+    !!journal.betId &&
+    typeof journal.roundKey === "string" &&
+    !!journal.roundKey &&
+    Number.isSafeInteger(journal.roundId) &&
+    journal.roundId > 0 &&
+    Number.isSafeInteger(journal.bet) &&
+    journal.bet > 0 &&
+    journal.roundKey === roundKey &&
+    journal.roundId === roundId &&
+    journal.betId === betId &&
+    journal.bet === bet
+  );
+
+}
+
+
+/* VERIFY JOURNAL HAS NOT BEEN SETTLED */
+
+function timeRaceOpenJournalMatches(
+  me,
+  roundKey,
+  roundId,
+  betId,
+  bet
+) {
+
+  if (
+    !timeRaceJournalMatches(
+      me?.timeRacePendingRound,
+      roundKey,
+      roundId,
+      betId,
+      bet
+    )
+  ) {
+    return false;
+  }
+
+  const debit =
+    me.timeRaceLastBetCommit;
+
+  const stop =
+    me.timeRaceLastStopCommit;
+
+  const loss =
+    me.timeRaceLastLossCommit;
+
+  const recovery =
+    me.timeRaceLastRecovery;
+
+  return (
+    debit?.id === betId &&
+    debit.roundKey === roundKey &&
+    debit.roundId === roundId &&
+    debit.bet === bet &&
+    stop?.roundKey !== roundKey &&
+    stop?.betId !== betId &&
+    loss?.key !== roundKey &&
+    loss?.betId !== betId &&
+    recovery?.roundKey !== roundKey &&
+    recovery?.betId !== betId
+  );
+
+}
+
+
+/* ==========================================
+   RECOVER INTERRUPTED TIME RACE ROUNDS
+========================================== */
+
+function timeRaceRecoverInterruptedRounds() {
+
+  if (timeRaceRecoveryReady) return true;
+
+  if (
+    Date.now() < timeRaceRecoveryRetryAt
+  ) {
+    return false;
+  }
+
+  timeRaceRecoveryRetryAt =
+    Date.now() + 1000;
+
+  try {
+
+    if (
+      process.env.LSP_WRITE_VERSION_ENFORCE_PILOT
+        !== "true"
+    ) {
+
+      throw new Error(
+        "TIME_RACE_PROTECTED_WRITE_REQUIRED"
+      );
+
+    }
+
+    if (!fs.existsSync(USERS_FILE)) {
+
+      throw new Error(
+        "TIME_RACE_USERS_MISSING"
+      );
+
+    }
+
+    const users = loadUsers();
+
+    if (
+      !users ||
+      typeof users !== "object" ||
+      Array.isArray(users)
+    ) {
+
+      throw new Error(
+        "TIME_RACE_INVALID_USERS"
+      );
+
+    }
+
+    const refunded = [];
+
+    for (
+      const [uid, me] of Object.entries(users)
+    ) {
+
+      const journal =
+        me?.timeRacePendingRound;
+
+      if (journal === undefined) {
+        continue;
+      }
+
+      const debit =
+        me?.timeRaceLastBetCommit;
+
+      if (
+        !timeRaceJournalMatches(
+          journal,
+          debit?.roundKey,
+          debit?.roundId,
+          debit?.id,
+          debit?.bet
+        )
+      ) {
+
+        throw new Error(
+          "TIME_RACE_RECOVERY_BET_MISMATCH"
+        );
+
+      }
+
+      const stop =
+        me.timeRaceLastStopCommit;
+
+      const loss =
+        me.timeRaceLastLossCommit;
+
+      const recovery =
+        me.timeRaceLastRecovery;
+
+      if (
+        stop?.roundKey === journal.roundKey ||
+        stop?.betId === journal.betId ||
+        loss?.key === journal.roundKey ||
+        loss?.betId === journal.betId ||
+        recovery?.roundKey === journal.roundKey ||
+        recovery?.betId === journal.betId
+      ) {
+
+        throw new Error(
+          "TIME_RACE_RECOVERY_ALREADY_CLOSED"
+        );
+
+      }
+
+      const balance = Number(
+        me.profile?.coins
+      );
+
+      if (
+        !Number.isSafeInteger(balance) ||
+        balance < 0 ||
+        !Number.isSafeInteger(
+          balance + journal.bet
+        )
+      ) {
+
+        throw new Error(
+          "TIME_RACE_RECOVERY_INVALID_BALANCE"
+        );
+
+      }
+
+      /* REFUND ORIGINAL BET */
+
+      me.profile.coins =
+        balance + journal.bet;
+
+      /* PERSIST RECOVERY IDENTITY */
+
+      me.timeRaceLastRecovery = {
+
+        roundKey: journal.roundKey,
+
+        roundId: journal.roundId,
+
+        betId: journal.betId,
+
+        amount: journal.bet,
+
+        at: Date.now()
+
+      };
+
+      delete me.timeRacePendingRound;
+
+      refunded.push(uid);
+
+    }
+
+    /* ATOMIC RECOVERY COMMIT */
+
+    if (refunded.length) {
+
+      saveUsers(users, true, true);
+
+    }
+
+    timeRaceRecoveryReady = true;
+
+    console.log(
+      "[TIME RACE RECOVERY READY]",
+      {
+        accounts: refunded.length
+      }
+    );
+
+    for (const uid of refunded) {
+
+      try {
+
+        emitCoinUpdate(uid, users);
+
+      } catch (error) {
+
+        console.error(
+          "[TIME RACE RECOVERY NOTIFY]",
+          error.name
+        );
+
+      }
+
+    }
+
+    return true;
+
+  } catch (error) {
+
+    console.error(
+      "[TIME RACE RECOVERY PAUSED]",
+      error.code || error.message
+    );
+
+    return false;
+
+  }
+
+}
+
+
+/* ==========================================
+   LSP STORAGE ENGINE V1.3A.4F.2
+   TIME RACE STOP SETTLEMENT PROTECTION
+========================================== */
+
+let timeRacePendingStop = null;
+
+function timeRaceStopMarkerMatches(marker, entry) {
+
+  return (
+    marker?.id === entry.id &&
+    marker.roundKey === entry.roundKey &&
+    marker.roundId === entry.round.id &&
+    marker.betId === entry.betId &&
+    marker.bet === entry.bet &&
+    marker.multiplier === entry.multiplier &&
+    marker.win === entry.win
+  );
+
+}
+
+
+/* ==========================================
+   APPLY CONFIRMED STOP
+========================================== */
+
+function timeRaceApplyCommittedStop(entry, users) {
+
+  const round = entry.round;
+
+  if (
+    timeRaceRound !== round ||
+    round.storageKey !== entry.roundKey ||
+    !round.bets.some(b =>
+      b.uid === entry.uid &&
+      b.id === entry.betId &&
+      b.bet === entry.bet
+    )
+  ) {
+    throw new Error(
+      "TIME_RACE_STOP_MISMATCH"
+    );
+  }
+
+  if (round.stopped.includes(entry.uid)) {
+    return;
+  }
+
+  round.stopped.push(entry.uid);
+
+  try {
+
+    emitCoinUpdate(entry.uid, users);
+
+    emitTimeRacePlayers(users);
+
+    emitToUser(
+      entry.uid,
+      "time-race-my-history",
+      filterTimeRaceHistoryToday(
+        users[entry.uid].timeRaceHistory
+      )
+    );
+
+    emitToUser(
+      entry.uid,
+      "time-race-stopped",
+      {
+        multiplier: entry.multiplier,
+        win: entry.win
+      }
+    );
+
+  } catch (error) {
+
+    console.error(
+      "[TIME RACE STOP NOTIFY]",
+      error.name
+    );
+
+  }
+
+}
+
+
+/* ==========================================
+   VERIFY UNCERTAIN STOP COMMIT
+========================================== */
+
+function timeRaceResolvePendingStop() {
+
+  const entry = timeRacePendingStop;
+
+  if (!entry) return true;
+
+  if (
+    Date.now() < (entry.retryAt || 0)
+  ) {
+    return false;
+  }
+
+  entry.retryAt = Date.now() + 1000;
+
+  try {
+
+    if (
+      entry.round !== timeRaceRound ||
+      !fs.existsSync(USERS_FILE)
+    ) {
+      return false;
+    }
+
+    const users = loadUsers();
+
+    const me = users[entry.uid];
+
+    if (!me?.profile) return false;
+
+    const marker =
+      me.timeRaceLastStopCommit;
+
+    const markerId =
+      marker?.id ?? null;
+
+    if (markerId === entry.id) {
+
+      if (
+        !timeRaceStopMarkerMatches(
+          marker,
+          entry
+        )
+      ) {
+        return false;
+      }
+
+      if (me.timeRacePendingRound !== undefined) {
+
+        return false;
+
+      }
+
+      timeRaceApplyCommittedStop(
+        entry,
+        users
+      );
+
+      entry.committed = true;
+
+    } else if (
+      markerId !== entry.previousId ||
+      entry.committed
+    ) {
+
+      return false;
+
+    }
+
+    timeRacePendingStop = null;
+
+    return true;
+
+  } catch (error) {
+
+    console.error(
+      "[TIME RACE STOP RECONCILE]",
+      error.name
+    );
+
+    return false;
+
+  }
+
+}
+
+
+/* ==========================================
+   UNIFIED TIME RACE STORAGE GUARD
+========================================== */
+
+function timeRaceStorageReady() {
+
+  return (
+    timeRaceRecoverInterruptedRounds() &&
+    timeRaceResolvePendingBet() &&
+    timeRaceResolvePendingStop()
+  );
+
+}
+
+function timeRaceApplyCommittedBet(entry, users) {
+
+  const round = entry.round;
+
+  if (
+    timeRaceRound !== round ||
+    round.storageKey !== entry.roundKey
+  ) {
+    throw new Error(
+      "TIME_RACE_ROUND_MISMATCH"
+    );
+  }
+
+  const existing = round.bets.find(
+    b => b.uid === entry.uid
+  );
+
+  if (
+    existing &&
+    existing.id !== entry.id
+  ) {
+    throw new Error(
+      "TIME_RACE_BET_MISMATCH"
+    );
+  }
+
+  if (!existing) {
+
+    round.bets.push({
+      id: entry.id,
+      uid: entry.uid,
+      bet: entry.bet
+    });
+
+  }
+
+  try {
+
+    emitCoinUpdate(entry.uid, users);
+
+    emitTimeRacePlayers(users);
+
+    emitToUser(
+      entry.uid,
+      "time-race-bet-ok"
+    );
+
+    io.emit(
+      "time-race-bet-list",
+      getTimeRaceBetList()
+    );
+
+  } catch (error) {
+
+    console.error(
+      "[TIME RACE BET NOTIFY]",
+      error.name
+    );
+
+  }
+
+}
+
+
+/* ==========================================
+   VERIFY UNCERTAIN BET COMMIT
+========================================== */
+
+function timeRaceResolvePendingBet() {
+
+  const pending = timeRacePendingBet;
+
+  if (!pending) return true;
+
+  if (
+    Date.now() < (pending.retryAt || 0)
+  ) {
+    return false;
+  }
+
+  pending.retryAt = Date.now() + 1000;
+
+  try {
+
+    if (
+      pending.round !== timeRaceRound ||
+      !fs.existsSync(USERS_FILE)
+    ) {
+      return false;
+    }
+
+    const users = loadUsers();
+
+    const me = users[pending.uid];
+
+    if (!me?.profile) return false;
+
+    const marker =
+      me.timeRaceLastBetCommit;
+
+    const markerId =
+      marker?.id ?? null;
+
+    if (markerId === pending.id) {
+
+      if (
+        marker.roundKey !== pending.roundKey ||
+        marker.roundId !== pending.round.id ||
+        marker.bet !== pending.bet
+      ) {
+        return false;
+      }
+
+      if (
+        !timeRaceOpenJournalMatches(
+          me,
+          pending.roundKey,
+          pending.round.id,
+          pending.id,
+          pending.bet
+        )
+      ) {
+
+        return false;
+
+      }
+
+      timeRaceApplyCommittedBet(
+        pending,
+        users
+      );
+
+      pending.committed = true;
+
+    } else if (
+      markerId !== pending.previousId
+    ) {
+
+      return false;
+
+    }
+
+    timeRacePendingBet = null;
+
+    return true;
+
+  } catch (error) {
+
+    console.error(
+      "[TIME RACE BET RECONCILE]",
+      error.name
+    );
+
+    return false;
+
+  }
+
+}
+
 
 // Tạo bot ngay cho vòng đầu tiên khi server khởi động
 startFakeBotFlow();
+
 
 /* ==========================================
    LSP STORAGE ENGINE V1.1B
@@ -3712,180 +4438,563 @@ io.on("connection", socket => {
 
 
 
-setInterval(()=>{
+/* ==========================================
+   LSP STORAGE ENGINE V1.3A.4F.3
+   TIME RACE CRASH SETTLEMENT PROTECTION
+========================================== */
+
+function timeRaceFinishCrash(round) {
+
+  if (
+    round !== timeRaceRound ||
+    !round.crashed
+  ) {
+    return;
+  }
 
   const now = Date.now();
 
-  if(timeRaceRound.crashed) return;
+  if (
+    round.crashPublished &&
+    now < round.nextRoundAt
+  ) {
+    return;
+  }
 
-  if(now < timeRaceRound.betEndAt) return;
+  // Limit storage retry to once per second
 
-  const elapsed = (now - timeRaceRound.betEndAt)/1000;
+  if (
+    now < (round.crashRetryAt || 0)
+  ) {
+    return;
+  }
 
-  const multiplier = Number((Math.exp(elapsed * 0.045)).toFixed(2));
+  round.crashRetryAt = now + 1000;
 
-  timeRaceRound.currentMultiplier = multiplier;
+  try {
 
-  io.emit("time-race-tick",{
-    multiplier
-  });
+    round.storageKey ||= crypto.randomUUID();
 
-if(multiplier >= timeRaceRound.crashPoint){
+    const key = round.storageKey;
 
-  timeRaceRound.crashed = true;
+    const crashPoint = round.crashPoint;
 
-  // 📜 LƯU HISTORY GLOBAL
-  timeRaceHistory.unshift({
-    roundId: timeRaceRoundCount + 1,
-    crashPoint: timeRaceRound.crashPoint,
-    ts: Date.now()
-  });
-
-  timeRaceHistory =
-    timeRaceHistory.slice(0, MAX_TIME_RACE_HISTORY);
-
-  saveTimeRaceHistory(timeRaceHistory);
-
-  io.emit("time-race-history-update",
-    timeRaceHistory
-  );
-
-  /* ==========================================
-     LSP STORAGE ENGINE V1.1C
-     TIME RACE IDLE STORAGE GUARD
-  ========================================== */
-
-  const hasUnsettled =
-    timeRaceRound.bets.some(
-      b => !timeRaceRound.stopped.includes(b.uid)
-    );
-
-  const users = hasUnsettled
-    ? loadUsers()
-    : {};
-
-  let historyChanged = false;
-
-  // 🔥 xử lý tất cả người chơi
-
-  timeRaceRound.bets.forEach(b=>{
-
-    const me = users[b.uid];
-    if(!me?.profile) return;
-
-    const stopped =
-      timeRaceRound.stopped.includes(b.uid);
-
-    if(!stopped){
-
-      // ❌ emit thua
-      emitToUser(b.uid,"time-race-lost",{
-        crashPoint: timeRaceRound.crashPoint
-      });
-
-
-/* ==========================================
-   TIME RACE - SAVE LOSS HISTORY
-========================================== */
-
-me.timeRaceHistory = filterTimeRaceHistoryToday(
-  me.timeRaceHistory
-);
-
-me.timeRaceHistory.unshift({
-  roundId: timeRaceRound.id,
-  ts: Date.now(),
-  bet: b.bet,
-  stopMultiplier: timeRaceRound.crashPoint,
-  win: 0,
-  result: "lose"
-});
-
-me.timeRaceHistory =
-  filterTimeRaceHistoryToday(me.timeRaceHistory);
-
-     historyChanged = true; 
-
-      // 🔥 cập nhật realtime cho user
-      emitToUser(
-        b.uid,
-        "time-race-my-history",
-        me.timeRaceHistory
+    if (
+      !Number.isFinite(crashPoint) ||
+      crashPoint < 0
+    ) {
+      throw new Error(
+        "TIME_RACE_INVALID_CRASH"
       );
     }
 
-  });
+    /* ==========================================
+       VERIFY AND COMMIT LOSS HISTORY
+    ========================================== */
 
-  /* STORAGE V1.1C */
+    if (!round.lossComplete) {
 
-  if (historyChanged) {
+      const losses = round.bets.filter(
+        b => !round.stopped.includes(b.uid)
+      );
 
-    saveUsers(users);
+      let users = {};
 
-  }
+      if (losses.length) {
+
+        if (!fs.existsSync(USERS_FILE)) {
+
+          throw new Error(
+            "TIME_RACE_USERS_MISSING"
+          );
+
+        }
+
+        users = loadUsers();
+
+        let committed = 0;
+
+        const seen = new Set();
+
+        /* VERIFY ALL ORIGINAL BETS */
+
+        for (const b of losses) {
+
+          const me = users[b.uid];
+
+          const debit =
+            me?.timeRaceLastBetCommit;
+
+          if (
+            seen.has(b.uid) ||
+            !b.id ||
+            !Number.isSafeInteger(b.bet) ||
+            b.bet <= 0 ||
+            !me?.profile ||
+            debit?.id !== b.id ||
+            debit.roundKey !== key ||
+            debit.roundId !== round.id ||
+            debit.bet !== b.bet
+          ) {
+
+            throw new Error(
+              "TIME_RACE_LOSS_BET_MISMATCH"
+            );
+
+          }
+
+          seen.add(b.uid);
+
+          /* PROTECT CONFIRMED STOP */
+
+          const stop =
+            me.timeRaceLastStopCommit;
+
+          if (
+            stop?.roundKey === key ||
+            stop?.betId === b.id
+          ) {
+
+            throw new Error(
+              "TIME_RACE_LOSS_STOP_CONFLICT"
+            );
+
+          }
+
+          /* DETECT PREVIOUS LOSS COMMIT */
+
+          const marker =
+            me.timeRaceLastLossCommit;
+
+          if (
+            marker?.key === key ||
+            marker?.betId === b.id
+          ) {
+
+            if (
+              marker.key !== key ||
+              marker.roundId !== round.id ||
+              marker.betId !== b.id ||
+              marker.bet !== b.bet ||
+              marker.crashPoint !== crashPoint
+            ) {
+
+              throw new Error(
+                "TIME_RACE_LOSS_MARKER_MISMATCH"
+              );
+
+            }
 
 
-const displayCrash =
-  timeRaceRound.crashPoint <= 1
-    ? 0
-    : timeRaceRound.crashPoint;
+            if (
+              me.timeRacePendingRound !== undefined
+            ) {
 
-io.emit("time-race-crash",{
-  crashPoint: displayCrash
-});
+              throw new Error(
+                "TIME_RACE_CLOSED_JOURNAL_REMAINS"
+              );
 
-  setTimeout(()=>{
+            }
 
-    timeRaceRoundCount++;
+            committed++;
+
+          } else {
+
+            if (
+              !timeRaceOpenJournalMatches(
+                me,
+                key,
+                round.id,
+                b.id,
+                b.bet
+              )
+            ) {
+
+              throw new Error(
+                "TIME_RACE_LOSS_JOURNAL_MISMATCH"
+              );
+
+            }
+
+          }
+
+        }
+
+        /* VERIFY NO ORPHAN PENDING JOURNAL */
+
+        for (
+          const [uid, account] of Object.entries(users)
+        ) {
+
+          if (
+            account?.timeRacePendingRound !== undefined &&
+            !seen.has(uid)
+          ) {
+
+            throw new Error(
+              "TIME_RACE_ORPHAN_JOURNAL"
+            );
+
+          }
+
+        }
+
+        /* REJECT PARTIAL COMMIT */
+
+
+        if (
+          committed !== 0 &&
+          committed !== losses.length
+        ) {
+
+          throw new Error(
+            "TIME_RACE_PARTIAL_LOSS_COMMIT"
+          );
+
+        }
+
+        /* SAVE LOSS HISTORY ONCE */
+
+        if (committed === 0) {
+
+          for (const b of losses) {
+
+            const me = users[b.uid];
+
+            me.timeRaceHistory =
+              filterTimeRaceHistoryToday(
+                me.timeRaceHistory
+              );
+
+            me.timeRaceHistory.unshift({
+
+              roundId: round.id,
+
+              ts: round.crashAt,
+
+              bet: b.bet,
+
+              stopMultiplier: crashPoint,
+
+              win: 0,
+
+              result: "lose"
+
+            });
+
+            me.timeRaceHistory =
+              filterTimeRaceHistoryToday(
+                me.timeRaceHistory
+              );
+
+            /* PERSIST LOSS COMMIT MARKER */
+
+            me.timeRaceLastLossCommit = {
+
+              key,
+
+              roundId: round.id,
+
+              betId: b.id,
+
+              bet: b.bet,
+
+              crashPoint
+
+            };
+
+            /* CLOSE PERSISTENT BET JOURNAL */
+
+            delete me.timeRacePendingRound;
+
+          }
+
+          /* PROTECTED JOURNAL COMMIT */
+
+          saveUsers(users, true, true);
+
+        }
+
+      }
+
+      /* PREPARE CONFIRMED NOTIFICATIONS */
+
+      round.lossNotifications =
+        losses.map(b => ({
+
+          uid: b.uid,
+
+          history:
+            filterTimeRaceHistoryToday(
+              users[b.uid].timeRaceHistory
+            )
+
+        }));
+
+      round.lossComplete = true;
+
+    }
+
+
+    /* ==========================================
+       ATOMIC GLOBAL HISTORY
+    ========================================== */
+
+    if (!round.globalHistoryComplete) {
+
+      const nextHistory = [
+
+        {
+          key,
+          roundId: round.id,
+          crashPoint,
+          ts: round.crashAt
+        },
+
+        ...timeRaceHistory.filter(
+          row => row.key !== key
+        )
+
+      ].slice(0, MAX_TIME_RACE_HISTORY);
+
+      saveTimeRaceHistory(
+        nextHistory
+      );
+
+      timeRaceHistory = nextHistory;
+
+      round.globalHistoryComplete = true;
+
+    }
+
+
+    /* ==========================================
+       PUBLISH CRASH ONCE
+    ========================================== */
+
+    if (!round.crashPublished) {
+
+      round.crashPublished = true;
+
+      try {
+
+        io.emit(
+          "time-race-history-update",
+          timeRaceHistory
+        );
+
+        for (
+          const item of round.lossNotifications
+        ) {
+
+          emitToUser(
+            item.uid,
+            "time-race-lost",
+            { crashPoint }
+          );
+
+          emitToUser(
+            item.uid,
+            "time-race-my-history",
+            item.history
+          );
+
+        }
+
+        io.emit("time-race-crash", {
+
+          crashPoint:
+            crashPoint <= 1
+              ? 0
+              : crashPoint
+
+        });
+
+      } catch (error) {
+
+        console.error(
+          "[TIME RACE CRASH NOTIFY]",
+          error.name
+        );
+
+      }
+
+      // Preserve the 5-second round transition
+
+      round.nextRoundAt =
+        Date.now() + 5000;
+
+      return;
+
+    }
+
+
+    /* ==========================================
+       SAFE NEXT ROUND
+    ========================================== */
+
+    if (Date.now() < round.nextRoundAt) {
+      return;
+    }
 
     saveTimeRaceRoundCount({
+
       dayTs: timeRaceRoundDayTs,
-      count: timeRaceRoundCount
+
+      count: round.id
+
     });
 
-    
+    timeRaceRoundCount = round.id;
 
-timeRaceRound = createTimeRaceRound();
+    timeRaceRound = createTimeRaceRound();
 
-// Xóa danh sách cũ trước khi tạo bot mới
-io.emit("time-race-bet-list", []);
+    try {
 
-// Phát thông tin vòng mới như logic phía dưới
+      startFakeBotFlow();
 
+      io.emit(
+        "time-race-bet-list",
+        []
+      );
 
-    emitTimeRacePlayers();
+      emitTimeRacePlayers();
 
-    io.emit("admin-time-race-secret-update", {
-      roundId: timeRaceRound.id,
-      crashPoint: timeRaceRound.crashPoint,
-      betEndAt: timeRaceRound.betEndAt,
-      endAt: timeRaceRound.endAt,
-      crashed: false
-    });
+      io.emit(
+        "admin-time-race-secret-update",
+        {
 
-    io.emit("time-race-round-count",{
-      roundCountToday: timeRaceRoundCount
-    });
+          roundId: timeRaceRound.id,
 
-    io.emit("time-race-new",{
-      roundId: timeRaceRound.id,
-      betEndAt: timeRaceRound.betEndAt,
-      serverNow: Date.now()
-    });
+          crashPoint:
+            timeRaceRound.crashPoint,
 
-    // Tạo 20-30 bot cho phiên vừa bắt đầu
-startFakeBotFlow();
+          betEndAt:
+            timeRaceRound.betEndAt,
 
-    io.emit("time-race-tick",{
-      multiplier:1
-    });
+          endAt:
+            timeRaceRound.endAt,
 
-  },5000);
+          crashed: false
+
+        }
+      );
+
+      io.emit(
+        "time-race-round-count",
+        {
+          roundCountToday:
+            timeRaceRoundCount
+        }
+      );
+
+      io.emit("time-race-new", {
+
+        roundId: timeRaceRound.id,
+
+        betEndAt:
+          timeRaceRound.betEndAt,
+
+        serverNow: Date.now()
+
+      });
+
+      io.emit("time-race-tick", {
+        multiplier: 1
+      });
+
+    } catch (error) {
+
+      console.error(
+        "[TIME RACE NEXT ROUND NOTIFY]",
+        error.name
+      );
+
+    }
+
+  } catch (error) {
+
+    console.error(
+      "[TIME RACE CRASH PAUSED]",
+      error.code || error.message
+    );
+
+  }
 
 }
 
 
+/* ==========================================
+   TIME RACE MAIN TIMER
+========================================== */
+
+setInterval(() => {
+
+  /* VERIFY BET AND STOP STORAGE */
+
+  if (!timeRaceStorageReady()) return;
+
+  const round = timeRaceRound;
+
+  const now = Date.now();
+
+  /* RETRY UNFINISHED CRASH SETTLEMENT */
+
+  if (round.crashed) {
+
+    timeRaceFinishCrash(round);
+
+    return;
+
+  }
+
+  if (now < round.betEndAt) return;
+
+  const elapsed =
+    (now - round.betEndAt) / 1000;
+
+  const multiplier = Number(
+
+    Math.exp(
+      elapsed * 0.045
+    ).toFixed(2)
+
+  );
+
+  round.currentMultiplier =
+    multiplier;
+
+  try {
+
+    io.emit("time-race-tick", {
+      multiplier
+    });
+
+  } catch (error) {
+
+    console.error(
+      "[TIME RACE TICK NOTIFY]",
+      error.name
+    );
+
+  }
+
+  /* LOCK CRASH BEFORE SETTLEMENT */
+
+  if (
+    multiplier >= round.crashPoint
+  ) {
+
+    round.crashed = true;
+
+    round.crashAt = now;
+
+    timeRaceFinishCrash(round);
+
+  }
+
 }, TIME_RACE_TICK);
+
 
 
 // ================================
@@ -5168,135 +6277,599 @@ socket.emit("time-race-round-count",{
 
 
 
-socket.on("time-race-bet", data=>{
-  const uid = socket.data.uid;
-  if(!uid) return;
+socket.on("time-race-bet", data => {
 
-  // 🔒 khóa đặt cược khi còn <= 3s
-  if(timeRaceRound.betEndAt - Date.now() <= 3000){
-    return socket.emit("time-race-error",{message:"BET_CLOSED"});
+  const uid = socket.data.uid;
+
+  if (!uid) return;
+
+  /* VERIFY PENDING BET AND STOP */
+
+  if (!timeRaceStorageReady()) {
+
+    return socket.emit("time-race-error", {
+      message: "STORAGE_PENDING"
+    });
+
   }
 
-  if(Date.now() > timeRaceRound.betEndAt)
-    return socket.emit("time-race-error",{message:"BET_CLOSED"});
+  const round = timeRaceRound;
 
-  const bet = Math.floor(Number(data?.bet));
-  if(!bet || bet <= 0)
-    return socket.emit("time-race-error",{message:"BET_INVALID"});
+  /* BET TIME VALIDATION */
 
-  const users = loadUsers();
+  if (
+    round.crashed ||
+    round.betEndAt - Date.now() <= 3000
+  ) {
+
+    return socket.emit("time-race-error", {
+      message: "BET_CLOSED"
+    });
+
+  }
+
+  /* BET AMOUNT VALIDATION */
+
+  const bet = Math.floor(
+    Number(data?.bet)
+  );
+
+  if (
+    !Number.isSafeInteger(bet) ||
+    bet <= 0
+  ) {
+
+    return socket.emit("time-race-error", {
+      message: "BET_INVALID"
+    });
+
+  }
+
+  /* PROTECT AGAINST DUPLICATE BET */
+
+  if (
+    round.bets.some(b => b.uid === uid)
+  ) {
+
+    return socket.emit("time-race-error", {
+      message: "ALREADY_BET"
+    });
+
+  }
+
+  /* LOAD AUTHORITATIVE WALLET */
+
+  let users;
+
+  try {
+
+    if (!fs.existsSync(USERS_FILE)) {
+
+      throw new Error(
+        "TIME_RACE_USERS_MISSING"
+      );
+
+    }
+
+    users = loadUsers();
+
+  } catch (error) {
+
+    console.error(
+      "[TIME RACE BET LOAD]",
+      error.name
+    );
+
+    return socket.emit("time-race-error", {
+      message: "STORAGE_UNAVAILABLE"
+    });
+
+  }
+
   const me = users[uid];
-  if(!me?.profile) return;
 
-  if(timeRaceRound.bets.some(b=>b.uid===uid))
-    return socket.emit("time-race-error",{message:"ALREADY_BET"});
+  if (!me?.profile) return;
 
-  if(me.profile.coins < bet)
-    return socket.emit("time-race-error",{message:"NOT_ENOUGH_COIN"});
+  const balance = Number(
+    me.profile.coins
+  );
 
-  // =========================
-  // 💸 TRỪ COIN
-  // =========================
-me.profile.coins -= bet;
-saveUsers(users);
+  if (
+    !Number.isSafeInteger(balance) ||
+    balance < 0 ||
+    balance < bet
+  ) {
 
-emitCoinUpdate(uid, users);
+    return socket.emit("time-race-error", {
+      message: "NOT_ENOUGH_COIN"
+    });
 
-  // =========================
-  // 📥 LƯU BET
-  // =========================
-  timeRaceRound.bets.push({uid, bet});
+  }
 
-  // =========================
-  // 📊 DANH SÁCH NGƯỜI CƯỢC
-  // =========================
+  /* ==========================================
+     CREATE BET TRANSACTION IDENTITY
+  ========================================== */
 
+  if (me.timeRacePendingRound !== undefined) {
 
-// STORAGE V1.1B - SNAPSHOT REUSE
+    return socket.emit("time-race-error", {
+      message: "STORAGE_CONFLICT"
+    });
 
-emitTimeRacePlayers(users);
+  }
 
-  socket.emit("time-race-bet-ok");
+  round.storageKey ||= crypto.randomUUID();
 
-  io.emit("time-race-bet-list", getTimeRaceBetList())
+  const entry = {
+
+    id: crypto.randomUUID(),
+
+    uid,
+
+    bet,
+
+    round,
+
+    roundKey: round.storageKey,
+
+    previousId:
+      me.timeRaceLastBetCommit?.id ?? null
+
+  };
+
+  /* ATOMIC WALLET DEBIT */
+
+  me.profile.coins = balance - bet;
+
+  me.timeRaceLastBetCommit = {
+
+    id: entry.id,
+
+    roundKey: entry.roundKey,
+
+    roundId: round.id,
+
+    bet
+
+  };
+
+  /* ==========================================
+     PERSISTENT PENDING BET JOURNAL
+  ========================================== */
+
+  me.timeRacePendingRound = {
+
+    roundKey: entry.roundKey,
+
+    roundId: round.id,
+
+    betId: entry.id,
+
+    bet
+
+  };
+
+  /* ==========================================
+     PROTECTED COMMIT + JOURNAL BARRIER
+  ========================================== */
+
+  try {
+
+    saveUsers(users, true, true);
+
+  } catch (error) {
+
+    if (
+      error.code ===
+      "LSP_WRITE_VERSION_CONFLICT"
+    ) {
+
+      return socket.emit("time-race-error", {
+        message: "STORAGE_CONFLICT"
+      });
+
+    }
+
+    timeRacePendingBet = entry;
+
+    console.error(
+      "[TIME RACE BET UNCONFIRMED]",
+      error.name
+    );
+
+    if (!timeRaceResolvePendingBet()) {
+
+      return socket.emit("time-race-error", {
+        message: "STORAGE_PENDING"
+      });
+
+    }
+
+    if (!entry.committed) {
+
+      return socket.emit("time-race-error", {
+        message: "STORAGE_UNAVAILABLE"
+      });
+
+    }
+
+    return;
+
+  }
+
+  /* UPDATE RAM ONLY AFTER WALLET COMMIT */
+
+  timeRaceApplyCommittedBet(
+    entry,
+    users
+  );
+
 });
 
-socket.on("time-race-stop", ()=>{
-  const uid = socket.data.uid;
-  if(!uid) return;
-
-if(
-  timeRaceRound.crashed ||
-  timeRaceRound.currentMultiplier >= timeRaceRound.crashPoint
-){
-  return;
-}
-
-  const bet = timeRaceRound.bets.find(b=>b.uid===uid);
-  if(!bet) return;
-
-if(timeRaceRound.stopped.includes(uid)) return;
-
-timeRaceRound.stopped.push(uid);
-
-/* STORAGE V1.1B */
-
-const users = loadUsers();
-
-emitTimeRacePlayers(users);
-
-const win = Math.floor(
-  bet.bet * timeRaceRound.currentMultiplier
-);
-
-const me = users[uid];
-
-  if(!me?.profile) return;
-
-  me.profile.coins = Math.floor(
-  Number(me.profile.coins || 0) + win
-);
 
 
 
 /* ==========================================
-   TIME RACE - SAVE WIN HISTORY
+   LSP STORAGE ENGINE V1.3A.4F.2
+   ATOMIC STOP SETTLEMENT
 ========================================== */
 
-me.timeRaceHistory = filterTimeRaceHistoryToday(
-  me.timeRaceHistory
-);
+socket.on("time-race-stop", () => {
 
-me.timeRaceHistory.unshift({
-  roundId: timeRaceRound.id,
-  ts: Date.now(),
-  bet: bet.bet,
-  stopMultiplier: timeRaceRound.currentMultiplier,
-  win,
-  result: "win"
-});
+  const uid = socket.data.uid;
 
-me.timeRaceHistory =
-  filterTimeRaceHistoryToday(me.timeRaceHistory);
+  if (!uid) return;
 
+  if (!timeRaceRecoverInterruptedRounds()) {
 
+    return socket.emit("time-race-error", {
+      message: "STORAGE_PENDING"
+    });
 
-socket.emit("time-race-my-history",
-  me.timeRaceHistory
-);
+  }
 
+  /* VERIFY PENDING STORAGE */
 
+  if (
+    timeRacePendingBet ||
+    timeRacePendingStop
+  ) {
 
-saveUsers(users);
+    timeRaceStorageReady();
 
-emitCoinUpdate(uid, users);
+    return socket.emit("time-race-error", {
+      message: "STORAGE_PENDING"
+    });
 
-socket.emit("time-race-stopped",{
-    multiplier: timeRaceRound.currentMultiplier,
-    win
+  }
+
+  const round = timeRaceRound;
+
+  /* VALIDATE ROUND STATE */
+
+  if (
+    round.crashed ||
+    round.currentMultiplier >= round.crashPoint
+  ) {
+    return;
+  }
+
+  const bet = round.bets.find(
+    b => b.uid === uid
+  );
+
+  if (
+    !bet ||
+    round.stopped.includes(uid)
+  ) {
+    return;
+  }
+
+  /* LOAD AUTHORITATIVE WALLET */
+
+  let users;
+
+  try {
+
+    if (!fs.existsSync(USERS_FILE)) {
+
+      throw new Error(
+        "TIME_RACE_USERS_MISSING"
+      );
+
+    }
+
+    users = loadUsers();
+
+  } catch (error) {
+
+    console.error(
+      "[TIME RACE STOP LOAD]",
+      error.name
+    );
+
+    return socket.emit("time-race-error", {
+      message: "STORAGE_UNAVAILABLE"
+    });
+
+  }
+
+  const me = users[uid];
+
+  if (!me?.profile) return;
+
+  /* ==========================================
+     VERIFY ORIGINAL BET COMMIT
+  ========================================== */
+
+  const debit = me.timeRaceLastBetCommit;
+
+  if (
+    !bet.id ||
+    !round.storageKey ||
+    debit?.id !== bet.id ||
+    debit.roundKey !== round.storageKey ||
+    debit.roundId !== round.id ||
+    debit.bet !== bet.bet
+  ) {
+
+    return socket.emit("time-race-error", {
+      message: "STORAGE_CONFLICT"
+    });
+
+  }
+
+  /* ==========================================
+     DETECT PREVIOUSLY COMMITTED STOP
+  ========================================== */
+
+  const last = me.timeRaceLastStopCommit;
+
+  if (
+    last &&
+    (
+      last.roundKey === round.storageKey ||
+      last.betId === bet.id
+    )
+  ) {
+
+    if (
+      typeof last.id !== "string" ||
+      !last.id ||
+      last.roundKey !== round.storageKey ||
+      last.roundId !== round.id ||
+      last.betId !== bet.id ||
+      last.bet !== bet.bet ||
+      !Number.isFinite(last.multiplier) ||
+      last.multiplier < 1 ||
+      !Number.isSafeInteger(last.win) ||
+      last.win !== Math.floor(
+        bet.bet * last.multiplier
+      )
+    ) {
+
+      return socket.emit("time-race-error", {
+        message: "STORAGE_CONFLICT"
+      });
+
+    }
+
+    if (me.timeRacePendingRound !== undefined) {
+
+      return socket.emit("time-race-error", {
+        message: "STORAGE_CONFLICT"
+      });
+
+    }
+
+    timeRaceApplyCommittedStop({
+
+      ...last,
+
+      uid,
+
+      round
+
+    }, users);
+
+    return;
+
+  }
+
+  /* VERIFY OPEN BET JOURNAL */
+
+  if (
+    !timeRaceOpenJournalMatches(
+      me,
+      round.storageKey,
+      round.id,
+      bet.id,
+      bet.bet
+    )
+  ) {
+
+    return socket.emit("time-race-error", {
+      message: "STORAGE_CONFLICT"
+    });
+
+  }
+
+  /* ==========================================
+     FREEZE SETTLEMENT VALUES
+  ========================================== */
+
+  const multiplier =
+    round.currentMultiplier;
+
+  const win = Math.floor(
+    bet.bet * multiplier
+  );
+
+  const balance = Number(
+    me.profile.coins
+  );
+
+  if (
+    !Number.isSafeInteger(bet.bet) ||
+    bet.bet <= 0 ||
+    !Number.isFinite(multiplier) ||
+    multiplier < 1 ||
+    !Number.isSafeInteger(win) ||
+    win <= 0 ||
+    !Number.isSafeInteger(balance) ||
+    balance < 0 ||
+    !Number.isSafeInteger(balance + win)
+  ) {
+
+    return socket.emit("time-race-error", {
+      message: "STORAGE_CONFLICT"
+    });
+
+  }
+
+  /* UNIQUE STOP TRANSACTION */
+
+  const entry = {
+
+    id: crypto.randomUUID(),
+
+    uid,
+
+    round,
+
+    roundKey: round.storageKey,
+
+    betId: bet.id,
+
+    bet: bet.bet,
+
+    multiplier,
+
+    win,
+
+    previousId: last?.id ?? null
+
+  };
+
+  /* WALLET CREDIT */
+
+  me.profile.coins = balance + win;
+
+  /* ==========================================
+     SAVE WIN HISTORY
+  ========================================== */
+
+  me.timeRaceHistory =
+    filterTimeRaceHistoryToday(
+      me.timeRaceHistory
+    );
+
+  me.timeRaceHistory.unshift({
+
+    roundId: round.id,
+
+    ts: Date.now(),
+
+    bet: bet.bet,
+
+    stopMultiplier: multiplier,
+
+    win,
+
+    result: "win"
+
   });
-});
 
+  me.timeRaceHistory =
+    filterTimeRaceHistoryToday(
+      me.timeRaceHistory
+    );
+
+  /* ==========================================
+     PERSIST STOP COMMIT IDENTITY
+  ========================================== */
+
+  me.timeRaceLastStopCommit = {
+
+    id: entry.id,
+
+    roundKey: entry.roundKey,
+
+    roundId: round.id,
+
+    betId: entry.betId,
+
+    bet: entry.bet,
+
+    multiplier,
+
+    win
+
+  };
+
+  /* CLOSE PERSISTENT BET JOURNAL */
+
+  delete me.timeRacePendingRound;
+
+  timeRacePendingStop = entry;
+
+  /* ==========================================
+     PROTECTED ATOMIC COMMIT
+  ========================================== */
+
+  try {
+
+    saveUsers(users, true, true);
+
+    entry.committed = true;
+
+    timeRaceApplyCommittedStop(
+      entry,
+      users
+    );
+
+    timeRacePendingStop = null;
+
+  } catch (error) {
+
+    if (
+      error.code ===
+        "LSP_WRITE_VERSION_CONFLICT" &&
+      !entry.committed
+    ) {
+
+      timeRacePendingStop = null;
+
+      return socket.emit("time-race-error", {
+        message: "STORAGE_CONFLICT"
+      });
+
+    }
+
+    console.error(
+      "[TIME RACE STOP UNCONFIRMED]",
+      error.name
+    );
+
+    if (!timeRaceResolvePendingStop()) {
+
+      return socket.emit("time-race-error", {
+        message: "STORAGE_PENDING"
+      });
+
+    }
+
+    if (!entry.committed) {
+
+      return socket.emit("time-race-error", {
+        message: "STORAGE_UNAVAILABLE"
+      });
+
+    }
+
+  }
+
+});
 
   
 
@@ -16624,6 +18197,14 @@ function deletionBlockers(
 
     issues.push(
       "Còn tiền cược DTP chưa quyết toán hoặc hoàn trả"
+    );
+
+  }
+
+  if (account.timeRacePendingRound !== undefined) {
+
+    issues.push(
+      "Còn tiền cược Time Race chưa quyết toán hoặc hoàn trả"
     );
 
   }
@@ -29834,6 +31415,12 @@ server.listen(PORT, () => {
   ========================================== */
 
   dtpRecoverInterruptedRounds();
+
+  /* ==========================================
+     START TIME RACE RECOVERY ENGINE
+  ========================================== */
+
+  timeRaceRecoverInterruptedRounds();
 
   /* ========================================
      STORAGE PERFORMANCE AUDIT V1.0A
