@@ -19607,6 +19607,673 @@ body.page-profile .royal-dashboard .btn-profile-friends .royal-arrow {
 
 
 
+/* ==========================================
+   LIVESTREAM PRO
+   PROFILE SIGNATURE V3.0
+========================================== */
+
+body.page-profile {
+  --signature-bg: #F7F4EC;
+  --signature-gold: #947025;
+  --signature-border: #E9E2D4;
+  --signature-text: #29251D;
+  --signature-muted: #857960;
+
+  background: var(--signature-bg) !important;
+}
+
+
+/* ==========================================
+   01. PROFILE COVER
+========================================== */
+
+body.page-profile .profile-cover {
+  height: 178px !important;
+}
+
+body.page-profile > .container {
+  margin: -28px auto 0 !important;
+  padding: 0 14px !important;
+}
+
+
+/* ==========================================
+   02. PROFILE IDENTITY
+========================================== */
+
+body.page-profile .royal-dashboard {
+  gap: 12px !important;
+}
+
+body.page-profile .royal-dashboard .pf-identity {
+  padding: 16px !important;
+
+  background: #FFFFFF !important;
+
+  border: 1px solid
+    var(--signature-border) !important;
+
+  border-radius: 22px !important;
+
+  box-shadow:
+    0 6px 22px rgba(90,70,30,.06) !important;
+}
+
+
+/* AVATAR & NAME */
+
+body.page-profile .pf-identity .profile-header.fb-style {
+  flex-direction: row !important;
+  align-items: center !important;
+
+  margin: 0 0 14px !important;
+  padding: 0 !important;
+
+  gap: 13px !important;
+}
+
+body.page-profile .pf-identity .avatar-wrap.fb-avatar {
+  width: 78px !important;
+  height: 78px !important;
+  flex: 0 0 78px !important;
+
+  margin: 0 !important;
+  padding: 0 !important;
+}
+
+body.page-profile .pf-identity .avatar-wrap.fb-avatar > #avatarPreview {
+  border: 3px solid #F1E1B9 !important;
+}
+
+body.page-profile .pf-identity .profile-info.fb-info {
+  padding: 0 !important;
+  min-width: 0;
+}
+
+body.page-profile .pf-identity .profile-name {
+  font-size: 21px !important;
+  font-weight: 760 !important;
+
+  letter-spacing: -.5px !important;
+  line-height: 1.35 !important;
+
+  text-align: left !important;
+  overflow-wrap: anywhere;
+}
+
+
+/* ==========================================
+   03. LEVEL & EXPERIENCE
+========================================== */
+
+body.page-profile .royal-dashboard .pf-identity .profile-level {
+
+  padding: 11px 12px !important;
+
+  background: #F8F5EC !important;
+
+  border: 1px solid #EEE6D5 !important;
+  border-radius: 13px !important;
+
+  gap: 8px !important;
+}
+
+body.page-profile .royal-dashboard .pf-identity .level-badge {
+  padding: 4px 8px !important;
+
+  background: #F2E5C3 !important;
+  color: #947025 !important;
+
+  border: 0 !important;
+  border-radius: 6px !important;
+
+  font-size: 10px !important;
+}
+
+body.page-profile .royal-dashboard .pf-identity .exp-card {
+  padding: 0 !important;
+}
+
+body.page-profile .royal-dashboard .pf-identity .exp-bar {
+  height: 5px !important;
+  background: #E8DEC7 !important;
+}
+
+body.page-profile .royal-dashboard .pf-identity .exp-bar__fill {
+  background:
+    linear-gradient(
+      90deg,
+      #A7803C,
+      #DFCA94
+    ) !important;
+}
+
+
+/* ==========================================
+   04. ABOUT
+========================================== */
+
+body.page-profile .royal-dashboard .pf-identity .royal-bio {
+  margin-top: 13px !important;
+  padding: 0 !important;
+  border: none !important;
+}
+
+body.page-profile .royal-dashboard .pf-identity .bio-label {
+  margin-bottom: 4px !important;
+}
+
+body.page-profile .royal-dashboard .pf-identity .bio-label span {
+  color: #A18D67 !important;
+  font-size: 10px !important;
+  letter-spacing: .7px !important;
+}
+
+body.page-profile .royal-dashboard .pf-identity #bioInput {
+
+  padding: 4px 0 !important;
+  min-height: 48px !important;
+
+  background: transparent !important;
+  border: 1px solid transparent !important;
+  border-radius: 8px !important;
+
+  font-size: 16px !important;
+  line-height: 1.5 !important;
+
+  color: #534D43 !important;
+}
+
+body.page-profile .royal-dashboard .pf-identity #bioInput:focus {
+  padding-left: 6px !important;
+  border-color: #DFCFAE !important;
+}
+
+
+/* ==========================================
+   05. FRIENDS & REQUESTS
+========================================== */
+
+body.page-profile .royal-dashboard .pf-identity .btn-profile-friends {
+
+  margin-top: 6px !important;
+  padding-top: 12px !important;
+
+  min-height: 54px !important;
+  border-top-color: #EEE8DB !important;
+}
+
+body.page-profile .pf-social-icon {
+  background: #F7EEDB;
+  border-radius: 10px;
+}
+
+body.page-profile .btn-profile-friends #friendCount,
+body.page-profile .btn-profile-friends #friendReqCount {
+  font-size: 20px !important;
+}
+
+
+/* ==========================================
+   06. WALLET SECTION TITLE
+========================================== */
+
+body.page-profile .royal-dashboard .royal-section-title {
+  margin: 3px 2px 0 !important;
+}
+
+body.page-profile .royal-dashboard .royal-section-title > span {
+  color: #29251D !important;
+  font-size: 18px !important;
+  font-weight: 750 !important;
+}
+
+
+/* ==========================================
+   07. SIGNATURE PREMIUM WALLET
+========================================== */
+
+body.page-profile .royal-dashboard .profile-stats {
+  gap: 9px !important;
+}
+
+body.page-profile .royal-dashboard .pf-wallet-main {
+
+  grid-column: 1 / -1;
+
+  display: grid;
+  grid-template-columns:
+    repeat(2,minmax(0,1fr));
+
+  position: relative;
+  min-width: 0;
+
+  padding: 14px 6px;
+
+  background:
+    radial-gradient(
+      ellipse at 10% 0%,
+      rgba(214,182,118,.15),
+      transparent 65%
+    ),
+    linear-gradient(
+      135deg,
+      #302B21,
+      #1C1B18
+    );
+
+  border: 1px solid #776344;
+  border-radius: 20px;
+
+  box-shadow:
+    0 6px 18px rgba(52,42,24,.13);
+}
+
+
+/* PRIMARY WALLET CARDS */
+
+body.page-profile .royal-dashboard .profile-stats
+.pf-wallet-main #btnTopupCoin,
+
+body.page-profile .royal-dashboard .profile-stats
+.pf-wallet-main #btnWithdraw {
+
+  width: 100% !important;
+  min-height: 105px !important;
+
+  padding: 9px 12px !important;
+
+  border: none !important;
+  border-radius: 0 !important;
+
+  background: transparent !important;
+  box-shadow: none !important;
+
+  gap: 8px !important;
+}
+
+body.page-profile .royal-dashboard .profile-stats
+.pf-wallet-main #btnWithdraw {
+
+  border-left:
+    1px solid rgba(232,212,166,.23) !important;
+}
+
+
+/* WALLET LABELS */
+
+body.page-profile .royal-dashboard .profile-stats
+.pf-wallet-main .stat-label {
+
+  color: #D9BE85 !important;
+
+  font-size: 12px !important;
+  font-weight: 550 !important;
+
+  opacity: 1 !important;
+}
+
+
+/* PRIMARY BALANCES */
+
+body.page-profile .royal-dashboard .profile-stats
+.pf-wallet-main #btnTopupCoin .stat-val {
+
+  color: #F4DFB4 !important;
+  font-size: 22px !important;
+}
+
+body.page-profile .royal-dashboard .profile-stats
+.pf-wallet-main #btnWithdraw .stat-val {
+
+  color: #FFFFFF !important;
+  font-size: 22px !important;
+}
+
+
+/* TOP UP ACTION */
+
+body.page-profile .royal-dashboard .profile-stats
+.pf-wallet-main #btnTopupCoin .stat-badge {
+
+  width: 100% !important;
+
+  justify-content: center !important;
+
+  margin: auto 0 0 !important;
+  padding: 8px 6px !important;
+
+  background: #E6CC92 !important;
+  color: #382D18 !important;
+
+  border: 1px solid #E6CC92 !important;
+  border-radius: 9px !important;
+
+  font-size: 12px !important;
+}
+
+
+/* WITHDRAW ACTION */
+
+body.page-profile .royal-dashboard .profile-stats
+.pf-wallet-main #btnWithdraw .stat-badge {
+
+  width: 100% !important;
+
+  justify-content: center !important;
+
+  margin: auto 0 0 !important;
+  padding: 8px 6px !important;
+
+  background: transparent !important;
+  color: #E8D4A6 !important;
+
+  border: 1px solid #8B7853 !important;
+  border-radius: 9px !important;
+
+  font-size: 12px !important;
+}
+
+
+/* ==========================================
+   08. SECONDARY ASSET CARDS
+========================================== */
+
+body.page-profile .royal-dashboard .profile-stats #btnInvest,
+body.page-profile .royal-dashboard .profile-stats #btnDepositHistory {
+
+  min-height: 92px !important;
+  padding: 12px !important;
+
+  background: #FFFFFF !important;
+
+  border: 1px solid
+    var(--signature-border) !important;
+
+  border-radius: 15px !important;
+
+  box-shadow: none !important;
+}
+
+body.page-profile .royal-dashboard .profile-stats #btnInvest .stat-val,
+body.page-profile .royal-dashboard .profile-stats #btnDepositHistory .stat-val {
+
+  color: #29251D !important;
+  font-size: 21px !important;
+}
+
+
+/* ==========================================
+   09. QUICK ACTIONS
+========================================== */
+
+body.page-profile .royal-dashboard .profile-stats .pf-quick {
+
+  min-height: 54px !important;
+  padding: 10px !important;
+
+  border-radius: 13px !important;
+  background: #FFFFFF !important;
+}
+
+body.page-profile .royal-dashboard .profile-stats .pf-quick-icon {
+  width: 30px;
+  height: 30px;
+  flex: 0 0 30px;
+
+  color: #947025;
+  background: #F7EEDB;
+
+  border-radius: 9px;
+}
+
+body.page-profile .royal-dashboard .profile-stats .pf-quick .stat-label {
+  font-size: 12px !important;
+  font-weight: 650 !important;
+}
+
+
+/* ==========================================
+   10. SIGNATURE BOTTOM NAVIGATION
+========================================== */
+
+body.page-profile .mobile-tabbar {
+
+  min-height: 67px !important;
+
+  gap: 0 !important;
+
+  padding:
+    7px 5px
+    calc(7px + env(safe-area-inset-bottom))
+    !important;
+
+  background: #FFFFFF !important;
+  border-top: 1px solid #E9E2D4 !important;
+}
+
+body.page-profile .mobile-tabbar .tab-item {
+
+  flex: 1;
+  min-width: 0;
+
+  gap: 4px !important;
+}
+
+body.page-profile .mobile-tabbar .tab-icon,
+body.page-profile .mobile-tabbar .tab-main .tab-plus {
+
+  display: grid !important;
+  place-items: center;
+
+  width: 42px !important;
+  height: 32px !important;
+
+  border-radius: 10px !important;
+
+  background: transparent !important;
+  border: none !important;
+
+  color: #857960 !important;
+
+  box-shadow: none !important;
+  transform: none !important;
+}
+
+body.page-profile .mobile-tabbar .tab-item.active .tab-icon {
+
+  background: #F3E7CA !important;
+  color: #947025 !important;
+}
+
+body.page-profile .mobile-tabbar .tab-item.active .tab-text {
+  color: #947025 !important;
+  font-weight: 750 !important;
+}
+
+body.page-profile .mobile-tabbar .lp-icon {
+  width: 21px;
+  height: 21px;
+  color: inherit !important;
+}
+
+
+/* ==========================================
+   11. SMALL MOBILE OPTIMIZATION
+========================================== */
+
+@media (max-width: 360px) {
+
+  body.page-profile .profile-cover {
+    height: 155px !important;
+  }
+
+  body.page-profile > .container {
+    padding: 0 10px !important;
+  }
+
+  body.page-profile .royal-dashboard .pf-identity {
+    padding: 12px !important;
+  }
+
+  body.page-profile .pf-identity .avatar-wrap.fb-avatar {
+    width: 68px !important;
+    height: 68px !important;
+    flex-basis: 68px !important;
+  }
+
+  body.page-profile .royal-dashboard .profile-stats
+  .pf-wallet-main #btnTopupCoin,
+
+  body.page-profile .royal-dashboard .profile-stats
+  .pf-wallet-main #btnWithdraw {
+    padding: 8px 9px !important;
+  }
+
+  body.page-profile .royal-dashboard .profile-stats
+  .pf-quick-icon {
+
+    width: 24px;
+    height: 24px;
+    flex-basis: 24px;
+  }
+
+}
+
+
+/* ==========================================
+   PROFILE V3.1 - NAME / SVIP / LEVEL
+========================================== */
+
+body.page-profile .pf-identity .profile-header.fb-style {
+  align-items: center !important;
+}
+
+body.page-profile .pf-identity .profile-info.fb-info {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+
+  gap: 7px !important;
+  min-width: 0;
+}
+
+
+/* NAME + SVIP */
+
+body.page-profile .pf-name-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+
+  width: 100%;
+  min-width: 0;
+  gap: 7px;
+}
+
+body.page-profile .pf-name-row #displayName {
+  flex: 0 1 auto;
+  min-width: 0;
+
+  margin: 0 !important;
+  padding: 0 !important;
+
+  font-size: 20px !important;
+  text-align: left !important;
+  overflow-wrap: anywhere;
+}
+
+
+/* REMOVE DECORATIVE EDIT ICON */
+
+body.page-profile .pf-name-row #displayName::after {
+  display: none !important;
+}
+
+
+/* SVIP BADGE */
+
+body.page-profile .pf-name-row #vipBadgeBox {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+
+  margin: 0 !important;
+  padding: 0 !important;
+}
+
+body.page-profile .pf-name-row #vipBadgeBox:empty {
+  display: none !important;
+}
+
+body.page-profile .pf-name-row #vipBadgeBox .vip-badge {
+  padding: 4px 7px !important;
+
+  background: #30281A !important;
+
+  border: 1px solid #A48A53 !important;
+  border-radius: 6px !important;
+
+  font-size: 10px !important;
+  font-weight: 750 !important;
+  line-height: 1.2 !important;
+
+  box-shadow: none !important;
+  white-space: nowrap;
+}
+
+
+/* LEVEL BELOW NAME */
+
+body.page-profile .pf-level-inline {
+  display: flex;
+  align-items: center;
+
+  margin: 0 !important;
+  padding: 0 !important;
+}
+
+body.page-profile .pf-level-inline .level-badge {
+  display: inline-flex;
+  align-items: center;
+
+  padding: 4px 9px !important;
+
+  background: #F8EBC9 !important;
+  color: #947025 !important;
+
+  border: none !important;
+  border-radius: 6px !important;
+
+  font-size: 11px !important;
+  font-weight: 750 !important;
+
+  box-shadow: none !important;
+  text-shadow: none !important;
+}
+
+
+/* HIDE EXPERIENCE */
+
+body.page-profile .exp-card[hidden] {
+  display: none !important;
+}
+
+
+/* NAME EDITING */
+
+body.page-profile .pf-name-row #nameInput {
+  flex: 1 1 100px;
+  min-width: 0;
+  margin: 0 !important;
+}
+
+/* ===== END PROFILE V3.1 ===== */
+
+
+/* ===== END PROFILE SIGNATURE V3.0 ===== */
+
+
 </style>
 
 
@@ -19642,65 +20309,66 @@ body.page-profile .royal-dashboard .btn-profile-friends .royal-arrow {
 
 
 
+<!-- ===== ROYAL PROFILE DASHBOARD ===== -->
+<section class="royal-dashboard">
+
+  <div class="pf-identity">
+
+
+
 <!-- AVATAR + BASIC INFO -->
 <div class="profile-header fb-style">
 
-<div class="avatar-wrap fb-avatar">
-  <img id="avatarPreview"
-       src="/icons/icon-192.png"
-       alt="Profile Avatar">
+  <div class="avatar-wrap fb-avatar">
+    <img id="avatarPreview"
+         src="/icons/icon-192.png"
+         alt="Profile Avatar">
 
+    <div class="avatar-camera">📷</div>
+  </div>
 
-
-  <div class="avatar-camera">📷</div>
-</div>
-
-  <input type="file" id="avatarInput" accept="image/*" hidden>
+  <input type="file"
+         id="avatarInput"
+         accept="image/*"
+         hidden>
 
   <div class="profile-info fb-info">
 
-    <div class="profile-name" id="displayName">
-  <span id="profileNameText">User</span>
-</div>
+    <!-- NAME + SVIP -->
+    <div class="pf-name-row">
 
+      <div class="profile-name" id="displayName">
+        <span id="profileNameText">User</span>
+      </div>
 
-    <input id="nameInput" class="name-input hidden" placeholder="Nhập tên của bạn">
+      <input id="nameInput"
+             class="name-input hidden"
+             placeholder="Nhập tên của bạn">
+
+      <div id="vipBadgeBox"></div>
+
+    </div>
+
+    <!-- LEVEL -->
+    <div class="pf-level-inline">
+      <div class="level-badge">
+        LEVEL <b id="levelVal">1</b>
+      </div>
+    </div>
+
   </div>
 
 </div>
 
+<!-- EXPERIENCE - HIDDEN -->
+<div class="exp-card" hidden>
+  <span id="expText">0 / 100</span>
 
+  <div class="exp-bar">
+    <div class="exp-bar__fill" id="expFill"></div>
+  </div>
+</div>
 
-
-<!-- ===== ROYAL PROFILE DASHBOARD ===== -->
-<section class="royal-dashboard">
-
-  <!-- PERSONAL INFORMATION -->
-  <div class="pf-identity">
-
-    <!-- LEVEL / EXPERIENCE -->
-    <div class="profile-level">
-
-      <div class="level-left">
-        <div class="level-badge">
-          LEVEL <b id="levelVal">1</b>
-        </div>
-
-        <div id="vipBadgeBox"></div>
-      </div>
-
-      <div class="exp-card">
-        <div class="exp-head">
-          <span>Experience</span>
-          <span id="expText">0 / 100</span>
-        </div>
-
-        <div class="exp-bar">
-          <div class="exp-bar__fill" id="expFill"></div>
-        </div>
-      </div>
-
-    </div>
 
     <!-- ABOUT -->
     <div class="royal-bio">
@@ -19794,11 +20462,13 @@ body.page-profile .royal-dashboard .btn-profile-friends .royal-arrow {
   </div>
 
   <!-- ACCOUNT -->
-  <div class="royal-section-title">
-    <span>My Account</span>
-  </div>
+<div class="royal-section-title">
+  <span>Wallet &amp; Assets</span>
+</div>
 
-  <div class="profile-stats">
+<div class="profile-stats">
+
+    <div class="pf-wallet-main">
 
     <!-- DIAMONDS -->
     <button type="button"
@@ -19822,7 +20492,9 @@ body.page-profile .royal-dashboard .btn-profile-friends .royal-arrow {
 
     </button>
 
-    <!-- USED DIAMONDS -->
+ </div>
+
+<!-- USED DIAMONDS -->
     <button type="button"
             class="stat-box gold clickable badge-invest"
             id="btnInvest">
@@ -21299,7 +21971,7 @@ body.page-profile .royal-dashboard .btn-profile-friends .royal-arrow {
 
 
 
-<script src="/profile.js?v=20261206-01"></script>
+<script src="/profile.js?v=20261206-02"></script>
 <script src="/push-init.js"></script>
 <script src="/app-entry-guard.js"></script>
 

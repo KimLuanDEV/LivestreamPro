@@ -926,7 +926,7 @@ nameInput.onblur = ()=>{
   const val = nameInput.value.trim() || "User";
 
   // update UI
-  displayName.textContent = val;
+ document.getElementById("profileNameText").textContent = val;
   displayName.classList.remove("hidden");
   nameInput.classList.add("hidden");
 
