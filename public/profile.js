@@ -1802,12 +1802,10 @@ async function loadFriendCount(){
 
     if(!badge) return;
 
-    if(count > 0){
-      badge.textContent = count;
-      badge.hidden = false;
-    }else{
-      badge.hidden = true;
-    }
+badge.textContent = count;
+badge.hidden = false;
+
+
   }catch(e){
     console.warn("loadFriendCount failed", e);
   }
@@ -1908,8 +1906,13 @@ async function loadFriendRequestCount() {
 
     if (!badge) return;
 
-    badge.textContent = pending;
-    badge.hidden = pending === 0;
+badge.textContent = pending;
+badge.hidden = false;
+
+badge.classList.toggle(
+  "has-requests",
+  pending > 0
+);
 
   } catch (error) {
 
