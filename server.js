@@ -192,7 +192,7 @@ function getAdminWheel8Data(users){
 
   const map = {}
 
-round.bets.forEach(o=>{
+wheel8Round.bets.forEach(b=>{
 
     // tổng pool
     slotPool[b.slot-1] += b.bet
