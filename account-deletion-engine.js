@@ -36,7 +36,16 @@ module.exports = function runDeletionEngine(dir, financialCheck, options) {
   const now = () => new Date().toISOString();
   function purge(record, requestFile) {
     const uid = record.uid;
-    const users = read(file("users.json"), undefined, object);
+    const users =
+  typeof options.readUsers === "function"
+    ? options.readUsers()
+    : read(file("users.json"), undefined, object);
+
+if (!object(users)) {
+
+  throw new Error("INVALID_USERS_SNAPSHOT");
+
+}
     const account = Object.hasOwn(users, uid) ? users[uid] : null;
     const saveRequest = changes => {
       record = { ...record, ...changes, updatedAt: now() };

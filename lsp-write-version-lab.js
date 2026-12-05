@@ -724,11 +724,289 @@ test("PILOT_STATS_RECONCILIATION", () => {
 });
 
 
+
+/* ==========================================
+   V1.3A.4E.2E
+   DTP JOURNAL BARRIER TESTS
+========================================== */
+
+test("JOURNAL_STALE_LEGACY_BLOCKED", () => {
+
+  replace(1000);
+
+  const old = load();
+  const fresh = load();
+
+  fresh.alice.profile.coins = 900;
+
+  fresh.alice.dtpPendingRound = {
+    key: "round-a"
+  };
+
+  save(fresh, true, true);
+
+  old.alice.profile.name = "Old";
+
+  blocked(() => save(old), "stale");
+
+  assert.equal(
+    read().alice.profile.coins,
+    900
+  );
+
+  assert.equal(
+    read().alice.dtpPendingRound.key,
+    "round-a"
+  );
+
+});
+
+
+test("JOURNAL_FRESH_LEGACY_ALLOWED", () => {
+
+  const d = load();
+
+  d.alice.profile.name = "New";
+
+  save(d);
+
+  assert.equal(
+    read().alice.profile.name,
+    "New"
+  );
+
+  assert.equal(
+    read().alice.dtpPendingRound.key,
+    "round-a"
+  );
+
+});
+
+
+test("JOURNAL_SETTLEMENT_REPLAY_BLOCKED", () => {
+
+  const old = load();
+  const settled = load();
+
+  settled.alice.profile.coins = 1200;
+
+  delete settled.alice.dtpPendingRound;
+
+  settled.alice.dtpLastSettlement = {
+    key: "round-a"
+  };
+
+  save(settled, true, true);
+
+  blocked(() => save(old), "stale");
+
+  assert.equal(
+    read().alice.profile.coins,
+    1200
+  );
+
+  assert.equal(
+    read().alice.dtpPendingRound,
+    undefined
+  );
+
+});
+
+
+test("JOURNAL_REFUND_REPLAY_BLOCKED", () => {
+
+  const bet = load();
+
+  bet.alice.profile.coins = 1100;
+
+  bet.alice.dtpPendingRound = {
+    key: "round-b"
+  };
+
+  save(bet, true, true);
+
+  const old = load();
+  const refund = load();
+
+  refund.alice.profile.coins = 1200;
+
+  delete refund.alice.dtpPendingRound;
+
+  refund.alice.dtpLastRecovery = {
+    key: "round-b"
+  };
+
+  save(refund, true, true);
+
+  blocked(() => save(old), "stale");
+
+  assert.equal(
+    read().alice.profile.coins,
+    1200
+  );
+
+  assert.equal(
+    read().alice.dtpPendingRound,
+    undefined
+  );
+
+});
+
+
+test("JOURNAL_FAILED_RENAME_FRESH_ALLOWED", () => {
+
+  const old = load();
+  const d = load();
+
+  d.alice.profile.coins = 1100;
+
+  disk.renameSync = () => {
+
+    throw new Error(
+      "LAB_JOURNAL_RENAME_FAIL"
+    );
+
+  };
+
+  try {
+
+    assert.throws(
+      () => save(d, true, true),
+      /LAB_JOURNAL_RENAME_FAIL/
+    );
+
+  } finally {
+
+    delete disk.renameSync;
+
+  }
+
+  old.alice.profile.name =
+    "Fresh after failure";
+
+  save(old);
+
+  assert.equal(
+    read().alice.profile.coins,
+    1200
+  );
+
+});
+
+
+test("JOURNAL_POST_RENAME_BLOCKED", () => {
+
+  const old = load();
+  const d = load();
+
+  d.alice.profile.coins = 1100;
+
+  d.alice.dtpPendingRound = {
+    key: "round-c"
+  };
+
+  let calls = 0;
+
+  disk.fsyncSync = fd => {
+
+    if (++calls === 2) {
+
+      throw new Error(
+        "LAB_JOURNAL_FSYNC_FAIL"
+      );
+
+    }
+
+    fs.fsyncSync(fd);
+
+  };
+
+  try {
+
+    assert.throws(
+      () => save(d, true, true),
+      /LAB_JOURNAL_FSYNC_FAIL/
+    );
+
+  } finally {
+
+    delete disk.fsyncSync;
+
+  }
+
+  blocked(() => save(old), "stale");
+
+  assert.equal(
+    read().alice.profile.coins,
+    1100
+  );
+
+  assert.equal(
+    read().alice.dtpPendingRound.key,
+    "round-c"
+  );
+
+});
+
+
+test("JOURNAL_UNTRACKED_LEGACY_BLOCKED", () => {
+
+  const d = load();
+
+  const copy =
+    JSON.parse(JSON.stringify(d));
+
+  blocked(() => save(copy), "untracked");
+
+  assert.equal(
+    read().alice.profile.coins,
+    1100
+  );
+
+});
+
+
+test("JOURNAL_STATS_RECONCILIATION", () => {
+
+  const s = version.getStats();
+
+  assert.equal(
+    s.journalBarriers,
+    6
+  );
+
+  assert.equal(
+    s.journalProtected,
+    6
+  );
+
+  assert.equal(
+    s.journalBlocked,
+    5
+  );
+
+  assert.equal(
+
+    s.fresh +
+    s.stale +
+    s.untracked +
+    s.unavailable,
+
+    s.commits +
+    s.failures +
+    s.blocked
+
+  );
+
+});
+
+
 console.log(
 
-  `[LSP VERSION LAB] ${passed}/17 PASS (observe + pilot guard)`
+  `[LSP VERSION LAB] ${passed}/25 PASS (observe + pilot guard + journal barrier)`
 
 );
+
 
 
 } finally {

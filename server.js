@@ -2654,194 +2654,746 @@ let dtpRound = {
 };
 
 
+/* ==========================================
+   STORAGE ENGINE V1.3A.4E.2B
+   DTP BET COMMIT RECONCILIATION
+========================================== */
 
-setInterval(()=>{
 
-  /* ==========================================
-     LSP STORAGE ENGINE V1.1C
-     DTP IDLE STORAGE GUARD
-  ========================================== */
 
-  const hasDtpBets =
-    dtpRound.bets.length > 0;
+/* ==========================================
+   LSP STORAGE ENGINE V1.3A.4E.2D
+   DTP PERSISTENT ROUND RECOVERY
+========================================== */
 
-  const users = hasDtpBets
-    ? loadUsers()
-    : {};
+let dtpRecoveryReady = false;
 
-const winner = dtpRound.secretResult || pickDtpWinner();
+function dtpReadJournal(user) {
 
-dtpRound.bets.forEach(o=>{
+  const journal = user?.dtpPendingRound;
 
-  const me = users[o.uid];
-  if(!me?.profile) return;
+  if (journal === undefined) return null;
 
-  let win = 0;
+  if (
+    !journal ||
+    typeof journal.key !== "string" ||
+    !journal.key ||
+    !Number.isSafeInteger(journal.roundId) ||
+    !Array.isArray(journal.bets) ||
+    !journal.bets.length
+  ) {
+    throw new Error("DTP_INVALID_JOURNAL");
+  }
 
-  if(o.side === winner){
+  const ids = new Set();
+  let total = 0;
 
-    win = o.bet * 3;
+  for (const b of journal.bets) {
 
-    me.profile.coins += win;
+    if (
+      !b ||
+      typeof b.id !== "string" ||
+      !b.id ||
+      ids.has(b.id) ||
+      !["dragon", "tiger", "phoenix"]
+        .includes(b.side) ||
+      !Number.isSafeInteger(b.bet) ||
+      b.bet <= 0
+    ) {
+      throw new Error("DTP_INVALID_JOURNAL_BET");
+    }
+
+    ids.add(b.id);
+
+    total += b.bet;
+
+    if (!Number.isSafeInteger(total)) {
+      throw new Error("DTP_JOURNAL_OVERFLOW");
+    }
 
   }
 
-  // =====================
-  // SAVE USER HISTORY
-  // =====================
-
-/* ==========================================
-   DTP - DAILY BET HISTORY
-   Vietnam Time (GMT+7)
-========================================== */
-
-const dtpTodayStart = getTodayStartTsVN();
-const dtpTodayEnd = dtpTodayStart + 86400000;
-
-// Only keep records from today
-me.dtpHistory = (
-  Array.isArray(me.dtpHistory)
-    ? me.dtpHistory
-    : []
-).filter(r => {
-
-  const ts = Number(r?.ts);
-
-  return (
-    Number.isFinite(ts) &&
-    ts >= dtpTodayStart &&
-    ts < dtpTodayEnd
-  );
-
-});
-
-// Find existing record in current round
-let row = me.dtpHistory.find(r =>
-  r.round === dtpRound.id &&
-  r.ts >= dtpTodayStart
-);
-
-
-
-
-if (!row) {
-
-  row = {
-    round: dtpRound.id,
-    ts: Date.now(),
-    dragon: 0,
-    tiger: 0,
-    phoenix: 0,
-    win: 0,
-    winner: winner
-  };
-
-  me.dtpHistory.unshift(row);
+  return { journal, total };
 
 }
 
 
-// cộng bet theo cửa
-row[o.side] += o.bet;
+/* ==========================================
+   RECOVER INTERRUPTED ROUNDS
+========================================== */
 
-// cộng tiền thắng
-row.win += win;
+function dtpRecoverInterruptedRounds() {
 
-// giữ tối đa 30 round
-me.dtpHistory = me.dtpHistory.slice(0,30);
+  if (dtpRecoveryReady) return true;
 
-});
+  try {
 
-  
+    if (
+      process.env.LSP_WRITE_VERSION_ENFORCE_PILOT
+      !== "true"
+    ) {
+      throw new Error(
+        "DTP_PROTECTED_WRITE_REQUIRED"
+      );
+    }
 
-/* STORAGE V1.1C */
+    if (!fs.existsSync(USERS_FILE)) {
+      throw new Error("DTP_USERS_MISSING");
+    }
 
-if (hasDtpBets) {
+    const users = loadUsers();
 
-  saveUsers(users);
+    if (
+      !users ||
+      typeof users !== "object" ||
+      Array.isArray(users)
+    ) {
+      throw new Error("DTP_INVALID_USERS");
+    }
+
+    const refunded = [];
+
+    for (
+      const [uid, user] of Object.entries(users)
+    ) {
+
+      const pending = dtpReadJournal(user);
+
+      if (!pending) continue;
+
+      const { journal, total } = pending;
+
+      if (
+        user.dtpLastSettlement?.key === journal.key ||
+        user.dtpLastRecovery?.key === journal.key
+      ) {
+        throw new Error(
+          "DTP_JOURNAL_ALREADY_CLOSED"
+        );
+      }
+
+      const balance = Number(
+        user.profile?.coins
+      );
+
+      if (
+        !Number.isSafeInteger(balance) ||
+        balance < 0 ||
+        !Number.isSafeInteger(balance + total)
+      ) {
+        throw new Error("DTP_INVALID_BALANCE");
+      }
+
+      user.profile.coins = balance + total;
+
+      user.dtpLastRecovery = {
+        key: journal.key,
+        roundId: journal.roundId,
+        amount: total,
+        at: Date.now()
+      };
+
+      delete user.dtpPendingRound;
+
+      refunded.push(uid);
+
+    }
+
+    if (refunded.length) {
+
+      saveUsers(users, true, true);
+
+    }
+
+    dtpRecoveryReady = true;
+
+    console.log(
+      "[DTP RECOVERY READY]",
+      { accounts: refunded.length }
+    );
+
+    for (const uid of refunded) {
+
+      try {
+
+        emitCoinUpdate(uid, users);
+
+      } catch (error) {
+
+        console.error(
+          "[DTP RECOVERY NOTIFY]",
+          error.name
+        );
+
+      }
+
+    }
+
+    return true;
+
+  } catch (error) {
+
+    console.error(
+      "[DTP RECOVERY PAUSED]",
+      error.code || error.message
+    );
+
+    return false;
+
+  }
 
 }
 
+
 /* ==========================================
-   STORAGE V1.1B - UNIQUE WALLET SYNC
+   RAM AND PERSISTENT JOURNAL RECONCILIATION
 ========================================== */
 
-for (
-  const uid of new Set(
-    dtpRound.bets.map(o => o.uid)
-  )
+function dtpCheckRoundJournals(
+  users,
+  round,
+  alreadyCommitted
 ) {
 
-  emitCoinUpdate(uid, users);
+  const expected = new Map();
+
+  for (const b of round.bets) {
+
+    if (!expected.has(b.uid)) {
+      expected.set(b.uid, new Map());
+    }
+
+    const entries = expected.get(b.uid);
+
+    if (!b.id || entries.has(b.id)) {
+      throw new Error("DTP_DUPLICATE_RAM_BET");
+    }
+
+    entries.set(b.id, b);
+
+  }
+
+  for (
+    const [uid, user] of Object.entries(users)
+  ) {
+
+    const pending = dtpReadJournal(user);
+    const entries = expected.get(uid);
+
+    if (alreadyCommitted) {
+
+      if (pending) {
+        throw new Error(
+          "DTP_CLOSED_JOURNAL_REMAINS"
+        );
+      }
+
+      continue;
+
+    }
+
+    if (!pending && !entries) continue;
+
+    if (
+      !pending ||
+      !entries ||
+      pending.journal.key !== round.storageKey ||
+      pending.journal.roundId !== round.id ||
+      pending.journal.bets.length !== entries.size
+    ) {
+      throw new Error("DTP_JOURNAL_MISMATCH");
+    }
+
+    for (const b of pending.journal.bets) {
+
+      const original = entries.get(b.id);
+
+      if (
+        !original ||
+        original.side !== b.side ||
+        original.bet !== b.bet
+      ) {
+        throw new Error(
+          "DTP_JOURNAL_BET_MISMATCH"
+        );
+      }
+
+    }
+
+  }
 
 }
 
-  io.emit("dtp-result",{
-    roundId: dtpRound.id,
-    winner
-  });
 
 
-  // =====================
-// SAVE HISTORY
-// =====================
+let dtpPendingBetCheck = null;
 
-dtpHistory.unshift(winner);
+function dtpResolvePendingBet() {
 
-if(dtpHistory.length > MAX_DTP_HISTORY){
-  dtpHistory.pop();
+  const pending = dtpPendingBetCheck;
+
+  if (!pending) return true;
+
+  try {
+
+    if (!fs.existsSync(USERS_FILE)) {
+      return false;
+    }
+
+    const latest = loadUsers();
+
+    const account = latest[pending.uid];
+
+    if (
+      !account?.profile ||
+      dtpRound.id !== pending.roundId
+    ) {
+
+      return false;
+
+    }
+
+    const marker =
+      account.dtpLastBetCommit;
+
+    const markerId =
+      marker?.id ?? null;
+
+    if (markerId === pending.id) {
+
+      if (
+        marker.roundId !== pending.roundId ||
+        marker.side !== pending.side ||
+        marker.bet !== pending.bet
+      ) {
+
+        return false;
+
+      }
+
+      // Restore only the confirmed visible bet.
+
+      if (
+        !dtpRound.bets.some(
+          b => b.id === pending.id
+        )
+      ) {
+
+        dtpRound.bets.push({
+
+          id: pending.id,
+
+          uid: pending.uid,
+
+          side: pending.side,
+
+          bet: pending.bet
+
+        });
+
+      }
+
+    } else if (
+      markerId !== pending.previousId
+    ) {
+
+      // Unexpected state. Do not settle.
+
+      return false;
+
+    }
+
+    dtpPendingBetCheck = null;
+
+    /* Synchronize realtime state */
+
+    try {
+
+      emitCoinUpdate(pending.uid, latest);
+
+      emitAdminDtpBets(latest);
+
+      io.emit(
+        "dtp-bet-update",
+        getDtpPool()
+      );
+
+      const myBet = {
+        dragon: 0,
+        tiger: 0,
+        phoenix: 0
+      };
+
+      for (const bet of dtpRound.bets) {
+
+        if (bet.uid === pending.uid) {
+
+          myBet[bet.side] += bet.bet;
+
+        }
+
+      }
+
+      emitToUser(
+        pending.uid,
+        "dtp-my-bet",
+        myBet
+      );
+
+    } catch (error) {
+
+      console.error(
+        "[DTP BET SYNC]",
+        error.name
+      );
+
+    }
+
+    return true;
+
+  } catch (error) {
+
+    console.error(
+      "[DTP BET RECONCILE]",
+      error.name
+    );
+
+    return false;
+
+  }
+
 }
 
-saveDtpHistory(dtpHistory); // 🔥 thêm dòng này
-
-io.emit("dtp-history-update", dtpHistory);
 
 
 
-  // new round
-const todayStart = getTodayStartTsVN();
+/* ==========================================
+   LSP STORAGE ENGINE V1.3A.4E.2C
+   DTP SETTLEMENT PROTECTION
+========================================== */
 
-if(todayStart !== dtpRoundDayTs){
-  dtpRoundCount = 0;
+setInterval(() => {
+
+    if (!dtpRecoverInterruptedRounds()) return;
+
+  if (!dtpResolvePendingBet()) return;
+
+  const round = dtpRound;
+
+  // Lock settlement identity and winner
+    round.settlementKey ||=
+    round.storageKey || crypto.randomUUID();
+
+  round.settlementWinner ||=
+    round.secretResult || pickDtpWinner();
+
+  const winner = round.settlementWinner;
+
+  const uids = [
+    ...new Set(round.bets.map(b => b.uid))
+  ];
+
+  let users = {};
+
+  /* ==========================================
+     WALLET SETTLEMENT
+  ========================================== */
+
+  if (!round.settlementComplete) {
+
+    try {
+
+      if (uids.length) {
+
+        if (!fs.existsSync(USERS_FILE)) {
+          throw new Error("DTP_USERS_MISSING");
+        }
+
+        users = loadUsers();
+
+        for (const uid of uids) {
+
+          if (!users[uid]?.profile) {
+            throw new Error("DTP_ACCOUNT_MISSING");
+          }
+
+        }
+
+        // Detect previously committed settlement
+
+        const committed = uids.filter(uid => {
+
+          const marker =
+            users[uid].dtpLastSettlement;
+
+          if (marker?.key !== round.settlementKey) {
+            return false;
+          }
+
+          if (marker.winner !== winner) {
+            throw new Error(
+              "DTP_SETTLEMENT_MISMATCH"
+            );
+          }
+
+          return true;
+
+        });
+
+        // Partial settlement must never be replayed
+
+        if (
+          committed.length !== 0 &&
+          committed.length !== uids.length
+        ) {
+          throw new Error(
+            "DTP_PARTIAL_SETTLEMENT"
+          );
+        }
+
+                dtpCheckRoundJournals(
+          users,
+          round,
+          committed.length > 0
+        );
+
+        if (!committed.length) {
+
+          const todayStart =
+            getTodayStartTsVN();
+
+          const todayEnd =
+            todayStart + 86400000;
+
+          for (const o of round.bets) {
+
+            const me = users[o.uid];
+
+            if (
+              !["dragon", "tiger", "phoenix"]
+                .includes(o.side) ||
+              !Number.isSafeInteger(o.bet) ||
+              o.bet <= 0
+            ) {
+              throw new Error("DTP_INVALID_BET");
+            }
+
+            const balance =
+              Number(me.profile.coins);
+
+            const win =
+              o.side === winner
+                ? o.bet * 3
+                : 0;
+
+            if (
+              !Number.isSafeInteger(balance) ||
+              balance < 0 ||
+              !Number.isSafeInteger(win) ||
+              !Number.isSafeInteger(balance + win)
+            ) {
+              throw new Error(
+                "DTP_INVALID_BALANCE"
+              );
+            }
+
+            me.profile.coins = balance + win;
+
+            /* DAILY USER HISTORY */
+
+            me.dtpHistory = (
+              Array.isArray(me.dtpHistory)
+                ? me.dtpHistory
+                : []
+            ).filter(r => {
+
+              const ts = Number(r?.ts);
+
+              return (
+                Number.isFinite(ts) &&
+                ts >= todayStart &&
+                ts < todayEnd
+              );
+
+            });
+
+            let row = me.dtpHistory.find(r =>
+              r.round === round.id &&
+              r.ts >= todayStart
+            );
+
+            if (!row) {
+
+              row = {
+                round: round.id,
+                ts: Date.now(),
+                dragon: 0,
+                tiger: 0,
+                phoenix: 0,
+                win: 0,
+                winner
+              };
+
+              me.dtpHistory.unshift(row);
+
+            }
+
+            row[o.side] += o.bet;
+            row.win += win;
+
+            me.dtpHistory =
+              me.dtpHistory.slice(0, 30);
+
+          }
+
+          // Save settlement identity together
+          // with wallet balances and history
+
+                   for (const uid of uids) {
+
+            delete users[uid].dtpPendingRound;
+
+            users[uid].dtpLastSettlement = {
+              key: round.settlementKey,
+              roundId: round.id,
+              winner,
+              at: Date.now()
+            };
+
+          }
+
+          // Protected atomic write + Journal Barrier
+
+          saveUsers(users, true, true);
+
+        }
+
+      }
+
+      round.settlementComplete = true;
+
+    } catch (error) {
+
+      console.error(
+        "[DTP SETTLEMENT PAUSED]",
+        error.code || error.message
+      );
+
+      return;
+
+    }
+
+  }
+
+  /* ==========================================
+     PUBLISH RESULT ONCE
+  ========================================== */
+
+  if (!round.settlementPublished) {
+
+    round.settlementPublished = true;
+
+    try {
+
+      for (const uid of uids) {
+        emitCoinUpdate(uid, users);
+      }
+
+      io.emit("dtp-result", {
+        roundId: round.id,
+        winner
+      });
+
+      dtpHistory.unshift(winner);
+
+      if (
+        dtpHistory.length > MAX_DTP_HISTORY
+      ) {
+        dtpHistory.pop();
+      }
+
+      saveDtpHistory(dtpHistory);
+
+      io.emit(
+        "dtp-history-update",
+        dtpHistory
+      );
+
+    } catch (error) {
+
+      console.error(
+        "[DTP SETTLEMENT NOTIFY]",
+        error.name
+      );
+
+    }
+
+  }
+
+  /* ==========================================
+     NEXT ROUND
+  ========================================== */
+
+  const todayStart = getTodayStartTsVN();
+
+  const nextCount =
+    todayStart !== dtpRoundDayTs
+      ? 1
+      : dtpRoundCount + 1;
+
+  try {
+
+    saveDtpRoundCount({
+      dayTs: todayStart,
+      count: nextCount
+    });
+
+  } catch (error) {
+
+    console.error(
+      "[DTP NEXT ROUND PAUSED]",
+      error.name
+    );
+
+    return;
+
+  }
+
   dtpRoundDayTs = todayStart;
-}
+  dtpRoundCount = nextCount;
 
-dtpRoundCount++;
+  dtpRound = {
+    id: dtpRoundCount,
+    startAt: Date.now(),
+    endAt: Date.now() + 35000,
+    bets: [],
+    secretResult: pickDtpWinner()
+  };
 
-saveDtpRoundCount({
-  dayTs: dtpRoundDayTs,
-  count: dtpRoundCount
-});
+  fakePool = {
+    dragon: 0,
+    tiger: 0,
+    phoenix: 0
+  };
 
-dtpRound = {
-  id: dtpRoundCount,
-  startAt: Date.now(),
-  endAt: Date.now() + 35000,
-  bets: [],
-  secretResult: pickDtpWinner()   // 🔥 thêm dòng này
-};
+  try {
 
+    io.emit("dtp-round-new", {
+      roundId: dtpRound.id
+    });
 
+    emitAdminDtpBets();
 
-function randomPool(){
-  return 0;
-}
+  } catch (error) {
 
-fakePool = {
-  dragon: randomPool(),
-  tiger: randomPool(),
-  phoenix: randomPool()
-};
+    console.error(
+      "[DTP NEXT ROUND NOTIFY]",
+      error.name
+    );
 
+  }
 
-  io.emit("dtp-round-new",{
-    roundId: dtpRound.id
-  });
-
-emitAdminDtpBets();
-
-},35000);
-
+}, 35000);
 
 
 setInterval(()=>{
@@ -4209,7 +4761,40 @@ socket.emit("dtp-my-bet", myBetRestore);
 socket.on("dtp-bet", ({ side, bet }) => {
 
   const uid = socket.data.uid;
+
   if (!uid) return;
+
+    if (
+    !dtpRecoverInterruptedRounds() ||
+    !dtpResolvePendingBet()
+  ) {
+
+    socket.emit("notify", {
+
+      type: "bad",
+
+      message:
+        "DTP storage verification pending. Please wait."
+
+    });
+
+    return;
+
+  }
+
+
+  /* ==========================================
+     LSP STORAGE ENGINE V1.3A.4E.2C
+     DTP SETTLEMENT LOCK
+  ========================================== */
+
+  if (dtpRound.settlementKey) {
+    socket.emit("notify", {
+      type: "bad",
+      message: "Betting closed"
+    });
+    return;
+  }
 
   // Khóa cược trong 5 giây cuối phiên
   const remainMs = dtpRound.endAt - Date.now();
@@ -4233,7 +4818,31 @@ socket.on("dtp-bet", ({ side, bet }) => {
     return;
   }
 
-  const users = loadUsers();
+let users;
+
+try {
+
+  users = loadUsers();
+
+} catch (error) {
+
+  console.error(
+    "[DTP BET LOAD]",
+    error.name
+  );
+
+  socket.emit("notify", {
+
+    type: "bad",
+
+    message:
+      "Wallet temporarily unavailable."
+
+  });
+
+  return;
+
+}
 
 
   const me = users[uid];
@@ -4249,20 +4858,175 @@ socket.on("dtp-bet", ({ side, bet }) => {
     return;
   }
 
-  // trừ coin
-  me.profile.coins -= bet;
-
-  dtpRound.bets.push({
-    uid,
-    side,
-    bet
-  });
-
- /* ==========================================
-   STORAGE V1.1B - COMMITTED SNAPSHOT
+/* ==========================================
+   STORAGE ENGINE V1.3A.4E.2B
+   DTP ATOMIC BET PROTECTION
 ========================================== */
 
-saveUsers(users);
+const entry = {
+
+  id: crypto.randomUUID(),
+
+  uid,
+
+  side,
+
+  bet,
+
+  roundId: dtpRound.id,
+
+  previousId:
+    me.dtpLastBetCommit?.id ?? null
+
+};
+
+// Deduct wallet balance.
+
+
+  /* ==========================================
+     DTP PERSISTENT BET JOURNAL
+  ========================================== */
+
+  try {
+
+    dtpRound.storageKey ||= crypto.randomUUID();
+
+    const old = dtpReadJournal(me);
+
+    if (
+      old &&
+      (
+        old.journal.key !== dtpRound.storageKey ||
+        old.journal.roundId !== dtpRound.id
+      )
+    ) {
+      throw new Error("DTP_JOURNAL_MISMATCH");
+    }
+
+    const balance = Number(me.profile.coins);
+
+    if (
+      !Number.isSafeInteger(balance) ||
+      balance < bet
+    ) {
+      throw new Error("DTP_INVALID_BALANCE");
+    }
+
+    const bets = old
+      ? old.journal.bets
+      : [];
+
+    me.dtpPendingRound = {
+
+      key: dtpRound.storageKey,
+
+      roundId: dtpRound.id,
+
+      bets: [
+        ...bets,
+        {
+          id: entry.id,
+          side,
+          bet
+        }
+      ]
+
+    };
+
+    dtpReadJournal(me);
+
+    me.profile.coins = balance - bet;
+
+  } catch (error) {
+
+    console.error(
+      "[DTP JOURNAL PAUSED]",
+      error.code || error.message
+    );
+
+    socket.emit("notify", {
+      type: "bad",
+      message: "DTP storage unavailable."
+    });
+
+    return;
+
+  }
+
+
+// Store commit marker with the debit.
+
+  me.dtpLastBetCommit = {
+    id: entry.id,
+    roundId: entry.roundId,
+    side,
+    bet
+  };
+
+  try {
+
+    saveUsers(users, true, true);
+
+  } catch (error) {
+
+  // Write Guard rejected before saving.
+
+  if (
+    error.code === "LSP_WRITE_VERSION_CONFLICT"
+  ) {
+
+    socket.emit("notify", {
+
+      type: "bad",
+
+      message:
+        "Account data changed or unavailable. Bet not saved."
+
+    });
+
+    return;
+
+  }
+
+  // The save outcome is uncertain.
+
+  dtpPendingBetCheck = entry;
+
+  console.error(
+    "[DTP BET UNCONFIRMED]",
+    error.name
+  );
+
+  dtpResolvePendingBet();
+
+  socket.emit("notify", {
+
+    type: "bad",
+
+    message:
+      "Bet confirmation uncertain. Check your current bets and balance before trying again."
+
+  });
+
+  return;
+
+}
+
+/* ==========================================
+   REGISTER BET AFTER SUCCESSFUL COMMIT
+========================================== */
+
+dtpRound.bets.push({
+
+  id: entry.id,
+
+  uid,
+
+  side,
+
+  bet
+
+});
 
 emitAdminDtpBets(users);
 
@@ -11952,7 +12716,11 @@ function lspLoadUsersRaw() {
    SELECTIVE WRITE VERSION PROTECTION
 ========================================== */
 
-function saveUsers(db, requireFresh = false) {
+function saveUsers(
+  db,
+  requireFresh = false,
+  journalBarrier = false
+) {
 
   // Reject immutable RAM snapshots.
 
@@ -11982,7 +12750,9 @@ function saveUsers(db, requireFresh = false) {
 
         lspSaveUsersRaw,
 
-        requireFresh
+        requireFresh,
+
+        journalBarrier
 
       ),
 
@@ -15846,6 +16616,19 @@ function deletionBlockers(
   }
 
 
+  /* ==========================================
+     DTP PERSISTENT JOURNAL PROTECTION
+  ========================================== */
+
+  if (account.dtpPendingRound !== undefined) {
+
+    issues.push(
+      "Còn tiền cược DTP chưa quyết toán hoặc hoàn trả"
+    );
+
+  }
+
+
   // PROTECT ADMIN
 
   if (
@@ -16855,8 +17638,12 @@ function lspRunDeletionQueue() {
     }
     try {
       lspDeletionEngine(lspDeletionDataDir, deletionBlockers, {
-        uid,
-        commitUsers: saveUsers,
+              uid,
+
+        readUsers: loadUsers,
+
+        commitUsers: db => saveUsers(db, true),
+
         liveCaches,
         onCacheWritten: lspDeletionApplyCache,
         afterCommit
@@ -29040,6 +29827,13 @@ setInterval(
 const PORT = process.env.PORT || 3000;
 
 server.listen(PORT, () => {
+
+  /* ==========================================
+     V1.3A.4E.2D
+     START DTP RECOVERY ENGINE
+  ========================================== */
+
+  dtpRecoverInterruptedRounds();
 
   /* ========================================
      STORAGE PERFORMANCE AUDIT V1.0A

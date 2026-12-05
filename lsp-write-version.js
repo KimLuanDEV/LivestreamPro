@@ -22,6 +22,19 @@ const enabled =
 
 const versions = new WeakMap();
 
+/* ==========================================
+   LSP STORAGE ENGINE V1.3A.4E.2E
+   DTP JOURNAL WRITE BARRIER
+========================================== */
+
+const journalEpochs = new Map();
+
+function journalEpoch(file) {
+
+  return journalEpochs.get(file) || 0;
+
+}
+
 let timer;
 
 const stats = {
@@ -37,7 +50,11 @@ const stats = {
   // V1.3A.2
 
   protectedAttempts: 0,
-  blocked: 0
+  blocked: 0,
+
+  journalBarriers: 0,
+  journalProtected: 0,
+  journalBlocked: 0
 };
 
 /* ==========================================
@@ -102,7 +119,8 @@ function read(file, load) {
 
     versions.set(db, {
       file,
-      version
+      version,
+      journalEpoch: journalEpoch(file)
     });
 
   }
@@ -116,13 +134,46 @@ function read(file, load) {
    WRITE VERSION MONITOR
 ========================================== */
 
-function write(file, db, save, requireFresh = false) {
+function write(
+  file,
+  db,
+  save,
+  requireFresh = false,
+  journalBarrier = false
+) {
+
+  if (
+    journalBarrier === true &&
+    !enforcePilot
+  ) {
+    throw new Error(
+      "DTP_PROTECTED_WRITE_REQUIRED"
+    );
+  }
 
   if (!enabled) return save(db);
 
   const base = versions.get(db);
 
   const current = stamp(file);
+
+    const epoch = journalEpoch(file);
+
+  const crossedJournalBarrier =
+    epoch > 0 &&
+    (
+      !base ||
+      base.file !== file ||
+      base.journalEpoch !== epoch
+    );
+
+  if (crossedJournalBarrier) {
+
+    stats.journalProtected++;
+
+  }
+
+
 
   const kind =
     !base || base.file !== file
@@ -174,13 +225,27 @@ function write(file, db, save, requireFresh = false) {
    V1.3A.2 - SELECTIVE WRITE GUARD
 ========================================== */
 
-if (enforcePilot && requireFresh === true) {
+if (
+  enforcePilot &&
+  (
+    requireFresh === true ||
+    journalBarrier === true ||
+    crossedJournalBarrier
+  )
+) {
 
   stats.protectedAttempts++;
 
   if (kind !== "fresh") {
 
     stats.blocked++;
+
+
+        if (crossedJournalBarrier) {
+
+      stats.journalBlocked++;
+
+    }
 
     const error = new Error(
       "LSP_WRITE_VERSION_CONFLICT"
@@ -201,6 +266,14 @@ if (enforcePilot && requireFresh === true) {
 
 try {
 
+    if (journalBarrier === true) {
+
+    journalEpochs.set(file, epoch + 1);
+
+    stats.journalBarriers++;
+
+  }
+
   const result = save(db);
 
     stats.commits++;
@@ -211,7 +284,9 @@ try {
 
         file,
 
-        version: stamp(file)
+        version: stamp(file),
+
+        journalEpoch: journalEpoch(file)
 
       });
 
