@@ -21422,7 +21422,52 @@ body.page-profile {
 /* ===== END FLOATING BOTTOM BAR V5.5 ===== */
 
 
+/* ==========================================
+   PROFILE V5.6 - SCROLL BOTTOM FIX
+========================================== */
 
+html {
+  overscroll-behavior-y: none;
+}
+
+body.page-profile {
+  height: auto !important;
+  min-height: 100dvh !important;
+
+  padding-bottom:
+    calc(82px + env(safe-area-inset-bottom))
+    !important;
+
+  overscroll-behavior-y: none;
+}
+
+
+/* LOẠI BỎ CHIỀU CAO THỪA */
+
+body.page-profile > .container {
+  height: auto !important;
+  min-height: 0 !important;
+
+  margin-bottom: 0 !important;
+  padding-bottom: 0 !important;
+}
+
+body.page-profile .profile-shell {
+  height: auto !important;
+  min-height: 0 !important;
+
+  margin-bottom: 0 !important;
+  padding-bottom: 0 !important;
+}
+
+
+/* NỘI DUNG KẾT THÚC ĐÚNG VỊ TRÍ */
+
+body.page-profile .royal-dashboard {
+  margin-bottom: 0 !important;
+}
+
+/* ===== END SCROLL BOTTOM FIX V5.6 ===== */
 </style>
 
 
