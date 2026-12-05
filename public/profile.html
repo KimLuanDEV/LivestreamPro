@@ -20431,6 +20431,54 @@ body.page-profile #profileFriendActions button:active {
 /* ===== END PUBLIC PROFILE ACTIONS V4.1 ===== */
 
 
+
+/* ==========================================
+   PROFILE V5.1 - COVER & IDENTITY FIX
+========================================== */
+
+/* Không để thông tin đè lên ảnh cover */
+
+body.page-profile > .container {
+  margin: 0 auto !important;
+}
+
+
+/* Khung thông tin nối liền bên dưới cover */
+
+body.page-profile .royal-dashboard .pf-identity {
+  margin: 0 -13px !important;
+
+  padding: 16px !important;
+
+  border-radius: 0 0 22px 22px !important;
+
+  background: #FFFFFF !important;
+
+  box-shadow:
+    0 4px 14px rgba(90,70,30,.04) !important;
+}
+
+
+/* Avatar và tên nằm hoàn toàn bên dưới cover */
+
+body.page-profile .pf-identity .profile-header.fb-style {
+  margin: 0 0 8px !important;
+  padding: 0 !important;
+}
+
+
+/* Màn hình nhỏ */
+
+@media (max-width: 360px) {
+
+  body.page-profile .royal-dashboard .pf-identity {
+    margin: 0 -10px !important;
+    padding: 13px !important;
+  }
+
+}
+
+/* ===== END COVER & IDENTITY FIX ===== */
 </style>
 
 
