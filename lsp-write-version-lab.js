@@ -57,7 +57,56 @@ const dir = fs.mkdtempSync(
 
 const file = path.join(dir, "users.json");
 
-const disk = Object.create(fs);
+/* ==========================================
+   STORAGE LAB V1.3A.3
+   WINDOWS & LINUX COMPATIBILITY
+   SYNTHETIC DATA ONLY
+========================================== */
+
+const labFs = Object.create(fs);
+
+if (process.platform === "win32") {
+
+  const fakeDirFd = Symbol("LAB_DIRECTORY_FD");
+
+  labFs.openSync = (filename, ...args) => {
+
+    if (
+      typeof filename === "string" &&
+      path.resolve(filename) === path.resolve(dir)
+    ) {
+
+      return fakeDirFd;
+
+    }
+
+    return fs.openSync(filename, ...args);
+
+  };
+
+  labFs.fsyncSync = fd => {
+
+    if (fd === fakeDirFd) return;
+
+    return fs.fsyncSync(fd);
+
+  };
+
+  labFs.closeSync = fd => {
+
+    if (fd === fakeDirFd) return;
+
+    return fs.closeSync(fd);
+
+  };
+
+  console.log(
+    "[LSP LAB] Windows directory fsync simulated"
+  );
+
+}
+
+const disk = Object.create(labFs);
 
 let passed = 0;
 
@@ -344,7 +393,7 @@ try {
 
       }
 
-      fs.fsyncSync(fd);
+      labFs.fsyncSync(fd);
 
     };
 
@@ -585,7 +634,7 @@ test("PILOT_POST_RENAME_RETRY_BLOCKED", () => {
 
     }
 
-    fs.fsyncSync(fd);
+    labFs.fsyncSync(fd);
 
   };
 

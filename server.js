@@ -17341,9 +17341,12 @@ acc.password = newHash;
 securityAuth.revokeAccount(acc);
 
 
-// COMMIT LATEST SNAPSHOT
+/* ==========================================
+   STORAGE ENGINE V1.3A.3
+   PASSWORD WRITE VERSION PROTECTION
+========================================== */
 
-saveUsers(db);
+saveUsers(db, true);
 
 
   // Disconnect existing authenticated sockets
@@ -17375,6 +17378,28 @@ res.clearCookie("lsp_spirit_sid", {
 res.json({ ok:true });
 
 } catch (error) {
+
+  /* ==========================================
+     STORAGE ENGINE V1.3A.3
+     HANDLE WRITE VERSION CONFLICT
+  ========================================== */
+
+  if (
+    error.code === "LSP_WRITE_VERSION_CONFLICT"
+  ) {
+
+    return res.status(
+      error.kind === "stale" ? 409 : 503
+    ).json({
+
+      error:
+        error.kind === "stale"
+          ? "state_changed"
+          : "unavailable"
+
+    });
+
+  }
 
   console.error(
     "[CHANGE PASSWORD] Failed",
