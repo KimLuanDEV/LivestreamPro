@@ -6186,10 +6186,72 @@ user.profile.depositLogs.unshift({
 
 
 
-saveUsers(users)
+/* ==========================================
+   STORAGE ENGINE V1.3A.4D.2
+   ADMIN DEPOSIT WRITE PROTECTION
+========================================== */
 
-// 🔄 realtime update client
-emitCoinUpdate(user.profile.uid)
+try {
+
+  saveUsers(users, true);
+
+} catch (error) {
+
+  if (
+    error.code === "LSP_WRITE_VERSION_CONFLICT"
+  ) {
+
+    const stale =
+      error.kind === "stale";
+
+    return res.status(stale ? 409 : 503).json({
+
+      success: false,
+
+      error: stale
+        ? "ACCOUNT_STATE_CHANGED"
+        : "STORAGE_UNAVAILABLE",
+
+      message:
+        "Deposit not saved. Please try again."
+
+    });
+
+  }
+
+  console.error(
+    "[ADMIN DEPOSIT SAVE]",
+    error.name
+  );
+
+  return res.status(503).json({
+
+    success: false,
+
+    error: "TRANSACTION_UNCONFIRMED",
+
+    message:
+      "Check the balance and deposit history before retrying."
+
+  });
+
+}
+
+// Notification must not invalidate
+// an already committed wallet update.
+
+try {
+
+  emitCoinUpdate(user.profile.uid);
+
+} catch (error) {
+
+  console.error(
+    "[ADMIN DEPOSIT NOTIFY]",
+    error.name
+  );
+
+}
 
 res.json({
 success:true,
@@ -12592,12 +12654,67 @@ user.profile.depositLogs.unshift({
     ts: Date.now()
   });
 
-  saveUsers(db);
+/* ==========================================
+   STORAGE ENGINE V1.3A.4D.2
+   ADMIN TOPUP WRITE PROTECTION
+========================================== */
 
-securityTransaction.record(
-  "successfulTransactions",
-  targetUid
-);
+try {
+
+  saveUsers(db, true);
+
+} catch (error) {
+
+  if (
+    error.code === "LSP_WRITE_VERSION_CONFLICT"
+  ) {
+
+    const stale =
+      error.kind === "stale";
+
+    return res.status(stale ? 409 : 503).json({
+
+      ok: false,
+
+      error: stale
+        ? "ACCOUNT_STATE_CHANGED"
+        : "STORAGE_UNAVAILABLE",
+
+      message:
+        "Topup not saved. Please try again."
+
+    });
+
+  }
+
+  console.error(
+    "[ADMIN TOPUP SAVE]",
+    error.name
+  );
+
+  return res.status(503).json({
+
+    ok: false,
+
+    error: "TRANSACTION_UNCONFIRMED",
+
+    message:
+      "Check the balance and deposit history before retrying."
+
+  });
+
+}
+
+/* ==========================================
+   POST-COMMIT NOTIFICATION PROTECTION
+========================================== */
+
+try {
+
+  securityTransaction.record(
+    "successfulTransactions",
+    targetUid
+  );
 
   // 🔁 realtime sync
   emitCoinUpdate(targetUid);
@@ -12634,11 +12751,30 @@ if (sockets) {
 
 // 3️⃣ PUSH NOTIFICATION (KHI OFFLINE)
 sendPushToUser(targetUid, {
+
   title: "Coins added successfully",
+
   body: `You have received ${add.toLocaleString()} coins`,
+
   tag: "admin-topup"
+
+}).catch(error => {
+
+  console.error(
+    "[ADMIN TOPUP PUSH]",
+    error.name
+  );
+
 });
 
+} catch (error) {
+
+  console.error(
+    "[ADMIN TOPUP NOTIFY]",
+    error.name
+  );
+
+}
 
 
   res.json({
