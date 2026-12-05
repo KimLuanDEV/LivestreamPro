@@ -21151,6 +21151,278 @@ body.page-profile > .container {
 
 /* ===== END UNIFIED PROFILE V5.4 ===== */
 
+
+
+/* ==========================================
+   LIVESTREAM PRO - FLOATING BOTTOM BAR V5.5
+========================================== */
+
+body.page-profile .mobile-tabbar {
+
+  position: fixed !important;
+
+  left: 50% !important;
+  right: auto !important;
+
+  bottom:
+    calc(8px + env(safe-area-inset-bottom))
+    !important;
+
+  transform: translateX(-50%) !important;
+
+  width: calc(100% - 20px) !important;
+  max-width: 410px !important;
+
+  height: 66px !important;
+  min-height: 66px !important;
+
+  display: flex !important;
+  align-items: center;
+
+  gap: 3px !important;
+  padding: 6px !important;
+
+  background: #FFFFFF !important;
+
+  border: 1px solid #EAE1CC !important;
+  border-radius: 21px !important;
+
+  box-shadow:
+    0 5px 24px rgba(80,60,20,.12) !important;
+
+  backdrop-filter: none !important;
+
+  transition: transform .22s ease,
+              opacity .22s ease;
+}
+
+
+/* 01. TAB ITEMS */
+
+body.page-profile .mobile-tabbar .tab-item {
+
+  display: flex;
+  flex-direction: column;
+
+  align-items: center;
+  justify-content: center;
+
+  flex: 1 1 0;
+  min-width: 0;
+
+  height: 52px;
+
+  gap: 4px !important;
+  padding: 4px 2px;
+
+  border-radius: 14px;
+
+  color: #857960 !important;
+
+  text-shadow: none !important;
+
+  cursor: pointer;
+
+  transition:
+    background .15s ease,
+    color .15s ease,
+    transform .15s ease;
+}
+
+
+/* 02. ICONS */
+
+body.page-profile .mobile-tabbar .tab-icon,
+body.page-profile .mobile-tabbar .tab-main .tab-plus {
+
+  position: relative;
+
+  display: grid !important;
+  place-items: center;
+
+  width: 28px !important;
+  height: 26px !important;
+
+  margin: 0 !important;
+  padding: 0 !important;
+
+  background: transparent !important;
+
+  border: none !important;
+  border-radius: 0 !important;
+
+  box-shadow: none !important;
+
+  color: inherit !important;
+}
+
+
+/* SVG ICON SIZE */
+
+body.page-profile .mobile-tabbar .lp-icon {
+
+  width: 23px !important;
+  height: 23px !important;
+
+  color: inherit !important;
+}
+
+body.page-profile .mobile-tabbar .lp-icon svg {
+
+  stroke-width: 1.8;
+}
+
+
+/* 03. TAB LABELS */
+
+body.page-profile .mobile-tabbar .tab-text {
+
+  font-size: 10px !important;
+  font-weight: 600 !important;
+  line-height: 1.2 !important;
+
+  color: inherit !important;
+}
+
+
+/* 04. ACTIVE TAB */
+
+body.page-profile .mobile-tabbar .tab-item.active {
+
+  background:
+    linear-gradient(
+      135deg,
+      #FAEED1,
+      #F1DCA7
+    );
+
+  color: #947025 !important;
+
+  box-shadow:
+    inset 0 0 0 1px #E9D5A3;
+}
+
+body.page-profile .mobile-tabbar
+.tab-item.active .tab-icon {
+
+  background: transparent !important;
+  color: #947025 !important;
+}
+
+body.page-profile .mobile-tabbar
+.tab-item.active .tab-text {
+
+  color: #947025 !important;
+  font-weight: 750 !important;
+}
+
+
+/* 05. SETTINGS ALIGNMENT */
+
+body.page-profile .mobile-tabbar .tab-main {
+
+  transform: none !important;
+}
+
+
+/* 06. NEW MESSAGE INDICATOR */
+
+body.page-profile .mobile-tabbar
+.tab-item.has-new .tab-icon::after {
+
+  content: "";
+
+  position: absolute;
+
+  top: -2px;
+  right: -2px;
+  left: auto;
+
+  transform: none;
+
+  width: 9px;
+  height: 9px;
+
+  background: #D95353;
+
+  border: 2px solid #FFFFFF;
+  border-radius: 50%;
+
+  box-shadow: none;
+}
+
+
+/* 07. TOUCH FEEDBACK */
+
+body.page-profile .mobile-tabbar .tab-item:active {
+
+  transform: scale(.94);
+}
+
+
+/* 08. HIDE BOTTOM BAR */
+
+body.page-profile .mobile-tabbar.hide-force,
+body.page-profile .mobile-tabbar.hide {
+
+  transform:
+    translate(-50%,calc(100% + 24px + env(safe-area-inset-bottom)))
+    !important;
+
+  opacity: 0;
+  pointer-events: none;
+}
+
+
+/* 09. BOTTOM CONTENT SPACING */
+
+body.page-profile {
+
+  padding-bottom:
+    calc(92px + env(safe-area-inset-bottom))
+    !important;
+}
+
+
+/* 10. SMALL MOBILE */
+
+@media (max-width: 360px) {
+
+  body.page-profile .mobile-tabbar {
+
+    width: calc(100% - 14px) !important;
+
+    gap: 2px !important;
+    padding: 5px !important;
+
+    border-radius: 19px !important;
+  }
+
+  body.page-profile .mobile-tabbar .lp-icon {
+
+    width: 21px !important;
+    height: 21px !important;
+  }
+
+  body.page-profile .mobile-tabbar .tab-text {
+
+    font-size: 9px !important;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+
+  body.page-profile .mobile-tabbar,
+  body.page-profile .mobile-tabbar .tab-item {
+
+    transition: none !important;
+  }
+}
+
+/* ===== END FLOATING BOTTOM BAR V5.5 ===== */
+
+
+
 </style>
 
 
