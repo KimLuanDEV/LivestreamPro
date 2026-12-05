@@ -9075,13 +9075,20 @@ lastBetValue = currentBet
 /* RESULT */
 
 
+
+
 /* ==========================================
    WHEEL8 DOUBLE OR NOTHING - CLIENT
+   V1.5E.2 — OFFER IDENTITY BINDING
 ========================================== */
 
 let w8DoubleOffer = null;
 let w8DoubleBusy = false;
+let w8DoubleKeepPending = null;
+let w8DoubleRenderTimer = null;
+let w8DoubleResultToken = null;
 
+const w8DoubleCompletedIds = new Set();
 
 
 /* ==========================================
@@ -9090,20 +9097,22 @@ let w8DoubleBusy = false;
 
 const W8_DOUBLE_STORE = "w8_double_mode_v1";
 
-// Mặc định ON để giữ hành vi hiện tại.
-// Người chơi có thể tắt trong Settings.
 let w8DoubleEnabled = true;
 
 try {
+
   w8DoubleEnabled =
     localStorage.getItem(W8_DOUBLE_STORE) !== "off";
+
 } catch (e) {
+
   w8DoubleEnabled = true;
+
 }
 
-let w8DoubleKeepPending = null;
 
 function w8UpdateDoubleSettings() {
+
   const button =
     document.getElementById("w8DoubleToggleBtn");
 
@@ -9112,9 +9121,8 @@ function w8UpdateDoubleSettings() {
 
   if (!button || !state) return;
 
-  state.textContent = w8DoubleEnabled
-    ? "ON"
-    : "OFF";
+  state.textContent =
+    w8DoubleEnabled ? "ON" : "OFF";
 
   state.classList.toggle(
     "is-on",
@@ -9125,79 +9133,12 @@ function w8UpdateDoubleSettings() {
     "aria-pressed",
     String(w8DoubleEnabled)
   );
+
 }
-
-// OFF: tự nhận phần lợi nhuận
-// bằng hành động KEEP chính thức của server.
-function w8AutoKeepDoubleOffer(offer) {
-  if (!offer?.roundId) return;
-
-  const roundId = String(offer.roundId);
-
-  if (w8DoubleKeepPending === roundId) {
-    return;
-  }
-
-  w8DoubleKeepPending = roundId;
-
-  socket.timeout(10000).emit(
-    "wheel8-double-select",
-    { action: "keep" },
-    (err, response) => {
-
-      if (w8DoubleKeepPending === roundId) {
-        w8DoubleKeepPending = null;
-      }
-
-      if (err || !response?.ok) {
-        console.warn(
-          "[WHEEL8] Automatic KEEP not confirmed",
-          response?.message || err
-        );
-      }
-    }
-  );
-}
-
-function w8ToggleDoubleMode() {
-  w8DoubleEnabled = !w8DoubleEnabled;
-
-  try {
-    localStorage.setItem(
-      W8_DOUBLE_STORE,
-      w8DoubleEnabled ? "on" : "off"
-    );
-  } catch (e) {}
-
-  w8UpdateDoubleSettings();
-
-  if (!w8DoubleEnabled) {
-
-    // Tắt bảng đang hiển thị
-    document.getElementById(
-      "w8DoubleModal"
-    ).hidden = true;
-
-    // Nếu đang có lời mời chưa xử lý,
-    // yêu cầu server giữ nguyên lợi nhuận
-    if (w8DoubleOffer) {
-      w8AutoKeepDoubleOffer(w8DoubleOffer);
-    }
-
-  } else {
-
-    // Khi bật lại, kiểm tra lời mời
-    // đang chờ trên server
-    socket.emit("wheel8-double-get");
-
-  }
-}
-
-w8UpdateDoubleSettings();
-
 
 
 function w8SetDoubleBusy(busy) {
+
   w8DoubleBusy = busy;
 
   document
@@ -9205,171 +9146,604 @@ function w8SetDoubleBusy(busy) {
     .forEach(btn => {
       btn.disabled = busy;
     });
-}
 
-function w8ShowDoubleOffer(offer) {
-  if (!offer || Number(offer.profit) <= 0) return;
-
-  w8DoubleOffer = offer;
-
-
-
-// ==========================================
-// DOUBLE MODE OFF - SILENT KEEP
-// ==========================================
-
-if (!w8DoubleEnabled) {
-
-  // Không hiện bảng nhân đôi
-  document.getElementById(
-    "w8DoubleModal"
-  ).hidden = true;
-
-  // Tự động nhận toàn bộ lợi nhuận
-  w8AutoKeepDoubleOffer(offer);
-
-  return;
 }
 
 
+/* ==========================================
+   COMPLETED OFFER TRACKING
+========================================== */
 
-  // Không che bảng kết quả vòng quay
-  const resultModal = document.getElementById("resultModal");
+function w8RememberDoubleResult(offerId) {
 
+  w8DoubleCompletedIds.add(offerId);
 
-if (
-  w8ScratchActive ||
-  (
-    w8ScratchEnabled &&
-    (
-      !w8ScratchSettled ||
-      !w8ScratchOpened ||
-      document.getElementById("app")
-        ?.classList.contains("w8-result-concealed")
-    )
-  ) ||
-  resultModal?.style.display === "flex"
-) {
-  setTimeout(() => {
-    w8ShowDoubleOffer(offer);
-  }, 600);
+  if (w8DoubleCompletedIds.size > 64) {
 
-  return;
-}
+    w8DoubleCompletedIds.delete(
 
+      w8DoubleCompletedIds.values().next().value
 
+    );
 
-  document.getElementById("w8DoubleProfit").textContent =
-    Number(offer.profit).toLocaleString("en-US");
-
-  document.getElementById("w8DoubleMessage").textContent =
-    "50% chance to double your profit.";
-
-  w8SetDoubleBusy(false);
-
-  document.getElementById("w8DoubleModal").hidden = false;
-}
-
-function w8SelectDouble(action) {
-  if (!w8DoubleOffer || w8DoubleBusy) return;
-
-  w8SetDoubleBusy(true);
-
-  document.getElementById("w8DoubleMessage").textContent =
-    "Processing your selection...";
-
-  socket.timeout(10000).emit(
-    "wheel8-double-select",
-    { action },
-    (err, response) => {
-      if (err || !response?.ok) {
-        w8SetDoubleBusy(false);
-
-        document.getElementById("w8DoubleMessage").textContent =
-          response?.message || "Connection error. Please retry.";
-
-        return;
-      }
-
-      // Kết quả cuối cùng sẽ được nhận qua
-      // sự kiện wheel8-double-result từ server.
-    }
-  );
-}
-
-socket.on("wheel8-double-offer", offer => {
-  w8ShowDoubleOffer(offer);
-});
-
-socket.on("wheel8-double-result", result => {
-  if (!result?.ok) return;
-
-
-
-// Khi người chơi đã tắt Double or Nothing,
-// xử lý hoàn tất mà không bật modal.
-if (!w8DoubleEnabled) {
-
-  if (
-    w8DoubleOffer &&
-    String(result.roundId) ===
-      String(w8DoubleOffer.roundId)
-  ) {
-    w8DoubleOffer = null;
   }
 
-  document.getElementById(
-    "w8DoubleModal"
-  ).hidden = true;
-
-  w8SetDoubleBusy(false);
-
-  return;
 }
 
 
-  // Nếu đang mở lời mời của vòng khác,
-  // không đóng nhầm lời mời mới.
-  if (
-    w8DoubleOffer &&
-    result.roundId !== w8DoubleOffer.roundId
-  ) {
-    return;
-  }
+function w8DiscardDoubleOffer(offerId) {
 
-  const message = document.getElementById("w8DoubleMessage");
+  if (w8DoubleOffer?.offerId !== offerId) return;
 
-  if (result.action === "keep") {
-    message.textContent =
-      "Reward collected: +" +
-      Number(result.reward).toLocaleString("en-US");
-  } else if (result.win) {
-    message.textContent =
-      "YOU WIN! +" +
-      Number(result.reward).toLocaleString("en-US") +
-      " DIAMONDS";
-  } else {
-    message.textContent =
-      "YOU LOSE! Your profit has been forfeited.";
-  }
+  w8RememberDoubleResult(offerId);
 
   w8DoubleOffer = null;
 
-  // Hiển thị kết quả trước khi đóng
-  setTimeout(() => {
-    if (w8DoubleOffer) return;
+  clearTimeout(w8DoubleRenderTimer);
 
-    document.getElementById("w8DoubleModal").hidden = true;
-    w8SetDoubleBusy(false);
-  }, 2500);
-});
+  w8DoubleRenderTimer = null;
 
-// Khôi phục lời mời khi tải lại trang
-socket.on("connect", () => {
+  w8SetDoubleBusy(false);
+
+  document.getElementById(
+    "w8DoubleModal"
+  ).hidden = true;
+
   socket.emit("wheel8-double-get");
+
+}
+
+
+/* ==========================================
+   HANDLE CONFIRMED DOUBLE RESULT
+========================================== */
+
+function w8HandleDoubleResult(result) {
+
+  if (
+
+    !result?.ok ||
+
+    typeof result.offerId !== "string" ||
+
+    !result.offerId
+
+  ) {
+
+    return;
+
+  }
+
+  const offerId = result.offerId;
+
+
+  /* PREVENT DUPLICATE RESULT */
+
+  if (w8DoubleCompletedIds.has(offerId)) return;
+
+  w8RememberDoubleResult(offerId);
+
+
+  if (w8DoubleKeepPending === offerId) {
+
+    w8DoubleKeepPending = null;
+
+  }
+
+
+  /* NEVER AFFECT A NEWER OFFER */
+
+  if (w8DoubleOffer?.offerId !== offerId) return;
+
+  w8DoubleOffer = null;
+
+  clearTimeout(w8DoubleRenderTimer);
+
+  w8DoubleRenderTimer = null;
+
+
+  const modal =
+    document.getElementById("w8DoubleModal");
+
+
+  /* DOUBLE MODE OFF */
+
+  if (!w8DoubleEnabled) {
+
+    modal.hidden = true;
+
+    w8SetDoubleBusy(false);
+
+    return;
+
+  }
+
+
+  /* DISPLAY CONFIRMED RESULT */
+
+  const message =
+    document.getElementById("w8DoubleMessage");
+
+  if (result.action === "keep") {
+
+    message.textContent =
+
+      "Reward collected: +" +
+
+      Number(result.reward).toLocaleString("en-US");
+
+  } else if (result.win) {
+
+    message.textContent =
+
+      "YOU WIN! +" +
+
+      Number(result.reward).toLocaleString("en-US") +
+
+      " DIAMONDS";
+
+  } else {
+
+    message.textContent =
+
+      "YOU LOSE! Your profit has been forfeited.";
+
+  }
+
+
+  w8DoubleResultToken = offerId;
+
+  w8SetDoubleBusy(true);
+
+
+  /* CLOSE ONLY THE MATCHING RESULT */
+
+  setTimeout(() => {
+
+    if (
+
+      w8DoubleOffer ||
+
+      w8DoubleResultToken !== offerId
+
+    ) return;
+
+    modal.hidden = true;
+
+    w8DoubleResultToken = null;
+
+    w8SetDoubleBusy(false);
+
+  }, 2500);
+
+}
+
+
+/* ==========================================
+   OFFER-SAFE SOCKET CALLBACK
+========================================== */
+
+function w8HandleDoubleReply(
+  offerId,
+  err,
+  response,
+  autoKeep
+) {
+
+  if (response?.ok) {
+
+    if (response.offerId === offerId) {
+
+      w8HandleDoubleResult(response);
+
+    }
+
+    return;
+
+  }
+
+
+  /* IGNORE CALLBACKS FROM OLD OFFERS */
+
+  if (w8DoubleOffer?.offerId !== offerId) return;
+
+
+  /* REFRESH STALE OFFER */
+
+  if (
+
+    !err &&
+
+    [
+      "Reward changed",
+      "No pending reward"
+    ].includes(response?.message)
+
+  ) {
+
+    w8DiscardDoubleOffer(offerId);
+
+    return;
+
+  }
+
+
+  /* SILENT AUTOMATIC KEEP */
+
+  if (autoKeep) {
+
+    console.warn(
+
+      "[WHEEL8] Automatic KEEP not confirmed",
+
+      response?.message || err
+
+    );
+
+    return;
+
+  }
+
+
+  /* MANUAL REQUEST FAILED */
+
+  w8SetDoubleBusy(false);
+
+  document.getElementById(
+    "w8DoubleMessage"
+  ).textContent =
+
+    response?.message ||
+
+    "Connection error. Please retry.";
+
+}
+
+
+/* ==========================================
+   AUTOMATIC KEEP WITH OFFER ID
+========================================== */
+
+function w8AutoKeepDoubleOffer(offer) {
+
+  const offerId =
+    offer?.offerId;
+
+  if (
+
+    typeof offerId !== "string" ||
+
+    !offerId ||
+
+    w8DoubleOffer?.offerId !== offerId ||
+
+    w8DoubleKeepPending === offerId ||
+
+    w8DoubleBusy
+
+  ) return;
+
+
+  w8DoubleKeepPending = offerId;
+
+  socket.timeout(10000).emit(
+
+    "wheel8-double-select",
+
+    {
+
+      action: "keep",
+
+      offerId
+
+    },
+
+    (err, response) => {
+
+      if (w8DoubleKeepPending === offerId) {
+
+        w8DoubleKeepPending = null;
+
+      }
+
+      w8HandleDoubleReply(
+
+        offerId,
+
+        err,
+
+        response,
+
+        true
+
+      );
+
+    }
+
+  );
+
+}
+
+
+/* ==========================================
+   DOUBLE MODE SETTINGS
+========================================== */
+
+function w8ToggleDoubleMode() {
+
+  w8DoubleEnabled = !w8DoubleEnabled;
+
+  try {
+
+    localStorage.setItem(
+
+      W8_DOUBLE_STORE,
+
+      w8DoubleEnabled ? "on" : "off"
+
+    );
+
+  } catch (e) {}
+
+  w8UpdateDoubleSettings();
+
+  if (!w8DoubleEnabled) {
+
+    document.getElementById(
+      "w8DoubleModal"
+    ).hidden = true;
+
+    if (w8DoubleOffer) {
+
+      w8AutoKeepDoubleOffer(w8DoubleOffer);
+
+    }
+
+  } else {
+
+    socket.emit("wheel8-double-get");
+
+  }
+
+}
+
+w8UpdateDoubleSettings();
+
+
+/* ==========================================
+   RENDER ONLY CURRENT DOUBLE OFFER
+========================================== */
+
+function w8RenderDoubleOffer(offerId) {
+
+  const offer = w8DoubleOffer;
+
+  if (offer?.offerId !== offerId) return;
+
+
+  /* DOUBLE MODE OFF */
+
+  if (!w8DoubleEnabled) {
+
+    document.getElementById(
+      "w8DoubleModal"
+    ).hidden = true;
+
+    w8AutoKeepDoubleOffer(offer);
+
+    return;
+
+  }
+
+  if (w8DoubleBusy) return;
+
+
+  /* WAIT FOR SCRATCH / ROUND RESULT */
+
+  const resultModal =
+    document.getElementById("resultModal");
+
+  if (
+
+    w8ScratchActive ||
+
+    (
+
+      w8ScratchEnabled &&
+
+      (
+
+        !w8ScratchSettled ||
+
+        !w8ScratchOpened ||
+
+        document.getElementById("app")
+          ?.classList.contains(
+            "w8-result-concealed"
+          )
+
+      )
+
+    ) ||
+
+    resultModal?.style.display === "flex"
+
+  ) {
+
+    clearTimeout(w8DoubleRenderTimer);
+
+    w8DoubleRenderTimer = setTimeout(() => {
+
+      w8DoubleRenderTimer = null;
+
+      w8RenderDoubleOffer(offerId);
+
+    }, 600);
+
+    return;
+
+  }
+
+
+  /* UPDATE MODAL */
+
+  document.getElementById(
+    "w8DoubleProfit"
+  ).textContent =
+
+    Number(offer.profit).toLocaleString("en-US");
+
+
+  document.getElementById(
+    "w8DoubleMessage"
+  ).textContent =
+
+    "50% chance to double your profit.";
+
+
+  w8SetDoubleBusy(false);
+
+  document.getElementById(
+    "w8DoubleModal"
+  ).hidden = false;
+
+}
+
+
+/* ==========================================
+   REGISTER NEW DOUBLE OFFER
+========================================== */
+
+function w8ShowDoubleOffer(offer) {
+
+  if (
+
+    typeof offer?.offerId !== "string" ||
+
+    !offer.offerId ||
+
+    Number(offer.profit) <= 0 ||
+
+    w8DoubleCompletedIds.has(offer.offerId)
+
+  ) return;
+
+
+  /* DUPLICATE DELIVERY */
+
+  if (
+
+    w8DoubleOffer?.offerId === offer.offerId
+
+  ) {
+
+    w8RenderDoubleOffer(offer.offerId);
+
+    return;
+
+  }
+
+
+  /* REPLACE OFFER SAFELY */
+
+  clearTimeout(w8DoubleRenderTimer);
+
+  w8DoubleRenderTimer = null;
+
+  w8DoubleResultToken = null;
+
+  w8DoubleOffer = offer;
+
+  w8SetDoubleBusy(false);
+
+  w8RenderDoubleOffer(offer.offerId);
+
+}
+
+
+/* ==========================================
+   PROTECTED MANUAL DOUBLE SELECTION
+========================================== */
+
+function w8SelectDouble(action) {
+
+  const offerId =
+    w8DoubleOffer?.offerId;
+
+  if (!offerId || w8DoubleBusy) return;
+
+  if (
+    !["keep", "red", "black"].includes(action)
+  ) return;
+
+
+  w8SetDoubleBusy(true);
+
+  document.getElementById(
+    "w8DoubleMessage"
+  ).textContent =
+
+    "Processing your selection...";
+
+
+  socket.timeout(10000).emit(
+
+    "wheel8-double-select",
+
+    {
+
+      action,
+
+      offerId
+
+    },
+
+    (err, response) => {
+
+      w8HandleDoubleReply(
+
+        offerId,
+
+        err,
+
+        response,
+
+        false
+
+      );
+
+    }
+
+  );
+
+}
+
+
+/* ==========================================
+   DOUBLE REWARD SOCKET EVENTS
+========================================== */
+
+socket.on("wheel8-double-offer", offer => {
+
+  w8ShowDoubleOffer(offer);
+
 });
 
 
+socket.on("wheel8-double-result", result => {
+
+  w8HandleDoubleResult(result);
+
+});
+
+
+/* RESTORE PENDING OFFER AFTER RECONNECT */
+
+socket.on("connect", () => {
+
+  socket.emit("wheel8-double-get");
+
+});
 
 
 /* ==========================================

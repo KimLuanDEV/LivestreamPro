@@ -112,40 +112,66 @@ const lspWriteVersion =
 const WHEEL8_USER_HISTORY_FILE =
 "/opt/render/project/data/wheel8_user_history.json"
 
+/* ==========================================
+   WHEEL8 TRANSACTION SAFETY V1.5D.2
+   STRICT JSON READER
+========================================== */
+
+function wheel8ReadJson(file, fallback, validate) {
+
+  if (!fs.existsSync(file)) {
+
+    return fallback;
+
+  }
+
+  const data = JSON.parse(
+    fs.readFileSync(file, "utf8")
+  );
+
+  if (!validate(data)) {
+
+    throw new Error(
+      "WHEEL8_INVALID_JSON: " +
+      path.basename(file)
+    );
+
+  }
+
+  return data;
+
+}
+
+
+/* LOAD USER HISTORY */
+
 function loadWheel8UserHistory(){
 
-try{
+  return wheel8ReadJson(
 
-if(!fs.existsSync(WHEEL8_USER_HISTORY_FILE))
-return {}
+    WHEEL8_USER_HISTORY_FILE,
 
-return JSON.parse(
-fs.readFileSync(WHEEL8_USER_HISTORY_FILE,"utf8")
-)
+    {},
 
-}catch(e){
+    data =>
+      data &&
+      typeof data === "object" &&
+      !Array.isArray(data) &&
+      Object.values(data).every(Array.isArray)
 
-console.error("❌ Load wheel8 user history failed",e)
-return {}
-
-}
+  );
 
 }
+
+
+/* ATOMIC USER HISTORY SAVE */
 
 function saveWheel8UserHistory(db){
 
-try{
-
-fs.writeFileSync(
-WHEEL8_USER_HISTORY_FILE,
-JSON.stringify(db,null,2)
-)
-
-}catch(e){
-
-console.error("❌ Save wheel8 user history failed",e)
-
-}
+  return timeRaceSaveJsonAtomic(
+    WHEEL8_USER_HISTORY_FILE,
+    db
+  );
 
 }
 
@@ -166,7 +192,7 @@ function getAdminWheel8Data(users){
 
   const map = {}
 
-  wheel8Round.bets.forEach(b=>{
+round.bets.forEach(o=>{
 
     // tổng pool
     slotPool[b.slot-1] += b.bet
@@ -230,48 +256,50 @@ let wheel8NeedReset = false
 const WHEEL8_ROUND_FILE =
 "/opt/render/project/data/wheel8_round_count.json"
 
+
+
+/* ==========================================
+   WHEEL8 V1.5D.2
+   PROTECTED ROUND COUNTER
+========================================== */
+
 function loadWheel8Round(){
 
-try{
+  return wheel8ReadJson(
 
-if(!fs.existsSync(WHEEL8_ROUND_FILE)){
-return {
-dayTs: getTodayStartTsVN(),
-count: 0
+    WHEEL8_ROUND_FILE,
+
+    {
+      dayTs: getTodayStartTsVN(),
+      count: 0
+    },
+
+    data =>
+
+      data &&
+
+      Number.isSafeInteger(data.dayTs) &&
+
+      data.dayTs >= 0 &&
+
+      Number.isSafeInteger(data.count) &&
+
+      data.count >= 0
+
+  );
+
 }
-}
 
-return JSON.parse(
-fs.readFileSync(WHEEL8_ROUND_FILE,"utf8")
-)
-
-}catch(e){
-
-console.error("Load wheel8 round failed",e)
-
-return {
-dayTs: getTodayStartTsVN(),
-count: 0
-}
-
-}
-
-}
 
 function saveWheel8Round(data){
 
-try{
-
-fs.writeFileSync(
-WHEEL8_ROUND_FILE,
-JSON.stringify(data,null,2)
-)
-
-}catch(e){
-console.error("Save wheel8 round failed",e)
-}
+  return timeRaceSaveJsonAtomic(
+    WHEEL8_ROUND_FILE,
+    data
+  );
 
 }
+
 
 const WHEEL8_HISTORY_FILE =
 "/opt/render/project/data/wheel8_history.json"
@@ -279,30 +307,34 @@ const WHEEL8_HISTORY_FILE =
 const MAX_WHEEL8_HISTORY = 500
 
 
+/* ==========================================
+   WHEEL8 V1.5D.2
+   ATOMIC GLOBAL HISTORY
+========================================== */
+
 function loadWheel8History(){
-  try{
-    if(!fs.existsSync(WHEEL8_HISTORY_FILE)) return []
-    return JSON.parse(
-      fs.readFileSync(WHEEL8_HISTORY_FILE,"utf8")
-    )
-  }catch(e){
-    console.error("❌ Load wheel8 history failed",e)
-    return []
-  }
+
+  return wheel8ReadJson(
+
+    WHEEL8_HISTORY_FILE,
+
+    [],
+
+    Array.isArray
+
+  );
+
 }
+
 
 function saveWheel8History(list){
-  try{
-    fs.writeFileSync(
-      WHEEL8_HISTORY_FILE,
-      JSON.stringify(list,null,2)
-    )
-  }catch(e){
-    console.error("❌ Save wheel8 history failed",e)
-  }
+
+  return timeRaceSaveJsonAtomic(
+    WHEEL8_HISTORY_FILE,
+    list
+  );
+
 }
-
-
 
 
 
@@ -1297,13 +1329,19 @@ function cleanWheel8UserHistory(forceSave = false) {
 
   }
 
-  wheel8UserHistory = cleanedHistory;
-  wheel8HistoryDayTs = todayStart;
+/* ==========================================
+   WHEEL8 HISTORY COMMIT BEFORE RAM UPDATE
+========================================== */
 
-  // Lưu dữ liệu đã được làm sạch
-  if (changed || forceSave) {
-    saveWheel8UserHistory(wheel8UserHistory);
-  }
+if (changed || forceSave) {
+
+  saveWheel8UserHistory(cleanedHistory);
+
+}
+
+wheel8UserHistory = cleanedHistory;
+
+wheel8HistoryDayTs = todayStart;
 
   // Thông báo tới tất cả người chơi khi qua ngày mới
   if (isNewDay) {
@@ -1323,9 +1361,21 @@ cleanWheel8UserHistory();
 
 // Kiểm tra ngày mới mỗi giây
 setInterval(() => {
-  cleanWheel8UserHistory();
-}, 1000);
 
+  try {
+
+    cleanWheel8UserHistory();
+
+  } catch (error) {
+
+    console.error(
+      "[WHEEL8 HISTORY CLEANUP]",
+      error.name
+    );
+
+  }
+
+}, 1000);
 
 
 
@@ -1427,87 +1477,948 @@ function emitWheel8Admin(event, data) {
 
 
 
-
+/* ==========================================
+   WHEEL8 V1.5D.2
+   PROTECTED ROUND CREATION
+========================================== */
 
 function createWheel8Round(){
 
-  const todayStart = getTodayStartTsVN()
+  const todayStart =
+    getTodayStartTsVN();
 
-  // 🔥 nếu qua ngày → chỉ đánh dấu (KHÔNG reset ngay)
-  if(todayStart !== wheel8RoundDayTs){
-    wheel8NeedReset = true
+  const reset =
+
+    wheel8NeedReset ||
+
+    todayStart !== wheel8RoundDayTs;
+
+
+  const dayTs = reset
+    ? todayStart
+    : wheel8RoundDayTs;
+
+
+  const count =
+    (reset ? 0 : wheel8RoundCounter) + 1;
+
+
+  if (
+    !Number.isSafeInteger(count) ||
+    count <= 0
+  ) {
+
+    throw new Error(
+      "WHEEL8_ROUND_COUNTER_INVALID"
+    );
+
   }
 
-  // 🔥 nếu cần reset → reset TRƯỚC khi tạo round mới
-  if(wheel8NeedReset){
-
-    console.log("🌅 RESET AFTER ROUND FINISH")
-
-    wheel8RoundCounter = 0
-    wheel8RoundDayTs = todayStart
-    wheel8NeedReset = false
-
-    saveWheel8Round({
-      dayTs: wheel8RoundDayTs,
-      count: wheel8RoundCounter
-    })
-  }
-
-  // 🔢 TĂNG ROUND
-  wheel8RoundCounter++
+  const now = Date.now();
 
 
-const round = {
-  id: wheel8RoundCounter,
-  startAt: Date.now(),
-  endAt: Date.now() + 35000,
-  bets: [],
-  slotPool: [0,0,0,0,0,0,0,0],
+  /* PREPARE NEW ROUND */
 
-  // Chọn ngẫu nhiên một slot chỉ để hiển thị lửa
-  hotSlot: crypto.randomInt(1, 9),
+  const round = {
 
-  hotSlotEmitted: false
-};
+    id: count,
+
+    storageKey: crypto.randomUUID(),
+
+    startAt: now,
+
+    endAt: now + 35000,
+
+    bets: [],
+
+    slotPool: [0,0,0,0,0,0,0,0],
+
+    hotSlot: crypto.randomInt(1, 9),
+
+    hotSlotEmitted: false
+
+  };
 
 
+  /* PREPARE ROUND SECRET */
 
-  
-  // 🔐 SECRET
-  const result = pickWheel8()
+  const result = pickWheel8();
 
   round.secret = {
-    slot: result.slot,
-    multiplier: result.multiplier,
-    hash: crypto
-      .createHash("sha256")
-      .update(round.id + ":" + result.slot + ":" + result.multiplier)
-      .digest("hex")
-  }
 
-  // 🔔 ADMIN
- emitWheel8Admin("admin-wheel8-secret", {
-    roundId: round.id,
-    slot: round.secret.slot,
-    multiplier: round.secret.multiplier,
-    hash: round.secret.hash,
-    endAt: round.endAt
-  })
+    slot: result.slot,
+
+    multiplier: result.multiplier,
+
+    hash: crypto
+
+      .createHash("sha256")
+
+      .update(
+        round.id + ":" +
+        result.slot + ":" +
+        result.multiplier
+      )
+
+      .digest("hex")
+
+  };
+
+
+  /* ATOMIC ROUND COUNTER COMMIT */
 
   saveWheel8Round({
-    dayTs: wheel8RoundDayTs,
-    count: wheel8RoundCounter
-  })
 
-  return round
+    dayTs,
+
+    count
+
+  });
+
+
+  /* APPLY AFTER CONFIRMED COMMIT */
+
+  wheel8RoundCounter = count;
+
+  wheel8RoundDayTs = dayTs;
+
+  wheel8NeedReset = false;
+
+
+  /* START ROUND CLOCK AFTER COMMIT */
+
+  round.startAt = Date.now();
+
+  round.endAt = round.startAt + 35000;
+
+
+  /* NOTIFY ADMIN */
+
+  try {
+
+    emitWheel8Admin(
+      "admin-wheel8-secret",
+      {
+
+        roundId: round.id,
+
+        slot: round.secret.slot,
+
+        multiplier: round.secret.multiplier,
+
+        hash: round.secret.hash,
+
+        endAt: round.endAt
+
+      }
+    );
+
+  } catch (error) {
+
+    console.error(
+
+      "[WHEEL8 ROUND NOTIFY]",
+
+      error.name
+
+    );
+
+  }
+
+  return round;
+
 }
+
+
 
 let wheel8Round = createWheel8Round()
 
 let lastWheel8Result = null
 
 
+/* ==========================================
+   WHEEL8 TRANSACTION SAFETY V1.5B.2
+   PROTECTED BET COMMIT ENGINE
+========================================== */
 
+let wheel8PendingBetCheck = null;
+
+
+/* ==========================================
+   WHEEL8 TRANSACTION SAFETY V1.5C
+   PERSISTENT BET JOURNAL
+========================================== */
+
+function wheel8ReadJournal(user) {
+
+  const journal = user?.wheel8PendingRound;
+
+  if (journal === undefined) {
+    return null;
+  }
+
+  /* VALIDATE JOURNAL STRUCTURE */
+
+  if (
+    !journal ||
+
+    typeof journal.roundKey !== "string" ||
+
+    !journal.roundKey ||
+
+    !Number.isSafeInteger(journal.roundId) ||
+
+    journal.roundId <= 0 ||
+
+    !Array.isArray(journal.bets) ||
+
+    !journal.bets.length
+  ) {
+
+    throw new Error("WHEEL8_INVALID_JOURNAL");
+
+  }
+
+  const ids = new Set();
+
+  let total = 0;
+
+
+  /* VALIDATE EVERY BET */
+
+  for (const item of journal.bets) {
+
+    if (
+      !item ||
+
+      typeof item.id !== "string" ||
+
+      !item.id ||
+
+      ids.has(item.id) ||
+
+      !Number.isSafeInteger(item.slot) ||
+
+      item.slot < 1 ||
+
+      item.slot > 8 ||
+
+      !Number.isSafeInteger(item.bet) ||
+
+      item.bet <= 0
+    ) {
+
+      throw new Error(
+        "WHEEL8_INVALID_JOURNAL_BET"
+      );
+
+    }
+
+    ids.add(item.id);
+
+    total += item.bet;
+
+    if (!Number.isSafeInteger(total)) {
+
+      throw new Error(
+        "WHEEL8_JOURNAL_OVERFLOW"
+      );
+
+    }
+
+  }
+
+
+  /* VALIDATE LAST COMMIT MARKER */
+
+  const last =
+    journal.bets[journal.bets.length - 1];
+
+  const marker =
+    user.wheel8LastBetCommit;
+
+  if (
+    !marker ||
+
+    marker.id !== last.id ||
+
+    marker.roundKey !== journal.roundKey ||
+
+    marker.roundId !== journal.roundId ||
+
+    marker.slot !== last.slot ||
+
+    marker.bet !== last.bet
+  ) {
+
+    throw new Error(
+      "WHEEL8_JOURNAL_MARKER_MISMATCH"
+    );
+
+  }
+
+  return {
+    journal,
+    total
+  };
+
+}
+
+
+/* ==========================================
+   VERIFY RAM AND PERSISTENT JOURNAL
+========================================== */
+
+function wheel8AssertJournalMatches(
+  user,
+  round,
+  uid,
+  entry = null
+) {
+
+  const parsed =
+    wheel8ReadJournal(user);
+
+  const expected =
+    round.bets.filter(b => b.uid === uid);
+
+
+  /* INCLUDE UNCONFIRMED RAM COMMIT */
+
+  if (entry) {
+
+    if (
+      entry.uid !== uid ||
+
+      entry.round !== round ||
+
+      entry.roundKey !== round.storageKey ||
+
+      entry.roundId !== round.id
+    ) {
+
+      throw new Error(
+        "WHEEL8_PENDING_ROUND_MISMATCH"
+      );
+
+    }
+
+    if (
+      !expected.some(b => b.id === entry.id)
+    ) {
+
+      expected.push(entry);
+
+    }
+
+  }
+
+
+  /* NO ACTIVE BETS */
+
+  if (!expected.length) {
+
+    if (
+      parsed ||
+
+      (
+        round.storageKey &&
+
+        user?.wheel8LastBetCommit?.roundKey ===
+          round.storageKey
+      )
+    ) {
+
+      throw new Error(
+        "WHEEL8_UNEXPECTED_JOURNAL"
+      );
+
+    }
+
+    return null;
+
+  }
+
+
+  /* VALIDATE ROUND IDENTITY */
+
+  if (
+    !parsed ||
+
+    parsed.journal.roundKey !==
+      round.storageKey ||
+
+    parsed.journal.roundId !== round.id ||
+
+    parsed.journal.bets.length !==
+      expected.length
+  ) {
+
+    throw new Error(
+      "WHEEL8_JOURNAL_RAM_MISMATCH"
+    );
+
+  }
+
+
+  /* VERIFY ALL BET ENTRIES */
+
+  for (
+    let i = 0;
+    i < expected.length;
+    i++
+  ) {
+
+    const actual =
+      parsed.journal.bets[i];
+
+    const bet =
+      expected[i];
+
+    if (
+      actual.id !== bet.id ||
+
+      actual.slot !== bet.slot ||
+
+      actual.bet !== bet.bet
+    ) {
+
+      throw new Error(
+        "WHEEL8_JOURNAL_BET_MISMATCH"
+      );
+
+    }
+
+  }
+
+  return parsed;
+
+}
+
+
+
+/* APPLY CONFIRMED BET TO RAM */
+
+
+
+/* ==========================================
+   WHEEL8 V1.5F.1
+   INTERRUPTED ROUND RECOVERY
+========================================== */
+
+let wheel8RecoveryReady = false;
+let wheel8RecoveryAttempt = null;
+
+function wheel8RecoveryJournalHash(journal) {
+  return crypto.createHash("sha256")
+    .update(
+      JSON.stringify(
+        journal.bets.map(b => [
+          b.id,
+          b.slot,
+          b.bet
+        ])
+      )
+    )
+    .digest("hex");
+}
+
+function wheel8RecoverInterruptedRounds() {
+
+  if (wheel8RecoveryReady) return true;
+
+  try {
+
+    if (
+      process.env.LSP_WRITE_VERSION_ENFORCE_PILOT !== "true" ||
+      !fs.existsSync(USERS_FILE)
+    ) {
+      throw new Error(
+        "WHEEL8_RECOVERY_STORAGE_UNAVAILABLE"
+      );
+    }
+
+    if (
+      wheel8Round.bets.length ||
+      wheel8PendingBetCheck
+    ) {
+      throw new Error(
+        "WHEEL8_RECOVERY_ACTIVE_ROUND"
+      );
+    }
+
+    const users = loadUsers();
+
+    if (
+      !users ||
+      typeof users !== "object" ||
+      Array.isArray(users)
+    ) {
+      throw new Error(
+        "WHEEL8_RECOVERY_INVALID_USERS"
+      );
+    }
+
+    const pending = new Map();
+
+    for (const [uid, user] of Object.entries(users)) {
+
+      const parsed = wheel8ReadJournal(user);
+
+      if (!parsed) continue;
+
+      const { journal, total } = parsed;
+
+      if (
+        user.wheel8LastSettlement?.roundKey === journal.roundKey ||
+        user.wheel8LastRecovery?.roundKey === journal.roundKey
+      ) {
+        throw new Error(
+          "WHEEL8_RECOVERY_JOURNAL_ALREADY_CLOSED"
+        );
+      }
+
+      pending.set(uid, {
+
+        uid,
+
+        roundKey: journal.roundKey,
+
+        roundId: journal.roundId,
+
+        lastBetId:
+          journal.bets[journal.bets.length - 1].id,
+
+        amount: total,
+
+        journalHash:
+          wheel8RecoveryJournalHash(journal)
+
+      });
+
+    }
+
+    if (!wheel8RecoveryAttempt && pending.size) {
+
+      wheel8RecoveryAttempt = {
+
+        id: crypto.randomUUID(),
+
+        at: Date.now(),
+
+        entries: [...pending.values()]
+
+      };
+
+    }
+
+    const attempt = wheel8RecoveryAttempt;
+
+    if (attempt) {
+
+      let confirmed = 0;
+
+      for (const entry of attempt.entries) {
+
+        const user = users[entry.uid];
+
+        if (!user?.profile) {
+          throw new Error(
+            "WHEEL8_RECOVERY_ACCOUNT_MISSING"
+          );
+        }
+
+        const marker = user.wheel8LastRecovery;
+
+        if (marker?.id === attempt.id) {
+
+          if (
+            pending.has(entry.uid) ||
+            marker.roundKey !== entry.roundKey ||
+            marker.roundId !== entry.roundId ||
+            marker.lastBetId !== entry.lastBetId ||
+            marker.amount !== entry.amount ||
+            marker.journalHash !== entry.journalHash ||
+            marker.at !== attempt.at
+          ) {
+            throw new Error(
+              "WHEEL8_RECOVERY_MARKER_MISMATCH"
+            );
+          }
+
+          confirmed++;
+
+          continue;
+
+        }
+
+        const current = pending.get(entry.uid);
+
+        if (
+          !current ||
+          current.roundKey !== entry.roundKey ||
+          current.roundId !== entry.roundId ||
+          current.lastBetId !== entry.lastBetId ||
+          current.amount !== entry.amount ||
+          current.journalHash !== entry.journalHash
+        ) {
+          throw new Error(
+            "WHEEL8_RECOVERY_JOURNAL_CHANGED"
+          );
+        }
+
+      }
+
+      if (
+        confirmed > 0 &&
+        confirmed !== attempt.entries.length
+      ) {
+        throw new Error(
+          "WHEEL8_RECOVERY_PARTIAL_COMMIT"
+        );
+      }
+
+      if (
+        pending.size !==
+        attempt.entries.length - confirmed
+      ) {
+        throw new Error(
+          "WHEEL8_RECOVERY_UNEXPECTED_JOURNAL"
+        );
+      }
+
+      if (!confirmed) {
+
+        for (const entry of attempt.entries) {
+
+          const user = users[entry.uid];
+
+          const balance = Number(user.profile.coins);
+
+          if (
+            !Number.isSafeInteger(balance) ||
+            balance < 0 ||
+            !Number.isSafeInteger(balance + entry.amount)
+          ) {
+            throw new Error(
+              "WHEEL8_RECOVERY_INVALID_BALANCE"
+            );
+          }
+
+          user.profile.coins =
+            balance + entry.amount;
+
+          user.wheel8LastRecovery = {
+
+            id: attempt.id,
+
+            roundKey: entry.roundKey,
+
+            roundId: entry.roundId,
+
+            lastBetId: entry.lastBetId,
+
+            amount: entry.amount,
+
+            journalHash: entry.journalHash,
+
+            at: attempt.at
+
+          };
+
+          delete user.wheel8PendingRound;
+
+        }
+
+        saveUsers(users, true, true);
+
+      }
+
+    }
+
+    wheel8RecoverSettlementHistory(users);
+
+    wheel8RestorePendingDoubles(users);
+
+    wheel8RecoveryReady = true;
+
+    wheel8RecoveryAttempt = null;
+
+    console.log("[WHEEL8 RECOVERY READY]", {
+
+      accounts: attempt?.entries.length || 0
+
+    });
+
+    for (const entry of attempt?.entries || []) {
+
+      try {
+
+        emitCoinUpdate(entry.uid, users);
+
+      } catch (error) {
+
+        console.error(
+          "[WHEEL8 RECOVERY NOTIFY]",
+          error.name
+        );
+
+      }
+
+    }
+
+    return true;
+
+  } catch (error) {
+
+    console.error(
+      "[WHEEL8 RECOVERY PAUSED]",
+      error.code || error.message
+    );
+
+    return false;
+
+  }
+
+}
+
+
+
+function wheel8ApplyCommittedBet(entry) {
+
+  const round = wheel8Round;
+
+  if (
+    round !== entry.round ||
+    round.storageKey !== entry.roundKey
+  ) {
+    throw new Error("WHEEL8_ROUND_CHANGED");
+  }
+
+  const existing = round.bets.find(
+    b => b.id === entry.id
+  );
+
+  if (existing) {
+
+    if (
+      existing.uid !== entry.uid ||
+      existing.slot !== entry.slot ||
+      existing.bet !== entry.bet
+    ) {
+      throw new Error("WHEEL8_BET_ID_MISMATCH");
+    }
+
+    return;
+
+  }
+
+  const index = entry.slot - 1;
+
+  const userSlots = [
+    ...(
+      round.userBets?.[entry.uid] ||
+      Array(8).fill(0)
+    )
+  ];
+
+  const pool = [...round.slotPool];
+
+  const userTotal =
+    userSlots[index] + entry.bet;
+
+  const poolTotal =
+    pool[index] + entry.bet;
+
+  if (
+    !Number.isSafeInteger(userTotal) ||
+    userTotal < 0 ||
+
+    !Number.isSafeInteger(poolTotal) ||
+    poolTotal < 0
+  ) {
+    throw new Error("WHEEL8_RAM_BET_INVALID");
+  }
+
+  userSlots[index] = userTotal;
+  pool[index] = poolTotal;
+
+  round.userBets = {
+    ...round.userBets,
+    [entry.uid]: userSlots
+  };
+
+  round.slotPool = pool;
+
+  round.bets.push({
+    id: entry.id,
+    uid: entry.uid,
+    slot: entry.slot,
+    bet: entry.bet
+  });
+
+}
+
+
+/* REALTIME SYNCHRONIZATION */
+
+function wheel8PublishBetState(entry, users) {
+
+  try {
+
+    emitCoinUpdate(entry.uid, users);
+
+    io.emit(
+      "wheel8-pool-update",
+      wheel8Round.slotPool
+    );
+
+    emitToUser(
+      entry.uid,
+      "wheel8-my-bets",
+      wheel8Round.userBets?.[entry.uid] ||
+      Array(8).fill(0)
+    );
+
+    emitWheel8Admin(
+      "admin-wheel8-bets-update",
+      getAdminWheel8Data(users)
+    );
+
+  } catch (error) {
+
+    console.error(
+      "[WHEEL8 BET SYNC]",
+      error.name
+    );
+
+  }
+
+}
+
+
+/* VERIFY UNCERTAIN COMMIT */
+
+function wheel8ResolvePendingBet() {
+
+  const entry = wheel8PendingBetCheck;
+
+  if (!entry) return true;
+
+  try {
+
+    if (
+      !fs.existsSync(USERS_FILE) ||
+
+      wheel8Round !== entry.round ||
+
+      wheel8Round.storageKey !== entry.roundKey
+    ) {
+      return false;
+    }
+
+    const latest = loadUsers();
+
+    const account = latest[entry.uid];
+
+    if (!account?.profile) {
+      return false;
+    }
+
+    const marker =
+      account.wheel8LastBetCommit;
+
+    const markerId =
+      marker?.id ?? null;
+
+    if (markerId === entry.id) {
+
+      if (
+        marker.roundKey !== entry.roundKey ||
+
+        marker.roundId !== entry.roundId ||
+
+        marker.slot !== entry.slot ||
+
+        marker.bet !== entry.bet
+      ) {
+        return false;
+      }
+
+      
+      entry.committed = true;
+
+
+      /* VERIFY PERSISTENT JOURNAL */
+
+      wheel8AssertJournalMatches(
+        account,
+        entry.round,
+        entry.uid,
+        entry
+      );
+
+
+      /* APPLY CONFIRMED BET */
+
+      wheel8ApplyCommittedBet(entry);
+
+      entry.applied = true;
+
+    } else if (
+
+      entry.committed ||
+
+      markerId !== entry.previousId
+
+    ) {
+
+      return false;
+
+    } else {
+
+      /* VERIFY PREVIOUS JOURNAL */
+
+      wheel8AssertJournalMatches(
+        account,
+        entry.round,
+        entry.uid
+      );
+
+    }
+
+
+    wheel8PendingBetCheck = null;
+
+    wheel8PublishBetState(entry, latest);
+
+    return true;
+
+  } catch (error) {
+
+    console.error(
+      "[WHEEL8 BET RECONCILE]",
+      error.name
+    );
+
+    return false;
+
+  }
+
+}
+
+
+/* BACKGROUND RECONCILIATION */
+
+setInterval(() => {
+
+  if (wheel8PendingBetCheck) {
+
+    wheel8ResolvePendingBet();
+
+  }
+
+}, 1000).unref();
 
 
 
@@ -1714,107 +2625,2775 @@ function generateWheel8Prediction(){
 
 const W8_DOUBLE_TIMEOUT = 60000;
 
-// Thanh toán một lời mời nhân đôi
-function settleWheel8Double(uid, action) {
-  const users = loadUsers();
-  const user = users[uid];
 
-  if (!user?.profile) {
-    return { ok: false, message: "Account not found" };
+
+
+/* ==========================================
+   WHEEL8 TRANSACTION SAFETY V1.5E.1
+   PROTECTED DOUBLE REWARD ENGINE
+========================================== */
+
+const wheel8PendingDouble = new Map();
+
+
+/* ==========================================
+   STABLE DOUBLE OFFER IDENTITY
+========================================== */
+
+function wheel8DoubleOfferId(uid, offer) {
+
+  if (
+    !offer ||
+
+    !Number.isSafeInteger(offer.roundId) ||
+
+    offer.roundId <= 0 ||
+
+    !Number.isSafeInteger(offer.profit) ||
+
+    offer.profit <= 0 ||
+
+    !Number.isSafeInteger(offer.expiresAt) ||
+
+    offer.expiresAt <= 0
+  ) {
+
+    throw new Error(
+      "WHEEL8_INVALID_DOUBLE_OFFER"
+    );
+
   }
 
-  const offer = user.wheel8DoubleOffer;
+  if (
+    typeof offer.offerId === "string" &&
+    offer.offerId
+  ) {
 
-  if (!offer || offer.status !== "pending") {
-    return { ok: false, message: "No pending reward" };
+    return offer.offerId;
+
   }
 
-  if (!["keep", "red", "black"].includes(action)) {
-    return { ok: false, message: "Invalid selection" };
+  if (offer.offerId !== undefined) {
+
+    throw new Error(
+      "WHEEL8_INVALID_DOUBLE_ID"
+    );
+
   }
 
-  const profit = Math.floor(Number(offer.profit));
 
-  if (!Number.isSafeInteger(profit) || profit <= 0) {
-    return { ok: false, message: "Invalid reward" };
-  }
+  /* SUPPORT LEGACY DOUBLE OFFERS */
 
-  // Hết thời gian thì tự động giữ phần lãi
-  if (Date.now() >= offer.expiresAt) {
-    action = "keep";
-  }
+  return "legacy:" + crypto
 
-  let color = null;
-  let win = false;
-  let reward = profit;
+    .createHash("sha256")
 
-  if (action !== "keep") {
-    color = crypto.randomInt(2) === 0
-      ? "red"
-      : "black";
+    .update(
+      JSON.stringify([
+        uid,
+        offer.roundId,
+        offer.expiresAt,
+        offer.profit
+      ])
+    )
 
-    win = action === color;
-    reward = win ? profit * 2 : 0;
-  }
+    .digest("hex");
 
-  if (!Number.isSafeInteger(reward)) {
-    return { ok: false, message: "Reward exceeds limit" };
-  }
-
-  const balance = Number(user.profile.coins || 0);
-
-  if (!Number.isSafeInteger(balance) ||
-      !Number.isSafeInteger(balance + reward)) {
-    return { ok: false, message: "Invalid balance" };
-  }
-
-  user.profile.coins = balance + reward;
-
-  offer.status = "completed";
-  offer.action = action;
-  offer.color = color;
-  offer.win = win;
-  offer.reward = reward;
-  offer.completedAt = Date.now();
-
-  saveUsers(users);
-  emitCoinUpdate(uid);
-
-  const result = {
-    ok: true,
-    roundId: offer.roundId,
-    action,
-    color,
-    win,
-    profit,
-    reward
-  };
-
-  emitToUser(uid, "wheel8-double-result", result);
-
-  return result;
 }
 
-// Tự động trả phần lãi khi người chơi không lựa chọn
-setInterval(() => {
-  const users = loadUsersReadOnly();
-  const expired = [];
+
+/* ==========================================
+   VERIFY DOUBLE COMMIT STATE
+========================================== */
+
+
+
+/* ==========================================
+   WHEEL8 V1.5F.2 — DURABLE DOUBLE INTENT
+========================================== */
+
+function wheel8DoubleIntentRecord(entry) {
+
+  return {
+
+    version: 1,
+
+    id: entry.id,
+
+    uid: entry.uid,
+
+    offerId: entry.offerId,
+
+    roundId: entry.roundId,
+
+    expiresAt: entry.expiresAt,
+
+    profit: entry.profit,
+
+    previousId: entry.previousId,
+
+    action: entry.action,
+
+    color: entry.color,
+
+    win: entry.win,
+
+    reward: entry.reward,
+
+    completedAt: entry.completedAt
+
+  };
+
+}
+
+
+/* VALIDATE PERSISTENT DECISION */
+
+function wheel8ReadDoubleIntent(uid, user) {
+
+  const record = user?.wheel8DoubleIntent;
+
+  if (record === undefined) return null;
+
+  if (
+
+    !record ||
+
+    typeof record !== "object" ||
+
+    Array.isArray(record) ||
+
+    record.version !== 1 ||
+
+    record.uid !== uid ||
+
+    typeof record.id !== "string" ||
+
+    !record.id ||
+
+    !(
+      record.previousId === null ||
+      (
+        typeof record.previousId === "string" &&
+        record.previousId
+      )
+    ) ||
+
+    record.previousId === record.id ||
+
+    !["keep", "red", "black"].includes(record.action) ||
+
+    !Number.isSafeInteger(record.completedAt) ||
+
+    record.completedAt <= 0 ||
+
+    !Number.isSafeInteger(record.reward) ||
+
+    record.reward < 0
+
+  ) {
+
+    throw new Error(
+      "WHEEL8_DOUBLE_INTENT_INVALID"
+    );
+
+  }
+
+  const keep = record.action === "keep";
+
+  if (
+
+    (keep && record.color !== null) ||
+
+    (
+      !keep &&
+      !["red", "black"].includes(record.color)
+    ) ||
+
+    record.win !== (
+      !keep && record.action === record.color
+    ) ||
+
+    record.reward !== (
+      keep
+        ? record.profit
+        : record.win
+          ? record.profit * 2
+          : 0
+    )
+
+  ) {
+
+    throw new Error(
+      "WHEEL8_DOUBLE_INTENT_OUTCOME_MISMATCH"
+    );
+
+  }
+
+  const entry = {
+
+    ...wheel8DoubleIntentRecord(record),
+
+    committed: false,
+
+    durable: true
+
+  };
+
+  if (
+    wheel8DoubleCheckEntry(user, entry) !== "pending"
+  ) {
+
+    throw new Error(
+      "WHEEL8_DOUBLE_INTENT_STATE_CONFLICT"
+    );
+
+  }
+
+  return entry;
+
+}
+
+
+/* VERIFY PERSISTENT DECISION IDENTITY */
+
+function wheel8AssertDoubleIntent(uid, user, entry) {
+
+  const stored =
+    wheel8ReadDoubleIntent(uid, user);
+
+  if (!stored) {
+
+    throw new Error(
+      "WHEEL8_DOUBLE_INTENT_MISSING"
+    );
+
+  }
+
+  const expected =
+    wheel8DoubleIntentRecord(entry);
+
+  for (const key of Object.keys(expected)) {
+
+    if (stored[key] !== expected[key]) {
+
+      throw new Error(
+        "WHEEL8_DOUBLE_INTENT_CHANGED"
+      );
+
+    }
+
+  }
+
+  entry.durable = true;
+
+}
+
+
+/* PERSIST BEFORE WALLET CREDIT */
+
+function wheel8EnsureDoubleIntent(users, uid, entry) {
+
+  const user = users[uid];
+
+  if (user.wheel8DoubleIntent !== undefined) {
+
+    wheel8AssertDoubleIntent(
+      uid,
+      user,
+      entry
+    );
+
+    return users;
+
+  }
+
+  if (entry.durable) {
+
+    throw new Error(
+      "WHEEL8_DOUBLE_INTENT_LOST"
+    );
+
+  }
+
+  user.wheel8DoubleIntent =
+    wheel8DoubleIntentRecord(entry);
+
+  try {
+
+    saveUsers(users, true, true);
+
+  } catch (error) {
+
+    users = loadUsers();
+
+    if (users[uid]?.wheel8DoubleIntent === undefined) {
+
+      throw error;
+
+    }
+
+  }
+
+  wheel8AssertDoubleIntent(
+    uid,
+    users[uid],
+    entry
+  );
+
+  return users;
+
+}
+
+
+/* RESTORE DURABLE DECISIONS AFTER RESTART */
+
+function wheel8RestorePendingDoubles(users) {
+
+  const restored = new Map();
 
   for (const [uid, user] of Object.entries(users)) {
-    const offer = user?.wheel8DoubleOffer;
+
+    const entry =
+      wheel8ReadDoubleIntent(uid, user);
+
+    if (entry) {
+
+      restored.set(uid, entry);
+
+    }
+
+  }
+
+  if (wheel8PendingDouble.size) {
+
+    throw new Error(
+      "WHEEL8_DOUBLE_RECOVERY_ACTIVE"
+    );
+
+  }
+
+  for (const [uid, entry] of restored) {
+
+    wheel8PendingDouble.set(uid, entry);
+
+  }
+
+  console.log("[WHEEL8 DOUBLE RECOVERY READY]", {
+
+    pending: restored.size
+
+  });
+
+}
+
+
+
+function wheel8DoubleCheckEntry(user, entry) {
+
+  const offer =
+    user?.wheel8DoubleOffer;
+
+  if (
+    !user?.profile ||
+
+    wheel8DoubleOfferId(
+      entry.uid,
+      offer
+    ) !== entry.offerId ||
+
+    offer.roundId !== entry.roundId ||
+
+    offer.profit !== entry.profit ||
+
+    offer.expiresAt !== entry.expiresAt
+  ) {
+
+    throw new Error(
+      "WHEEL8_DOUBLE_OFFER_CHANGED"
+    );
+
+  }
+
+  const marker =
+    user.wheel8LastDoubleCommit;
+
+
+  /* ALREADY COMMITTED */
+
+  if (marker?.id === entry.id) {
 
     if (
-      offer?.status === "pending" &&
-      Date.now() >= offer.expiresAt
+
+      user.wheel8DoubleIntent !== undefined ||
+
+      marker.offerId !== entry.offerId ||
+
+      marker.roundId !== entry.roundId ||
+
+      marker.action !== entry.action ||
+
+      marker.color !== entry.color ||
+
+      marker.win !== entry.win ||
+
+      marker.profit !== entry.profit ||
+
+      marker.reward !== entry.reward ||
+
+      marker.completedAt !== entry.completedAt ||
+
+      offer.status !== "completed" ||
+
+      offer.action !== entry.action ||
+
+      offer.color !== entry.color ||
+
+      offer.win !== entry.win ||
+
+      offer.reward !== entry.reward ||
+
+      offer.completedAt !== entry.completedAt
+
     ) {
-      expired.push(uid);
+
+      throw new Error(
+        "WHEEL8_DOUBLE_MARKER_MISMATCH"
+      );
+
     }
+
+    return "committed";
+
   }
 
-  for (const uid of expired) {
-    settleWheel8Double(uid, "keep");
+
+  /* REJECT UNEXPECTED STATE */
+
+  if (
+
+    entry.committed ||
+
+    offer.status !== "pending" ||
+
+    (marker?.id ?? null) !==
+      entry.previousId
+
+  ) {
+
+    throw new Error(
+      "WHEEL8_DOUBLE_COMMIT_CONFLICT"
+    );
+
   }
+
+  return "pending";
+
+}
+
+
+/* ==========================================
+   PUBLISH CONFIRMED DOUBLE RESULT
+========================================== */
+
+function wheel8PublishDouble(entry, users) {
+
+  const result = {
+
+    ok: true,
+
+    offerId: entry.offerId,
+
+    roundId: entry.roundId,
+
+    action: entry.action,
+
+    color: entry.color,
+
+    win: entry.win,
+
+    profit: entry.profit,
+
+    reward: entry.reward
+
+  };
+
+  wheel8PendingDouble.delete(entry.uid);
+
+  try {
+
+    emitCoinUpdate(
+      entry.uid,
+      users
+    );
+
+    emitToUser(
+      entry.uid,
+      "wheel8-double-result",
+      result
+    );
+
+  } catch (error) {
+
+    console.error(
+
+      "[WHEEL8 DOUBLE NOTIFY]",
+
+      error.name
+
+    );
+
+  }
+
+  return result;
+
+}
+
+
+/* ==========================================
+   DOUBLE COMMIT RECONCILIATION
+========================================== */
+
+function wheel8ResolvePendingDouble(uid) {
+
+  const entry =
+    wheel8PendingDouble.get(uid);
+
+  if (!entry) return null;
+
+  try {
+
+    if (
+
+      process.env.LSP_WRITE_VERSION_ENFORCE_PILOT
+        !== "true" ||
+
+      !fs.existsSync(USERS_FILE)
+
+    ) {
+
+      throw new Error(
+        "WHEEL8_STORAGE_UNAVAILABLE"
+      );
+
+    }
+
+    let users = loadUsers();
+
+    let user = users[uid];
+
+
+    /* CHECK EXISTING COMMIT */
+
+    if (
+
+      wheel8DoubleCheckEntry(
+        user,
+        entry
+      ) === "committed"
+
+    ) {
+
+      return wheel8PublishDouble(
+        entry,
+        users
+      );
+
+    }
+
+
+    /* ==========================================
+       PERSIST DECISION BEFORE WALLET CREDIT
+    ========================================== */
+
+    users = wheel8EnsureDoubleIntent(
+      users,
+      uid,
+      entry
+    );
+
+    user = users[uid];
+
+
+    /* VALIDATE CURRENT BALANCE */
+
+    const balance =
+      Number(user.profile.coins);
+
+    if (
+
+      !Number.isSafeInteger(balance) ||
+
+      balance < 0 ||
+
+      !Number.isSafeInteger(
+        balance + entry.reward
+      )
+
+    ) {
+
+      throw new Error(
+        "WHEEL8_DOUBLE_BALANCE_INVALID"
+      );
+
+    }
+
+
+    /* PREPARE WALLET CREDIT */
+
+    user.profile.coins =
+      balance + entry.reward;
+
+
+    /* COMPLETE DOUBLE OFFER */
+
+    Object.assign(
+
+      user.wheel8DoubleOffer,
+
+      {
+
+        offerId: entry.offerId,
+
+        status: "completed",
+
+        action: entry.action,
+
+        color: entry.color,
+
+        win: entry.win,
+
+        reward: entry.reward,
+
+        completedAt: entry.completedAt
+
+      }
+
+    );
+
+
+    /* PERSIST DOUBLE COMMIT MARKER */
+
+    user.wheel8LastDoubleCommit = {
+
+      id: entry.id,
+
+      offerId: entry.offerId,
+
+      roundId: entry.roundId,
+
+      action: entry.action,
+
+      color: entry.color,
+
+      win: entry.win,
+
+      profit: entry.profit,
+
+      reward: entry.reward,
+
+      completedAt: entry.completedAt
+
+    };
+
+
+    /* ==========================================
+       CLOSE DURABLE DOUBLE INTENT
+       WITH WALLET COMMIT
+    ========================================== */
+
+    delete user.wheel8DoubleIntent;
+
+
+    /* ATOMIC COMMIT */
+
+    try {
+
+      saveUsers(users, true, true);
+
+      entry.committed = true;
+
+    } catch (error) {
+
+      /* VERIFY AFTER UNCERTAIN WRITE */
+
+      users = loadUsers();
+
+      if (
+
+        wheel8DoubleCheckEntry(
+          users[uid],
+          entry
+        ) !== "committed"
+
+      ) {
+
+        throw error;
+
+      }
+
+    }
+
+
+    /* PUBLISH CONFIRMED RESULT */
+
+    return wheel8PublishDouble(
+      entry,
+      users
+    );
+
+  } catch (error) {
+
+    console.error(
+
+      "[WHEEL8 DOUBLE PAUSED]",
+
+      error.code || error.message
+
+    );
+
+    return {
+
+      ok: false,
+
+      message: "Reward verification pending"
+
+    };
+
+  }
+
+}
+
+
+/* ==========================================
+   INITIAL DOUBLE REWARD REQUEST
+========================================== */
+
+function settleWheel8Double(
+  uid,
+  action,
+  expectedOfferId
+) {
+
+  if (
+    !["keep", "red", "black"].includes(action)
+  ) {
+
+    return {
+
+      ok: false,
+
+      message: "Invalid selection"
+
+    };
+
+  }
+
+  /* ==========================================
+     WHEEL8 V1.5F.1 — RECOVERY GUARD
+  ========================================== */
+
+  if (!wheel8RecoverInterruptedRounds()) {
+
+    return {
+
+      ok: false,
+
+      message: "Wallet recovery pending"
+
+    };
+
+  }
+
+  try {
+
+    if (
+
+      process.env.LSP_WRITE_VERSION_ENFORCE_PILOT
+        !== "true" ||
+
+      !fs.existsSync(USERS_FILE)
+
+    ) {
+
+      throw new Error(
+        "WHEEL8_STORAGE_UNAVAILABLE"
+      );
+
+    }
+
+
+    /* REUSE AN EXISTING DECISION */
+
+    const pending =
+      wheel8PendingDouble.get(uid);
+
+    if (pending) {
+
+      if (
+
+        expectedOfferId !== undefined &&
+
+        expectedOfferId !== pending.offerId
+
+      ) {
+
+        return {
+
+          ok: false,
+
+          message: "Reward changed"
+
+        };
+
+      }
+
+      return wheel8ResolvePendingDouble(uid);
+
+    }
+
+
+    /* LOAD CURRENT OFFER */
+
+    const users = loadUsers();
+
+    const user = users[uid];
+
+    const offer =
+      user?.wheel8DoubleOffer;
+
+    if (!user?.profile || !offer) {
+
+      return {
+
+        ok: false,
+
+        message: "No pending reward"
+
+      };
+
+    }
+
+    const offerId =
+      wheel8DoubleOfferId(uid, offer);
+
+
+    /* VERIFY REQUEST IDENTITY */
+
+    if (
+
+      expectedOfferId !== undefined &&
+
+      expectedOfferId !== offerId
+
+    ) {
+
+      return {
+
+        ok: false,
+
+        message: "Reward changed"
+
+      };
+
+    }
+
+
+/* ==========================================
+   WHEEL8 V1.5E.2
+   IDEMPOTENT DOUBLE RESULT REPLAY
+========================================== */
+
+/* RECOVER AN EXISTING DURABLE DECISION */
+
+if (user.wheel8DoubleIntent !== undefined) {
+
+  const entry =
+    wheel8ReadDoubleIntent(uid, user);
+
+  wheel8PendingDouble.set(
+    uid,
+    entry
+  );
+
+  return wheel8ResolvePendingDouble(uid);
+
+}
+
+
+if (offer.status !== "pending") {
+
+  const marker =
+    user.wheel8LastDoubleCommit;
+
+  if (
+
+    expectedOfferId === offerId &&
+
+    marker?.offerId === offerId &&
+
+    typeof marker.id === "string" &&
+
+    marker.id &&
+
+    wheel8DoubleCheckEntry(user, {
+
+      ...marker,
+
+      uid,
+
+      expiresAt: offer.expiresAt,
+
+      committed: true
+
+    }) === "committed"
+
+  ) {
+
+    return {
+
+      ok: true,
+
+      offerId,
+
+      roundId: marker.roundId,
+
+      action: marker.action,
+
+      color: marker.color,
+
+      win: marker.win,
+
+      profit: marker.profit,
+
+      reward: marker.reward
+
+    };
+
+  }
+
+  return {
+
+    ok: false,
+
+    message: "No pending reward"
+
+  };
+
+}
+
+
+    /* EXPIRED OFFER — AUTO KEEP */
+
+    if (Date.now() >= offer.expiresAt) {
+
+      action = "keep";
+
+    }
+
+
+    /* FREEZE REWARD OUTCOME */
+
+    let color = null;
+
+    let win = false;
+
+    let reward = offer.profit;
+
+    if (action !== "keep") {
+
+      color = crypto.randomInt(2) === 0
+
+        ? "red"
+
+        : "black";
+
+      win = action === color;
+
+      reward = win
+        ? offer.profit * 2
+        : 0;
+
+    }
+
+
+    /* SAFE INTEGER VALIDATION */
+
+    const balance =
+      Number(user.profile.coins);
+
+    if (
+
+      !Number.isSafeInteger(reward) ||
+
+      reward < 0 ||
+
+      !Number.isSafeInteger(balance) ||
+
+      balance < 0 ||
+
+      !Number.isSafeInteger(
+        balance + reward
+      )
+
+    ) {
+
+      return {
+
+        ok: false,
+
+        message: "Invalid reward balance"
+
+      };
+
+    }
+
+
+    /* REGISTER FROZEN DECISION */
+
+    wheel8PendingDouble.set(uid, {
+
+      id: crypto.randomUUID(),
+
+      uid,
+
+      offerId,
+
+      roundId: offer.roundId,
+
+      expiresAt: offer.expiresAt,
+
+      profit: offer.profit,
+
+      previousId:
+        user.wheel8LastDoubleCommit?.id ?? null,
+
+      action,
+
+      color,
+
+      win,
+
+      reward,
+
+      completedAt: Date.now(),
+
+      committed: false
+
+    });
+
+
+    /* EXECUTE PROTECTED COMMIT */
+
+    return wheel8ResolvePendingDouble(uid);
+
+  } catch (error) {
+
+    console.error(
+
+      "[WHEEL8 DOUBLE ERROR]",
+
+      error.code || error.message
+
+    );
+
+    return {
+
+      ok: false,
+
+      message: "Wallet temporarily unavailable"
+
+    };
+
+  }
+
+}
+
+
+/* ==========================================
+   DOUBLE COMMIT RETRY TIMER
+========================================== */
+
+setInterval(() => {
+
+  if (!wheel8RecoveryReady) return;
+
+  for (const uid of wheel8PendingDouble.keys()) {
+
+    wheel8ResolvePendingDouble(uid);
+
+  }
+
+}, 1000).unref();
+
+
+/* ==========================================
+   EXPIRED DOUBLE OFFERS
+   PROTECTED AUTOMATIC KEEP
+========================================== */
+
+setInterval(() => {
+
+  try {
+
+    const users = loadUsersReadOnly();
+
+    for (const [uid, user] of Object.entries(users)) {
+
+      const offer =
+        user?.wheel8DoubleOffer;
+
+      if (
+
+        offer?.status === "pending" &&
+
+        Date.now() >= offer.expiresAt
+
+      ) {
+
+        const offerId =
+          wheel8DoubleOfferId(uid, offer);
+
+        settleWheel8Double(
+
+          uid,
+
+          "keep",
+
+          offerId
+
+        );
+
+      }
+
+    }
+
+  } catch (error) {
+
+    console.error(
+
+      "[WHEEL8 DOUBLE EXPIRY]",
+
+      error.name
+
+    );
+
+  }
+
 }, 15000);
+
+
+/* ==========================================
+   WHEEL8 TRANSACTION SAFETY V1.5D.1
+   ATOMIC WALLET SETTLEMENT ENGINE
+========================================== */
+
+function wheel8BuildSettlementTotals(round) {
+
+  const result = round.finalStop;
+
+  if (
+    !result ||
+    !Array.isArray(result.winSlots) ||
+    !result.winSlots.length ||
+
+    new Set(result.winSlots).size !==
+      result.winSlots.length ||
+
+    result.winSlots.some(
+      s => !Number.isSafeInteger(s) ||
+      s < 1 ||
+      s > 8
+    )
+  ) {
+
+    throw new Error("WHEEL8_INVALID_RESULT");
+
+  }
+
+  const totals = new Map();
+
+  const ids = new Set();
+
+  for (const b of round.bets) {
+
+    if (
+      !b.id ||
+      ids.has(b.id) ||
+      !b.uid ||
+
+      !Number.isSafeInteger(b.slot) ||
+      b.slot < 1 ||
+      b.slot > 8 ||
+
+      !Number.isSafeInteger(b.bet) ||
+      b.bet <= 0
+    ) {
+
+      throw new Error("WHEEL8_INVALID_RAM_BET");
+
+    }
+
+    ids.add(b.id);
+
+    const item = totals.get(b.uid) || {
+
+      totalBet: 0,
+      totalWin: 0,
+      lastBetId: null
+
+    };
+
+    const win = result.winSlots.includes(b.slot)
+      ? b.bet * WHEEL8_SLOTS[b.slot - 1].m
+      : 0;
+
+    item.totalBet += b.bet;
+
+    item.totalWin += win;
+
+    item.lastBetId = b.id;
+
+    if (
+      !Number.isSafeInteger(win) ||
+      win < 0 ||
+
+      !Number.isSafeInteger(item.totalBet) ||
+
+      !Number.isSafeInteger(item.totalWin)
+    ) {
+
+      throw new Error(
+        "WHEEL8_SETTLEMENT_OVERFLOW"
+      );
+
+    }
+
+    totals.set(b.uid, item);
+
+  }
+
+  return totals;
+
+}
+
+
+/* ==========================================
+   PROTECTED WALLET SETTLEMENT
+========================================== */
+
+
+
+/* ==========================================
+   WHEEL8 V1.5F.3
+   FREEZE ROUND HISTORY
+========================================== */
+
+function wheel8FreezeRoundHistory(round, users) {
+
+  const {
+    winSlots,
+    multiplier,
+    specialEvent
+  } = round.finalStop;
+
+  const resultSlot = winSlots[0] || 1;
+
+
+ 
+if (!round.finalResult) {
+
+  // =======================
+  // 🏆 TOP WINNERS
+  // =======================
+
+  const winMap = {};
+
+  round.bets.forEach(o => {
+
+    let win = 0;
+
+    if (winSlots.includes(o.slot)) {
+
+      const slotMulti =
+        WHEEL8_SLOTS[o.slot - 1].m;
+
+      win = o.bet * slotMulti;
+
+    }
+
+    if (win > 0) {
+
+      const user = users[o.uid];
+
+      let displayName = "???";
+
+      if (user?.profile?.showTopName) {
+
+        displayName = user.profile.name;
+
+      }
+
+      if (!winMap[o.uid]) {
+
+        winMap[o.uid] = {
+          uid: o.uid,
+          name: displayName,
+          win: 0
+        };
+
+      }
+
+      winMap[o.uid].win += win;
+
+    }
+
+  });
+
+
+  // =======================
+  // 🤖 BOT CONFIG
+  // =======================
+
+  const botNames = [
+    "???", "???", "???",
+    "???", "???", "???"
+  ];
+
+
+  function fakeWin(winSlots) {
+
+    let totalWin = 0;
+
+    const isEvent = winSlots.length > 1;
+
+
+    // EVENT — MULTI SLOT
+
+    if (isEvent) {
+
+      const betCount =
+        Math.floor(Math.random() * 3) + 2;
+
+      for (let i = 0; i < betCount; i++) {
+
+        const slotIndex =
+          Math.floor(
+            Math.random() * WHEEL8_SLOTS.length
+          ) + 1;
+
+        const slot =
+          WHEEL8_SLOTS[slotIndex - 1];
+
+        const m = slot.m;
+
+        let betList;
+
+        if (m === 5) {
+
+          betList = [
+            500,600,700,800,900,1000,
+            1100,1200,1300,1400,1500,
+            1600,1700,1800,1900,2000,
+            2100,2200,2300,2400,2500,
+            2600,2700,2800,2900,3000,
+            3100,3200,3300,3400,3500,
+            3600,3700,3800,3900,4000,
+            4500,5000,5500,6000
+          ];
+
+        } else if (m === 10 || m === 15) {
+
+          betList = [
+            800,900,1000,1100,1200,
+            1300,1400,1500,1600,1700,
+            1800,1900,2000,2100,2200,
+            2300,2400,2500,2600,2700,
+            2800,2900,3000
+          ];
+
+        } else if (m === 25) {
+
+          betList = [
+            400,500,600,700,800,900,
+            1000,1100,1200,1300,
+            1400,1500,1600,1700,
+            1800,1900,2000
+          ];
+
+        } else if (m === 45) {
+
+          betList = [
+            200,300,400,500,600,700,
+            800,900,1000,1100,1200,
+            1300,1400,1500
+          ];
+
+        } else {
+
+          betList = [
+            500,600,700,800,900,1000
+          ];
+
+        }
+
+        const bet =
+          betList[
+            Math.floor(
+              Math.random() * betList.length
+            )
+          ];
+
+        if (winSlots.includes(slotIndex)) {
+
+          totalWin += bet * m;
+
+        }
+
+      }
+
+    }
+
+
+    // NORMAL — SINGLE SLOT
+
+    else {
+
+      const slotIndex = winSlots[0];
+
+      const slot =
+        WHEEL8_SLOTS[slotIndex - 1];
+
+      const m = slot.m;
+
+      let betList;
+
+      if (m === 5) {
+
+        betList = [
+          500,600,700,800,900,1000,
+          1100,1200,1300,1400,1500,
+          1600,1700,1800,1900,2000,
+          2100,2200,2300,2400,2500,
+          2600,2700,2800,2900,3000,
+          3500,4000,4500,5000,5500,6000
+        ];
+
+      } else if (m === 10 || m === 15) {
+
+        betList = [
+          800,900,1000,1100,1200,
+          1300,1400,1500,1600,1700,
+          1800,1900,2000,2100,2200,
+          2300,2400,2500,2600,2700,
+          2800,2900,3000
+        ];
+
+      } else if (m === 25) {
+
+        betList = [
+          400,500,600,700,800,900,
+          1000,1100,1200,1300,
+          1400,1500,1600,1700,
+          1800,1900,2000
+        ];
+
+      } else if (m === 45) {
+
+        betList = [
+          200,300,400,500,600,700,
+          800,900,1000,1100,1200,
+          1300,1400,1500
+        ];
+
+      } else {
+
+        betList = [
+          500,600,700,800,900,1000
+        ];
+
+      }
+
+      const bet =
+        betList[
+          Math.floor(
+            Math.random() * betList.length
+          )
+        ];
+
+      totalWin = bet * m;
+
+    }
+
+    // ENSURE NON-ZERO WIN
+
+    if (totalWin === 0) {
+
+      return fakeWin(winSlots);
+
+    }
+
+    // TOP WIN VARIANCE
+
+    if (Math.random() < 0.3) {
+
+      totalWin *= 2;
+
+    }
+
+    return totalWin;
+
+  }
+
+
+  // =======================
+  // 🤖 CREATE BOT FIRST
+  // =======================
+
+  let botTop = [];
+
+  while (botTop.length < 5) {
+
+    const win = fakeWin(winSlots);
+
+    botTop.push({
+
+      uid: "bot_" + Math.random(),
+
+      name: botNames[
+        Math.floor(
+          Math.random() * botNames.length
+        )
+      ],
+
+      win,
+
+      fake: true
+
+    });
+
+  }
+
+
+  // =======================
+  // 🧑 PLAYER LIST
+  // =======================
+
+  let playerList =
+    Object.values(winMap);
+
+
+  // =======================
+  // MERGE BOT AND PLAYER
+  // =======================
+
+  let merged = [...botTop];
+
+  playerList.forEach(p => {
+
+    const minBotWin =
+      Math.min(
+        ...merged.map(x => x.win)
+      );
+
+    if (p.win > minBotWin) {
+
+      merged.push(p);
+
+    }
+
+  });
+
+
+  // =======================
+  // SORT FINAL TOP 5
+  // =======================
+
+  merged.sort(
+    (a, b) => b.win - a.win
+  );
+
+  const topWinners =
+    merged.slice(0, 5);
+
+
+  /* ==========================================
+     FREEZE GLOBAL ROUND RESULT
+  ========================================== */
+
+  round.finalResult = {
+
+    slot: resultSlot,
+
+    slots: [...winSlots],
+
+    multiplier,
+
+    event: specialEvent
+      ? (
+          winSlots.includes(1)
+            ? "x5-all"
+            : "x45-all"
+        )
+      : null,
+
+    top: topWinners
+
+  };
+
+}
+
+
+
+  round.historyEntry ||= {
+
+    roundKey: round.storageKey,
+
+    roundId: round.id,
+
+    slot: round.finalResult.slot,
+
+    multi: round.finalResult.multiplier,
+
+    ts: Date.now(),
+
+    slots: round.finalResult.slots,
+
+    event: round.finalResult.event,
+
+    topWinners: round.finalResult.top
+
+  };
+
+}
+
+
+
+
+/* ==========================================
+   WHEEL8 V1.5F.3
+   DURABLE HISTORY RECEIPT
+========================================== */
+
+function wheel8MakeHistoryReceipt(
+  round,
+  uid,
+  count,
+  settledAt
+) {
+
+  const global = round.historyEntry;
+
+  if (!global) {
+    throw new Error(
+      "WHEEL8_HISTORY_RESULT_MISSING"
+    );
+  }
+
+  const rows = round.bets
+    .filter(b => b.uid === uid)
+    .map(b => ({
+
+      roundKey: round.storageKey,
+
+      betId: b.id,
+
+      roundId: round.id,
+
+      slot: b.slot,
+
+      bet: b.bet,
+
+      multiplier: global.multi,
+
+      win: global.slots.includes(b.slot)
+        ? b.bet * WHEEL8_SLOTS[b.slot - 1].m
+        : 0,
+
+      winSlot: global.slot,
+
+      event: global.event,
+
+      ts: round.startAt
+
+    }));
+
+  return {
+
+    version: 1,
+
+    uid,
+
+    participants: count,
+
+    settledAt,
+
+    global,
+
+    rows
+
+  };
+
+}
+
+
+/* ==========================================
+   VERIFY DURABLE HISTORY RECEIPTS
+========================================== */
+
+function wheel8ReadHistoryReceipts(users) {
+
+  const groups = new Map();
+
+  for (const [uid, user] of Object.entries(users)) {
+
+    const r = user?.wheel8PendingHistory;
+
+    if (r === undefined) continue;
+
+    const g = r?.global;
+
+    const m = user?.wheel8LastSettlement;
+
+    if (
+
+      !r ||
+
+      r.version !== 1 ||
+
+      r.uid !== uid ||
+
+      !user?.profile ||
+
+      !Number.isSafeInteger(r.participants) ||
+
+      r.participants <= 0 ||
+
+      !Number.isSafeInteger(r.settledAt) ||
+
+      r.settledAt <= 0 ||
+
+      !g ||
+
+      typeof g.roundKey !== "string" ||
+
+      !g.roundKey ||
+
+      !Number.isSafeInteger(g.roundId) ||
+
+      g.roundId <= 0 ||
+
+      !Number.isSafeInteger(g.ts) ||
+
+      g.ts <= 0 ||
+
+      !Number.isSafeInteger(g.multi) ||
+
+      g.multi <= 0 ||
+
+      !Array.isArray(g.slots) ||
+
+      !g.slots.length ||
+
+      new Set(g.slots).size !== g.slots.length ||
+
+      g.slots.some(
+        s => !Number.isSafeInteger(s) ||
+             s < 1 ||
+             s > 8
+      ) ||
+
+      g.slot !== g.slots[0] ||
+
+      ![null, "x5-all", "x45-all"].includes(g.event) ||
+
+      !Array.isArray(g.topWinners) ||
+
+      !Array.isArray(r.rows) ||
+
+      !r.rows.length ||
+
+      !m ||
+
+      m.roundKey !== g.roundKey ||
+
+      m.roundId !== g.roundId ||
+
+      m.settledAt !== r.settledAt ||
+
+      m.lastBetId !== r.rows[r.rows.length - 1]?.betId
+
+    ) {
+
+      throw new Error(
+        "WHEEL8_HISTORY_RECEIPT_INVALID"
+      );
+
+    }
+
+    let group = groups.get(g.roundKey);
+
+    if (!group) {
+
+      group = {
+
+        global: g,
+
+        count: r.participants,
+
+        entries: [],
+
+        ids: new Set()
+
+      };
+
+      groups.set(g.roundKey, group);
+
+    }
+
+    if (
+
+      group.count !== r.participants ||
+
+      JSON.stringify(group.global) !==
+        JSON.stringify(g)
+
+    ) {
+
+      throw new Error(
+        "WHEEL8_HISTORY_RECEIPT_CONFLICT"
+      );
+
+    }
+
+    let totalBet = 0;
+
+    let totalWin = 0;
+
+    for (const row of r.rows) {
+
+      if (
+
+        !row ||
+
+        row.roundKey !== g.roundKey ||
+
+        row.roundId !== g.roundId ||
+
+        typeof row.betId !== "string" ||
+
+        !row.betId ||
+
+        group.ids.has(row.betId) ||
+
+        !Number.isSafeInteger(row.slot) ||
+
+        row.slot < 1 ||
+
+        row.slot > 8 ||
+
+        !Number.isSafeInteger(row.bet) ||
+
+        row.bet <= 0 ||
+
+        !Number.isSafeInteger(row.win) ||
+
+        row.win < 0 ||
+
+        !Number.isSafeInteger(row.ts) ||
+
+        row.ts <= 0 ||
+
+        row.multiplier !== g.multi ||
+
+        row.winSlot !== g.slot ||
+
+        row.event !== g.event ||
+
+        (
+          !g.slots.includes(row.slot) &&
+          row.win !== 0
+        )
+
+      ) {
+
+        throw new Error(
+          "WHEEL8_HISTORY_RECEIPT_ROW_INVALID"
+        );
+
+      }
+
+      group.ids.add(row.betId);
+
+      totalBet += row.bet;
+
+      totalWin += row.win;
+
+    }
+
+    if (
+
+      !Number.isSafeInteger(totalBet) ||
+
+      !Number.isSafeInteger(totalWin) ||
+
+      totalBet !== m.totalBet ||
+
+      totalWin !== m.totalWin
+
+    ) {
+
+      throw new Error(
+        "WHEEL8_HISTORY_RECEIPT_TOTAL_MISMATCH"
+      );
+
+    }
+
+    group.entries.push({
+
+      uid,
+
+      rows: r.rows
+
+    });
+
+  }
+
+  for (const group of groups.values()) {
+
+    if (group.entries.length !== group.count) {
+
+      throw new Error(
+        "WHEEL8_HISTORY_RECEIPT_PARTIAL"
+      );
+
+    }
+
+  }
+
+  return groups;
+
+}
+
+
+/* ==========================================
+   RECOVER SETTLED ROUND HISTORY
+========================================== */
+
+function wheel8RecoverSettlementHistory(users) {
+
+  const groups =
+    wheel8ReadHistoryReceipts(users);
+
+  if (!groups.size) return;
+
+  const personal =
+    loadWheel8UserHistory();
+
+  let history =
+    loadWheel8History();
+
+  const today =
+    getTodayStartTsVN();
+
+  const end =
+    today + 86400000;
+
+
+  /* RECOVER PERSONAL HISTORY */
+
+  for (const group of groups.values()) {
+
+    for (const entry of group.entries) {
+
+      const { uid, rows } = entry;
+
+      if (!Object.hasOwn(personal, uid)) {
+
+        Object.defineProperty(personal, uid, {
+
+          value: [],
+
+          writable: true,
+
+          enumerable: true,
+
+          configurable: true
+
+        });
+
+      }
+
+      const list = personal[uid];
+
+      for (const row of rows) {
+
+        if (
+          row.ts < today ||
+          row.ts >= end
+        ) continue;
+
+        const matches = list.filter(h =>
+
+          h.roundKey === row.roundKey &&
+
+          h.betId === row.betId
+
+        );
+
+        if (
+
+          matches.length > 1 ||
+
+          (
+            matches.length &&
+
+            JSON.stringify(matches[0]) !==
+              JSON.stringify(row)
+          )
+
+        ) {
+
+          throw new Error(
+            "WHEEL8_PERSONAL_HISTORY_CONFLICT"
+          );
+
+        }
+
+        if (!matches.length) {
+
+          list.unshift(row);
+
+        }
+
+      }
+
+
+      /* KEEP LAST 50 ROUNDS */
+
+      const byRound = new Map();
+
+      for (const row of list) {
+
+        if (!(
+          row.ts >= today &&
+          row.ts < end
+        )) continue;
+
+        const key =
+          row.roundKey || String(row.roundId);
+
+        if (!byRound.has(key)) {
+
+          byRound.set(key, []);
+
+        }
+
+        byRound.get(key).push(row);
+
+      }
+
+      personal[uid] = [...byRound.values()]
+
+        .sort(
+          (a, b) => b[0].ts - a[0].ts
+        )
+
+        .slice(0, 50)
+
+        .flat();
+
+      if (!personal[uid].length) {
+
+        delete personal[uid];
+
+      }
+
+    }
+
+
+    /* RECOVER GLOBAL HISTORY */
+
+    const g = group.global;
+
+    const matches = history.filter(
+      h => h.roundKey === g.roundKey
+    );
+
+    if (
+
+      matches.length > 1 ||
+
+      (
+        matches.length &&
+
+        JSON.stringify(matches[0]) !==
+          JSON.stringify(g)
+      )
+
+    ) {
+
+      throw new Error(
+        "WHEEL8_GLOBAL_HISTORY_CONFLICT"
+      );
+
+    }
+
+    if (
+
+      !matches.length &&
+
+      Date.now() - g.ts <= 86400000
+
+    ) {
+
+      history.unshift(g);
+
+    }
+
+  }
+
+
+  /* APPLY HISTORY RETENTION */
+
+  history = history
+
+    .filter(
+      h => Date.now() - h.ts <= 86400000
+    )
+
+    .sort(
+      (a, b) => b.ts - a.ts
+    )
+
+    .slice(0, MAX_WHEEL8_HISTORY);
+
+
+  /* ATOMIC HISTORY FILE COMMITS */
+
+  saveWheel8UserHistory(personal);
+
+  wheel8UserHistory = personal;
+
+  wheel8HistoryDayTs = today;
+
+
+  saveWheel8History(history);
+
+  wheel8History = history;
+
+
+  /* CLOSE RECOVERY RECEIPTS */
+
+  for (const group of groups.values()) {
+
+    for (const { uid } of group.entries) {
+
+      delete users[uid].wheel8PendingHistory;
+
+    }
+
+  }
+
+  saveUsers(users, true, true);
+
+  console.log("[WHEEL8 HISTORY RECOVERY READY]", {
+
+    rounds: groups.size
+
+  });
+
+}
+
+
+/* ==========================================
+   CLOSE CONFIRMED HISTORY RECEIPTS
+========================================== */
+
+function wheel8CloseHistoryReceipt(round) {
+
+  if (
+    !round.bets.length ||
+    round.historyReceiptClosed
+  ) return;
+
+  const users = loadUsers();
+
+  const groups =
+    wheel8ReadHistoryReceipts(users);
+
+  const group =
+    groups.get(round.storageKey);
+
+  if (!group) {
+
+    if (
+      !round.historyReceiptClosing ||
+      groups.size
+    ) {
+
+      throw new Error(
+        "WHEEL8_HISTORY_RECEIPT_MISSING"
+      );
+
+    }
+
+    round.historyReceiptClosed = true;
+
+    return;
+
+  }
+
+  const totals =
+    wheel8BuildSettlementTotals(round);
+
+  if (
+
+    groups.size !== 1 ||
+
+    group.count !== totals.size ||
+
+    JSON.stringify(group.global) !==
+      JSON.stringify(round.historyEntry) ||
+
+    group.entries.some(
+      e => !totals.has(e.uid)
+    )
+
+  ) {
+
+    throw new Error(
+      "WHEEL8_HISTORY_RECEIPT_CLOSE_CONFLICT"
+    );
+
+  }
+
+  for (const { uid } of group.entries) {
+
+    delete users[uid].wheel8PendingHistory;
+
+  }
+
+  round.historyReceiptClosing = true;
+
+  saveUsers(users, true, true);
+
+  round.historyReceiptClosed = true;
+
+}
+
+
+
+function wheel8CommitRoundWallets(round) {
+
+  const totals =
+    wheel8BuildSettlementTotals(round);
+
+
+  /* IDLE ROUND — NO WALLET I/O */
+
+  if (!totals.size) {
+    return {};
+  }
+
+
+  /* STORAGE VALIDATION */
+
+  if (
+    !round.storageKey ||
+
+    process.env.LSP_WRITE_VERSION_ENFORCE_PILOT
+      !== "true" ||
+
+    !fs.existsSync(USERS_FILE)
+  ) {
+
+    throw new Error(
+      "WHEEL8_STORAGE_UNAVAILABLE"
+    );
+
+  }
+
+
+  /* ==========================================
+   V1.5E.1 — DOUBLE SETTLEMENT INTERLOCK
+========================================== */
+
+for (const uid of totals.keys()) {
+
+  if (
+
+    wheel8PendingDouble.has(uid) &&
+
+    !wheel8ResolvePendingDouble(uid)?.ok
+
+  ) {
+
+    throw new Error(
+      "WHEEL8_DOUBLE_PENDING"
+    );
+
+  }
+
+}
+
+
+  const users = loadUsers();
+
+  if (
+    !users ||
+
+    typeof users !== "object" ||
+
+    Array.isArray(users)
+  ) {
+
+    throw new Error("WHEEL8_INVALID_USERS");
+
+  }
+
+  let committed = 0;
+
+
+  /* CHECK PREVIOUS SETTLEMENT COMMIT */
+
+  for (const [uid, item] of totals) {
+
+    const user = users[uid];
+
+    if (!user?.profile) {
+
+      throw new Error(
+        "WHEEL8_ACCOUNT_MISSING"
+      );
+
+    }
+
+    const marker =
+      user.wheel8LastSettlement;
+
+    if (
+      marker?.roundKey === round.storageKey
+    ) {
+
+      const payout =
+        item.totalWin > item.totalBet
+          ? item.totalBet
+          : item.totalWin;
+
+      if (
+        user.wheel8PendingRound !== undefined ||
+
+        marker.roundId !== round.id ||
+
+        marker.lastBetId !== item.lastBetId ||
+
+        marker.totalBet !== item.totalBet ||
+
+        marker.totalWin !== item.totalWin ||
+
+        marker.payout !== payout ||
+
+        !Number.isSafeInteger(
+          marker.previousReward
+        ) ||
+
+        marker.previousReward < 0
+      ) {
+
+        throw new Error(
+          "WHEEL8_SETTLEMENT_MARKER_MISMATCH"
+        );
+
+      }
+
+      committed++;
+
+    }
+
+  }
+
+
+  /* REJECT PARTIAL SETTLEMENT */
+
+  if (
+    committed > 0 &&
+    committed !== totals.size
+  ) {
+
+    throw new Error(
+      "WHEEL8_PARTIAL_SETTLEMENT"
+    );
+
+  }
+
+  if (
+    round.walletSettled &&
+    committed !== totals.size
+  ) {
+
+    throw new Error(
+      "WHEEL8_SETTLEMENT_MARKER_LOST"
+    );
+
+  }
+
+
+  /* VERIFY ALL PERSISTENT JOURNALS */
+
+  for (const [uid, user] of Object.entries(users)) {
+
+    if (!totals.has(uid)) {
+
+      if (
+        user?.wheel8PendingRound !== undefined
+      ) {
+
+        throw new Error(
+          "WHEEL8_ORPHAN_JOURNAL"
+        );
+
+      }
+
+      continue;
+
+    }
+
+    if (!committed) {
+
+      wheel8AssertJournalMatches(
+        user,
+        round,
+        uid
+      );
+
+    }
+
+  }
+
+
+  /* PREVENT DUPLICATE PAYOUT */
+
+  if (committed === totals.size) {
+
+    round.walletSettled = true;
+
+    return users;
+
+  }
+
+
+  /* ==========================================
+     PREPARE ALL WALLET MUTATIONS
+  ========================================== */
+
+  wheel8FreezeRoundHistory(round, users);
+
+  if (wheel8ReadHistoryReceipts(users).size) {
+
+    throw new Error(
+      "WHEEL8_HISTORY_RECEIPT_UNRESOLVED"
+    );
+
+  }
+
+  const settledAt = Date.now();
+
+  for (const [uid, item] of totals) {
+
+    const user = users[uid];
+
+    let balance =
+      Number(user.profile.coins);
+
+    if (
+      !Number.isSafeInteger(balance) ||
+      balance < 0
+    ) {
+
+      throw new Error(
+        "WHEEL8_INVALID_BALANCE"
+      );
+
+    }
+
+
+    /* ==========================================
+       DURABLE DOUBLE SETTLEMENT INTERLOCK
+    ========================================== */
+
+    if (user.wheel8DoubleIntent !== undefined) {
+
+      throw new Error(
+        "WHEEL8_DOUBLE_INTENT_UNRESOLVED"
+      );
+
+    }
+
+
+    /* HANDLE PREVIOUS DOUBLE REWARD */
+
+    let previousReward = 0;
+
+    const previous =
+      user.wheel8DoubleOffer;
+
+    if (previous?.status === "pending") {
+
+      previousReward = previous.profit;
+
+      if (
+        !Number.isSafeInteger(previousReward) ||
+
+        previousReward <= 0 ||
+
+        !Number.isSafeInteger(
+          balance + previousReward
+        )
+      ) {
+
+        throw new Error(
+          "WHEEL8_INVALID_PREVIOUS_REWARD"
+        );
+
+      }
+
+      balance += previousReward;
+
+      previous.status = "completed";
+
+      previous.action = "keep";
+
+      previous.reward = previousReward;
+
+      previous.completedAt = settledAt;
+
+    }
+
+
+    /* CALCULATE PAYOUT */
+
+    const profit =
+      item.totalWin - item.totalBet;
+
+    const payout =
+      profit > 0
+        ? item.totalBet
+        : item.totalWin;
+
+    if (
+      !Number.isSafeInteger(balance + payout)
+    ) {
+
+      throw new Error(
+        "WHEEL8_PAYOUT_OVERFLOW"
+      );
+
+    }
+
+    user.profile.coins = balance + payout;
+
+
+    /* CREATE PERSISTENT DOUBLE REWARD */
+
+    if (profit > 0) {
+
+      user.wheel8DoubleOffer = {
+
+        offerId: crypto.randomUUID(),
+
+        roundKey: round.storageKey,
+
+        roundId: round.id,
+
+        profit,
+
+        totalBet: item.totalBet,
+
+        totalWin: item.totalWin,
+
+        expiresAt:
+          settledAt + W8_DOUBLE_TIMEOUT,
+
+        status: "pending"
+
+      };
+
+    }
+
+
+    /* PERSIST SETTLEMENT COMMIT IDENTITY */
+
+    user.wheel8LastSettlement = {
+
+      roundKey: round.storageKey,
+
+      roundId: round.id,
+
+      lastBetId: item.lastBetId,
+
+      totalBet: item.totalBet,
+
+      totalWin: item.totalWin,
+
+      payout,
+
+      previousReward,
+
+      settledAt
+
+    };
+
+
+    /* ==========================================
+       PERSIST SETTLED HISTORY RECEIPT
+    ========================================== */
+
+    user.wheel8PendingHistory =
+      wheel8MakeHistoryReceipt(
+
+        round,
+
+        uid,
+
+        totals.size,
+
+        settledAt
+
+      );
+
+
+    /* CLOSE PERSISTENT BET JOURNAL */
+
+    delete user.wheel8PendingRound;
+
+  }
+
+
+  /* ==========================================
+     ATOMIC COMMIT
+     WALLET + REWARD + JOURNAL CLOSURE
+  ========================================== */
+
+  saveUsers(users, true, true);
+
+  round.walletSettled = true;
+
+  return users;
+
+}
+
+
+
+/* ==========================================
+   WHEEL8 V1.5D.1
+   POST-COMMIT USER HISTORY
+========================================== */
+
+function wheel8RecordSettledHistory(round) {
+
+  const {
+    winSlots,
+    multiplier,
+    specialEvent
+  } = round.finalStop;
+
+  const touched = new Set();
+
+  for (const b of round.bets) {
+
+    const list =
+      wheel8UserHistory[b.uid] ||= [];
+
+
+    /* PREVENT DUPLICATE HISTORY */
+
+    if (
+      !list.some(row =>
+        row.roundKey === round.storageKey &&
+        row.betId === b.id
+      )
+    ) {
+
+      list.unshift({
+
+        roundKey: round.storageKey,
+
+        betId: b.id,
+
+        roundId: round.id,
+
+        slot: b.slot,
+
+        bet: b.bet,
+
+        multiplier,
+
+        win: winSlots.includes(b.slot)
+          ? b.bet * WHEEL8_SLOTS[b.slot - 1].m
+          : 0,
+
+        winSlot: winSlots[0],
+
+        event: specialEvent
+          ? (
+              winSlots.includes(1)
+                ? "x5-all"
+                : "x45-all"
+            )
+          : null,
+
+        ts: Number(round.startAt) || Date.now()
+
+      });
+
+    }
+
+    touched.add(b.uid);
+
+  }
+
+
+  /* KEEP LAST 50 ROUNDS */
+
+  for (const uid of touched) {
+
+    const groups = new Map();
+
+    for (const row of wheel8UserHistory[uid]) {
+
+      const key =
+        row.roundKey || String(row.roundId);
+
+      if (!groups.has(key)) {
+
+        groups.set(key, []);
+
+      }
+
+      groups.get(key).push(row);
+
+    }
+
+    wheel8UserHistory[uid] =
+
+      [...groups.values()]
+
+        .sort(
+          (a, b) =>
+            (b[0]?.ts || 0) -
+            (a[0]?.ts || 0)
+        )
+
+        .slice(0, 50)
+
+        .flat();
+
+  }
+
+  cleanWheel8UserHistory(true);
+
+}
 
 
 
@@ -1824,535 +5403,339 @@ setInterval(() => {
 setInterval(()=>{
 
 /* ==========================================
-   LSP STORAGE ENGINE V1.1C
-   WHEEL8 IDLE STORAGE GUARD
+   WHEEL8 V1.5B.2
+   PENDING BET SETTLEMENT GUARD
 ========================================== */
 
-const hasWheel8Bets =
-  wheel8Round.bets.length > 0;
-
-const users = hasWheel8Bets
-  ? loadUsers()
-  : {};
 
 
-// ==========================================
-// USE PREPARED RESULT
-// Dự phòng khi timer bị trễ
-if (!wheel8Round.finalStop) {
-  w8PrepareFinalStop(wheel8Round);
+/* ==========================================
+   WHEEL8 V1.5D.1
+   PROTECTED ROUND SETTLEMENT
+========================================== */
+
+/* WHEEL8 V1.5D.1 — PROTECTED ROUND SETTLEMENT */
+
+if (!wheel8RecoverInterruptedRounds()) return;
+
+const round = wheel8Round;
+
+if (Date.now() < round.endAt) return;
+
+
+
+
+round.settlementLocked = true;
+
+try {
+
+
+/* VERIFY UNCONFIRMED BETS */
+
+if (!wheel8ResolvePendingBet()) return;
+
+
+let users;
+
+try {
+
+  /* FREEZE ROUND RESULT */
+
+  if (!wheel8Round.finalStop) {
+
+    w8PrepareFinalStop(wheel8Round);
+
+  }
+
+
+  /* ATOMIC WALLET SETTLEMENT */
+
+  users =
+    wheel8CommitRoundWallets(wheel8Round);
+
+
+  /* HISTORY AFTER CONFIRMED COMMIT */
+
+ if (!round.userHistorySaved) {
+
+  wheel8RecordSettledHistory(round);
+
+  round.userHistorySaved = true;
+
 }
 
+} catch (error) {
+
+  console.error(
+
+    "[WHEEL8 SETTLEMENT PAUSED]",
+
+    error.code || error.message
+
+  );
+
+  return;
+
+}
+
+
+/* USE CONFIRMED ROUND RESULT */
+
 const {
+
   winSlots,
+
   multiplier,
+
   specialEvent
+
 } = wheel8Round.finalStop;
 
 const resultSlot = winSlots[0] || 1;
 
 
-
-// =======================
-// 💰 PAYOUT
-// =======================
-
-wheel8Round.bets.forEach(o=>{
-
-const me = users[o.uid]
-if(!me?.profile) return
-
-let win = 0
-
-if(winSlots.includes(o.slot)){
-
-  // lấy multiplier theo slot
-  const slotMulti = WHEEL8_SLOTS[o.slot-1].m
-
-  win = o.bet * slotMulti
-
- 
-
-}
-
-// =====================
-// 📜 SAVE USER HISTORY
-// =====================
-
-if(!wheel8UserHistory[o.uid])
-wheel8UserHistory[o.uid] = []
-
-wheel8UserHistory[o.uid].unshift({
-roundId: wheel8Round.id,
-slot: o.slot,
-bet: o.bet,
-multiplier: multiplier,
-win: win,
-winSlot: resultSlot,
-event: specialEvent
-  ? (winSlots.includes(1) ? "x5-all" : "x45-all")
-  : null,
-ts: Number(wheel8Round.startAt) || Date.now()
-})
-
-
-// ===========================
-// 🔒 GIỮ 50 ROUND GẦN NHẤT
-// ===========================
-
-const roundMap = {}
-
-wheel8UserHistory[o.uid].forEach(r=>{
-
-if(!roundMap[r.roundId]){
-roundMap[r.roundId] = []
-}
-
-roundMap[r.roundId].push(r)
-
-})
-
-const roundIds =
-Object.keys(roundMap)
-.sort((a,b)=>{
-
-const ta = roundMap[a][0]?.ts || 0
-const tb = roundMap[b][0]?.ts || 0
-
-return tb - ta
-
-})
-.slice(0,50)
-
-const newHistory = []
-
-roundIds.forEach(id=>{
-newHistory.push(...roundMap[id])
-})
-
-wheel8UserHistory[o.uid] = newHistory
-
-})
-
-
-
-
-// ==========================================
-// DOUBLE REWARD - SETTLE ROUND PAYOUT
-// ==========================================
-
-const wheel8Totals = new Map();
-const wheel8NewOffers = [];
-
-for (const betEntry of wheel8Round.bets) {
-  const uid = betEntry.uid;
-
-  if (!wheel8Totals.has(uid)) {
-    wheel8Totals.set(uid, {
-      totalBet: 0,
-      totalWin: 0
-    });
-  }
-
-  const item = wheel8Totals.get(uid);
-
-  item.totalBet += betEntry.bet;
-
-  if (winSlots.includes(betEntry.slot)) {
-    item.totalWin +=
-      betEntry.bet * WHEEL8_SLOTS[betEntry.slot - 1].m;
-  }
-}
-
-for (const [uid, totals] of wheel8Totals) {
-  const user = users[uid];
-  if (!user?.profile) continue;
-
-  const previous = user.wheel8DoubleOffer;
-
-  // Bảo vệ lời mời cũ chưa xử lý:
-  // tự động nhận phần lãi trước khi tạo lời mời mới.
-  if (previous?.status === "pending") {
-    user.profile.coins += previous.profit;
-    previous.status = "completed";
-    previous.action = "keep";
-    previous.reward = previous.profit;
-    previous.completedAt = Date.now();
-  }
-
-  const profit = totals.totalWin - totals.totalBet;
-
-  if (profit > 0) {
-    // Chỉ trả phần vốn trước, giữ lãi chờ quyết định
-    user.profile.coins += totals.totalBet;
-
-    user.wheel8DoubleOffer = {
-      roundId: wheel8Round.id,
-      profit,
-      totalBet: totals.totalBet,
-      totalWin: totals.totalWin,
-      expiresAt: Date.now() + W8_DOUBLE_TIMEOUT,
-      status: "pending"
-    };
-
-    wheel8NewOffers.push({
-      uid,
-      offer: user.wheel8DoubleOffer
-    });
-  } else {
-    // Không có lãi: thanh toán bình thường
-    user.profile.coins += totals.totalWin;
-  }
-}
-
-
-// 💾 LƯU LỊCH SỬ CHỈ TRONG NGÀY
-cleanWheel8UserHistory(true)
-
-
-// STORAGE V1.1C
-// Chỉ lưu khi phiên có giao dịch người chơi.
-
-if (hasWheel8Bets) {
-
-  saveUsers(users);
-
-}
-
-
-// Thông báo riêng cho từng người chơi có lãi
-for (const item of wheel8NewOffers) {
-  emitToUser(item.uid, "wheel8-double-offer", {
-    roundId: item.offer.roundId,
-    profit: item.offer.profit,
-    expiresAt: item.offer.expiresAt
-  });
-}
-
-// =======================
-// 💎 REALTIME COIN UPDATE
-// =======================
-
 /* ==========================================
-   LSP STORAGE ENGINE V1.1A
-   UNIQUE WALLET UPDATE
+   PUBLISH CONFIRMED WALLET STATE ONCE
 ========================================== */
+
+if (!round.walletPublished) {
+
+round.walletPublished = true;
 
 for (
   const uid of new Set(
-    wheel8Round.bets.map(o => o.uid)
+    wheel8Round.bets.map(b => b.uid)
   )
 ) {
 
-  emitCoinUpdate(uid, users);
+  try {
 
-}
+    const offer =
+      users[uid]?.wheel8DoubleOffer;
 
-// =======================
-// 🏆 TOP WINNERS
-// =======================
+    if (
+      offer?.status === "pending" &&
 
-const winMap = {}
+      offer.roundKey === wheel8Round.storageKey
+    ) {
 
-wheel8Round.bets.forEach(o=>{
+emitToUser(
+  uid,
+  "wheel8-double-offer",
+  {
 
-  let win = 0
+    offerId:
+      wheel8DoubleOfferId(uid, offer),
 
-  if(winSlots.includes(o.slot)){
-    const slotMulti = WHEEL8_SLOTS[o.slot-1].m
-    win = o.bet * slotMulti
+    roundId: offer.roundId,
+
+    profit: offer.profit,
+
+    expiresAt: offer.expiresAt
+
   }
-
-if(win > 0){
-
-const user = users[o.uid]
-
-let displayName = "???"
-
-if(user?.profile?.showTopName){
-  displayName = user.profile.name
-}
-
-if(!winMap[o.uid]){
-  winMap[o.uid] = {
-    uid:o.uid,
-    name:displayName,
-    win:0
-  }
-}
-
-    winMap[o.uid].win += win
-  }
-
-})
-
-
-// =======================
-// 🤖 BOT CONFIG
-// =======================
-
-const botNames = [
-  "???","???","???",
-  "???","???","???"
-]
-
-function fakeWin(winSlots){
-
-  let totalWin = 0
-
-  // 🔥 detect event (multi-slot)
-  const isEvent = winSlots.length > 1
-
-  // =========================
-  // 🎯 EVENT → cược nhiều slot
-  // =========================
-  if(isEvent){
-
-    const betCount = Math.floor(Math.random()*3) + 2 // 2 → 4 slot
-
-    for(let i=0;i<betCount;i++){
-
-      const slotIndex =
-        Math.floor(Math.random()*WHEEL8_SLOTS.length) + 1
-
-      const slot = WHEEL8_SLOTS[slotIndex-1]
-      const m = slot.m
-
-      let betList
-
-      if(m === 5){
-        betList = [500,600,700,800,900,1000,1100,1200,1300,1400,1500,1600,1700,1800,1900,2000,2100,2200,2300,2400,2500,2600,2700,2800,2900,3000,3100,3200,3300,3400,3500,3600,3700,3800,3900,4000,4500,5000,5500,6000]
-      }
-      else if(m === 10 || m === 15){
-        betList = [800,900,1000,1100,1200,1300,1400,1500,1600,1700,1800,1900,2000,2100,2200,2300,2400,2500,2600,2700,2800,2900,3000]
-      }
-      else if(m === 25){
-        betList = [400,500,600,700,800,900,1000,1100,1200,1300,1400,1500,1600,1700,1800,1900,2000]
-      }
-      else if(m === 45){
-        betList = [200,300,400,500,600,700,800,900,1000,1100,1200,1300,1400,1500]
-      }
-      else{
-        betList = [500,600,700,800,900,1000]
-      }
-
-      const bet =
-        betList[Math.floor(Math.random()*betList.length)]
-
-      if(winSlots.includes(slotIndex)){
-        totalWin += bet * m
-      }
+);
 
     }
 
+    emitCoinUpdate(uid, users);
+
+  } catch (error) {
+
+    console.error(
+
+      "[WHEEL8 SETTLEMENT NOTIFY]",
+
+      error.name
+
+    );
+
   }
 
-  // =========================
-  // 🎯 NORMAL → chỉ 1 slot
-  // =========================
-  else{
-
-    const slotIndex = winSlots[0]
-
-    const slot = WHEEL8_SLOTS[slotIndex-1]
-    const m = slot.m
-
-    let betList
-
-      if(m === 5){
-        betList = [500,600,700,800,900,1000,1100,1200,1300,1400,1500,1600,1700,1800,1900,2000,2100,2200,2300,2400,2500,2600,2700,2800,2900,3000,3500,4000,4500,5000,5500,6000]
-      }
-      else if(m === 10 || m === 15){
-        betList = [800,900,1000,1100,1200,1300,1400,1500,1600,1700,1800,1900,2000,2100,2200,2300,2400,2500,2600,2700,2800,2900,3000]
-      }
-      else if(m === 25){
-        betList = [400,500,600,700,800,900,1000,1100,1200,1300,1400,1500,1600,1700,1800,1900,2000]
-      }
-      else if(m === 45){
-        betList = [200,300,400,500,600,700,800,900,1000,1100,1200,1300,1400,1500]
-      }
-      else{
-        betList = [500,600,700,800,900,1000]
-      }
-
-    const bet =
-      betList[Math.floor(Math.random()*betList.length)]
-
-    totalWin = bet * m
-  }
-
-
-  // 🔒 đảm bảo luôn có win
-  if(totalWin === 0){
-    return fakeWin(winSlots)
-  }
-
-  // 🔥 variance (top 1)
-  if(Math.random() < 0.3){
-    totalWin *= 2
-  }
-
-  return totalWin
 }
-
-// =======================
-// 🤖 CREATE BOT FIRST
-// ALLOW DUPLICATE WIN VALUES
-// =======================
-
-let botTop = []
-
-while(botTop.length < 5){
-
-  const win = fakeWin(winSlots)
-
-  botTop.push({
-    uid: "bot_" + Math.random(),
-    name: botNames[Math.floor(Math.random()*botNames.length)],
-    win,
-    fake: true
-  })
 
 }
 
 
-// =======================
-// 🧑 PLAYER LIST
-// =======================
-
-let playerList = Object.values(winMap)
+wheel8FreezeRoundHistory(round, users);
 
 
-// =======================
-// 🔥 MERGE LOGIC
-// =======================
+/* ==========================================
+   ATOMIC GLOBAL HISTORY COMMIT
+========================================== */
 
-// 🔥 ghép bot trước
-let merged = [...botTop]
+if (!round.globalHistorySaved) {
 
-// 🔥 chỉ add player nếu đủ mạnh
-playerList.forEach(p=>{
+  /* REMOVE DUPLICATE ROUND HISTORY */
 
-  // nếu player thắng > bot yếu nhất → cho vào
-  const minBotWin = Math.min(...merged.map(x=>x.win))
+  const nextHistory = [
 
-  if(p.win > minBotWin){
-    merged.push(p)
+    round.historyEntry,
+
+    ...wheel8History.filter(
+      h => h.roundKey !== round.storageKey
+    )
+
+  ].slice(0, MAX_WHEEL8_HISTORY);
+
+
+  /* COMMIT BEFORE RAM UPDATE */
+
+  saveWheel8History(nextHistory);
+
+  wheel8History = nextHistory;
+
+  round.globalHistorySaved = true;
+
+}
+
+
+/* ==========================================
+   CLOSE CONFIRMED HISTORY RECEIPT
+========================================== */
+
+wheel8CloseHistoryReceipt(round);
+
+
+/* ==========================================
+   PUBLISH ROUND RESULT ONCE
+========================================== */
+
+if (!round.resultPublished) {
+
+  lastWheel8Result = round.finalResult;
+
+  round.resultPublished = true;
+
+  try {
+
+    io.emit(
+      "wheel8-result",
+      lastWheel8Result
+    );
+
+    io.emit(
+      "wheel8-history",
+      wheel8History
+    );
+
+  } catch (error) {
+
+    console.error(
+
+      "[WHEEL8 RESULT NOTIFY]",
+
+      error.name
+
+    );
+
   }
 
-})
-
-
-// =======================
-// 🔥 SORT FINAL
-// =======================
-
-merged.sort((a,b)=>b.win - a.win)
-
-const topWinners = merged.slice(0,5)
-
-// =======================
-// 🎡 EMIT RESULT
-// =======================
-
-lastWheel8Result = {
-  slot: resultSlot,
-  slots: winSlots,
-  multiplier: multiplier,
-  event: specialEvent
-    ? (winSlots.includes(1) ? "x5-all" : "x45-all")
-    : null,
-  top: topWinners
-}
-
-io.emit("wheel8-result", lastWheel8Result)
-
-
-// =======================
-// 📜 SAVE HISTORY
-// =======================
-
-wheel8History.unshift({
-  roundId: wheel8Round.id,
-  slot: resultSlot,
-  multi: multiplier,
-  ts: Date.now(),
-  slots: winSlots,
-  event: specialEvent
-    ? (winSlots.includes(1) ? "x5-all" : "x45-all")
-    : null,
-
-  // lưu top 3 của phiên vào lịch sử
-  topWinners: topWinners
-})
-
-if(wheel8History.length > MAX_WHEEL8_HISTORY){
-wheel8History.pop()
-}
-
-saveWheel8History(wheel8History)
-
-
-io.emit("wheel8-history",wheel8History)
-
-
-// =======================
-// 🔄 NEW ROUND
-// =======================
-
-// 🔥 CHECK QUA NGÀY SAU KHI KẾT THÚC ROUND
-const todayStart = getTodayStartTsVN()
-
-if(todayStart !== wheel8RoundDayTs){
-  wheel8NeedReset = true
 }
 
 
-wheel8Round = createWheel8Round()
+/* ==========================================
+   PROTECTED NEXT ROUND TRANSITION
+========================================== */
+
+const nextRound = createWheel8Round();
+
+wheel8Round = nextRound;
 
 
+try {
 
-saveWheel8Round({
-dayTs: wheel8RoundDayTs,
-count: wheel8RoundCounter
-})
+  io.emit("wheel8-round-info", {
 
+    roundId: nextRound.id,
 
+    endAt: nextRound.endAt
 
-// gửi thông tin round mới
-io.emit("wheel8-round-info",{
-  roundId: wheel8Round.id,
-  endAt: wheel8Round.endAt
-})
+  });
 
 
+  io.emit(
 
-io.emit("wheel8-pool-update",wheel8Round.slotPool)
+    "wheel8-pool-update",
 
-io.emit("wheel8-round-new",{
-roundId: wheel8Round.id
-})
+    nextRound.slotPool
 
-
-// 🎯 gửi gợi ý sau 5 giây
-setTimeout(()=>{
-
-  const prediction = generateWheel8Prediction()
-
-  io.emit("wheel8-prediction",{
-    slots: prediction
-  })
-
-},5000)
+  );
 
 
-emitWheel8Admin(
-  "admin-wheel8-bets-update",
-  getAdminWheel8Data(users)
-)
+  io.emit("wheel8-round-new", {
 
-},35000)
+    roundId: nextRound.id
 
+  });
+
+
+  /* PREDICTION AFTER 5 SECONDS */
+
+  setTimeout(() => {
+
+    if (wheel8Round !== nextRound) return;
+
+    try {
+
+      const prediction =
+        generateWheel8Prediction();
+
+      io.emit("wheel8-prediction", {
+
+        slots: prediction
+
+      });
+
+    } catch (error) {
+
+      console.error(
+
+        "[WHEEL8 PREDICTION NOTIFY]",
+
+        error.name
+
+      );
+
+    }
+
+  }, 5000);
+
+
+  emitWheel8Admin(
+
+    "admin-wheel8-bets-update",
+
+    getAdminWheel8Data({})
+
+  );
+
+} catch (error) {
+
+  console.error(
+
+    "[WHEEL8 NEW ROUND NOTIFY]",
+
+    error.name
+
+  );
+
+}
+
+
+} catch (error) {
+
+  console.error(
+
+    "[WHEEL8 FINALIZATION PAUSED]",
+
+    error.code || error.message
+
+  );
+
+}
+
+},1000)
 
 
 // ================================
@@ -5411,25 +8794,75 @@ socket.on("toggle-top-name", ()=>{
 ========================================== */
 
 socket.on("wheel8-double-get", () => {
+
   const uid = socket.data.uid;
+
   if (!uid) return;
 
-  const users = loadUsers();
-  const offer = users[uid]?.wheel8DoubleOffer;
+  try {
 
-  if (!offer || offer.status !== "pending") return;
+    const users =
+      loadUsersReadOnly();
 
-  if (Date.now() >= offer.expiresAt) {
-    settleWheel8Double(uid, "keep");
-    return;
+    const offer =
+      users[uid]?.wheel8DoubleOffer;
+
+    if (
+
+      !offer ||
+
+      offer.status !== "pending"
+
+    ) return;
+
+
+    const offerId =
+      wheel8DoubleOfferId(uid, offer);
+
+
+    if (Date.now() >= offer.expiresAt) {
+
+      settleWheel8Double(
+
+        uid,
+
+        "keep",
+
+        offerId
+
+      );
+
+      return;
+
+    }
+
+
+    socket.emit("wheel8-double-offer", {
+
+      offerId,
+
+      roundId: offer.roundId,
+
+      profit: offer.profit,
+
+      expiresAt: offer.expiresAt
+
+    });
+
+  } catch (error) {
+
+    console.error(
+
+      "[WHEEL8 DOUBLE GET]",
+
+      error.name
+
+    );
+
   }
 
-  socket.emit("wheel8-double-offer", {
-    roundId: offer.roundId,
-    profit: offer.profit,
-    expiresAt: offer.expiresAt
-  });
 });
+
 
 socket.on("wheel8-double-select", (data, callback) => {
   const reply = typeof callback === "function"
@@ -5454,8 +8887,46 @@ socket.on("wheel8-double-select", (data, callback) => {
     });
   }
 
-  const result = settleWheel8Double(uid, action);
-  reply(result);
+/* ==========================================
+   REQUIRED DOUBLE OFFER IDENTITY
+========================================== */
+
+const offerId = data?.offerId;
+
+if (
+
+  typeof offerId !== "string" ||
+
+  !offerId ||
+
+  offerId.length > 200
+
+) {
+
+  return reply({
+
+    ok: false,
+
+    message: "Reward identity required"
+
+  });
+
+}
+
+
+const result = settleWheel8Double(
+
+  uid,
+
+  action,
+
+  offerId
+
+);
+
+reply(result);
+
+
 });
 
 
@@ -5478,8 +8949,22 @@ socket.on("wheel8-get-my-history", () => {
   const uid = socket.data.uid;
   if (!uid) return;
 
-  // Đồng bộ lịch sử theo ngày hiện tại
+// Đồng bộ lịch sử theo ngày hiện tại
+
+try {
+
   cleanWheel8UserHistory();
+
+} catch (error) {
+
+  console.error(
+    "[WHEEL8 HISTORY READ]",
+    error.name
+  );
+
+  return;
+
+}
 
   // Chỉ gửi dữ liệu còn hiệu lực
   socket.emit(
@@ -5616,10 +9101,37 @@ if (meNow?.role === "admin" && timeRaceRound) {
 
 const betCooldown = new Map()
 
-socket.on("wheel8-bet",({slot,bet})=>{
+socket.on("wheel8-bet", (data) => {
+
+if (!data || typeof data !== "object" || Array.isArray(data)) {
+  socket.emit("wheel8-bet-fail", {
+    message: "Invalid bet"
+  });
+  return;
+}
+
+let { slot, bet } = data;
 
 const uid = socket.data.uid
-if(!uid) return
+
+if (!uid) return;
+
+
+/* ==========================================
+   WHEEL8 PROTECTED STORAGE GUARD
+========================================== */
+
+if (
+  process.env.LSP_WRITE_VERSION_ENFORCE_PILOT !== "true" ||
+  !wheel8RecoverInterruptedRounds() ||
+  !wheel8ResolvePendingBet() ||
+  !fs.existsSync(USERS_FILE)
+) {
+  socket.emit("wheel8-bet-fail", {
+    message: "Wallet temporarily unavailable"
+  });
+  return;
+}
 
 // =====================
 // 🚫 ANTI SPAM
@@ -5642,7 +9154,9 @@ const remain = Math.max(
 Math.floor((wheel8Round.endAt - Date.now()) / 1000)
 )
 
-if(remain <= 5){
+if (wheel8Round.settlementLocked || remain <= 5) {
+
+
 socket.emit("wheel8-bet-fail",{
   message:"Betting closed"
 })
@@ -5653,118 +9167,360 @@ return
 // =====================
 // 👤 USER
 // =====================
-const users = loadUsers()
-const me = users[uid]
 
-if(!me?.profile) return
+let users;
+
+try {
+
+  users = loadUsers();
+
+} catch (error) {
+
+  console.error(
+    "[WHEEL8 BET LOAD]",
+    error.name
+  );
+
+  socket.emit("wheel8-bet-fail", {
+    message: "Wallet temporarily unavailable"
+  });
+
+  return;
+
+}
+
+const me = users[uid];
+
+if (!me?.profile) return;
 
 
 // =====================
 // 🔧 FIX INPUT
 // =====================
-slot = Number(slot) || 0
-bet  = Math.floor(Number(bet) || 0)
+/* ==========================================
+   WHEEL8 TRANSACTION SAFETY V1.5B.1
+   SAFE INPUT & BALANCE VALIDATION
+========================================== */
 
-if(slot < 1 || slot > 8){
-socket.emit("wheel8-bet-fail",{message:"Invalid slot"})
-return
+const numericInput = value =>
+  typeof value === "number" ||
+  (
+    typeof value === "string" &&
+    value.trim() !== ""
+  );
+
+slot = numericInput(slot)
+  ? Number(slot)
+  : NaN;
+
+bet = numericInput(bet)
+  ? Number(bet)
+  : NaN;
+
+
+/* VALIDATE SLOT */
+
+if (
+  !Number.isSafeInteger(slot) ||
+  slot < 1 ||
+  slot > 8
+) {
+
+  socket.emit("wheel8-bet-fail", {
+    message: "Invalid slot"
+  });
+
+  return;
+
 }
 
-if(bet <= 0){
-socket.emit("wheel8-bet-fail",{message:"Invalid bet"})
-return
+
+/* VALIDATE BET */
+
+if (
+  !Number.isSafeInteger(bet) ||
+  bet <= 0
+) {
+
+  socket.emit("wheel8-bet-fail", {
+    message: "Invalid bet"
+  });
+
+  return;
+
 }
 
 
-// =====================
-// 💰 CHECK COIN
-// =====================
-if(me.profile.coins < bet){
-socket.emit("wheel8-bet-fail",{
-  message:"Not enough coins"
-})
-return
+/* VALIDATE WALLET BALANCE */
+
+const balance = Number(me.profile.coins);
+
+if (
+  !Number.isSafeInteger(balance) ||
+  balance < 0
+) {
+
+  socket.emit("wheel8-bet-fail", {
+    message: "Invalid balance"
+  });
+
+  return;
+
 }
 
 
-// =====================
-// 💸 TRỪ COIN
-// =====================
-me.profile.coins -= bet
+/* CHECK AVAILABLE BALANCE */
 
+if (balance < bet) {
 
-// =====================
-// 📥 LƯU BET (THEO USER)
-// =====================
+  socket.emit("wheel8-bet-fail", {
+    message: "Not enough coins"
+  });
 
-// 🔥 FIX QUAN TRỌNG
-if(!wheel8Round.userBets){
-  wheel8Round.userBets = {}
+  return;
+
 }
 
-if(!wheel8Round.userBets[uid]){
-  wheel8Round.userBets[uid] = [0,0,0,0,0,0,0,0]
+
+/* CHECK ACCUMULATED BET VALUES */
+
+const currentUserBet =
+  wheel8Round.userBets?.[uid]?.[slot - 1] ?? 0;
+
+const currentSlotPool =
+  wheel8Round.slotPool?.[slot - 1] ?? 0;
+
+if (
+  !Number.isSafeInteger(currentUserBet) ||
+  currentUserBet < 0 ||
+
+  !Number.isSafeInteger(currentSlotPool) ||
+  currentSlotPool < 0 ||
+
+  !Number.isSafeInteger(currentUserBet + bet) ||
+
+  !Number.isSafeInteger(currentSlotPool + bet)
+) {
+
+  socket.emit("wheel8-bet-fail", {
+    message: "Bet exceeds limit"
+  });
+
+  return;
+
 }
 
-wheel8Round.userBets[uid][slot-1] += bet
+
+/* ==========================================
+   WHEEL8 TRANSACTION SAFETY V1.5B.2
+   PROTECTED WALLET DEBIT
+========================================== */
+
+wheel8Round.storageKey ||= crypto.randomUUID();
 
 
-// =====================
-// 📦 LƯU LOG (GIỮ NGUYÊN)
-// =====================
-wheel8Round.bets.push({
-uid,
-slot,
-bet
-})
+/* UNIQUE TRANSACTION IDENTITY */
+
+const entry = {
+
+  id: crypto.randomUUID(),
+
+  uid,
+
+  slot,
+
+  bet,
+
+  round: wheel8Round,
+
+  roundId: wheel8Round.id,
+
+  roundKey: wheel8Round.storageKey,
+
+  previousId:
+    me.wheel8LastBetCommit?.id ?? null,
+
+  committed: false,
+
+  applied: false
+
+};
 
 
-// =====================
-// 💎 POOL
-// =====================
-wheel8Round.slotPool ||= [0,0,0,0,0,0,0,0]
-wheel8Round.slotPool[slot-1] += bet
+/* ==========================================
+   WHEEL8 V1.5C
+   PERSISTENT BET JOURNAL + WALLET DEBIT
+========================================== */
+
+try {
+
+  /* VERIFY EXISTING JOURNAL */
+
+  const old =
+    wheel8AssertJournalMatches(
+      me,
+      wheel8Round,
+      uid
+    );
+
+  const previousBets = old
+    ? old.journal.bets
+    : [];
 
 
-// =====================
-// 💾 SAVE
-// =====================
-saveUsers(users)
+  /* APPEND NEW BET */
+
+  me.wheel8PendingRound = {
+
+    roundKey: entry.roundKey,
+
+    roundId: entry.roundId,
+
+    bets: [
+
+      ...previousBets,
+
+      {
+        id: entry.id,
+        slot,
+        bet
+      }
+
+    ]
+
+  };
 
 
-// =====================
-// STORAGE V1.1A
-// REUSE COMMITTED DATA
-// =====================
+  /* STORE COMMIT IDENTITY */
 
-emitCoinUpdate(uid, users)
+  me.wheel8LastBetCommit = {
 
+    id: entry.id,
 
-// =====================
-// 🎡 UPDATE POOL
-// =====================
-io.emit("wheel8-pool-update", wheel8Round.slotPool)
+    roundId: entry.roundId,
 
+    roundKey: entry.roundKey,
 
-// =====================
-// ✅ CONFIRM
-// =====================
-socket.emit("wheel8-bet-ok")
+    slot,
+
+    bet
+
+  };
 
 
-// =====================
-// 🔥 SYNC CHUẨN (ANTI LỆCH)
-// =====================
-socket.emit("wheel8-my-bets",
-  wheel8Round.userBets[uid]
-)
+  /* VALIDATE COMPLETE JOURNAL */
+
+  wheel8AssertJournalMatches(
+    me,
+    wheel8Round,
+    uid,
+    entry
+  );
 
 
+  /* SAFE WALLET DEBIT */
 
-emitWheel8Admin(
-  "admin-wheel8-bets-update",
-  getAdminWheel8Data(users)
-)
+  me.profile.coins = balance - bet;
+
+} catch (error) {
+
+  console.error(
+    "[WHEEL8 JOURNAL PAUSED]",
+    error.message
+  );
+
+  socket.emit("wheel8-bet-fail", {
+    message: "Wallet storage unavailable"
+  });
+
+  return;
+
+}
+
+
+wheel8PendingBetCheck = entry;
+
+
+/* ==========================================
+   ATOMIC WALLET COMMIT
+   FRESH WRITE + JOURNAL BARRIER
+========================================== */
+
+try {
+
+  saveUsers(users, true, true);
+
+  entry.committed = true;
+
+
+  /* APPLY RAM ONLY AFTER COMMIT */
+
+  wheel8ApplyCommittedBet(entry);
+
+  entry.applied = true;
+
+  wheel8PendingBetCheck = null;
+
+} catch (error) {
+
+
+  /* WRITE VERSION REJECTED */
+
+  if (
+    !entry.committed &&
+
+    error.code === "LSP_WRITE_VERSION_CONFLICT"
+  ) {
+
+    wheel8PendingBetCheck = null;
+
+    socket.emit("wheel8-bet-fail", {
+      message: "Account data changed. Bet not saved."
+    });
+
+    return;
+
+  }
+
+
+  /* UNCERTAIN COMMIT RECONCILIATION */
+
+  console.error(
+    "[WHEEL8 BET UNCONFIRMED]",
+    error.name
+  );
+
+  const resolved =
+    wheel8ResolvePendingBet();
+
+  if (resolved && entry.applied) {
+
+    socket.emit("wheel8-bet-ok");
+
+  } else {
+
+    socket.emit("wheel8-bet-fail", {
+
+      message: resolved
+        ? "Bet not saved"
+        : "Bet verification pending. Check your balance."
+
+    });
+
+  }
+
+  return;
+
+}
+
+
+/* PUBLISH CONFIRMED TRANSACTION */
+
+wheel8PublishBetState(entry, users);
+
+socket.emit("wheel8-bet-ok");
+
+
 
 })
 
@@ -18189,9 +21945,38 @@ function deletionBlockers(
   }
 
 
-  /* ==========================================
-     DTP PERSISTENT JOURNAL PROTECTION
-  ========================================== */
+
+/* ==========================================
+   WHEEL8 PERSISTENT JOURNAL PROTECTION
+========================================== */
+
+if (
+  wheel8RecoveryAttempt?.entries.some(
+    entry => entry.uid === uid
+  )
+) {
+  issues.push(
+    "Wheel8 đang xác minh hoàn trả"
+  );
+}
+
+if (account.wheel8PendingHistory !== undefined) {
+
+  issues.push(
+    "Lịch sử Wheel8 đang chờ phục hồi"
+  );
+
+}
+
+
+if (account.wheel8PendingRound !== undefined) {
+
+  issues.push(
+    "Còn tiền cược Wheel8 chưa quyết toán hoặc hoàn trả"
+  );
+
+}
+
 
   if (account.dtpPendingRound !== undefined) {
 
@@ -18394,6 +22179,23 @@ function deletionBlockers(
 
 
   // UNSETTLED REWARDS
+
+/* WHEEL8 DOUBLE COMMIT PROTECTION */
+
+if (
+
+  wheel8PendingDouble.has(uid) ||
+
+  account.wheel8DoubleIntent !== undefined
+
+) {
+
+  issues.push(
+    "Thưởng Wheel8 đang xác minh giao dịch"
+  );
+
+}
+
 
   if (
     account.wheel8DoubleOffer?.status === "pending"
@@ -31420,7 +35222,9 @@ server.listen(PORT, () => {
      START TIME RACE RECOVERY ENGINE
   ========================================== */
 
-  timeRaceRecoverInterruptedRounds();
+ timeRaceRecoverInterruptedRounds();
+
+wheel8RecoverInterruptedRounds();
 
   /* ========================================
      STORAGE PERFORMANCE AUDIT V1.0A
