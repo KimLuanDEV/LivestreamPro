@@ -2440,7 +2440,542 @@ body.page-messages #chatModal .chat-time.time-group-hidden {
 }
 
 
+
+/* ==========================================
+   LIVESTREAM PRO
+   MESSAGES PREMIUM BOTTOM BAR V6.0
+   WHITE & GOLD EDITION
+========================================== */
+
+body.page-messages {
+
+  --msg-nav-height: 68px;
+  --msg-nav-gap: 10px;
+  --msg-nav-safe: env(safe-area-inset-bottom, 0px);
+
+}
+
+
+/* ==========================================
+   01. HEADER - REMOVE BACK BUTTON
+========================================== */
+
+body.page-messages .msg-back {
+
+  display: none !important;
+
+}
+
+body.page-messages .msg-topbar {
+
+  display: grid !important;
+
+  grid-template-columns:
+    minmax(0, 1fr) 40px !important;
+
+  align-items: center;
+
+  gap: 10px;
+
+}
+
+body.page-messages .msg-title {
+
+  display: flex;
+
+  flex-direction: row;
+
+  align-items: center;
+  justify-content: flex-start;
+
+  text-align: left !important;
+
+  gap: 10px;
+
+}
+
+body.page-messages .msg-title h1 {
+
+  margin: 0 !important;
+
+  font-size: 23px !important;
+  font-weight: 750 !important;
+
+  color: #29251D !important;
+
+}
+
+/* Giữ thông báo tin nhắn trên Header */
+
+body.page-messages .msg-title .dot {
+
+  position: static !important;
+
+  order: 2;
+
+  flex-shrink: 0;
+
+}
+
+body.page-messages .msg-title .dot:not(.active) {
+
+  display: none !important;
+
+}
+
+
+/* ==========================================
+   02. PREMIUM FLOATING NAVIGATION
+========================================== */
+
+body.page-messages .msg-bottom-bar {
+
+  position: fixed !important;
+
+  top: auto !important;
+
+  bottom: calc(
+    var(--msg-nav-gap) +
+    var(--msg-nav-safe)
+  ) !important;
+
+  left: 0 !important;
+  right: 0 !important;
+
+  width: calc(100% - 20px) !important;
+  max-width: 700px !important;
+
+  height: var(--msg-nav-height) !important;
+
+  margin: 0 auto !important;
+  padding: 5px 6px !important;
+
+  display: grid !important;
+
+  grid-template-columns:
+    repeat(5, minmax(0, 1fr));
+
+  align-items: center;
+
+  gap: 3px;
+
+  background: rgba(255,253,249,.98) !important;
+
+  border: 1px solid #E9DFC9 !important;
+  border-radius: 23px !important;
+
+  box-shadow:
+    0 5px 24px rgba(108,81,31,.12),
+    inset 0 1px 0 rgba(255,255,255,.95)
+    !important;
+
+  backdrop-filter: blur(24px);
+  -webkit-backdrop-filter: blur(24px);
+
+  overflow: visible !important;
+
+  transform: none !important;
+
+  z-index: 200 !important;
+
+}
+
+
+/* ==========================================
+   03. NAVIGATION BUTTONS
+========================================== */
+
+body.page-messages .msg-bottom-bar .msg-nav-item {
+
+  position: relative;
+
+  display: flex !important;
+
+  flex-direction: column;
+
+  align-items: center;
+  justify-content: center;
+
+  width: 100% !important;
+  height: 56px !important;
+
+  min-width: 0;
+  min-height: 0;
+
+  margin: 0 !important;
+  padding: 4px 0 !important;
+
+  gap: 4px;
+
+  background: transparent !important;
+
+  border: none !important;
+  border-radius: 16px !important;
+
+  color: #857960 !important;
+
+  box-shadow: none !important;
+  text-shadow: none !important;
+
+  overflow: visible !important;
+
+  cursor: pointer;
+
+  -webkit-tap-highlight-color: transparent;
+
+  transition:
+    background .2s ease,
+    color .2s ease,
+    transform .18s ease;
+
+}
+
+
+/* ==========================================
+   04. SVG ICON SYSTEM
+========================================== */
+
+body.page-messages .msg-bottom-bar .msg-nav-icon {
+
+  position: relative;
+
+  display: grid;
+
+  place-items: center;
+
+  width: 28px;
+  height: 28px;
+
+  margin: 0;
+  padding: 0;
+
+  background: transparent;
+
+  color: inherit;
+
+  border: none;
+
+  box-shadow: none;
+
+}
+
+body.page-messages .msg-bottom-bar .msg-nav-icon svg {
+
+  display: block;
+
+  width: 23px;
+  height: 23px;
+
+  margin: 0;
+  padding: 0;
+
+  fill: none;
+
+  stroke: currentColor;
+
+  stroke-width: 1.7;
+
+  stroke-linecap: round;
+  stroke-linejoin: round;
+
+  pointer-events: none;
+
+}
+
+
+/* ==========================================
+   05. NAVIGATION LABELS
+========================================== */
+
+body.page-messages .msg-bottom-bar .msg-nav-text {
+
+  display: block;
+
+  margin: 0;
+  padding: 0;
+
+  color: inherit !important;
+
+  font-family: inherit;
+
+  font-size: 10px !important;
+  font-weight: 600;
+
+  line-height: 13px;
+
+  letter-spacing: .1px;
+
+  white-space: nowrap;
+
+}
+
+
+/* ==========================================
+   06. ACTIVE CHAT TAB
+========================================== */
+
+body.page-messages .msg-bottom-bar .msg-nav-item.active {
+
+  color: #A47A29 !important;
+
+  background: linear-gradient(
+    145deg,
+    #FCF4DF,
+    #F5E7C2
+  ) !important;
+
+  border-radius: 16px !important;
+
+  box-shadow: none !important;
+
+}
+
+body.page-messages .msg-bottom-bar
+.msg-nav-item.active .msg-nav-text {
+
+  font-weight: 750;
+
+}
+
+
+/* ==========================================
+   07. PREMIUM CENTER LOBBY BUTTON
+========================================== */
+
+body.page-messages .msg-bottom-bar .msg-nav-main {
+
+  justify-content: flex-end;
+
+  padding-bottom: 4px !important;
+
+  background: transparent !important;
+
+  color: #A47A29 !important;
+
+}
+
+body.page-messages .msg-bottom-bar
+.msg-nav-main .msg-nav-icon {
+
+  position: absolute;
+
+  top: -19px;
+  left: 50%;
+
+  transform: translateX(-50%);
+
+  display: grid;
+
+  place-items: center;
+
+  width: 48px !important;
+  height: 48px !important;
+
+  margin: 0;
+  padding: 0;
+
+  border: 1px solid #D5B064;
+  border-radius: 17px;
+
+  background: linear-gradient(
+    145deg,
+    #FCE7AD 0%,
+    #E4BD65 48%,
+    #C79A40 100%
+  ) !important;
+
+  color: #FFFFFF !important;
+
+  box-shadow:
+    0 5px 13px rgba(174,127,35,.25),
+    inset 0 1px 1px rgba(255,255,255,.75);
+
+}
+
+body.page-messages .msg-bottom-bar
+.msg-nav-main .msg-nav-icon svg {
+
+  width: 26px;
+  height: 26px;
+
+  stroke-width: 1.9;
+
+}
+
+body.page-messages .msg-bottom-bar
+.msg-nav-main .msg-nav-text {
+
+  color: #A47A29 !important;
+
+  font-weight: 750;
+
+}
+
+
+/* ==========================================
+   08. TOUCH & DESKTOP INTERACTION
+========================================== */
+
+body.page-messages .msg-bottom-bar
+.msg-nav-item:active {
+
+  transform: scale(.94);
+
+}
+
+@media (hover: hover) and (pointer: fine) {
+
+  body.page-messages .msg-bottom-bar
+  .msg-nav-item:not(.active):not(.msg-nav-main):hover {
+
+    background: #F7F0DF !important;
+
+    color: #A47A29 !important;
+
+  }
+
+  body.page-messages .msg-bottom-bar
+  .msg-nav-main:hover .msg-nav-icon {
+
+    filter: brightness(1.05);
+
+  }
+
+}
+
+body.page-messages .msg-bottom-bar
+.msg-nav-item:focus-visible {
+
+  outline: 2px solid #C99E4C;
+
+  outline-offset: 2px;
+
+}
+
+
+/* ==========================================
+   09. CONVERSATION LIST SAFE BOTTOM
+========================================== */
+
+body.page-messages
+:not(.private-chat-open).msg-shell {
+
+  box-sizing: border-box;
+
+}
+
+body.page-messages:not(.private-chat-open)
+.msg-shell {
+
+  padding-bottom: calc(
+    var(--msg-nav-height) +
+    var(--msg-nav-gap) +
+    var(--msg-nav-safe) +
+    16px
+  ) !important;
+
+}
+
+body.page-messages .msg-userlist {
+
+  min-height: 0;
+
+  overflow-y: auto !important;
+
+  -webkit-overflow-scrolling: touch;
+
+}
+
+
+/* ==========================================
+   10. HIDE BAR INSIDE PRIVATE CHAT
+========================================== */
+
+body.page-messages.private-chat-open
+.msg-bottom-bar {
+
+  display: none !important;
+
+}
+
+body.page-messages.private-chat-open
+.msg-shell {
+
+  padding-bottom: 0 !important;
+
+}
+
+
+/* ==========================================
+   11. MOBILE RESPONSIVE
+========================================== */
+
+@media (max-width: 700px) {
+
+  body.page-messages .msg-bottom-bar {
+
+    max-width: 410px !important;
+
+  }
+
+}
+
+@media (max-width: 360px) {
+
+  body.page-messages .msg-bottom-bar {
+
+    width: calc(100% - 12px) !important;
+
+    gap: 1px;
+
+    padding-left: 3px !important;
+    padding-right: 3px !important;
+
+  }
+
+  body.page-messages .msg-bottom-bar
+  .msg-nav-text {
+
+    font-size: 9px !important;
+
+  }
+
+  body.page-messages .msg-bottom-bar
+  .msg-nav-main .msg-nav-icon {
+
+    width: 44px !important;
+    height: 44px !important;
+
+    top: -15px;
+
+  }
+
+}
+
+
+/* ==========================================
+   12. REDUCED MOTION
+========================================== */
+
+@media (prefers-reduced-motion: reduce) {
+
+  body.page-messages .msg-bottom-bar
+  .msg-nav-item {
+
+    transition: none !important;
+
+  }
+
+}
+
+/* ===== END MESSAGES BOTTOM BAR V6.0 ===== */
+
+
 </style>
+
+
+
+
 
 
 </head>
@@ -2519,19 +3054,7 @@ body.page-messages #chatModal .chat-time.time-group-hidden {
   <!-- HEADER -->
   <header class="msg-topbar">
 
-<button
-  type="button"
-  class="msg-back"
-  onclick="LSPTransition.go('/lobby.html', {
-    label: 'Opening LIVE Lobby...'
-  })"
-  aria-label="Back to LIVE Lobby"
->
 
-      <svg class="msg-svg">
-        <use href="#mi-back"></use>
-      </svg>
-    </button>
 
     <div class="msg-title">
 
@@ -2633,7 +3156,107 @@ body.page-messages #chatModal .chat-time.time-group-hidden {
 
     
 
+<!-- ==========================================
+     MESSAGES - PREMIUM BOTTOM BAR V6.0
+========================================== -->
 
+<nav class="msg-bottom-bar"
+     aria-label="Main Navigation">
+
+  <!-- SOCIAL -->
+  <button type="button"
+          class="msg-nav-item"
+          data-tab="social">
+
+    <span class="msg-nav-icon">
+      <svg viewBox="0 0 24 24">
+        <circle cx="12" cy="12" r="9"/>
+        <path d="M3 12h18"/>
+        <path d="M12 3c-5 5-5 13 0 18"/>
+        <path d="M12 3c5 5 5 13 0 18"/>
+      </svg>
+    </span>
+
+    <span class="msg-nav-text">Social</span>
+
+  </button>
+
+
+  <!-- MARKET -->
+  <button type="button"
+          class="msg-nav-item"
+          data-tab="market">
+
+    <span class="msg-nav-icon">
+      <svg viewBox="0 0 24 24">
+        <path d="M4 10v11h16V10"/>
+        <path d="M3 4h18l-1 6H4L3 4Z"/>
+        <path d="M9 21v-7h6v7"/>
+      </svg>
+    </span>
+
+    <span class="msg-nav-text">Market</span>
+
+  </button>
+
+
+  <!-- LOBBY -->
+  <button type="button"
+          class="msg-nav-item msg-nav-main"
+          data-tab="lobby">
+
+    <span class="msg-nav-icon">
+      <svg viewBox="0 0 24 24">
+        <path d="m3 10 9-7 9 7"/>
+        <path d="M5 9v12h14V9"/>
+        <path d="M9 21v-8h6v8"/>
+      </svg>
+    </span>
+
+    <span class="msg-nav-text">Lobby</span>
+
+  </button>
+
+
+  <!-- CHAT -->
+  <button type="button"
+          class="msg-nav-item active"
+          data-tab="messages"
+          aria-current="page">
+
+    <span class="msg-nav-icon">
+      <svg viewBox="0 0 24 24">
+        <path d="
+          M20 11a8 8 0 0 1-8 8
+          9 9 0 0 1-3.5-.8
+          L4 20l1.2-4.6
+          A8 8 0 1 1 20 11Z
+        "/>
+      </svg>
+    </span>
+
+    <span class="msg-nav-text">Chat</span>
+
+  </button>
+
+
+  <!-- PROFILE -->
+  <button type="button"
+          class="msg-nav-item"
+          data-tab="profile">
+
+    <span class="msg-nav-icon">
+      <svg viewBox="0 0 24 24">
+        <circle cx="12" cy="8" r="4"/>
+        <path d="M4 21a8 8 0 0 1 16 0"/>
+      </svg>
+    </span>
+
+    <span class="msg-nav-text">Profile</span>
+
+  </button>
+
+</nav>
 
 
 <!-- ==========================================
@@ -2847,7 +3470,7 @@ body.page-messages #chatModal .chat-time.time-group-hidden {
 
 <script src="/socket.io/socket.io.js"></script>
 <script src="/chat-global.js"></script>
-<script src="/messages.js?v=20261127-01"></script>
+<script src="/messages.js?v=20261206-01"></script>
 <script src="/push-init.js"></script>
 <script src="/app-entry-guard.js"></script>
 

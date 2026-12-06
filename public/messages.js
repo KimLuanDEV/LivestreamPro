@@ -2404,3 +2404,83 @@ document.addEventListener(
   }
 );
 
+
+
+/* ==========================================
+   LIVESTREAM PRO
+   MESSAGES PREMIUM BOTTOM BAR V6.0
+   SMOOTH PAGE NAVIGATION
+========================================== */
+
+(function initMessagesBottomBar() {
+
+  const nav = document.querySelector(
+    ".msg-bottom-bar"
+  );
+
+  if (!nav) return;
+
+  const routes = {
+
+    social: {
+      url: "/social.html",
+      label: "Opening News Feed..."
+    },
+
+    market: {
+      url: "/market.html",
+      label: "Opening Market..."
+    },
+
+    lobby: {
+      url: "/lobby.html",
+      label: "Opening LIVE Lobby..."
+    },
+
+    profile: {
+      url: "/profile.html",
+      label: "Opening your profile..."
+    }
+
+  };
+
+
+  nav.querySelectorAll(".msg-nav-item")
+    .forEach(tab => {
+
+      tab.addEventListener("click", () => {
+
+        const type = tab.dataset.tab;
+
+        // Đang ở trang Messages
+        if (type === "messages") return;
+
+        const route = routes[type];
+
+        if (!route) return;
+
+
+        // Hiệu ứng chuyển trang Livestream Pro
+
+        if (
+          window.LSPTransition &&
+          typeof window.LSPTransition.go === "function"
+        ) {
+
+          window.LSPTransition.go(route.url, {
+            label: route.label
+          });
+
+        } else {
+
+          // Dự phòng khi script hiệu ứng chưa tải
+
+          window.location.href = route.url;
+
+        }
+
+      });
+
+    });
+
+})();
