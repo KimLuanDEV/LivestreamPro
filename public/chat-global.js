@@ -9,7 +9,9 @@ function getChatKey(a, b) {
 
 (() => {
   const auth = JSON.parse(localStorage.getItem("user_profile") || "{}");
-  if (!auth?.uid) return;
+ if (!auth?.uid) return;
+
+if (window.__lspSharedChatInitialized) return;
 
 
 
@@ -23,7 +25,7 @@ function getChatKey(a, b) {
 ========================================== */
 
 window.socket = window.socket || io({
-  autoConnect: true,
+ autoConnect: false,
 
   // Connect directly without HTTP polling
   transports: ["websocket"],
@@ -40,12 +42,30 @@ window.socket = window.socket || io({
 
 const socket = window.socket;
 
+window.__lspSharedChatInitialized = true;
+
 
 
 // Register on every successful connection.
 // Server derives the UID from its verified session.
+/* ==========================================
+   LSP V1.2F2
+   SHARED SOCKET AUTH DEDUPLICATION
+========================================== */
+
+let lastRegisteredSocketId = null;
+
 function registerVerifiedSocket() {
-  if (!socket.connected) return;
+
+  if (!socket.connected || !socket.id) {
+    return;
+  }
+
+  if (lastRegisteredSocketId === socket.id) {
+    return;
+  }
+
+  lastRegisteredSocketId = socket.id;
 
   socket.emit("auth-login");
 }
@@ -59,6 +79,8 @@ socket.on("connect", () => {
 
 
 socket.on("disconnect", reason => {
+
+  lastRegisteredSocketId = null;
 
   if (
     socketPageLeaving ||
@@ -94,11 +116,37 @@ socket.on("connect_error", error => {
   console.warn("[SOCKET] Connection error:", error.message);
 });
 
-// Handle an already connected shared socket.
-registerVerifiedSocket();
+/* ==========================================
+   START SHARED SOCKET AFTER PAGE INITIALIZATION
+========================================== */
 
+function startSharedSocket() {
 
+  if (socketPageLeaving) return;
 
+  if (socket.connected) {
+
+    registerVerifiedSocket();
+
+    return;
+  }
+
+  restorePageSocket();
+}
+
+if (document.readyState === "loading") {
+
+  document.addEventListener(
+    "DOMContentLoaded",
+    startSharedSocket,
+    { once: true }
+  );
+
+} else {
+
+  setTimeout(startSharedSocket, 0);
+
+}
 
 
 /* ==========================================
@@ -110,6 +158,10 @@ let socketPageLeaving = false;
 function restorePageSocket() {
 
   if (socketPageLeaving) return;
+
+  if (document.readyState === "loading") {
+    return;
+  }
 
   if (socket.connected) return;
 

@@ -417,7 +417,10 @@ socket.on("connect", () => {
 
   offlineHandled = false;
 
-  if (auth?.uid) {
+  // Shared Socket handles authentication.
+  // Preserve standalone fallback.
+
+  if (auth?.uid && socket !== window.socket) {
 
     socket.emit("auth-login", {
       uid: auth.uid
@@ -426,7 +429,6 @@ socket.on("connect", () => {
   }
 
 });
-
 
 
 

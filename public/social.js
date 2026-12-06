@@ -1,8 +1,11 @@
-const socket = io({
-  transports: ["polling", "websocket"], // ✅ cho phép fallback
-  upgrade: true                          // ✅ cho upgrade
-});
+/* ==========================================
+   LSP V1.2F2 - SHARED SOCKET
+========================================== */
 
+const socket = window.socket || io({
+  transports: ["polling", "websocket"],
+  upgrade: true
+});
 
 const feed = document.getElementById("lpFeed");
 const auth = JSON.parse(localStorage.getItem("user_profile") || "{}");
@@ -950,15 +953,26 @@ socket.on("lp-init", list => {
 ===================================== */
 
 socket.on("connect", () => {
+
   if (!auth.uid) return;
 
-  socket.emit("auth-login", {
-    uid: auth.uid
-  });
+  // Fallback only when Shared Socket is unavailable.
+  if (socket !== window.socket) {
+
+    socket.emit("auth-login", {
+      uid: auth.uid
+    });
+  }
 
   requestSocialFeed();
 });
 
+// Handle an already connected socket.
+if (socket.connected && auth.uid) {
+
+  requestSocialFeed();
+
+}
 
 
 

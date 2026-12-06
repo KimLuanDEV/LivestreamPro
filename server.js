@@ -12781,22 +12781,117 @@ function lspSocialOn(
 }
 
 
+/* ==========================================
+   LIVESTREAM PRO V1.2F4
+   SOCKET PACKET ERROR DIAGNOSTICS
+========================================== */
+
+const LSP_SOCKET_PACKET_CODES = new Set([
+
+  "INVALID_SOCKET_PAYLOAD",
+
+  "INVALID_EVENT",
+
+  "SOCKET_EVENT_LIMIT",
+
+  "SOCKET_AUTH_LIMIT",
+
+  "ADMIN_LOGIN_LIMIT",
+
+  "FINANCIAL_EVENT_LIMIT",
+
+  "GAME_EVENT_LIMIT",
+
+  "SESSION_EXPIRED"
+
+]);
+
+const lspSocketPacketCounts = new Map();
+
+
+function lspRecordSocketPacketError(error) {
+
+  const code = LSP_SOCKET_PACKET_CODES.has(
+    error?.message
+  )
+
+    ? error.message
+
+    : "UNKNOWN_PACKET_ERROR";
+
+
+  const count =
+    (lspSocketPacketCounts.get(code) || 0) + 1;
+
+  lspSocketPacketCounts.set(code, count);
+
+
+  // Chỉ ghi cảnh báo đầu tiên của mỗi loại
+  // trong một chu kỳ thống kê.
+
+  if (
+    count === 1 &&
+    code !== "INVALID_SOCKET_PAYLOAD"
+  ) {
+
+    console.warn(
+
+      "[LSP SOCKET PACKET]",
+
+      { code }
+
+    );
+
+  }
+
+}
+
+
+function lspFlushSocketPacketErrors() {
+
+  if (!lspSocketPacketCounts.size) return;
+
+  const byCode = Object.fromEntries(
+    lspSocketPacketCounts
+  );
+
+  lspSocketPacketCounts.clear();
+
+  console.warn(
+
+    "[LSP SOCKET PACKET SUMMARY]",
+
+    {
+
+      windowSec: 60,
+
+      byCode
+
+    }
+
+  );
+
+}
+
+
+setInterval(
+
+  lspFlushSocketPacketErrors,
+
+  60000
+
+).unref();
+
+
 /* INSTALL SOCKET PACKET PROTECTION */
 
 io.use((socket, next) => {
 
-  socket.on("error", (error) => {
+socket.on("error", (error) => {
 
-    if (
-      error?.message === "INVALID_SOCKET_PAYLOAD"
-    ) {
-      return;
-    }
+  lspRecordSocketPacketError(error);
 
-    console.warn("[SOCKET] Packet error");
-
-  });
-
+});
 
   socket.use((packet, done) => {
 
@@ -28577,6 +28672,78 @@ res.json({ ok:true });
    SINGLE ACCOUNT PUSH NOTIFICATION V2.0
 ========================================== */
 
+
+/* ==========================================
+   LSP V1.2F3
+   PUSH REGISTRATION DEDUPLICATION
+========================================== */
+
+function lspPushBindingFingerprint(sub) {
+
+  if (
+    !sub ||
+    typeof sub.endpoint !== "string" ||
+    !sub.endpoint ||
+    typeof sub.keys?.p256dh !== "string" ||
+    !sub.keys.p256dh ||
+    typeof sub.keys?.auth !== "string" ||
+    !sub.keys.auth
+  ) {
+    return null;
+  }
+
+  return crypto
+    .createHash("sha256")
+    .update(
+      JSON.stringify([
+        sub.endpoint,
+        sub.keys.p256dh,
+        sub.keys.auth,
+        sub.expirationTime || null
+      ]),
+      "utf8"
+    )
+    .digest("hex");
+}
+
+
+function lspPushCurrentBindings(uid) {
+
+  const list = pushSubs.get(uid) || [];
+
+  const counts = new Map(
+    list.map(item => [item.endpoint, 0])
+  );
+
+  for (const subscriptions of pushSubs.values()) {
+
+    for (const item of subscriptions) {
+
+      if (counts.has(item.endpoint)) {
+
+        counts.set(
+          item.endpoint,
+          counts.get(item.endpoint) + 1
+        );
+
+      }
+
+    }
+
+  }
+
+  return list
+
+    .filter(
+      item => counts.get(item.endpoint) === 1
+    )
+
+    .map(lspPushBindingFingerprint)
+
+    .filter(Boolean);
+}
+
+
 app.post(
   "/api/push-subscribe",
 
@@ -28603,6 +28770,39 @@ app.post(
       });
 
     }
+
+
+
+    /* ======================================
+   IDEMPOTENT PUSH REGISTRATION
+====================================== */
+
+const fingerprint =
+  lspPushBindingFingerprint(sub);
+
+if (!fingerprint) {
+
+  return res.status(400).json({
+    ok: false,
+    error: "INVALID_SUBSCRIPTION"
+  });
+
+}
+
+if (
+  lspPushCurrentBindings(uid)
+    .includes(fingerprint)
+) {
+
+  return res.json({
+
+    ok: true,
+
+    reused: true
+
+  });
+
+}
 
     /* ======================================
        REMOVE OLD ACCOUNT BINDINGS
@@ -28726,11 +28926,22 @@ app.get(
 
   (req, res) => {
 
-    res.setHeader("Cache-Control", "no-store");
+    res.setHeader(
+      "Cache-Control",
+      "no-store"
+    );
+
+    const uid = String(req.auth.uid);
 
     return res.json({
+
       ok: true,
-      uid: String(req.auth.uid)
+
+      uid,
+
+      pushBindings:
+        lspPushCurrentBindings(uid)
+
     });
 
   }

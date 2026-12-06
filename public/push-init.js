@@ -5,8 +5,65 @@
 
 (function () {
 
+  if (window.LSPPush) return;
   let pushSyncTask = null;
   let pushLoggingOut = false;
+
+
+
+/* ==========================================
+   LSP V1.2F3 - PUSH FINGERPRINT
+========================================== */
+
+async function lspPushClientFingerprint(sub) {
+
+  try {
+
+    if (
+      !window.crypto?.subtle ||
+      typeof TextEncoder !== "function"
+    ) {
+      return null;
+    }
+
+    const data = new TextEncoder().encode(
+
+      JSON.stringify([
+
+        sub.endpoint,
+
+        sub.keys?.p256dh,
+
+        sub.keys?.auth,
+
+        sub.expirationTime || null
+
+      ])
+
+    );
+
+    const hash = await window.crypto.subtle.digest(
+      "SHA-256",
+      data
+    );
+
+    return Array.from(
+
+      new Uint8Array(hash),
+
+      byte => byte
+        .toString(16)
+        .padStart(2, "0")
+
+    ).join("");
+
+  } catch {
+
+    return null;
+
+  }
+
+}
 
   async function syncCurrentPush() {
 
@@ -114,6 +171,48 @@
           return;
         }
 
+
+
+/* ==========================================
+   SKIP ALREADY REGISTERED SUBSCRIPTION
+========================================== */
+
+const subscription = sub.toJSON();
+
+const fingerprint =
+  await lspPushClientFingerprint(subscription);
+
+const latestAuth = JSON.parse(
+  localStorage.getItem("user_profile") || "{}"
+);
+
+if (
+
+  pushLoggingOut ||
+
+  String(latestAuth.uid) !== String(auth.uid)
+
+) {
+
+  return;
+
+}
+
+if (
+
+  fingerprint &&
+
+  Array.isArray(account.pushBindings) &&
+
+  account.pushBindings.includes(fingerprint)
+
+) {
+
+  return;
+
+}
+
+
         const response = await fetch(
           "/api/push-subscribe",
           {
@@ -128,9 +227,9 @@
               "Content-Type": "application/json"
             },
 
-            body: JSON.stringify({
-              sub: sub.toJSON()
-            })
+body: JSON.stringify({
+  sub: subscription
+})
 
           }
         );
@@ -267,5 +366,23 @@
     "online",
     syncCurrentPush
   );
+
+/* ==========================================
+   PUSH RECOVERY HEARTBEAT
+========================================== */
+
+setInterval(() => {
+
+  if (pushLoggingOut) return;
+
+  if (document.visibilityState !== "visible") {
+    return;
+  }
+
+  syncCurrentPush();
+
+}, 5 * 60 * 1000);
+
+
 
 })();

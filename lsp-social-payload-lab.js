@@ -27,10 +27,20 @@ const start = source.indexOf(
   "const LSP_SOCIAL_SCHEMA ="
 );
 
-const end = source.indexOf(
+const packetProtection = source.indexOf(
   "/* INSTALL SOCKET PACKET PROTECTION */",
   start
 );
+
+const packetCodes = source.indexOf(
+  "const LSP_SOCKET_PACKET_CODES =",
+  start
+);
+
+const end =
+  packetCodes > start && packetCodes < packetProtection
+    ? packetCodes
+    : packetProtection;
 
 assert.ok(start >= 0 && end > start);
 
