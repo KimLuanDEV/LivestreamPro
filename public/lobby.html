@@ -6228,8 +6228,20 @@ body.lobby-page .mobile-tabbar #tabCreate .tab-main-label {
    MESSAGE NOTIFICATION
 ========================================== */
 
+/* ==========================================
+   VERIFIED CHAT UNREAD BADGE
+========================================== */
+
 body.lobby-page .mobile-tabbar
-.tab-item[data-tab="chat"].has-new::after {
+.tab-item[data-tab="chat"]:not(.has-chat-unread)::after {
+
+  content: none !important;
+  display: none !important;
+
+}
+
+body.lobby-page .mobile-tabbar
+.tab-item[data-tab="chat"].has-chat-unread::after {
 
   content: "" !important;
 
@@ -9254,9 +9266,6 @@ document.querySelectorAll(".tab-item").forEach(tab => {
         return;
       }
 
-      document.querySelector(
-        '[data-tab="chat"]'
-      )?.classList.remove("has-new");
 
       LSPTransition.go("/messages.html", {
         label: "Opening Messages..."
@@ -9346,19 +9355,56 @@ socket.on("inbox-data", list=>{
     inboxList.appendChild(div);
   });
 
-  // clear badge
-  document.querySelector('[data-tab="chat"]')?.classList.remove("has-new");
+
 });
 
 
 
-// Có notify mới
-socket.on("inbox-new", ()=>{
-  document.querySelector('[data-tab="chat"]')?.classList.add("has-new");
+/* ==========================================
+   LSP LOBBY CHAT BADGE V1.2F.2
+   SERVER AUTHORITATIVE UNREAD STATE
+========================================== */
+
+function syncLobbyChatBadge(chatCount) {
+
+  const tab = document.querySelector(
+    '[data-tab="chat"]'
+  );
+
+  if (!tab) return;
+
+  const hasUnread =
+
+    Number.isSafeInteger(chatCount) &&
+
+    chatCount > 0;
+
+  // Loại bỏ trạng thái thông báo cũ.
+  tab.classList.remove("has-new");
+
+  // Chỉ hiện chấm đỏ khi server xác nhận
+  // có tin nhắn cá nhân chưa đọc.
+  tab.classList.toggle(
+    "has-chat-unread",
+    hasUnread
+  );
+
+}
+
+
+// Đồng bộ trạng thái Inbox.
+socket.on("inbox-new", (data = {}) => {
+
+  syncLobbyChatBadge(data?.chatCount);
+
 });
 
-socket.on("inbox-clear", ()=>{
-  document.querySelector('[data-tab="chat"]')?.classList.remove("has-new");
+
+// Không còn thông báo chưa đọc.
+socket.on("inbox-clear", () => {
+
+  syncLobbyChatBadge(0);
+
 });
 
 

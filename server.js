@@ -1683,13 +1683,38 @@ function lspInboxUnread(uid) {
 
 /* REALTIME BADGE SYNCHRONIZATION */
 
+/* ==========================================
+   LSP INBOX BADGE V1.2F.2
+   SEPARATE PRIVATE CHAT UNREAD COUNT
+========================================== */
+
 function lspInboxEmitBadge(socket, uid) {
 
+  // Giữ nguyên tổng số thông báo Inbox.
   const count = lspInboxUnread(uid);
 
   if (count > 0) {
 
-    socket.emit("inbox-new", { count });
+    // Chỉ đếm tin nhắn cá nhân chưa đọc.
+    const chatCount = lspInboxList(uid).filter(m =>
+
+      lspInboxIsMessage(m) &&
+
+      m.to === uid &&
+
+      m.from !== uid &&
+
+      m.seen !== true
+
+    ).length;
+
+    socket.emit("inbox-new", {
+
+      count,
+
+      chatCount
+
+    });
 
   } else {
 
