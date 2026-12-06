@@ -618,6 +618,43 @@ const coinDepositVal =
 const levelVal = document.getElementById("levelVal");
 const coinSentVal = document.getElementById("coinSentVal");
 const coinReceivedVal = document.getElementById("coinReceivedVal");
+/* ==========================================
+   PROFILE ASSET NUMBER FORMAT V1.0
+========================================== */
+
+function setProfileAssetValue(el, value) {
+
+  if (!el) return;
+
+  const n = Number(
+    String(value ?? 0).replace(/,/g, "")
+  );
+
+  const raw = Number.isFinite(n) ? n : 0;
+
+  // Lưu giá trị số gốc, không có dấu phẩy
+  el.dataset.profileAssetRaw = String(raw);
+
+  // Định dạng riêng phần hiển thị
+  el.textContent = raw.toLocaleString("en-US", {
+    maximumFractionDigits: 20
+  });
+
+}
+
+
+function readProfileAssetValue(el) {
+
+  const raw = el?.dataset.profileAssetRaw ??
+    String(el?.textContent ?? "0").replace(/,/g, "");
+
+  const n = Number(raw);
+
+  return Number.isFinite(n) ? n : 0;
+
+}
+
+
 const expText = document.getElementById("expText");
 const expFill = document.getElementById("expFill");
 const vipBadgeBox = document.getElementById("vipBadgeBox");
@@ -652,7 +689,7 @@ if (btnWithdrawFromSheet) {
 
     const received = Math.max(
       0,
-      Number(coinReceivedVal?.textContent || 0)
+      readProfileAssetValue(coinReceivedVal)
     );
 
     navigateProfilePage(
@@ -688,7 +725,7 @@ if (btnWithdraw) {
 
     const received = Math.max(
       0,
-      Number(coinReceivedVal?.textContent || 0)
+      readProfileAssetValue(coinReceivedVal)
     );
 
     navigateProfilePage(
@@ -759,25 +796,27 @@ socket.on("coin-update", data => {
 
   if (!data) return;
 
-  // 🪙 COIN
-  if (coinVal) {
-    coinVal.textContent = data.coins ?? 0;
-  }
+// ===== REALTIME ASSET DISPLAY =====
 
-  // 📤 COIN ĐÃ TẶNG
-  if (coinSentVal) {
-    coinSentVal.textContent = data.coinSent ?? 0;
-  }
+setProfileAssetValue(
+  coinVal,
+  data.coins ?? 0
+);
 
-  // 📥 COIN ĐÃ NHẬN
-  if (coinReceivedVal) {
-    coinReceivedVal.textContent = data.coinReceived ?? 0;
-  }
+setProfileAssetValue(
+  coinSentVal,
+  data.coinSent ?? 0
+);
 
-  if(coinDepositVal){
-    coinDepositVal.textContent =
-      data.coinDeposit ?? 0
-  }
+setProfileAssetValue(
+  coinReceivedVal,
+  data.coinReceived ?? 0
+);
+
+setProfileAssetValue(
+  coinDepositVal,
+  data.coinDeposit ?? 0
+);
 
 
   // ⭐ LEVEL
@@ -1006,7 +1045,7 @@ if(bioInput) bioInput.value = p.bio || "";
   avatarPreview.onerror = () => {
   avatarPreview.src = defaultProfile.avatar;
 };
-  coinVal.textContent = p.coins || 0;
+  setProfileAssetValue(coinVal, p.coins ?? 0);
   levelVal.textContent = p.level || 1;
 
   // ===== AVATAR VIP RING =====
@@ -1029,9 +1068,15 @@ if(wrap){
 
 
 
-  coinSentVal.textContent = p.coinSent || 0;
-  coinReceivedVal.textContent = p.coinReceived || 0;
-  coinDepositVal.textContent = p.coinDeposit || 0
+  setProfileAssetValue(coinSentVal, p.coinSent ?? 0);
+  setProfileAssetValue(
+  coinReceivedVal,
+  p.coinReceived ?? 0
+);
+setProfileAssetValue(
+  coinDepositVal,
+  p.coinDeposit ?? 0
+);
   
   // ⭐ EXP BAR
   const level = p.level || 1;
@@ -1150,7 +1195,7 @@ document.getElementById("btnSave").onclick = () => {
 
     cover: resolveProfileCover(current.cover),
 
-    coins: Number(coinVal.textContent) || 0,
+   coins: readProfileAssetValue(coinVal),
     level: Number(levelVal.textContent) || 1,
     exp: current.exp || 0,
     coinSent: current.coinSent || 0,
@@ -1935,12 +1980,18 @@ renderProfileCover(p.cover);
 
   levelVal.textContent = level;
 
-  coinVal.textContent = p.coins || 0;
-  coinSentVal.textContent = p.coinSent || 0;
-  coinReceivedVal.textContent = p.coinReceived || 0;
+  setProfileAssetValue(coinVal, p.coins ?? 0);
+  setProfileAssetValue(coinSentVal, p.coinSent ?? 0);
+  setProfileAssetValue(
+  coinReceivedVal,
+  p.coinReceived ?? 0
+);
 
   if (coinDepositVal){
-    coinDepositVal.textContent = p.coinDeposit || 0;
+    setProfileAssetValue(
+  coinDepositVal,
+  p.coinDeposit ?? 0
+);
   }
 
   // ===== EXP BAR =====
