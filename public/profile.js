@@ -2966,6 +2966,156 @@ function closeDepositHistory(){
 
 
 
+/* ==========================================
+   AUTO FIT COIN VALUES - SINGLE LINE V2.0
+========================================== */
+
+(function () {
+
+  const VALUE_IDS = [
+    "coinVal",
+    "coinReceivedVal",
+    "coinSentVal",
+    "coinDepositVal"
+  ];
+
+  function fitCoinValue(el) {
+
+    if (!el || !el.isConnected || el.clientWidth <= 0) {
+      return;
+    }
+
+    // Khôi phục cỡ chữ gốc của giao diện
+    el.style.removeProperty("font-size");
+
+    const maxFont =
+      parseFloat(getComputedStyle(el).fontSize) || 22;
+
+    const width = el.clientWidth;
+
+    // Nếu số đã vừa thì giữ nguyên cỡ chữ
+    if (el.scrollWidth <= width) return;
+
+    // Tìm cỡ chữ lớn nhất vừa đủ trên một dòng
+    let low = 4;
+    let high = Math.floor(maxFont * 4);
+    let best = 4;
+
+    while (low <= high) {
+
+      const mid = Math.floor((low + high) / 2);
+
+      el.style.setProperty(
+        "font-size",
+        (mid / 4) + "px",
+        "important"
+      );
+
+      if (el.scrollWidth <= width) {
+        best = mid;
+        low = mid + 1;
+      } else {
+        high = mid - 1;
+      }
+
+    }
+
+    el.style.setProperty(
+      "font-size",
+      (best / 4) + "px",
+      "important"
+    );
+
+  }
+
+  function initAutoFitCoinValues() {
+
+    const elements = VALUE_IDS
+      .map(id => document.getElementById(id))
+      .filter(Boolean);
+
+    if (!elements.length) return;
+
+    let frame = 0;
+
+    function scheduleFit() {
+
+      if (frame) return;
+
+      frame = requestAnimationFrame(() => {
+        frame = 0;
+        elements.forEach(fitCoinValue);
+      });
+
+    }
+
+    // Cập nhật khi số dư thay đổi realtime
+    const observer = new MutationObserver(scheduleFit);
+
+    elements.forEach(el => {
+
+      observer.observe(el, {
+        childList: true,
+        characterData: true,
+        subtree: true
+      });
+
+    });
+
+    // Cập nhật khi chiều rộng giao diện thay đổi
+    if (typeof ResizeObserver !== "undefined") {
+
+      const widths = new WeakMap();
+
+      const resizeObserver = new ResizeObserver(entries => {
+
+        entries.forEach(({ target }) => {
+
+          const width = target.clientWidth;
+
+          if (widths.get(target) !== width) {
+
+            widths.set(target, width);
+            scheduleFit();
+
+          }
+
+        });
+
+      });
+
+      elements.forEach(el => resizeObserver.observe(el));
+
+    }
+
+    window.addEventListener("resize", scheduleFit);
+
+    // Căn chỉnh lại sau khi font được tải
+    if (document.fonts && document.fonts.ready) {
+      document.fonts.ready.then(scheduleFit);
+    }
+
+    elements.forEach(fitCoinValue);
+
+  }
+
+  if (document.readyState === "loading") {
+
+    document.addEventListener(
+      "DOMContentLoaded",
+      initAutoFitCoinValues,
+      { once: true }
+    );
+
+  } else {
+
+    initAutoFitCoinValues();
+
+  }
+
+})();
+
+
 /* ================================================
    LIVESTREAM PRO
    PROFILE - ENGLISH UI TRANSLATION

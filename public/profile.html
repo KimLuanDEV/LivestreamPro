@@ -22467,7 +22467,31 @@ body.page-profile .pf-activity-arrow {
 /* ===== END PROFILE EXECUTIVE V8.0 ===== */
 
 
+/* ==========================================
+   PROFILE ASSET SINGLE LINE V1.0
+========================================== */
 
+body.page-profile .pf-finance :is(
+  #coinVal,
+  #coinReceivedVal,
+  #coinSentVal,
+  #coinDepositVal
+) {
+  display: block !important;
+
+  width: 100% !important;
+  min-width: 0 !important;
+  max-width: 100% !important;
+
+  white-space: nowrap !important;
+  overflow-wrap: normal !important;
+  word-break: normal !important;
+
+  overflow: hidden !important;
+  text-overflow: clip !important;
+
+  font-variant-numeric: tabular-nums;
+}
 
 </style>
 
@@ -24338,7 +24362,7 @@ body.page-profile .pf-activity-arrow {
 
 
 
-<script src="/profile.js?v=20261206-04"></script>
+<script src="/profile.js?v=20261206-05"></script>
 <script src="/push-init.js"></script>
 <script src="/app-entry-guard.js"></script>
 
