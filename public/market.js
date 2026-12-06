@@ -223,7 +223,8 @@ async function loadMarketFromServer(){
           name: booth.name,
           logo: booth.logo,
           expireAt: booth.expireAt,
-          locked: booth.locked
+marketState: booth.marketState,
+locked: booth.locked
         }
       };
     });
@@ -368,8 +369,25 @@ if (!b.owner) {
   const isMine = me && b.owner.uid === me.uid;
 
   let expireBadge = "";
-  if(b.owner.expireAt){
-    const d = daysLeft(b.owner.expireAt);
+if (b.owner.marketState === "expired") {
+
+  expireBadge = `
+    <div class="booth-expire-badge danger">
+      EXPIRED
+    </div>
+  `;
+
+} else if (b.owner.marketState === "invalid") {
+
+  expireBadge = `
+    <div class="booth-expire-badge danger">
+      UNDER REVIEW
+    </div>
+  `;
+
+} else if(b.owner.expireAt){
+
+  const d = daysLeft(b.owner.expireAt);
     if(d <= 1){
       expireBadge = `<div class="booth-expire-badge danger">EXPIRING SOON</div>`;
     }else if(d <= 3){
@@ -426,9 +444,13 @@ const boothLogo = escapeMarketHtml(
 
 const boothStatus = b.owner.locked
   ? "Temporarily Locked"
-  : isMine
-    ? "Your Booth"
-    : "Tap to Visit";
+  : b.owner.marketState === "expired"
+    ? "Existing Orders Only"
+    : b.owner.marketState === "invalid"
+      ? "Under Review"
+      : isMine
+        ? "Your Booth"
+        : "Tap to Visit";
 
 div.innerHTML = `
   ${isMine ? `
@@ -732,22 +754,12 @@ const uid = me.uid;
 try{
   const api = "/api/market/rent";
 
-  const res = await fetch(api,{
-    method:"POST",
-    headers:{
-      "Content-Type":"application/json",
-      "x-uid": uid
-    },
-
-    body: JSON.stringify({
+const data = await lspMarketPost(api, uid, {
   boothId: currentBoothId,
   days: selectedPlan.days,
   price: selectedPlan.price,
   trial: selectedPlan.trial === true
-})
-  });
-
-  const data = await res.json();
+});
 
  
 
@@ -979,7 +991,14 @@ async function marketAdminAction(id, action, lock = false) {
         errorMessage =
           "The booth or API endpoint could not be found.";
 
-      } else if (response.status >= 500) {
+      } else if (
+  data.error === "BOOTH_HAS_UNSETTLED_ORDERS"
+) {
+
+  errorMessage =
+    "Resolve all outstanding orders and escrow before revoking this booth.";
+
+} else if (response.status >= 500) {
 
         errorMessage =
           "A server error occurred while updating the booth.";

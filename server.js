@@ -421,7 +421,15 @@ function filterTimeRaceHistoryToday(list) {
 
 const webpush = require("web-push");
 
-const { uploadToR2 } = require("./r2");
+const {
+
+  uploadToR2,
+
+  uploadPrivateDispute,
+
+  readPrivateDispute
+
+} = require("./r2");
 
 
 /* ==========================================
@@ -722,30 +730,368 @@ function loadInbox() {
 
 
 
-const MARKET_FILE = "/opt/render/project/data/market_booths.json";
+/* ==========================================
+   LSP SERVER HARDENING V1.1C.1
+   MARKET TRANSACTION & CRASH RECOVERY
+========================================== */
 
-function loadMarket(){
-  if(!fs.existsSync(MARKET_FILE)) return {};
-  return JSON.parse(fs.readFileSync(MARKET_FILE,"utf8"));
+const MARKET_FILE =
+  "/opt/render/project/data/market_booths.json";
+
+const LSP_MARKET_JOURNAL_FILE =
+  path.join(
+    path.dirname(MARKET_FILE),
+    "market_tx_pending.json"
+  );
+
+
+function lspMarketObjectRecord(value) {
+  return value !== null &&
+    typeof value === "object" &&
+    !Array.isArray(value);
 }
-function saveMarket(db){
-  fs.writeFileSync(MARKET_FILE, JSON.stringify(db,null,2));
+
+
+function lspMarketReadJson(file, fallback) {
+
+  let value;
+
+  try {
+    value = JSON.parse(fs.readFileSync(file, "utf8"));
+  } catch (error) {
+
+    if (
+      error.code === "ENOENT" &&
+      fallback !== undefined
+    ) {
+      return fallback;
+    }
+
+    throw error;
+  }
+
+  if (!lspMarketObjectRecord(value)) {
+    throw new Error("MARKET_INVALID_JSON_OBJECT");
+  }
+
+  return value;
+}
+
+
+function lspMarketHash(db) {
+
+  return crypto.createHash("sha256")
+    .update(JSON.stringify(db, (key, value) => {
+
+      if (
+        typeof value === "number" &&
+        !Number.isFinite(value)
+      ) {
+        throw new Error("MARKET_INVALID_NUMBER");
+      }
+
+      return value;
+
+    }))
+    .digest("hex");
+}
+
+
+function loadMarket() {
+  return lspMarketReadJson(MARKET_FILE, {});
+}
+
+
+function saveMarket(db) {
+
+  if (!lspMarketObjectRecord(db)) {
+    throw new Error("MARKET_INVALID_DATA");
+  }
+
+  lspMarketHash(db);
+
+  timeRaceSaveJsonAtomic(MARKET_FILE, db);
+}
+
+
+function lspMarketClearJournal() {
+
+  fs.unlinkSync(LSP_MARKET_JOURNAL_FILE);
+
+  const parent = fs.openSync(
+    path.dirname(LSP_MARKET_JOURNAL_FILE),
+    "r"
+  );
+
+  try {
+    fs.fsyncSync(parent);
+  } finally {
+    fs.closeSync(parent);
+  }
+}
+
+
+/* ==========================================
+   MARKET TRANSACTION RECOVERY
+========================================== */
+
+function lspMarketRecoverPending() {
+
+  const journal = lspMarketReadJson(
+    LSP_MARKET_JOURNAL_FILE,
+    null
+  );
+
+  if (journal === null) return;
+
+  if (
+    journal.version !== 1 ||
+    typeof journal.id !== "string" ||
+    !/^[a-f0-9-]{36}$/.test(journal.id) ||
+    typeof journal.uid !== "string" ||
+    !journal.uid ||
+    typeof journal.beforeHash !== "string" ||
+    !/^[a-f0-9]{64}$/.test(journal.beforeHash) ||
+    typeof journal.afterHash !== "string" ||
+    !lspMarketObjectRecord(journal.after) ||
+    lspMarketHash(journal.after) !== journal.afterHash
+  ) {
+    throw new Error("MARKET_JOURNAL_INVALID");
+  }
+
+  const users = lspMarketReadJson(USERS_FILE);
+
+  const account = Object.hasOwn(users, journal.uid)
+    ? users[journal.uid]
+    : null;
+
+  if (!account?.profile) {
+    throw new Error("MARKET_JOURNAL_ACCOUNT_MISSING");
+  }
+
+  const walletCommitted =
+    account.lspMarketTxId === journal.id;
+
+  const currentHash =
+    lspMarketHash(loadMarket());
+
+  if (walletCommitted) {
+
+    if (currentHash !== journal.afterHash) {
+
+      if (currentHash !== journal.beforeHash) {
+        throw new Error("MARKET_JOURNAL_CONFLICT");
+      }
+
+      saveMarket(journal.after);
+    }
+
+    lspMarketClearJournal();
+
+    console.log(
+      "[MARKET TX] RECOVERED",
+      journal.id
+    );
+
+    return;
+  }
+
+  if (currentHash !== journal.beforeHash) {
+    throw new Error("MARKET_JOURNAL_CONFLICT");
+  }
+
+  lspMarketClearJournal();
+
+  console.log(
+    "[MARKET TX] ABORTED",
+    journal.id
+  );
+}
+
+
+/* ==========================================
+   MARKET TRANSACTION COMMIT
+========================================== */
+
+function lspMarketCommit(users, market, uid) {
+
+  if (
+    typeof uid !== "string" ||
+    !Object.hasOwn(users, uid) ||
+    !users[uid]?.profile ||
+    !lspMarketObjectRecord(market)
+  ) {
+    throw new Error("MARKET_TX_INVALID");
+  }
+
+  if (
+    lspMarketReadJson(
+      LSP_MARKET_JOURNAL_FILE,
+      null
+    ) !== null
+  ) {
+
+    console.error(
+      "[MARKET TX] Unexpected pending journal; stopping"
+    );
+
+    process.exit(1);
+  }
+
+  const id = crypto.randomUUID();
+
+  const journal = {
+    version: 1,
+    id,
+    uid,
+    beforeHash: lspMarketHash(loadMarket()),
+    afterHash: lspMarketHash(market),
+    after: market
+  };
+
+  users[uid].lspMarketTxId = id;
+
+  try {
+
+    // Persist transaction intent first.
+    timeRaceSaveJsonAtomic(
+      LSP_MARKET_JOURNAL_FILE,
+      journal
+    );
+
+    // Protected Storage Engine V1.6 write.
+    saveUsers(users, true, true);
+
+    // Verify the wallet commit on disk.
+    const committed =
+      lspMarketReadJson(USERS_FILE);
+
+    if (
+      !Object.hasOwn(committed, uid) ||
+      committed[uid]?.lspMarketTxId !== id
+    ) {
+      throw new Error(
+        "MARKET_WALLET_COMMIT_UNVERIFIED"
+      );
+    }
+
+    // Commit Market data.
+    saveMarket(market);
+
+    // Transaction completed.
+    lspMarketClearJournal();
+
+  } catch (error) {
+
+    console.error(
+      "[MARKET TX] Commit uncertain; recovery required:",
+      id,
+      error.message
+    );
+
+    process.exit(1);
+  }
 }
 
 
 // 🔒 HELPER: CHẶN MỌI HÀNH ĐỘNG KHI BOOTH BỊ KHOÁ
-function blockIfBoothLockedById(boothId, uid) {
+/* ==========================================
+   LSP SERVER HARDENING V1.1D
+   MARKET EXPIRY & ESCROW SAFETY
+========================================== */
+
+function lspMarketOrderIsClosed(order) {
+
+  return lspMarketObjectRecord(order) &&
+    typeof order.id === "string" &&
+    order.id.length > 0 &&
+
+    [
+      "done",
+      "refunded",
+      "cancelled"
+    ].includes(order.status) &&
+
+    order.escrow === 0;
+}
+
+
+function lspMarketCanReleaseBooth(booth) {
+
+  if (!lspMarketObjectRecord(booth)) {
+    return false;
+  }
+
+  if (booth.orders === undefined) {
+    return true;
+  }
+
+  if (!Array.isArray(booth.orders)) {
+    return false;
+  }
+
+  return booth.orders.every(
+    lspMarketOrderIsClosed
+  );
+}
+
+
+function lspMarketExpiryState(
+  booth,
+  now = Date.now()
+) {
+
+  if (
+    !lspMarketObjectRecord(booth) ||
+    !Number.isSafeInteger(booth.expireAt) ||
+    booth.expireAt <= 0
+  ) {
+    return "invalid";
+  }
+
+  return booth.expireAt <= now
+    ? "expired"
+    : "active";
+}
+
+
+/* ==========================================
+   BOOTH ACCESS PROTECTION
+========================================== */
+
+function blockIfBoothLockedById(
+  boothId,
+  uid,
+  allowExpired = false
+) {
+
   if (!boothId || !uid) return false;
 
   const market = loadMarket();
   const booth = market[boothId];
+
   if (!booth) return false;
+
+  const state = lspMarketExpiryState(booth);
+
+  if (
+    state === "invalid" ||
+    (
+      state === "expired" &&
+      !allowExpired
+    )
+  ) {
+    return true;
+  }
 
   const users = loadUsers();
   const me = users[uid];
+
   const isAdmin = me?.role === "admin";
 
-  return booth.locked && !isAdmin;
+  return Boolean(
+    booth.locked && !isAdmin
+  );
 }
 
 
@@ -765,24 +1111,62 @@ if (blockIfBoothLockedById(boothId, uid)) {
 
 
 
-function cleanupExpiredBooths(){
+/* ==========================================
+   SAFE MARKET EXPIRY CLEANUP
+========================================== */
+
+function cleanupExpiredBooths() {
+
   const market = loadMarket();
-  let changed = false;
   const now = Date.now();
 
-  Object.keys(market).forEach(id=>{
-    const booth = market[id];
-    if(!booth) return;
+  const released = [];
 
-    if(booth.expireAt && booth.expireAt < now){
-      console.log("⏱ Booth expired:", id);
-      market[id] = null;
-      changed = true;
+  for (
+    const [id, booth] of Object.entries(market)
+  ) {
+
+    if (
+      lspMarketExpiryState(booth, now)
+        !== "expired"
+    ) {
+      continue;
     }
-  });
 
-  if(changed){
-    saveMarket(market);
+    // Never release a booth that still
+    // contains unsettled orders or escrow.
+
+    if (!lspMarketCanReleaseBooth(booth)) {
+      continue;
+    }
+
+    market[id] = null;
+
+    released.push(id);
+  }
+
+  if (!released.length) return;
+
+  saveMarket(market);
+
+  for (const id of released) {
+
+    console.log(
+      "[MARKET EXPIRY] RELEASED",
+      id
+    );
+
+    try {
+
+      emitMarketUpdate("expired", id);
+
+    } catch (error) {
+
+      console.error(
+        "[MARKET EXPIRY NOTIFY]",
+        error.message
+      );
+    }
   }
 }
 
@@ -13672,76 +14056,597 @@ app.get("/lsp-admin-128995.html", (req, res) => {
 });
 
 
-app.post("/api/admin/market/approve-dispute", (req,res)=>{
-  const { adminUid, orderId } = req.body;
 
-  const users = loadUsers();
-  if(!users[adminUid] || users[adminUid].role !== "admin")
-    return res.status(403).json({ error:"not_admin" });
+/* ==========================================
+   LSP SERVER HARDENING V1.1C.3
+   MARKET ORDER SETTLEMENT & ESCROW
+========================================== */
 
-  const market = loadMarket();
-  let found, booth, boothId;
+const LSP_MARKET_SETTLEMENT_RULES = Object.freeze({
 
-  for(const [id,b] of Object.entries(market)){
-    const o = (b.orders||[]).find(x=>x.id===orderId);
-    if(o){
-      found=o; booth=b; boothId=id;
-      break;
-    }
+  done: {
+    from: "buyer_received",
+    to: "done",
+    credit: "seller"
+  },
+
+  cancel: {
+    from: "pending",
+    to: "cancelled",
+    credit: "buyer"
+  },
+
+  approve: {
+    from: "dispute",
+    to: "done",
+    credit: "seller"
+  },
+
+  refund: {
+    from: "dispute",
+    to: "refunded",
+    credit: "buyer"
   }
 
-  if(!found || found.status !== "dispute"){
-    return res.json({ ok:false, error:"NOT_DISPUTE" });
-  }
-
-  // ✅ set done
-  found.status = "done";
-  found.doneAt = Date.now();
-  found.adminApproved = true;   // 🧑‍⚖️ ĐÁNH DẤU ADMIN DUYỆT
-  found.adminApprovedAt = Date.now();
-
-
-  // 💰 trả tiền cho seller
-  const seller = users[booth.ownerUid];
-  const amount = Number(found.escrow || 0);
-
-  if(seller?.profile && amount > 0){
-    seller.profile.coinReceived =
-      (seller.profile.coinReceived || 0) + amount;
-    found.escrow = 0;
-  }
-
-  saveUsers(users);
-  saveMarket(market);
-
-  emitCoinUpdate(booth.ownerUid);
-
-  io.emit("order-updated",{ boothId, order: found });
-
-  // 🔔 notify buyer + seller
-  sendPushToUser(found.buyerUid,{
-    title:"Dispute resolved",
-    body:"An admin has approved the order.",
-    tag:"dispute-approved"
-  });
-
-  sendPushToUser(booth.ownerUid,{
-    title:"Order approved",
-    body:`An admin has approved order ${found.productName}`,
-    tag:"dispute-approved"
-  });
-
-  res.json({ ok:true });
 });
 
 
+/* ==========================================
+   SAFE ORDER LOOKUP
+========================================== */
+
+function lspMarketFindSettlementOrder(
+  market,
+  orderId
+) {
+
+  let result = null;
+
+  for (
+    const [boothId, booth] of Object.entries(market)
+  ) {
+
+    if (booth === null) continue;
+
+    if (
+      !lspMarketObjectRecord(booth) ||
+      (
+        booth.orders !== undefined &&
+        !Array.isArray(booth.orders)
+      )
+    ) {
+      throw new Error("MARKET_ORDERS_INVALID");
+    }
+
+    for (const order of booth.orders || []) {
+
+      if (!lspMarketObjectRecord(order)) {
+        throw new Error("MARKET_ORDER_INVALID");
+      }
+
+      if (order.id !== orderId) continue;
+
+      if (result) {
+        throw new Error(
+          "MARKET_DUPLICATE_ORDER_ID"
+        );
+      }
+
+      result = {
+        boothId,
+        booth,
+        order
+      };
+    }
+  }
+
+  return result;
+}
+
+
+/* ==========================================
+   VALIDATE & APPLY SETTLEMENT
+========================================== */
+
+function lspMarketApplySettlement(
+  users,
+  booth,
+  order,
+  action
+) {
+
+  const rule =
+    LSP_MARKET_SETTLEMENT_RULES[action];
+
+  const fail = error => ({
+    ok: false,
+    error
+  });
+
+  // Validate original order arithmetic.
+
+  if (
+    !rule ||
+    typeof order.buyerUid !== "string" ||
+    !order.buyerUid ||
+    typeof booth.ownerUid !== "string" ||
+    !booth.ownerUid ||
+    !lspMarketStoredInt(order.qty, 1) ||
+    !lspMarketStoredInt(order.price, 1) ||
+    !lspMarketStoredInt(order.totalPrice, 1) ||
+    order.price * order.qty !== order.totalPrice
+  ) {
+    return fail("INVALID_ORDER_AMOUNT");
+  }
+
+  const amount = order.totalPrice;
+
+  const marker = order.lspSettlement;
+
+  // Persistent settlement idempotency.
+
+  if (marker !== undefined) {
+
+    if (
+      marker?.action === action &&
+      marker.amount === amount &&
+      lspMarketStoredInt(marker.ts, 1) &&
+      order.status === rule.to &&
+      order.escrow === 0
+    ) {
+      return {
+        ok: true,
+        replayed: true
+      };
+    }
+
+    return fail("SETTLEMENT_ALREADY_FINAL");
+  }
+
+  // Validate order state transition.
+
+  if (order.status !== rule.from) {
+
+    if (action === "done") {
+      return fail("WAIT_BUYER");
+    }
+
+    if (action === "cancel") {
+
+      return fail(
+        order.status === "contacted"
+          ? "ORDER_CONTACTED"
+          : "CANNOT_CANCEL"
+      );
+    }
+
+    return fail("NOT_DISPUTE");
+  }
+
+  // Never fall back to totalPrice
+  // when the escrow is missing or empty.
+
+  if (
+    !lspMarketStoredInt(order.escrow, 1) ||
+    order.escrow !== amount
+  ) {
+    return fail("INVALID_ESCROW");
+  }
+
+  const uid = rule.credit === "seller"
+    ? booth.ownerUid
+    : order.buyerUid;
+
+  const profile = Object.hasOwn(users, uid)
+    ? users[uid]?.profile
+    : null;
+
+  if (!profile) {
+    return fail("SETTLEMENT_ACCOUNT_MISSING");
+  }
+
+  // Validate stock restoration.
+
+  let product = null;
+  let newStock;
+
+  if (action === "cancel") {
+
+    if (
+      typeof order.productId !== "string" ||
+      !order.productId ||
+      (
+        booth.products !== undefined &&
+        !Array.isArray(booth.products)
+      )
+    ) {
+      return fail("INVALID_PRODUCT");
+    }
+
+    const matches = (booth.products || [])
+      .filter(p => p?.id === order.productId);
+
+    if (matches.length > 1) {
+      return fail("DUPLICATE_PRODUCT_ID");
+    }
+
+    product = matches[0] || null;
+
+    if (product) {
+
+      newStock = product.stock + order.qty;
+
+      if (
+        !lspMarketStoredInt(product.stock) ||
+        !lspMarketStoredInt(newStock)
+      ) {
+        return fail("INVALID_STOCK");
+      }
+    }
+  }
+
+  // Seller settlement.
+
+  if (rule.credit === "seller") {
+
+    const received =
+      profile.coinReceived === undefined
+        ? 0
+        : profile.coinReceived;
+
+    if (
+      !lspMarketStoredInt(received) ||
+      !lspMarketStoredInt(received + amount)
+    ) {
+      return fail("INVALID_SELLER_WALLET");
+    }
+
+    profile.coinReceived = received + amount;
+
+  } else {
+
+    // Buyer refund.
+
+    const coins = profile.coins;
+    const sent = profile.coinSent;
+
+    if (
+      !lspMarketStoredInt(coins) ||
+      !lspMarketStoredInt(coins + amount) ||
+      !lspMarketStoredInt(sent, amount)
+    ) {
+      return fail("INVALID_BUYER_WALLET");
+    }
+
+    profile.coins = coins + amount;
+    profile.coinSent = sent - amount;
+  }
+
+  // Restore stock only for cancellation.
+
+  if (product) {
+    product.stock = newStock;
+  }
+
+  // Apply final order state.
+
+  const now = Date.now();
+
+  order.status = rule.to;
+  order.escrow = 0;
+
+  order.lspSettlement = {
+    action,
+    amount,
+    ts: now
+  };
+
+  if (
+    action === "done" ||
+    action === "approve"
+  ) {
+    order.doneAt = now;
+  }
+
+  if (action === "approve") {
+
+    order.adminApproved = true;
+    order.adminApprovedAt = now;
+  }
+
+  if (action === "cancel") {
+    order.cancelledAt = now;
+  }
+
+  if (action === "refund") {
+    order.refundedAt = now;
+  }
+
+  return {
+    ok: true,
+    uid
+  };
+}
+
+
+/* ==========================================
+   PRIVATE SETTLEMENT NOTIFICATIONS
+========================================== */
+
+function lspMarketEmitSettlement(
+  boothId,
+  booth,
+  order,
+  action,
+  actorUid,
+  users
+) {
+
+lspMarketEmitOrderUpdate(
+  boothId,
+  booth,
+  order
+);
+
+  emitCoinUpdate(order.buyerUid, users);
+  emitCoinUpdate(booth.ownerUid, users);
+
+  const notices = action === "approve"
+
+    ? [
+        [
+          order.buyerUid,
+          "Dispute resolved",
+          "An admin has approved the order.",
+          "dispute-approved"
+        ],
+        [
+          booth.ownerUid,
+          "Order approved",
+          "An admin has approved your order.",
+          "dispute-approved"
+        ]
+      ]
+
+    : action === "done"
+
+      ? [
+          [
+            order.buyerUid,
+            "Order completed",
+            "Your order has been completed.",
+            "order-done"
+          ]
+        ]
+
+      : action === "cancel"
+
+        ? [
+            [
+              booth.ownerUid,
+              "Order canceled",
+              "The buyer has canceled the order.",
+              "order-cancel"
+            ]
+          ]
+
+        : [
+            [
+              order.buyerUid,
+              "Order refunded",
+              "Your payment has been refunded.",
+              "order-refunded"
+            ]
+          ];
+
+  for (
+    const [uid, title, body, tag] of notices
+  ) {
+
+    const sockets = activeUsers.get(uid);
+
+    if (sockets) {
+
+      for (const sid of sockets) {
+
+        io.to(sid).emit("system-notify", {
+          type: tag,
+          boothId,
+          text: body,
+          ts: Date.now()
+        });
+      }
+    }
+
+    sendPushToUser(uid, {
+      title,
+      body,
+      tag
+    });
+  }
+}
+
+
+/* ==========================================
+   SECURE MARKET SETTLEMENT HANDLER
+========================================== */
+
+function lspMarketSettle(req, res, action) {
+
+  const fail = (error, status = 400) =>
+    res.status(status).json({
+      ok: false,
+      error
+    });
+
+  const adminAction =
+    action === "approve" ||
+    action === "refund";
+
+  const actorUid = adminAction
+    ? req.lspAdminActorUid
+    : req.auth?.uid;
+
+  if (!actorUid) {
+    return fail("NOT_LOGIN", 401);
+  }
+
+  const orderId = req.body?.orderId;
+
+  if (
+    typeof orderId !== "string" ||
+    !orderId ||
+    orderId.length > 128
+  ) {
+    return fail("INVALID_ORDER_ID");
+  }
+
+  let users;
+  let market;
+  let result;
+
+  try {
+
+    users = loadUsers();
+
+    const actor = Object.hasOwn(users, actorUid)
+      ? users[actorUid]
+      : null;
+
+    if (
+      !actor ||
+      actor.profile?.accountBlocked ||
+      (
+        adminAction &&
+        actor.role !== "admin"
+      )
+    ) {
+      return fail("NO_PERMISSION", 403);
+    }
+
+    market = loadMarket();
+
+    result = lspMarketFindSettlementOrder(
+      market,
+      orderId
+    );
+
+    if (!result) {
+      return fail("ORDER_NOT_FOUND", 404);
+    }
+
+    const { booth, order } = result;
+
+    if (
+      !adminAction &&
+      actorUid !== (
+        action === "cancel"
+          ? order.buyerUid
+          : booth.ownerUid
+      )
+    ) {
+      return fail("NO_PERMISSION", 403);
+    }
+
+    const settled = lspMarketApplySettlement(
+      users,
+      booth,
+      order,
+      action
+    );
+
+    if (!settled.ok) {
+      return fail(settled.error, 409);
+    }
+
+    if (settled.replayed) {
+
+      return res.json({
+        ok: true,
+        replayed: true
+      });
+    }
+
+    // Crash-safe Market transaction.
+
+    lspMarketCommit(
+      users,
+      market,
+      settled.uid
+    );
+
+  } catch (error) {
+
+    console.error(
+      "[MARKET SETTLEMENT]",
+      error.message
+    );
+
+    return fail(
+      "MARKET_SETTLEMENT_UNAVAILABLE",
+      503
+    );
+  }
+
+  // Notification errors must not invalidate
+  // a successfully committed transaction.
+
+  try {
+
+    lspMarketEmitSettlement(
+      result.boothId,
+      result.booth,
+      result.order,
+      action,
+      actorUid,
+      users
+    );
+
+  } catch (error) {
+
+    console.error(
+      "[MARKET SETTLEMENT NOTIFY]",
+      error.message
+    );
+  }
+
+  return res.json({
+    ok: true
+  });
+}
+
+
+app.post("/api/admin/market/approve-dispute", (req, res) => {
+
+  return lspMarketSettle(req, res, "approve");
+
+});
 
 app.get("/api/admin/market/disputes", (req,res)=>{
-  const adminUid = req.headers["x-uid"];
-  const users = loadUsers();
+res.setHeader(
+  "Cache-Control",
+  "private, no-store"
+);
 
-  if(!users[adminUid] || users[adminUid].role !== "admin")
-    return res.status(403).json({ error:"not_admin" });
+const adminUid = req.lspAdminActorUid;
+
+const users = loadUsers();
+
+if (
+  !adminUid ||
+  !Object.hasOwn(users, adminUid) ||
+  users[adminUid].role !== "admin" ||
+  users[adminUid].profile?.accountBlocked
+) {
+
+  return res.status(403).json({
+
+    ok: false,
+
+    error: "not_admin"
+
+  });
+}
 
   const market = loadMarket();
   const list = [];
@@ -13813,33 +14718,416 @@ app.get("/api/admin/live-rooms", (req, res) => {
   });
 });
 
-app.get("/api/market", (req,res)=>{
-  cleanupExpiredBooths();
-  const market = loadMarket();
 
-  // 🔧 đảm bảo product nào cũng có images[]
-  Object.values(market).forEach(booth=>{
-    (booth?.products || []).forEach(p=>{
-      if (!Array.isArray(p.images) || p.images.length === 0) {
-        p.images = p.image ? [p.image] : [];
+
+/* ==========================================
+   LSP SERVER HARDENING V1.1E
+   MARKET PERMISSION & DATA PRIVACY
+========================================== */
+
+function lspMarketText(value) {
+
+  return typeof value === "string"
+    ? value
+    : "";
+}
+
+
+function lspMarketViewInt(value) {
+
+  return Number.isSafeInteger(value) &&
+    value >= 0
+      ? value
+      : 0;
+}
+
+
+/* ==========================================
+   VERIFIED MARKET VIEWER
+========================================== */
+
+function lspMarketViewer(req) {
+
+  const identity = securityAuth.getIdentity(
+    req.headers.cookie || ""
+  );
+
+  const uid = identity?.uid;
+
+  if (
+    typeof uid !== "string" ||
+    !uid
+  ) {
+    return null;
+  }
+
+  const users = loadUsers();
+
+  const account = Object.hasOwn(users, uid)
+    ? users[uid]
+    : null;
+
+  if (
+    !account?.profile ||
+    account.profile.accountBlocked
+  ) {
+    return null;
+  }
+
+  return {
+    uid,
+    isAdmin: account.role === "admin"
+  };
+}
+
+
+/* ==========================================
+   PUBLIC BOOTH VIEW
+========================================== */
+
+function lspMarketPublicBooth(
+  boothId,
+  booth
+) {
+
+  if (!lspMarketObjectRecord(booth)) {
+    return null;
+  }
+
+  return {
+
+    boothId: String(boothId),
+
+    ownerUid: lspMarketText(
+      booth.ownerUid
+    ),
+
+    name: lspMarketText(
+      booth.name
+    ),
+
+    logo: lspMarketText(
+      booth.logo
+    ),
+
+    expireAt: lspMarketViewInt(
+      booth.expireAt
+    ),
+
+    locked: Boolean(
+      booth.locked
+    ),
+
+    trial: booth.trial === true,
+
+    marketState:
+      lspMarketExpiryState(booth)
+
+  };
+}
+
+
+/* ==========================================
+   PUBLIC PRODUCT VIEW
+========================================== */
+
+function lspMarketProductView(product) {
+
+  if (!lspMarketObjectRecord(product)) {
+    return null;
+  }
+
+  const image = lspMarketText(
+    product.image
+  );
+
+  const images = Array.isArray(product.images)
+
+    ? product.images.filter(
+        v => typeof v === "string" && v
+      )
+
+    : [];
+
+  return {
+
+    id: lspMarketText(product.id),
+
+    name: lspMarketText(product.name),
+
+    desc: lspMarketText(product.desc),
+
+    price: lspMarketViewInt(product.price),
+
+    stock: lspMarketViewInt(product.stock),
+
+    image,
+
+    images: images.length
+      ? images
+      : (image ? [image] : [])
+
+  };
+}
+
+
+/* ==========================================
+   PRIVATE ORDER VIEW
+========================================== */
+
+function lspMarketOrderView(
+  booth,
+  order,
+  uid
+) {
+
+  if (
+    !lspMarketObjectRecord(booth) ||
+    !lspMarketObjectRecord(order) ||
+    typeof uid !== "string" ||
+    !uid
+  ) {
+    return null;
+  }
+
+  const seller = uid === booth.ownerUid;
+
+  const buyer = uid === order.buyerUid;
+
+  if (!seller && !buyer) {
+    return null;
+  }
+
+  const view = {
+
+    id: lspMarketText(order.id),
+
+    productId: lspMarketText(
+      order.productId
+    ),
+
+    productName: lspMarketText(
+      order.productName
+    ),
+
+    buyerUid: lspMarketText(
+      order.buyerUid
+    ),
+
+    price: lspMarketViewInt(
+      order.price
+    ),
+
+    qty: lspMarketViewInt(
+      order.qty
+    ),
+
+    totalPrice: lspMarketViewInt(
+      order.totalPrice
+    ),
+
+    status: lspMarketText(
+      order.status
+    ),
+
+    createdAt: lspMarketViewInt(
+      order.createdAt
+    ),
+
+    contactedAt: lspMarketViewInt(
+      order.contactedAt
+    ),
+
+    receivedAt: lspMarketViewInt(
+      order.receivedAt
+    ),
+
+    doneAt: lspMarketViewInt(
+      order.doneAt
+    ),
+
+    cancelledAt: lspMarketViewInt(
+      order.cancelledAt
+    ),
+
+    refundedAt: lspMarketViewInt(
+      order.refundedAt
+    ),
+
+    adminApproved:
+      order.adminApproved === true,
+
+    hiddenByBuyer:
+      order.hiddenByBuyer === true,
+
+    hiddenBySeller:
+      order.hiddenBySeller === true
+
+  };
+
+  // Shipping data belongs to the seller.
+
+  if (seller) {
+
+    const info = order.buyerInfo || {};
+
+    view.buyerInfo = {
+
+      name: lspMarketText(info.name),
+
+      phone: lspMarketText(info.phone),
+
+      address: lspMarketText(info.address),
+
+      note: lspMarketText(info.note)
+
+    };
+  }
+
+  return view;
+}
+
+
+/* ==========================================
+   VERIFIED PRIVATE ORDER SOCKET
+========================================== */
+
+function lspMarketEmitOrderUpdate(
+  boothId,
+  booth,
+  order
+) {
+
+  const recipients = new Set([
+
+    booth.ownerUid,
+
+    order.buyerUid
+
+  ]);
+
+  for (const uid of recipients) {
+
+    const view = lspMarketOrderView(
+      booth,
+      order,
+      uid
+    );
+
+    if (!view) continue;
+
+    for (
+      const sid of activeUsers.get(uid) || []
+    ) {
+
+      try {
+
+        const target =
+          io.sockets.sockets.get(sid);
+
+        if (
+          !target?.connected ||
+
+          target.data.authenticated !== true ||
+
+          target.data.uid !== uid ||
+
+          securityAuth.getSocketIdentity(
+            target
+          )?.uid !== uid ||
+
+          lspDeletionTombstones.has(uid)
+        ) {
+          continue;
+        }
+
+        target.emit("order-updated", {
+
+          boothId: String(boothId),
+
+          order: view
+
+        });
+
+      } catch (error) {
+
+        console.error(
+          "[MARKET ORDER NOTIFY] FAILED"
+        );
+
       }
-    });
-  });
+    }
+  }
+}
 
-  res.json({ ok:true, market });
+
+
+/* ==========================================
+   SECURE PUBLIC MARKET API
+========================================== */
+
+app.get("/api/market", (req, res) => {
+
+  res.setHeader(
+    "Cache-Control",
+    "private, no-store"
+  );
+
+  try {
+
+    cleanupExpiredBooths();
+
+    const market = loadMarket();
+
+    const view = Object.create(null);
+
+    for (
+      const [id, booth] of Object.entries(market)
+    ) {
+
+      view[id] = lspMarketPublicBooth(
+        id,
+        booth
+      );
+
+    }
+
+    return res.json({
+
+      ok: true,
+
+      market: view
+
+    });
+
+  } catch (error) {
+
+    console.error(
+      "[MARKET PUBLIC] FAILED"
+    );
+
+    return res.status(503).json({
+
+      ok: false,
+
+      error: "market_unavailable"
+
+    });
+  }
+
 });
 
 
 app.post("/api/market/order/received", (req,res)=>{
-  const uid = req.headers["x-uid"];
-  const { orderId } = req.body;
-
+  const uid = req.auth?.uid;
+  const { orderId } = req.body || {};
   if(!uid) return res.json({ ok:false, error:"NOT_LOGIN" });
 
   const market = loadMarket();
   let found, booth, boothId;
 
   for(const [id,b] of Object.entries(market)){
+    if (!b) continue;
     const o = (b.orders || []).find(x=>x.id===orderId);
     if(o){
       found = o;
@@ -13867,7 +15155,11 @@ app.post("/api/market/order/received", (req,res)=>{
 
   saveMarket(market);
 
-  io.emit("order-updated",{ boothId, order: found });
+lspMarketEmitOrderUpdate(
+  boothId,
+  booth,
+  found
+);
 
 
 // =========================
@@ -13902,116 +15194,330 @@ sendPushToUser(booth.ownerUid, {
 
 
 
+/* ==========================================
+   LSP SERVER HARDENING V1.1F.2C
+   PRIVATE DISPUTE EVIDENCE VALIDATION
+========================================== */
 
-app.post("/api/market/order/dispute", (req,res)=>{
-  const uid = req.headers["x-uid"];
-  const { orderId, reason } = req.body;
+function lspEvidenceId(value) {
 
-  if(!uid) return res.json({ ok:false, error:"NOT_LOGIN" });
+  return typeof value === "string" &&
+
+    /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(value);
+
+}
+
+
+function lspEvidenceMime(value) {
+
+  return LSP_IMAGE_TYPES.has(value) ||
+    LSP_VIDEO_TYPES.has(value);
+
+}
+
+
+function lspEvidenceOrderId(value) {
+
+  return typeof value === "string" &&
+    value.length > 0 &&
+    value.length <= 128;
+
+}
+
+
+function lspEvidenceKey(uid, orderId, id) {
+
+  const scope = crypto.createHash("sha256")
+
+    .update(JSON.stringify([uid, orderId]))
+
+    .digest("hex");
+
+  return "disputes/" + scope + "/" + id;
+
+}
+
+
+function lspEvidenceSign(
+  uid,
+  orderId,
+  id,
+  mime
+) {
+
+  if (
+    !SPIRIT_SECRET ||
+    SPIRIT_SECRET.length < 32
+  ) {
+
+    throw new Error(
+      "EVIDENCE_SECRET_UNAVAILABLE"
+    );
+
+  }
+
+  return crypto.createHmac(
+    "sha256",
+    SPIRIT_SECRET
+  )
+
+    .update(JSON.stringify([
+
+      "lsp-private-evidence-v1",
+
+      uid,
+      orderId,
+      id,
+      mime
+
+    ]))
+
+    .digest("hex");
+
+}
+
+
+function lspEvidenceValidate(
+  uid,
+  orderId,
+  list
+) {
+
+  if (
+    !Array.isArray(list) ||
+    list.length > 5
+  ) {
+    return null;
+  }
+
+  const seen = new Set();
+
+  const result = [];
+
+  for (const item of list) {
+
+    if (
+
+      !item ||
+
+      !lspEvidenceId(item.id) ||
+
+      !lspEvidenceMime(item.mime) ||
+
+      typeof item.receipt !== "string" ||
+
+      !/^[a-f0-9]{64}$/.test(item.receipt) ||
+
+      seen.has(item.id)
+
+    ) {
+      return null;
+    }
+
+    const expected = lspEvidenceSign(
+
+      uid,
+      orderId,
+      item.id,
+      item.mime
+
+    );
+
+    if (!crypto.timingSafeEqual(
+
+      Buffer.from(expected, "hex"),
+
+      Buffer.from(item.receipt, "hex")
+
+    )) {
+      return null;
+    }
+
+    seen.add(item.id);
+
+    result.push({
+
+      id: item.id,
+
+      mime: item.mime,
+
+      type: LSP_VIDEO_TYPES.has(item.mime)
+        ? "video"
+        : "image"
+
+    });
+
+  }
+
+  return result;
+
+}
+
+
+
+app.post("/api/market/order/dispute", (req, res) => {
+
+  const uid = req.auth?.uid;
+
+  const {
+    orderId,
+    reason,
+    evidences = []
+  } = req.body || {};
+
+  const fail = (error, status = 400) =>
+
+    res.status(status).json({
+      ok: false,
+      error
+    });
+
+  if (!uid) {
+
+    return fail("NOT_LOGIN", 401);
+
+  }
+
+  if (
+
+    !lspEvidenceOrderId(orderId) ||
+
+    typeof reason !== "string" ||
+
+    !reason.trim() ||
+
+    reason.trim().length > 1000
+
+  ) {
+
+    return fail("INVALID_DISPUTE");
+
+  }
 
   const market = loadMarket();
-  let found, booth, boothId;
 
-  for(const [id,b] of Object.entries(market)){
-    const o = (b.orders||[]).find(x=>x.id===orderId);
-    if(o){
-      found=o; booth=b; boothId=id;
-      break;
-    }
+  const found = lspMarketFindSettlementOrder(
+    market,
+    orderId
+  );
+
+  if (
+
+    !found ||
+
+    found.order.buyerUid !== uid
+
+  ) {
+
+    return fail("ORDER_NOT_FOUND", 404);
+
   }
 
-  if(!found) return res.json({ ok:false, error:"ORDER_NOT_FOUND" });
-  if(found.buyerUid !== uid)
-    return res.json({ ok:false, error:"NO_PERMISSION" });
+  const {
+    order,
+    booth,
+    boothId
+  } = found;
 
-  if(!["contacted","buyer_received"].includes(found.status)){
-    return res.json({
-      ok:false,
-      message:"You cannot file a dispute in the current order status."
-    });
+  if (![
+    "contacted",
+    "buyer_received"
+  ].includes(order.status)) {
+
+    return fail("INVALID_ORDER_STATUS", 409);
+
   }
 
-  // 🔒 gắn dispute
-  found.status = "dispute";
+  const verified = lspEvidenceValidate(
 
-found.dispute = {
-  reason,
-  evidences: Array.isArray(req.body.evidences)
-    ? req.body.evidences
-    : [],
-  ts: Date.now()
-};
+    uid,
 
+    orderId,
+
+    evidences
+
+  );
+
+  if (verified === null) {
+
+    return fail("INVALID_EVIDENCE");
+
+  }
+
+  order.status = "dispute";
+
+  order.dispute = {
+
+    reason: reason.trim(),
+
+    evidences: verified,
+
+    ts: Date.now()
+
+  };
 
   saveMarket(market);
 
-  io.emit("order-updated",{ boothId, order: found });
+  lspMarketEmitOrderUpdate(
 
-  // 🔔 notify seller
-  sendPushToUser(booth.ownerUid,{
-    title:"Order disputed",
-    body:`${found.productName} ×${found.qty}`,
-    tag:"order-dispute"
+    boothId,
+
+    booth,
+
+    order
+
+  );
+
+  void sendPushToUser(booth.ownerUid, {
+
+    title: "Order disputed",
+
+    body: order.productName + " ×" + order.qty,
+
+    tag: "order-dispute"
+
+  }).catch(() => {});
+
+  res.json({
+    ok: true
   });
 
-  res.json({ ok:true });
 });
 
 
+app.post("/api/admin/market/refund", (req, res) => {
 
-app.post("/api/admin/market/refund", (req,res)=>{
-  const { adminUid, orderId } = req.body;
+  return lspMarketSettle(req, res, "refund");
 
-  const users = loadUsers();
-  if(!users[adminUid] || users[adminUid].role!=="admin")
-    return res.status(403).json({ error:"not_admin" });
-
-  const market = loadMarket();
-  let found, booth, boothId;
-
-  for(const [id,b] of Object.entries(market)){
-    const o=(b.orders||[]).find(x=>x.id===orderId);
-    if(o){
-      found=o; booth=b; boothId=id;
-      break;
-    }
-  }
-
-  if(!found || found.status!=="dispute")
-    return res.json({ ok:false, error:"NOT_DISPUTE" });
-
-  const buyer = users[found.buyerUid];
-  if(buyer?.profile){
-    buyer.profile.coins += found.escrow;
-  }
-
-  found.status = "refunded";
-  found.escrow = 0;
-  found.refundedAt = Date.now();
-
-  saveUsers(users);
-  saveMarket(market);
-
-  emitCoinUpdate(found.buyerUid);
-
-  io.emit("order-updated",{ boothId, order: found });
-
-  res.json({ ok:true });
 });
-
 
 app.post("/api/market/order/hide", (req, res) => {
-  const uid = req.headers["x-uid"];
-  const { orderId, role } = req.body; 
+  const uid = req.auth?.uid;
+  const { orderId, role } = req.body || {};
   // role = "buyer" | "seller"
 
   if (!uid) return res.json({ ok: false, error: "NOT_LOGIN" });
+
+  if (
+  role !== "buyer" &&
+  role !== "seller"
+) {
+
+  return res.status(400).json({
+
+    ok: false,
+
+    error: "INVALID_ROLE"
+
+  });
+}
 
   const market = loadMarket();
   let order, booth, boothId;
 
   // ✅ PHẢI LẤY boothId TỪ KEY
   for (const [id, b] of Object.entries(market)) {
+    if (!b) continue;
     const o = (b.orders || []).find(x => x.id === orderId);
     if (o) {
       order = o;
@@ -14024,7 +15530,7 @@ app.post("/api/market/order/hide", (req, res) => {
   if (!order) return res.json({ ok:false, error:"ORDER_NOT_FOUND" });
 
 // 🔒 CHỈ CHO XOÁ KHI ĐƠN ĐÃ HOÀN TẤT HOẶC ĐÃ HUỶ
-if (!["done", "cancelled", "refunded"].includes(order.status)) {
+if (!lspMarketOrderIsClosed(order)) {
 
   return res.json({
     ok: false,
@@ -14051,170 +15557,431 @@ if (!["done", "cancelled", "refunded"].includes(order.status)) {
   saveMarket(market);
 
   // 🔄 realtime update ĐÚNG boothId
-  io.emit("order-updated", {
-    boothId,
-    order
-  });
+lspMarketEmitOrderUpdate(
+  boothId,
+  booth,
+  order
+);
 
   res.json({ ok:true });
 });
 
 
-// 📎 UPLOAD BẰNG CHỨNG KHIẾU NẠI (ảnh / video)
+/* ==========================================
+   PRIVATE DISPUTE EVIDENCE UPLOAD
+========================================== */
+
 app.post("/api/upload-dispute-media",
+
   spiritAuth,
+
   postMediaUpload.single("file"),
+
   async (req, res) => {
-  lspDeletionAsyncInFlight++;
-  try {
 
+    lspDeletionAsyncInFlight++;
 
-    if (!req.file)
-      return res.status(400).json({ error: "NO_FILE" });
+    try {
 
-    const safeName = req.file.originalname
-      .normalize("NFD")
-      .replace(/[\u0300-\u036f]/g, "")
-      .replace(/[^a-zA-Z0-9._-]/g, "_");
+      const uid = req.auth?.uid;
 
-    const key = `disputes/${Date.now()}_${safeName}`;
+      const orderId = req.body?.orderId;
 
-    const url = await uploadToR2(
-      req.file.buffer,
-      key,
-      req.file.mimetype
-    );
+      const file = req.file;
 
-    res.json({
-      ok: true,
-      url,
-      type: req.file.mimetype.startsWith("video")
-        ? "video"
-        : "image"
-    });
-  
-  } finally { lspDeletionAsyncInFlight--; }
-}
+      if (!uid) {
+
+        return res.status(401).json({
+          ok: false
+        });
+
+      }
+
+      if (
+
+        !lspEvidenceOrderId(orderId) ||
+
+        !file?.buffer?.length ||
+
+        !lspEvidenceMime(file.mimetype)
+
+      ) {
+
+        return res.status(400).json({
+
+          ok: false,
+
+          error: "INVALID_EVIDENCE"
+
+        });
+
+      }
+
+      const found =
+        lspMarketFindSettlementOrder(
+
+          loadMarket(),
+
+          orderId
+
+        );
+
+      if (
+
+        !found ||
+
+        found.order.buyerUid !== uid
+
+      ) {
+
+        return res.status(404).json({
+
+          ok: false,
+
+          error: "ORDER_NOT_FOUND"
+
+        });
+
+      }
+
+      if (![
+
+        "contacted",
+
+        "buyer_received"
+
+      ].includes(found.order.status)) {
+
+        return res.status(409).json({
+
+          ok: false,
+
+          error: "INVALID_ORDER_STATUS"
+
+        });
+
+      }
+
+      const id = crypto.randomUUID();
+
+      const mime = file.mimetype;
+
+      const receipt = lspEvidenceSign(
+
+        uid,
+
+        orderId,
+
+        id,
+
+        mime
+
+      );
+
+      await uploadPrivateDispute(
+
+        file.buffer,
+
+        lspEvidenceKey(uid, orderId, id),
+
+        mime
+
+      );
+
+      res.json({
+
+        ok: true,
+
+        evidence: {
+
+          id,
+
+          mime,
+
+          receipt
+
+        }
+
+      });
+
+    } catch (error) {
+
+      console.error(
+        "[MARKET EVIDENCE] Upload failed"
+      );
+
+      res.status(503).json({
+
+        ok: false,
+
+        error: "EVIDENCE_UPLOAD_FAILED"
+
+      });
+
+    } finally {
+
+      lspDeletionAsyncInFlight--;
+
+    }
+
+  }
+
 );
 
 
 
+/* ==========================================
+   ADMIN PRIVATE EVIDENCE ACCESS
+========================================== */
+
+app.get("/api/admin/market/evidence/:id",
+
+  async (req, res) => {
+
+    res.setHeader(
+      "Cache-Control",
+      "private, no-store"
+    );
+
+    res.setHeader(
+      "X-Content-Type-Options",
+      "nosniff"
+    );
+
+    res.setHeader(
+      "Cross-Origin-Resource-Policy",
+      "same-origin"
+    );
+
+    try {
+
+      const uid = req.lspAdminActorUid;
+
+      const users = loadUsers();
+
+      if (
+
+        !uid ||
+
+        !Object.hasOwn(users, uid) ||
+
+        users[uid].role !== "admin" ||
+
+        !users[uid].profile ||
+
+        users[uid].profile.accountBlocked
+
+      ) {
+
+        return res.sendStatus(403);
+
+      }
+
+      const id = req.params.id;
+
+      const orderId = req.query.orderId;
+
+      if (
+
+        !lspEvidenceId(id) ||
+
+        !lspEvidenceOrderId(orderId)
+
+      ) {
+
+        return res.sendStatus(400);
+
+      }
+
+      const found =
+        lspMarketFindSettlementOrder(
+
+          loadMarket(),
+
+          orderId
+
+        );
+
+      const list =
+        found?.order?.dispute?.evidences;
+
+      const item = Array.isArray(list)
+
+        ? list.find(e =>
+          e?.id === id &&
+          lspEvidenceMime(e.mime)
+        )
+
+        : null;
+
+      if (
+
+        !found ||
+
+        found.order.status !== "dispute" ||
+
+        !item
+
+      ) {
+
+        return res.sendStatus(404);
+
+      }
+
+      const range = req.get("range");
+
+      if (
+
+        range &&
+
+        !/^bytes=(?:[0-9]{1,15}-[0-9]{0,15}|-[0-9]{1,15})$/.test(range)
+
+      ) {
+
+        return res.sendStatus(416);
+
+      }
+
+      const media = await readPrivateDispute(
+
+        lspEvidenceKey(
+
+          found.order.buyerUid,
+
+          orderId,
+
+          id
+
+        ),
+
+        range
+
+      );
+
+      if (
+
+        !media.Body ||
+
+        media.ContentType !== item.mime ||
+
+        !Number.isSafeInteger(
+          media.ContentLength
+        ) ||
+
+        media.ContentLength < 0 ||
+
+        media.ContentLength >
+          30 * 1024 * 1024
+
+      ) {
+
+        media.Body?.destroy?.();
+
+        return res.sendStatus(502);
+
+      }
+
+      res.setHeader(
+        "Content-Type",
+        item.mime
+      );
+
+      res.setHeader(
+        "Content-Length",
+        media.ContentLength
+      );
+
+      res.setHeader(
+        "Accept-Ranges",
+        "bytes"
+      );
+
+      res.setHeader(
+        "Content-Disposition",
+        "inline"
+      );
+
+      if (media.ContentRange) {
+
+        res.setHeader(
+
+          "Content-Range",
+
+          media.ContentRange
+
+        );
+
+        res.status(206);
+
+      }
+
+      await require(
+        "node:stream/promises"
+      ).pipeline(media.Body, res);
+
+    } catch (error) {
+
+      if (
+        res.headersSent ||
+        res.destroyed
+      ) {
+
+        if (!res.destroyed) {
+          res.destroy();
+        }
+
+        return;
+
+      }
+
+      const status =
+        error?.$metadata?.httpStatusCode;
+
+      res.sendStatus(
+
+        status === 404
+          ? 404
+
+          : status === 416
+            ? 416
+
+            : 503
+
+      );
+
+    }
+
+  }
+
+);
+
 
 
 app.post("/api/market/order/done", (req, res) => {
-  const uid = req.headers["x-uid"];
-  const { orderId } = req.body;
 
-  if (!uid) return res.json({ ok: false, error: "NOT_LOGIN" });
+  return lspMarketSettle(req, res, "done");
 
-  const market = loadMarket();
-  let found, booth, boothId;
-
-  // 🔍 tìm đơn + boothId ĐÚNG
-  for (const [id, b] of Object.entries(market)) {
-    const o = (b.orders || []).find(x => x.id === orderId);
-    if (o) {
-      found = o;
-      booth = b;
-      boothId = id;
-      break;
-    }
-  }
-
-  if (!found) return res.json({ ok: false, error: "ORDER_NOT_FOUND" });
-
-  // 🔒 chỉ chủ shop
-  if (booth.ownerUid !== uid)
-    return res.json({ ok: false, error: "NO_PERMISSION" });
-
-  // 🔒 chỉ khi người mua đã nhận hàng
-  if (found.status !== "buyer_received") {
-    return res.json({
-      ok: false,
-      error: "WAIT_BUYER",
-      message: "Waiting for the buyer to confirm receipt."
-    });
-  }
-
-  // =========================
-  // ✅ 1️⃣ cập nhật trạng thái
-  // =========================
-  found.status = "done";
-  found.doneAt = Date.now();
-
-  // =========================
-  // 💰 2️⃣ TRẢ TIỀN CHO SELLER
-  // =========================
-  const users = loadUsers();
-  const seller = users[booth.ownerUid];
-
-  const amount = Number(found.escrow || found.totalPrice || 0);
-
-  if (seller && seller.profile && amount > 0) {
-    seller.profile.coinReceived =
-      (seller.profile.coinReceived || 0) + amount;
-
-    // 🔓 giải phóng escrow
-    found.escrow = 0;
-  }
-
-  saveUsers(users);
-  saveMarket(market);
-
-  // 🔄 realtime update ĐÚNG boothId
-  io.emit("order-updated", {
-    boothId,
-    order: found
-  });
-
-  // 🔄 realtime update coin cho seller
-  emitCoinUpdate(booth.ownerUid);
-
-  // =========================
-  // 🔔 notify buyer
-  // =========================
- const notifyText = `Order completed: ${found.productName} ×${found.qty}`;
-
-  const sockets = activeUsers.get(found.buyerUid);
-  if (sockets) {
-    for (const sid of sockets) {
-      io.to(sid).emit("system-notify", {
-        type: "order-done",
-        boothId,
-        text: notifyText,
-        ts: Date.now()
-      });
-    }
-  }
-
-  sendPushToUser(found.buyerUid, {
-    title: "Order completed",
-    body: notifyText,
-    tag: "order-done"
-  });
-
-  res.json({ ok: true });
 });
 
 
 
-
-
 app.post("/api/market/order/contact", (req, res) => {
-  const uid = req.headers["x-uid"];
-  const { orderId } = req.body;
+  const uid = req.auth?.uid;
+  const { orderId } = req.body || {};
 
   if (!uid) return res.json({ ok:false, error:"NOT_LOGIN" });
 
   const market = loadMarket();
-  let found, booth;
+  let found, booth, boothId;
 
-  for (const b of Object.values(market)) {
+  for (const [id, b] of Object.entries(market)) {
+    if (!b) continue;
     const o = (b.orders || []).find(x => x.id === orderId);
     if (o) {
-      found = o;
-      booth = b;
-      break;
+found = o;
+booth = b;
+boothId = id;
+break;
     }
   }
 
@@ -14240,11 +16007,11 @@ app.post("/api/market/order/contact", (req, res) => {
   saveMarket(market);
 
   // 🔄 realtime update booth
-io.emit("order-updated", {
-  boothId: booth.boothId,
-  order: found
-});
-
+lspMarketEmitOrderUpdate(
+  boothId,
+  booth,
+  found
+);
 
 
   // 🔔 notify buyer
@@ -14255,7 +16022,7 @@ io.emit("order-updated", {
     for (const sid of sockets) {
       io.to(sid).emit("system-notify", {
         type: "order-contacted",
-        boothId: booth.id,
+        boothId,
         text: notifyText,
         ts: Date.now()
       });
@@ -14273,125 +16040,11 @@ io.emit("order-updated", {
 
 
 
-app.post("/api/market/order/cancel", (req,res)=>{
-  const uid = req.headers["x-uid"];
-  const { orderId } = req.body;
+app.post("/api/market/order/cancel", (req, res) => {
 
-  if(!uid) return res.json({ ok:false, error:"NOT_LOGIN" });
+  return lspMarketSettle(req, res, "cancel");
 
-  const market = loadMarket();
-  let found, booth, product;
-
-  for(const b of Object.values(market)){
-    const o = (b.orders || []).find(x => x.id === orderId);
-    if(o){
-      found = o;
-      booth = b;
-      product = (b.products || []).find(p => p.id === o.productId);
-      break;
-    }
-  }
-
-  if(!found) return res.json({ ok:false, error:"ORDER_NOT_FOUND" });
-  if(found.buyerUid !== uid)
-    return res.json({ ok:false, error:"NO_PERMISSION" });
-
-if(found.status === "contacted"){
-  return res.json({
-    ok:false,
-    error:"ORDER_CONTACTED",
-    message:"The seller has already contacted the buyer. This order cannot be canceled."
-  });
-}
-
-if(found.status !== "pending"){
-  return res.json({
-    ok:false,
-    error:"CANNOT_CANCEL",
-    message:"This order cannot be canceled."
-  });
-}
-
-
-  // =========================
-  // 1️⃣ cập nhật trạng thái
-  // =========================
-  found.status = "cancelled";
-  found.cancelledAt = Date.now();
-
-  // =========================
-  // 2️⃣ hoàn stock
-  // =========================
-  if(product) product.stock += found.qty;
-
-  // =========================
-  // 3️⃣ HOÀN / ĐIỀU CHỈNH COIN
-  // =========================
-  const users = loadUsers();
-
-  // 👤 BUYER
-  const buyer = users[found.buyerUid];
-  if(buyer && buyer.profile){
-    buyer.profile.coins += found.totalPrice;
-    buyer.profile.coinSent = Math.max(
-      0,
-      (buyer.profile.coinSent || 0) - found.totalPrice
-    );
-  }
-
-  // 🏪 SELLER
-  const owner = users[booth.ownerUid];
-  if(owner && owner.profile){
-    owner.profile.coinReceived = Math.max(
-      0,
-      (owner.profile.coinReceived || 0) - found.totalPrice
-    );
-  }
-
-  saveUsers(users);
-  saveMarket(market);
-
-  // 🔄 REALTIME UPDATE COIN
-  emitCoinUpdate(found.buyerUid);
-  emitCoinUpdate(booth.ownerUid);
-
-  // =========================
-  // 4️⃣ notify chủ gian
-  // =========================
-  const notifyText = `Order canceled: ${found.productName} ×${found.qty}`;
-
-  const sockets = activeUsers.get(booth.ownerUid);
-  if(sockets){
-    for(const sid of sockets){
-      io.to(sid).emit("system-notify",{
-        type:"order-cancel",
-        boothId: booth.id,
-        text: notifyText,
-        ts: Date.now()
-      });
-    }
-  }
-
-  sendPushToUser(booth.ownerUid,{
-    title:"Order canceled",
-    body: notifyText,
-    tag:"order-cancel"
-  });
-
-
-// 🔄 REALTIME ORDER UPDATE (KHÔNG RELOAD)
-io.emit("order-updated", {
-  boothId: booth.boothId,
-  order: found
 });
-
-
-
-
-  res.json({ ok:true });
-});
-
-
 
 
 
@@ -14425,6 +16078,670 @@ app.post("/api/upload-product-image",
 });
 
 
+
+/* ==========================================
+   LSP SERVER HARDENING V1.1A
+   MARKET INPUT & WALLET VALIDATION
+========================================== */
+
+const LSP_MARKET_FIXED_PRICES = Object.freeze({
+  7: 1000,
+  30: 3500,
+  90: 9000
+});
+
+const LSP_MARKET_DAY_MS = 86400000;
+
+
+function lspMarketInputInt(value, min = 0) {
+
+  if (
+    typeof value === "string" &&
+    /^(0|[1-9][0-9]*)$/.test(value)
+  ) {
+    value = Number(value);
+  }
+
+  return Number.isSafeInteger(value) && value >= min
+    ? value
+    : null;
+}
+
+
+function lspMarketObject(value) {
+
+  return value !== null &&
+    typeof value === "object" &&
+    !Array.isArray(value);
+}
+
+
+function lspMarketStoredInt(value, min = 0) {
+
+  return Number.isSafeInteger(value) && value >= min;
+}
+
+
+function lspMarketWalletError(profile, cost) {
+
+  if (
+    !profile ||
+    !lspMarketStoredInt(profile.coins) ||
+    !lspMarketStoredInt(
+      profile.coinSent === undefined ? 0 : profile.coinSent
+    ) ||
+    !lspMarketStoredInt(cost, 1) ||
+    !Number.isSafeInteger((profile.coinSent ?? 0) + cost)
+  ) {
+    return "invalid_wallet";
+  }
+
+  return profile.coins < cost
+    ? "not_enough_coin"
+    : null;
+}
+
+
+function lspMarketInputGuard(req, res, next) {
+
+  const fail = (error, status = 400) =>
+    res.status(status).json({
+      ok: false,
+      error
+    });
+
+  const uid = req.auth?.uid;
+
+  if (!uid) return fail("no_auth", 401);
+
+  // Only use identity verified by server middleware.
+  req.headers["x-uid"] = uid;
+
+  const body = req.body;
+
+  if (!lspMarketObject(body)) {
+    return fail("missing");
+  }
+
+  const boothNumber = lspMarketInputInt(
+    body.boothId,
+    1
+  );
+
+  if (boothNumber === null) {
+    return fail("invalid_booth");
+  }
+
+  const action = req.path
+    .replace(/\/+$/, "")
+    .toLowerCase();
+
+  try {
+
+    /* ======================================
+       RENT & EXTEND PROTECTION
+    ====================================== */
+
+    if (
+      action === "/api/market/rent" ||
+      action === "/api/market/extend"
+    ) {
+
+      const days = lspMarketInputInt(body.days, 1);
+      const quoted = lspMarketInputInt(body.price, 0);
+
+      const isRent = action === "/api/market/rent";
+      const isTrial = isRent && body.trial === true;
+
+      if (days === null || days > 180) {
+        return fail("invalid_days");
+      }
+
+      if (
+        body.trial !== undefined &&
+        typeof body.trial !== "boolean"
+      ) {
+        return fail("invalid_trial");
+      }
+
+      if (!isRent && body.trial === true) {
+        return fail("invalid_trial");
+      }
+
+      const market = loadMarket();
+
+      if (
+        isRent &&
+        boothNumber > Math.max(
+          12,
+          Object.keys(market).length
+        )
+      ) {
+        return fail("invalid_booth");
+      }
+
+      let cost;
+
+      if (isTrial) {
+
+        if (days !== 30 || quoted !== 0) {
+          return fail("invalid_trial");
+        }
+
+        cost = 0;
+
+      } else {
+
+        const fixed = LSP_MARKET_FIXED_PRICES[days];
+        const custom = days * 150;
+
+        // Client quote selects a valid server-defined tariff.
+
+        if (
+          fixed !== undefined &&
+          quoted === fixed
+        ) {
+
+          cost = fixed;
+
+        } else if (
+          isRent &&
+          quoted === custom
+        ) {
+
+          cost = custom;
+
+        } else {
+
+          return fail("invalid_price");
+
+        }
+      }
+
+      if (!isRent) {
+
+        const booth = market[boothNumber];
+
+        if (!booth) {
+          return fail("booth_not_found", 404);
+        }
+
+        if (booth.ownerUid !== uid) {
+          return fail("not_owner", 403);
+        }
+
+        if (
+          !lspMarketStoredInt(booth.expireAt, 1) ||
+          !Number.isSafeInteger(
+            Math.max(booth.expireAt, Date.now()) +
+            days * LSP_MARKET_DAY_MS
+          )
+        ) {
+          return fail("invalid_expiry");
+        }
+
+      }
+
+      if (!isTrial) {
+
+        const error = lspMarketWalletError(
+          loadUsers()[uid]?.profile,
+          cost
+        );
+
+        if (error) return fail(error);
+
+      }
+
+      body.days = days;
+      body.price = cost;
+
+      return next();
+    }
+
+
+    /* ======================================
+       PRODUCT ADD & UPDATE PROTECTION
+    ====================================== */
+
+    if (
+      action === "/api/market/product/add" ||
+      action === "/api/market/product/update"
+    ) {
+
+      if (!lspMarketObject(body.product)) {
+        return fail("invalid_product");
+      }
+
+      const product = body.product;
+
+      const isAdd =
+        action === "/api/market/product/add";
+
+      let previous;
+
+      if (!isAdd) {
+
+        if (
+          typeof body.productId !== "string" ||
+          !body.productId.trim()
+        ) {
+          return fail("invalid_product");
+        }
+
+        const booth = loadMarket()[boothNumber];
+
+        if (!booth) {
+          return fail("booth_not_found", 404);
+        }
+
+        if (booth.ownerUid !== uid) {
+          return fail("not_owner", 403);
+        }
+
+        previous = (booth.products || []).find(
+          item => item?.id === body.productId
+        );
+
+        if (!previous) {
+          return fail("product_not_found", 404);
+        }
+
+      }
+
+      const price = lspMarketInputInt(
+        isAdd || product.price !== undefined
+          ? product.price : previous.price,
+        1
+      );
+
+      const stock = lspMarketInputInt(
+        isAdd || product.stock !== undefined
+          ? product.stock : previous.stock,
+        0
+      );
+
+      if (price === null) {
+        return fail("invalid_price");
+      }
+
+      if (stock === null) {
+        return fail("invalid_stock");
+      }
+
+      product.price = price;
+      product.stock = stock;
+
+      return next();
+    }
+
+
+    /* ======================================
+       PRODUCT PURCHASE PROTECTION
+    ====================================== */
+
+    if (action === "/api/market/product/buy") {
+
+      if (
+        !lspMarketObject(body.buyerInfo) ||
+        typeof body.productId !== "string" ||
+        !body.productId.trim()
+      ) {
+        return fail("invalid_product");
+      }
+
+      const qty = lspMarketInputInt(
+        body.buyerInfo.qty === undefined
+          ? 1 : body.buyerInfo.qty,
+        1
+      );
+
+      if (qty === null) {
+        return fail("invalid_qty");
+      }
+
+      const booth = loadMarket()[boothNumber];
+
+      if (!booth) {
+        return fail("booth_not_found", 404);
+      }
+
+      const product = (booth.products || []).find(
+        item => item?.id === body.productId
+      );
+
+      if (!product) {
+        return fail("product_not_found", 404);
+      }
+
+      if (!lspMarketStoredInt(product.price, 1)) {
+        return fail("invalid_price");
+      }
+
+      if (!lspMarketStoredInt(product.stock)) {
+        return fail("invalid_stock");
+      }
+
+      if (qty > product.stock) {
+        return fail("out_of_stock");
+      }
+
+      const total = product.price * qty;
+
+      if (!lspMarketStoredInt(total, 1)) {
+        return fail("invalid_total");
+      }
+
+      const error = lspMarketWalletError(
+        loadUsers()[uid]?.profile,
+        total
+      );
+
+      if (error) return fail(error);
+
+      body.buyerInfo.qty = qty;
+
+      return next();
+    }
+
+    return fail("invalid_market_route", 404);
+
+  } catch (error) {
+
+    console.error(
+      "[MARKET V1.1A]",
+      error.message
+    );
+
+    return fail("market_unavailable", 503);
+  }
+}
+
+
+
+/* ==========================================
+   LSP SERVER HARDENING V1.1C.2
+   MARKET REQUEST IDEMPOTENCY
+========================================== */
+
+const LSP_MARKET_RECEIPT_TTL = 7 * 86400000;
+const LSP_MARKET_RECEIPT_MAX = 1000;
+
+const LSP_MARKET_REQUEST_PATTERN =
+  /^(\d{13})\.[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+
+
+function lspMarketReceipts(account) {
+
+  const receipts = account.lspMarketReceipts;
+
+  if (receipts === undefined) return {};
+
+  if (!lspMarketObjectRecord(receipts)) {
+    throw new Error("MARKET_RECEIPTS_INVALID");
+  }
+
+  return receipts;
+}
+
+
+function lspMarketRequestGuard(req, res, next) {
+
+  const fail = (error, status = 400) =>
+    res.status(status).json({ ok: false, error });
+
+  const uid = req.auth?.uid;
+
+  if (!uid) return fail("no_auth", 401);
+
+  if (req.headers["x-market-actor"] !== uid) {
+    return fail("market_actor_mismatch", 403);
+  }
+
+  const id = req.headers["x-market-request-id"];
+
+  const match = typeof id === "string"
+    ? LSP_MARKET_REQUEST_PATTERN.exec(id)
+    : null;
+
+  if (!match) {
+    return fail("market_request_id_required");
+  }
+
+  const now = Date.now();
+  const ts = Number(match[1]);
+
+  if (
+    ts > now + 300000 ||
+    now - ts >= LSP_MARKET_RECEIPT_TTL
+  ) {
+    return fail("market_request_expired", 409);
+  }
+
+  if (!lspMarketObjectRecord(req.body)) {
+    return fail("missing");
+  }
+
+  try {
+
+    const account = loadUsers()[uid];
+
+    if (!account?.profile) {
+      return fail("no_auth", 401);
+    }
+
+    const route = req.path
+      .replace(/\/+$/, "")
+      .toLowerCase();
+
+    const hash = lspMarketHash({
+      route,
+      body: req.body
+    });
+
+    const receipts =
+      lspMarketReceipts(account);
+
+    if (Object.hasOwn(receipts, id)) {
+
+      const old = receipts[id];
+
+      if (!old || old.hash !== hash) {
+        return fail(
+          "market_request_conflict",
+          409
+        );
+      }
+
+      return res.json({
+        ok: true,
+        replayed: true,
+        marketRequestId: id,
+        marketCommitted: true
+      });
+    }
+
+    const liveCount = Object.keys(receipts)
+      .filter(key => {
+
+        const m =
+          LSP_MARKET_REQUEST_PATTERN.exec(key);
+
+        if (!m) {
+          throw new Error(
+            "MARKET_RECEIPT_KEY_INVALID"
+          );
+        }
+
+        return now - Number(m[1])
+          < LSP_MARKET_RECEIPT_TTL;
+
+      }).length;
+
+    if (
+      liveCount >= LSP_MARKET_RECEIPT_MAX
+    ) {
+      return fail(
+        "market_receipt_limit",
+        429
+      );
+    }
+
+    const request = {
+      id,
+      uid,
+      hash,
+      committed: false
+    };
+
+    req.lspMarketRequest = request;
+
+    const originalJson = res.json.bind(res);
+
+    res.json = function(body) {
+
+      if (lspMarketObjectRecord(body)) {
+
+        if (
+          request.committed &&
+          body.ok === true
+        ) {
+
+          body = {
+            ...body,
+            marketRequestId: id,
+            marketCommitted: true
+          };
+
+        } else if (
+          !request.committed &&
+          res.statusCode < 500 &&
+          body.ok !== true &&
+          typeof body.error === "string"
+        ) {
+
+          body = {
+            ...body,
+            marketRequestId: id,
+            marketCommitted: false
+          };
+        }
+      }
+
+      return originalJson(body);
+    };
+
+  } catch (error) {
+
+    console.error(
+      "[MARKET REQUEST]",
+      error.message
+    );
+
+    return fail("market_unavailable", 503);
+  }
+
+  return next();
+}
+
+
+/* ==========================================
+   ATOMIC MARKET REQUEST RECEIPT
+========================================== */
+
+function lspMarketCommitRequest(
+  req,
+  users,
+  market,
+  uid
+) {
+
+  const request = req.lspMarketRequest;
+
+  if (
+    !request ||
+    request.uid !== uid ||
+    request.committed
+  ) {
+    throw new Error("MARKET_REQUEST_INVALID");
+  }
+
+  const account = users[uid];
+
+  const old = lspMarketReceipts(account);
+
+  if (Object.hasOwn(old, request.id)) {
+    throw new Error(
+      "MARKET_REQUEST_ALREADY_COMMITTED"
+    );
+  }
+
+  const now = Date.now();
+  const receipts = {};
+
+  for (
+    const [id, receipt] of Object.entries(old)
+  ) {
+
+    const match =
+      LSP_MARKET_REQUEST_PATTERN.exec(id);
+
+    if (!match) {
+      throw new Error(
+        "MARKET_RECEIPT_KEY_INVALID"
+      );
+    }
+
+    if (
+      now - Number(match[1])
+        < LSP_MARKET_RECEIPT_TTL
+    ) {
+      receipts[id] = receipt;
+    }
+  }
+
+  if (
+    Object.keys(receipts).length >=
+    LSP_MARKET_RECEIPT_MAX
+  ) {
+    throw new Error("MARKET_RECEIPT_LIMIT");
+  }
+
+  receipts[request.id] = {
+    hash: request.hash
+  };
+
+  account.lspMarketReceipts = receipts;
+
+  lspMarketCommit(users, market, uid);
+
+  request.committed = true;
+}
+
+
+/* ==========================================
+   REGISTER MARKET REQUEST GUARD
+========================================== */
+
+app.post([
+  "/api/market/product/buy",
+  "/api/market/rent",
+  "/api/market/extend"
+], lspMarketRequestGuard);
+
+
+
+/* ==========================================
+   REGISTER MARKET INPUT GUARD
+========================================== */
+
+app.post([
+  "/api/market/product/add",
+  "/api/market/product/update",
+  "/api/market/product/buy",
+  "/api/market/rent",
+  "/api/market/extend"
+], lspMarketInputGuard);
 
 
 
@@ -14588,7 +16905,7 @@ if (blockIfBoothLockedById(boothId, buyerUid)) {
   // 🧾 LƯU ĐƠN HÀNG
   booth.orders ||= [];
   booth.orders.unshift({
-    id: "o_" + Date.now(),
+    id: "o_" + crypto.randomUUID(),
     productId,
     productName: product.name,
     price,
@@ -14601,8 +16918,7 @@ if (blockIfBoothLockedById(boothId, buyerUid)) {
     createdAt: Date.now()
   });
 
-  saveUsers(users);
-  saveMarket(market);
+lspMarketCommitRequest(req, users, market, buyerUid);
 
   emitMarketUpdate("product-buy", boothId);
   emitCoinUpdate(buyerUid);
@@ -14731,8 +17047,12 @@ app.post("/api/market/extend", (req, res) => {
     return res.status(403).json({ error: "not_owner" });
 
 // 🔒 BOOTH BỊ KHOÁ → KHÔNG CHO GIA HẠN
-if (blockIfBoothLockedById(boothId, uid)) {
-  return res.status(403).json({ error: "booth_locked" });
+if (
+  blockIfBoothLockedById(boothId, uid, true)
+) {
+  return res.status(403).json({
+    error: "booth_locked"
+  });
 }
 
 
@@ -14745,8 +17065,8 @@ if (blockIfBoothLockedById(boothId, uid)) {
   user.profile.coins -= price;
   user.profile.coinSent = (user.profile.coinSent || 0) + price;
 
-  saveUsers(users);
-  saveMarket(market);
+lspMarketCommitRequest(req, users, market, uid);
+
   emitCoinUpdate(uid);
   emitMarketUpdate("extend", boothId);
 
@@ -14759,48 +17079,129 @@ if (blockIfBoothLockedById(boothId, uid)) {
 
 
 
+/* ==========================================
+   MARKET BOOTH ACCESS CONTROL
+========================================== */
+
 app.get("/api/market/booth/:id", (req, res) => {
-  const boothId = req.params.id;
-  const uid = req.headers["x-uid"];
 
-  const users = loadUsers();
-  const me = uid ? users[uid] : null;
-  const isAdmin = me?.role === "admin";
+  res.setHeader(
+    "Cache-Control",
+    "private, no-store"
+  );
 
-  const market = loadMarket();
-  const booth = market[boothId];
+  const boothId = lspMarketInputInt(
+    req.params.id,
+    1
+  );
 
-  if (!booth) {
-    return res.status(404).json({
+  if (boothId === null) {
+
+    return res.status(400).json({
+
       ok: false,
-      message: "Booth not found"
+
+      error: "invalid_booth"
+
     });
   }
 
-  // 🔒 Booth bị khoá
-  if (booth.locked && !isAdmin) {
-    return res.status(403).json({
+  try {
+
+    const viewer = lspMarketViewer(req);
+
+    const market = loadMarket();
+
+    const booth = market[boothId];
+
+    if (!lspMarketObjectRecord(booth)) {
+
+      return res.status(404).json({
+
+        ok: false,
+
+        message: "Booth not found"
+
+      });
+    }
+
+    // Preserve Admin booth lock.
+
+    if (booth.locked && !viewer?.isAdmin) {
+
+      return res.status(403).json({
+
+        ok: false,
+
+        locked: true,
+
+        message:
+          "This booth has been locked by an admin"
+
+      });
+    }
+
+    const view = lspMarketPublicBooth(
+      boothId,
+      booth
+    );
+
+    // Public product information.
+
+    view.products = (
+
+      Array.isArray(booth.products)
+        ? booth.products
+        : []
+
+    )
+      .map(lspMarketProductView)
+      .filter(Boolean);
+
+    // Only orders belonging to the viewer.
+
+    view.orders = (
+
+      Array.isArray(booth.orders)
+        ? booth.orders
+        : []
+
+    )
+      .map(order =>
+
+        lspMarketOrderView(
+          booth,
+          order,
+          viewer?.uid
+        )
+
+      )
+      .filter(Boolean);
+
+    return res.json({
+
+      ok: true,
+
+      booth: view
+
+    });
+
+  } catch (error) {
+
+    console.error(
+      "[MARKET DETAIL] FAILED"
+    );
+
+    return res.status(503).json({
+
       ok: false,
-      locked: true,
-      message: "This booth has been locked by an admin"
+
+      error: "market_unavailable"
+
     });
   }
 
-// 🔧 đảm bảo product nào cũng có images[]
-(booth.products || []).forEach(p=>{
-  if (!Array.isArray(p.images) || p.images.length === 0) {
-    p.images = p.image ? [p.image] : [];
-  }
 });
-
-res.json({
-  ok: true,
-  booth
-});
-
-});
-
-
 
 
 app.post("/api/admin/market/lock", (req,res)=>{
@@ -14885,28 +17286,93 @@ if (ownerUid) {
 });
 
 
-app.post("/api/admin/market/revoke", (req,res)=>{
-  const uid = req.headers["x-uid"];
-  const { boothId } = req.body || {};
+/* ==========================================
+   SAFE ADMIN MARKET REVOKE
+========================================== */
+
+app.post("/api/admin/market/revoke", (req, res) => {
+
+  const uid = req.lspAdminActorUid;
+
+  if (!uid) {
+
+    return res.status(401).json({
+      ok: false,
+      error: "no_auth"
+    });
+  }
+
+  const boothId = lspMarketInputInt(
+    req.body?.boothId,
+    1
+  );
+
+  if (boothId === null) {
+
+    return res.status(400).json({
+      ok: false,
+      error: "invalid_booth"
+    });
+  }
 
   const users = loadUsers();
-  if(!users[uid] || users[uid].role !== "admin")
-    return res.status(403).json({ error:"no_permission" });
+
+  const admin = Object.hasOwn(users, uid)
+    ? users[uid]
+    : null;
+
+  if (
+    admin?.role !== "admin" ||
+    admin.profile?.accountBlocked
+  ) {
+
+    return res.status(403).json({
+      ok: false,
+      error: "no_permission"
+    });
+  }
 
   const market = loadMarket();
-  if(!market[boothId])
-    return res.status(404).json({ error:"not_found" });
+  const booth = market[boothId];
 
-market[boothId] = null;
-saveMarket(market);
+  if (!booth) {
 
-emitMarketUpdate("revoke", boothId); // 🔥 REALTIME
+    return res.status(404).json({
+      ok: false,
+      error: "not_found"
+    });
+  }
 
-res.json({ ok:true });
+  // Prevent deletion of unsettled escrow.
 
+  if (!lspMarketCanReleaseBooth(booth)) {
 
+    return res.status(409).json({
+      ok: false,
+      error: "BOOTH_HAS_UNSETTLED_ORDERS"
+    });
+  }
+
+  market[boothId] = null;
+
+  saveMarket(market);
+
+  try {
+
+    emitMarketUpdate("revoke", boothId);
+
+  } catch (error) {
+
+    console.error(
+      "[MARKET REVOKE NOTIFY]",
+      error.message
+    );
+  }
+
+  return res.json({
+    ok: true
+  });
 });
-
 
 
 app.post("/api/market/rent", (req,res)=>{
@@ -14954,10 +17420,9 @@ app.post("/api/market/rent", (req,res)=>{
       products: []
     };
 
-    user.profile.hasUsedTrial = true;
+user.profile.hasUsedTrial = true;
 
-    saveUsers(db);
-    saveMarket(market);
+lspMarketCommitRequest(req, db, market, uid);
 
     emitMarketUpdate("rent", boothId);
 
@@ -14994,11 +17459,10 @@ app.post("/api/market/rent", (req,res)=>{
     products: []
   };
 
-  saveUsers(db);
-  saveMarket(market);
+lspMarketCommitRequest(req, db, market, uid);
 
-  emitCoinUpdate(uid);
-  emitMarketUpdate("rent", boothId);
+emitCoinUpdate(uid);
+emitMarketUpdate("rent", boothId);
 
   res.json({
     ok:true,
@@ -18647,7 +21111,8 @@ function pushNotify(uid, payload){
 
 const USERS_FILE = path.join("/opt/render/project/data", "users.json");
 
-
+// MARKET TRANSACTION STARTUP RECOVERY
+lspMarketRecoverPending();
 
 
 
@@ -23241,10 +25706,9 @@ if (account.wheel8PendingRound !== undefined) {
 
         (b.orders || []).some(o =>
 
-          o.buyerUid === uid &&
+o?.buyerUid === uid &&
 
-          !["done", "refunded", "cancelled"]
-            .includes(o.status)
+!lspMarketOrderIsClosed(o)
 
         )
 
@@ -25294,6 +27758,81 @@ function rejectPrivateRoomAccess(socket, roomId) {
 
 
 
+/* ==========================================
+   LSP SERVER HARDENING V1.1B
+   PROFILE LEVEL & EXP PROTECTION
+========================================== */
+
+function lspProfileDisplayLevel(profile) {
+
+  const level = profile?.level;
+
+  return Number.isSafeInteger(level) && level >= 1
+    ? level : 1;
+}
+
+
+/* ==========================================
+   SAFE LEVEL PROGRESSION
+   Original rule: Level × 100 EXP
+========================================== */
+
+function lspProfileAdvance(profile, gain) {
+
+  const level = profile?.level === undefined
+    ? 1 : profile.level;
+
+  const exp = profile?.exp === undefined
+    ? 0 : profile.exp;
+
+  if (
+    !profile ||
+    !Number.isSafeInteger(level) || level < 1 ||
+    !Number.isSafeInteger(exp) || exp < 0 ||
+    !Number.isSafeInteger(gain) || gain < 0
+  ) {
+    return null;
+  }
+
+  const start = BigInt(level);
+
+  const total = BigInt(exp) + BigInt(gain);
+
+  const max = BigInt(Number.MAX_SAFE_INTEGER);
+
+  const cost = k =>
+    50n * k * (2n * start + k - 1n);
+
+  let lo = 0n;
+  let hi = total / 100n + 1n;
+
+  while (lo + 1n < hi) {
+
+    const mid = (lo + hi) / 2n;
+
+    if (cost(mid) <= total) {
+      lo = mid;
+    } else {
+      hi = mid;
+    }
+
+  }
+
+  const nextLevel = start + lo;
+  const nextExp = total - cost(lo);
+
+  if (nextLevel > max || nextExp > max) {
+    return null;
+  }
+
+  return {
+    level: Number(nextLevel),
+    exp: Number(nextExp)
+  };
+}
+
+
+
 function getRoom(roomId) {
   roomId = normRoomId(roomId);
   if (!rooms.has(roomId)) {
@@ -27002,52 +29541,75 @@ if (!canInteractSocialPost(socket, post)) {
 
   // 🚫 không cho tự tặng chính mình
   if (fromUid === toUid) return;
+  /* ==========================================
+     V1.1B - SAFE GIFT & LEVEL TRANSACTION
+  ========================================== */
 
-  const cost = Number(coin);
-  if (!Number.isFinite(cost) || cost <= 0) return;
+  const cost = lspMarketInputInt(coin, 1);
 
-  // 🚫 không đủ kim cương
-  if ((from.profile.coins || 0) < cost) {
-    socket.emit("gift-failed", { reason: "not_enough_coin" });
-    return;
+  if (cost === null) return;
+
+  const rejectGift = reason =>
+    socket.emit("gift-failed", { reason });
+
+  if (
+    !socket.data.authenticated ||
+    typeof fromUid !== "string" ||
+    typeof toUid !== "string" ||
+    fromUid === toUid ||
+    !from.profile ||
+    !to.profile
+  ) {
+    return rejectGift("invalid_account");
   }
 
-  // =========================
-  // 💰 TRỪ / CỘNG COIN
-  // =========================
-  from.profile.coins -= cost;
-  from.profile.coinSent = (from.profile.coinSent || 0) + cost;
+  const balance = from.profile.coins;
 
-  to.profile.coinReceived =
-    (to.profile.coinReceived || 0) + cost;
+  const sent = from.profile.coinSent === undefined
+    ? 0 : from.profile.coinSent;
 
-  // =========================
-  // ⭐ EXP + LEVEL (NGƯỜI NHẬN)
-  // =========================
-  let toLevelUp = false;
+  const received = to.profile.coinReceived === undefined
+    ? 0 : to.profile.coinReceived;
 
-  to.profile.exp = (to.profile.exp || 0) + cost;
-
-  while (to.profile.exp >= (to.profile.level || 1) * 100) {
-    to.profile.exp -= (to.profile.level || 1) * 100;
-    to.profile.level = (to.profile.level || 1) + 1;
-    toLevelUp = true;
+  if (
+    !lspMarketStoredInt(balance) ||
+    !lspMarketStoredInt(sent) ||
+    !lspMarketStoredInt(received) ||
+    !Number.isSafeInteger(sent + cost) ||
+    !Number.isSafeInteger(received + cost)
+  ) {
+    return rejectGift("invalid_wallet");
   }
 
-  // =========================
-  // ⭐ EXP + LEVEL (NGƯỜI TẶNG)
-  // =========================
-  let fromLevelUp = false;
-
-  // tặng quà nhận ít exp hơn
-  from.profile.exp =
-    (from.profile.exp || 0) + Math.floor(cost * 0.5);
-
-  while (from.profile.exp >= (from.profile.level || 1) * 100) {
-    from.profile.exp -= (from.profile.level || 1) * 100;
-    from.profile.level = (from.profile.level || 1) + 1;
-    fromLevelUp = true;
+  if (balance < cost) {
+    return rejectGift("not_enough_coin");
   }
+
+  const nextTo = lspProfileAdvance(
+    to.profile,
+    cost
+  );
+
+  const nextFrom = lspProfileAdvance(
+    from.profile,
+    Math.floor(cost * 0.5)
+  );
+
+  if (!nextTo || !nextFrom) {
+    return rejectGift("invalid_profile_progress");
+  }
+
+  // Only mutate wallet after successful validation.
+
+  from.profile.coins = balance - cost;
+
+  from.profile.coinSent = sent + cost;
+
+  to.profile.coinReceived = received + cost;
+
+  Object.assign(to.profile, nextTo);
+
+  Object.assign(from.profile, nextFrom);
 
   // =========================
   // 🎁 LƯU GIFT VÀO POST
@@ -29685,47 +32247,127 @@ if (!sameHostSocket) {
 });
 
 
-socket.on("host-profile-update", ({ roomId, level }) => {
-  const room = getRoom(roomId);
-  if (!room) return;
-  if (room.broadcasterId !== socket.id) return;
+/* ==========================================
+   V1.1B - HOST LEVEL AUTHORITY
+========================================== */
 
-  if (!room.hostProfile) room.hostProfile = {};
+socket.on("host-profile-update", ({ roomId }) => {
 
-  room.hostProfile.level = Number(level) || room.hostProfile.level || 1;
+  const uid = socket.data.uid;
 
-  io.to(roomId).emit("host-profile-sync", room.hostProfile);
+  if (!socket.data.authenticated || !uid) {
+    return;
+  }
+
+  roomId = normRoomId(roomId);
+
+  if (!roomId) return;
+
+  const room = rooms.get(roomId);
+
+  if (
+    !room ||
+    room.broadcasterId !== socket.id ||
+    room.ownerUid !== uid ||
+    !room.hostProfile
+  ) {
+    return;
+  }
+
+  const account = loadUsers()[uid];
+
+  if (
+    !account?.profile ||
+    account.profile.accountBlocked
+  ) {
+    return;
+  }
+
+  room.hostProfile.level =
+    lspProfileDisplayLevel(account.profile);
+
+  io.to(roomId).emit(
+    "host-profile-sync",
+    room.hostProfile
+  );
+
   emitLobbyUpdate();
 });
 
 
-socket.on("profile-update", ({ name, avatar, level, cover, bio }) => {
+/* ==========================================
+   V1.1B - SECURE PROFILE UPDATE
+========================================== */
 
+socket.on("profile-update", ({ name, avatar, cover, bio }) => {
 
-  // ===== 1. Cập nhật profile realtime cho lobby =====
-  if (!socket.data.profile) socket.data.profile = {};
-  if (name)   socket.data.profile.name   = safeName(name);
-  if (avatar) socket.data.profile.avatar = avatar;
-  if (level)  socket.data.profile.level  = Number(level) || socket.data.profile.level;
-  if (cover) socket.data.profile.cover = cover;
-
-  // ===== 2. Lưu vĩnh viễn vào users.json =====
   const uid = socket.data.uid;
-  if (uid) {
-    const db = loadUsers();
-    for (const k in db) {
-      if (db[k].profile?.uid === uid) {
-        if (name)   db[k].profile.name   = safeName(name);
-        if (avatar) db[k].profile.avatar = avatar;
-        if (level)  db[k].profile.level  = Number(level) || db[k].profile.level;
-        if (cover) db[k].profile.cover = cover;
-        if (bio !== undefined) {db[k].profile.bio = String(bio).slice(0, 500);}
 
-        saveUsers(db);
-        break;
-      }
-    }
+  if (!socket.data.authenticated || !uid) {
+    return;
   }
+
+  const db = loadUsers();
+
+  const account = db[uid];
+
+  if (
+    !account?.profile ||
+    account.profile.accountBlocked
+  ) {
+    return;
+  }
+
+  // Only permit valid writable profile fields.
+  // Ignore client-supplied Level and EXP.
+
+  if (
+    [name, avatar, cover, bio].some(
+      value =>
+        value !== undefined &&
+        typeof value !== "string"
+    )
+  ) {
+    return;
+  }
+
+  const profile = account.profile;
+
+  const changes = {};
+
+  if (name) changes.name = safeName(name);
+
+  if (avatar) changes.avatar = avatar;
+
+  if (cover) changes.cover = cover;
+
+  if (bio !== undefined) {
+    changes.bio = bio.slice(0, 500);
+  }
+
+  if (
+    Object.entries(changes).some(
+      ([key, value]) => profile[key] !== value
+    )
+  ) {
+
+    Object.assign(profile, changes);
+
+    saveUsers(db);
+
+  }
+
+  const level = lspProfileDisplayLevel(profile);
+
+  if (!socket.data.profile) {
+    socket.data.profile = {};
+  }
+
+  Object.assign(
+    socket.data.profile,
+    changes,
+    { level }
+  );
 
     // ===== SYNC AVATAR VÀO TOÀN BỘ SOCIAL POSTS =====
   if (uid && avatar) {
@@ -29826,7 +32468,7 @@ if (uid && name) {
     if (p.socketId === socket.id) {
       if (name)   p.name   = safeName(name);
       if (avatar) p.avatar = avatar;
-      if (level)  p.level  = Number(level) || p.level;
+      p.level = level;
       break;
     }
   }
@@ -30018,7 +32660,7 @@ const uid = socket.data.authenticated
     socketId: socket.id,
     name: safeName(profile?.name),
     avatar: normalizeAvatar(profile?.avatar),
-    level: Number(profile?.level) || 1,
+    level: lspProfileDisplayLevel(profile),
     coins: Number(profile?.coins) || 0,
     coinSentRoom: old?.coinSentRoom || room.giftByUser.get(uid) || 0,
     coinReceivedRoom: old?.coinReceivedRoom || 0,
@@ -31152,7 +33794,7 @@ room.hostProfile = {
   uid: hostUid,
   name: safeName(hostAccount.profile.name || "Host"),
   avatar: hostAccount.profile.avatar || "",
-  level: Number(hostAccount.profile.level) || 1,
+  level: lspProfileDisplayLevel(hostAccount.profile),
   ts: Date.now()
 };
 

@@ -184,7 +184,37 @@ function validateJSON(filename, raw) {
    between these reads.
 ========================================== */
 
+function assertMarketBackupReady() {
+
+  const pending = path.join(
+    DATA_DIR,
+    "market_tx_pending.json"
+  );
+
+  try {
+
+    fs.lstatSync(pending);
+
+  } catch (error) {
+
+    if (error.code === "ENOENT") {
+      return;
+    }
+
+    throw error;
+
+  }
+
+  throw new Error(
+    "MARKET_BACKUP_PENDING_TRANSACTION"
+  );
+
+}
+
+
 function captureSnapshot() {
+
+  assertMarketBackupReady();
 
   const files = [];
 
@@ -282,14 +312,13 @@ function captureSnapshot() {
 
   }
 
+  assertMarketBackupReady();
+
   return {
 
     version: "1.0.0",
-
     createdAt: Date.now(),
-
     vietnamDay: getVietnamDay(),
-
     files
 
   };

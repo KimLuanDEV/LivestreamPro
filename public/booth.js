@@ -381,7 +381,22 @@ async function loadBooth(){
     // =========================
     // PRODUCTS
     // =========================
-    renderProducts(booth.products || []);
+    const inactive =
+  booth.marketState === "expired" ||
+  booth.marketState === "invalid";
+
+const empty = document.getElementById("emptyText");
+
+if (empty) {
+
+  empty.textContent = inactive
+    ? "Purchases are unavailable. Existing orders can still be managed."
+    : "No products yet.";
+}
+
+renderProducts(
+  inactive ? [] : (booth.products || [])
+);
 
     const isOwner = me && me.uid === booth.ownerUid;
 
@@ -394,8 +409,16 @@ async function loadBooth(){
        CHỦ GIAN
     ========================= */
     if(isOwner){
-      btnExtend?.classList.remove("hidden");
-      btnAddProduct?.classList.remove("hidden");
+   btnExtend?.classList.toggle(
+  "hidden",
+  booth.marketState === "invalid" ||
+    Boolean(booth.locked)
+);
+
+btnAddProduct?.classList.toggle(
+  "hidden",
+  inactive || Boolean(booth.locked)
+);
 
       // 👉 TAB ĐƠN HÀNG (CHỦ SHOP)
       document.getElementById("tabOrders")?.classList.remove("hidden");
@@ -404,8 +427,20 @@ async function loadBooth(){
       renderOrders(booth.orders || []);
 
       // expire info
-      if(booth.expireAt){
-        const daysLeft = diffDays(booth.expireAt);
+     if (inactive) {
+
+  expireBox.className = "booth-expire danger";
+
+  expireBox.textContent =
+    booth.marketState === "invalid"
+
+      ? "Booth under review. Existing orders only."
+
+      : "Booth expired. Renew or complete existing orders.";
+
+} else if(booth.expireAt){
+
+  const daysLeft = diffDays(booth.expireAt);
         expireBox.classList.remove("hidden");
 
 
@@ -475,8 +510,22 @@ else {
 }
 
 
-    // mặc định mở tab sản phẩm
-    document.querySelector('[data-tab="products"]')?.click();
+    // Preserve the current visible tab after refresh.
+    const activeTab = document.querySelector(
+      ".booth-tabs .tab.active:not(.hidden)"
+    );
+
+    if (activeTab) {
+
+      activeTab.click();
+
+    } else {
+
+      document.querySelector(
+        '[data-tab="products"]'
+      )?.click();
+
+    }
 
   }catch(e){
     console.error("loadBooth error", e);
@@ -609,17 +658,16 @@ async function confirmExtendBooth(days, price){
   }
 
   try{
-    const res = await fetch("/api/market/extend",{
-      method:"POST",
-      headers:{
-        "Content-Type":"application/json",
-        "x-uid": me.uid
-      },
-      body: JSON.stringify({ boothId, days, price })
-    });
 
-
-const data = await res.json();
+const data = await lspMarketPost(
+  "/api/market/extend",
+  me.uid,
+  {
+    boothId,
+    days,
+    price
+  }
+);
 
 if (!data.ok) {
 
@@ -1266,20 +1314,32 @@ async function submitBuyForm(){
     return;
   }
 
-  const res = await fetch("/api/market/product/buy",{
-    method:"POST",
-    headers:{
-      "Content-Type":"application/json",
-      "x-uid": me.uid
-    },
-    body: JSON.stringify({
+let data;
+
+try {
+
+  data = await lspMarketPost(
+    "/api/market/product/buy",
+    me?.uid,
+    {
       boothId,
       productId: buyingProductId,
       buyerInfo: info
-    })
+    }
+  );
+
+} catch (error) {
+
+  showModal({
+    title: "Request Pending",
+    message:
+      "Please check your orders and retry the same details."
   });
 
-  const data = await res.json();
+  return;
+}
+
+
   if(!data.ok){
     showModal({
       title:"Operation Failed",
@@ -2097,52 +2157,156 @@ function openDispute(orderId){
 
       const me = JSON.parse(localStorage.getItem("user_profile"));
 
-const files =
-  document.getElementById("disputeFiles")?.files || [];
+
+  const files = Array.from(
+
+  document.getElementById(
+    "disputeFiles"
+  )?.files || []
+
+);
+
+if (
+
+  !me?.uid ||
+
+  files.length > 5 ||
+
+  reason.length > 1000
+
+) {
+
+  showModal({
+
+    title: "Invalid Dispute",
+
+    message: "Sign in, enter up to 1000 characters and attach at most 5 files."
+
+  });
+
+  return;
+
+}
 
 const evidences = [];
 
-// 📎 upload ảnh / video bằng chứng
-for(const f of files){
-  const form = new FormData();
-  form.append("file", f);
+try {
 
-  const upRes = await fetch("/api/upload-dispute-media",{
-    method:"POST",
-    headers:{ "x-uid": me.uid },
-    body: form
+  for (const f of files) {
+
+    if (f.size > 30 * 1024 * 1024) {
+
+      throw new Error(
+        "FILE_TOO_LARGE"
+      );
+
+    }
+
+    const form = new FormData();
+
+    form.append("orderId", orderId);
+
+    form.append("file", f);
+
+    const upRes = await fetch(
+
+      "/api/upload-dispute-media",
+
+      {
+
+        method: "POST",
+
+        credentials: "same-origin",
+
+        headers: {
+          "x-uid": me.uid
+        },
+
+        body: form
+
+      }
+
+    );
+
+    const upData = await upRes.json();
+
+    if (
+
+      !upRes.ok ||
+
+      !upData.ok ||
+
+      !upData.evidence
+
+    ) {
+
+      throw new Error(
+        "EVIDENCE_UPLOAD_FAILED"
+      );
+
+    }
+
+    evidences.push(
+      upData.evidence
+    );
+
+  }
+
+  const res = await fetch(
+
+    "/api/market/order/dispute",
+
+    {
+
+      method: "POST",
+
+      credentials: "same-origin",
+
+      headers: {
+
+        "Content-Type": "application/json",
+
+        "x-uid": me.uid
+
+      },
+
+      body: JSON.stringify({
+
+        orderId,
+
+        reason,
+
+        evidences
+
+      })
+
+    }
+
+  );
+
+  const data = await res.json();
+
+  if (!res.ok || !data.ok) {
+
+    throw new Error(
+      "DISPUTE_SUBMIT_FAILED"
+    );
+
+  }
+
+} catch (error) {
+
+  showModal({
+
+    title: "Unable to Submit",
+
+    message: "Please check your order status before trying again."
+
   });
 
-  const upData = await upRes.json();
-  if(upData.ok){
-    evidences.push({
-      url: upData.url,
-      type: upData.type
-    });
-  }
+  return;
+
 }
-
-// 📤 gửi khiếu nại kèm bằng chứng
-const res = await fetch("/api/market/order/dispute",{
-  method:"POST",
-  headers:{
-    "Content-Type":"application/json",
-    "x-uid": me.uid
-  },
-  body: JSON.stringify({
-    orderId,
-    reason,
-    evidences
-  })
-});
-
-
-
-      const data = await res.json();
-      if(!data.ok){
-        showModal({ title:"Error", message:data.message });
-        return;
-      }
 
 showModal({
   title: "Dispute Submitted",

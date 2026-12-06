@@ -1211,94 +1211,194 @@ function showModal({ title, body, input=false, confirm=false }) {
 }
 
 
+async function loadDisputes() {
 
-async function loadDisputes(){
-  
+  const res = await fetch(
 
-  const res = await fetch("/api/admin/market/disputes",{
-    headers:{ "x-uid": admin.uid }
-  });
+    "/api/admin/market/disputes",
+
+    {
+
+      credentials: "same-origin",
+
+      cache: "no-store"
+
+    }
+
+  );
+
   const data = await res.json();
-  if(!data.ok) return;
 
-  const wrap = document.getElementById("disputeList");
+  if (!data.ok) return;
+
+  const wrap =
+    document.getElementById("disputeList");
+
   wrap.innerHTML = "";
 
-  if(data.list.length === 0){
-    wrap.innerHTML = `<div class="empty">Không có khiếu nại</div>`;
+  if (!data.list.length) {
+
+    wrap.innerHTML =
+      '<div class="empty">Không có khiếu nại</div>';
+
     return;
+
   }
 
-  data.list.forEach(item=>{
+  for (const item of data.list) {
+
     const o = item.order;
 
     const div = document.createElement("div");
+
     div.className = "admin-card";
 
-const evidences = o.dispute?.evidences || [];
+    const esc = adminWithdrawEscape;
 
-div.innerHTML = `
-  <b>📦 ${o.productName} ×${o.qty}</b>
-  <div>🏪 Gian hàng: ${item.boothName}</div>
-  <div>👤 Buyer: ${o.buyerUid}</div>
+    div.innerHTML = `
+      <b>📦 ${esc(o.productName)} ×${esc(o.qty)}</b>
 
-  <div style="color:#ff9800;margin-top:4px">
-    ⚠️ Lý do: ${o.dispute?.reason || ""}
-  </div>
+      <div>🏪 Gian hàng: ${esc(item.boothName)}</div>
 
-  ${
-    evidences.length
-      ? `
-      <div style="
+      <div>👤 Buyer: ${esc(o.buyerUid)}</div>
+
+      <div style="color:#ff9800;margin-top:4px">
+        ⚠️ Lý do: ${esc(o.dispute?.reason)}
+      </div>
+
+      <div class="dispute-media" style="
         margin-top:8px;
         display:grid;
         grid-template-columns:repeat(3,1fr);
-        gap:6px
-      ">
-        ${evidences.map(m =>
-          m.type === "video"
-            ? `
-              <video
-                src="${m.url}"
-                controls
-                style="width:100%;border-radius:8px">
-              </video>
-            `
-            : `
-              <img
-                src="${m.url}"
-                style="
-                  width:100%;
-                  border-radius:8px;
-                  cursor:zoom-in
-                "
-                onclick="openAdminImage('${m.url}')"
-              >
-            `
-        ).join("")}
+        gap:6px">
       </div>
-      `
-      : `<div class="muted" style="margin-top:6px">Không có bằng chứng đính kèm</div>`
-  }
 
-  <div style="display:flex;gap:8px;margin-top:10px">
-    <button style="color:#ff5f6d"
-      onclick="adminRefund('${o.id}')">
-      Hoàn tiền
-    </button>
+      <div class="dispute-note muted"></div>
 
-    <button style="color:#25F09A"
-      onclick="adminApprove('${o.id}')">
-      Chấp nhận đơn
-    </button>
-  </div>
-`;
+      <div style="display:flex;gap:8px;margin-top:10px">
 
+        <button class="dispute-refund"
+          style="color:#ff5f6d">
+          Hoàn tiền
+        </button>
+
+        <button class="dispute-approve"
+          style="color:#25F09A">
+          Chấp nhận đơn
+        </button>
+
+      </div>
+    `;
+
+    const media = div.querySelector(
+      ".dispute-media"
+    );
+
+    const note = div.querySelector(
+      ".dispute-note"
+    );
+
+    const evidences = Array.isArray(
+      o.dispute?.evidences
+    )
+
+      ? o.dispute.evidences
+
+      : [];
+
+    let legacy = 0;
+
+    for (const m of evidences) {
+
+      if (
+
+        !m ||
+
+        typeof m.id !== "string" ||
+
+        !/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(m.id) ||
+
+        !["image", "video"].includes(m.type)
+
+      ) {
+
+        legacy++;
+
+        continue;
+
+      }
+
+      const url =
+        "/api/admin/market/evidence/" +
+
+        m.id +
+
+        "?orderId=" +
+
+        encodeURIComponent(o.id);
+
+      const el = document.createElement(
+
+        m.type === "video"
+          ? "video"
+          : "img"
+
+      );
+
+      el.src = url;
+
+      el.style.width = "100%";
+
+      el.style.borderRadius = "8px";
+
+      if (m.type === "video") {
+
+        el.controls = true;
+
+        el.preload = "metadata";
+
+      } else {
+
+        el.alt = "Bằng chứng";
+
+        el.loading = "lazy";
+
+        el.style.cursor = "zoom-in";
+
+        el.onclick = () =>
+          openAdminImage(url);
+
+      }
+
+      media.appendChild(el);
+
+    }
+
+    if (!evidences.length) {
+
+      note.textContent =
+        "Không có bằng chứng đính kèm";
+
+    } else if (legacy) {
+
+      note.textContent =
+        "Có bằng chứng cũ cần kiểm tra riêng; URL cũ không được tự động mở.";
+
+    }
+
+    div.querySelector(
+      ".dispute-refund"
+    ).onclick = () => adminRefund(o.id);
+
+    div.querySelector(
+      ".dispute-approve"
+    ).onclick = () => adminApprove(o.id);
 
     wrap.appendChild(div);
-  });
-}
 
+  }
+
+}
 
 async function adminRefund(orderId){
   
@@ -1373,14 +1473,26 @@ document.querySelector('[data-tab="disputes"]')?.addEventListener("click",()=>{
 });
 
 
-function openAdminImage(url){
+function openAdminImage(url) {
+
   showModal({
+
     title: "📎 Bằng chứng",
-    body: `
-      <img src="${url}"
-        style="max-width:100%;border-radius:10px">
-    `
+
+    body: '<img id="privateDisputeImage" style="max-width:100%;border-radius:10px">'
+
   });
+
+  const img = document.getElementById(
+    "privateDisputeImage"
+  );
+
+  if (img) {
+
+    img.src = url;
+
+  }
+
 }
 
 
