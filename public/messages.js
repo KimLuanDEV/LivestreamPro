@@ -68,6 +68,64 @@ function fixMedia(url){
 }
 
 
+
+/* ==========================================
+   LSP HARDENING V1.0F.4A
+   SAFE CHAT CONTENT
+========================================== */
+
+function lspEscapeHTML(value) {
+
+  return String(value ?? "")
+
+    .replace(/&/g, "&amp;")
+
+    .replace(/</g, "&lt;")
+
+    .replace(/>/g, "&gt;")
+
+    .replace(/"/g, "&quot;")
+
+    .replace(/'/g, "&#39;");
+
+}
+
+
+function lspSafeChatURL(value) {
+
+  if (
+    typeof value !== "string" ||
+    !value.trim()
+  ) {
+    return "";
+  }
+
+  try {
+
+    const url = new URL(
+      value,
+      location.origin
+    );
+
+    if (
+      !["https:", "http:"].includes(url.protocol) ||
+      url.username ||
+      url.password
+    ) {
+      return "";
+    }
+
+    return url.href;
+
+  } catch {
+
+    return "";
+
+  }
+
+}
+
+
 async function loadAllUsers(){
   const res = await fetch("/api/all-users");
   allUsers = await res.json();
@@ -180,26 +238,54 @@ function saveChat(msg) {
     m => m.id === msg.id
   );
 
-  if (exist) {
+/* ==========================================
+   LSP SERVER HARDENING V1.0C.5
+   CLIENT INBOX STATE MERGE
+========================================== */
 
-    if (
-      msg.revoked ||
-      msg.text === "__REVOKED__"
-    ) {
+if (exist) {
 
-      exist.text = "__REVOKED__";
-      exist.revoked = true;
+  let changed = false;
 
-      localStorage.setItem(
-        key,
-        JSON.stringify(arr)
-      );
 
-    }
+  if (
+    msg.revoked ||
+    msg.text === "__REVOKED__"
+  ) {
 
-    return;
+    exist.text = "__REVOKED__";
+
+    exist.revoked = true;
+
+    changed = true;
 
   }
+
+
+  if (
+    msg.seen === true &&
+    exist.seen !== true
+  ) {
+
+    exist.seen = true;
+
+    changed = true;
+
+  }
+
+
+  if (changed) {
+
+    localStorage.setItem(
+      key,
+      JSON.stringify(arr)
+    );
+
+  }
+
+  return;
+
+}
 
   arr.push(msg);
 
@@ -233,7 +319,7 @@ async function syncInboxFromServer() {
       text: m.text,
       time: m.time,
       peer,
-      seen: false,
+      seen: m.seen === true || m.from === auth.uid,
       revoked: m.text === "__REVOKED__"
     });
   });
@@ -450,11 +536,28 @@ input.focus({
 };
 
 
-socket.on("private-message", ({ from, text, msgId, time }) => {
+/* ==========================================
+   LSP HARDENING V1.0F.4A
+   REALTIME INBOX CONSISTENCY
+========================================== */
 
-  const peer = from.uid;
+socket.on("private-message", ({
+  from,
+  text,
+  msgId,
+  time
+} = {}) => {
 
-  // Chặn tin nhắn cũ được gửi lại
+  const peer = from?.uid;
+
+  if (
+    !auth?.uid ||
+    typeof peer !== "string" ||
+    !msgId
+  ) {
+    return;
+  }
+
   if (
     isDeletedChatMessage(
       peer,
@@ -465,78 +568,85 @@ socket.on("private-message", ({ from, text, msgId, time }) => {
     return;
   }
 
-  // 🔐 xác định đúng chatKey
-  const key =
-    auth.uid < peer
-      ? "chat_" + auth.uid + "_" + peer
-      : "chat_" + peer + "_" + auth.uid;
+  const isCurrent =
 
- 
+    !chatModal.classList.contains("hidden") &&
 
-  // 2️⃣ NẾU MODAL ĐANG MỞ & ĐÚNG CHAT → RENDER
-  if (!chatModal.classList.contains("hidden")) {
-    const curKey = chatKey();
+    String(currentTargetUID) === peer;
 
- if (curKey === key) {
 
-  // 🔥 BẮT BUỘC: LƯU LOCAL CHO NGƯỜI NHẬN
+  /* ALWAYS PERSIST INCOMING MESSAGE */
+
   saveChat({
+
     id: msgId,
+
     from: peer,
+
     to: auth.uid,
+
     text,
+
     time: time ?? Date.now(),
+
     peer,
-    seen: true
+
+    seen: isCurrent
+
   });
 
-pushMsg(
-  from.name,
-  text,
-  false,
-  msgId,
-  "",
-  from.avatar,
-  time
-);
 
-  socket.emit("msg-seen", { to: peer, msgId });
-  return;
-}
+  /* CURRENT CONVERSATION */
+
+  if (isCurrent) {
+
+    pushMsg(
+
+      from.name,
+
+      text,
+
+      false,
+
+      msgId,
+
+      "",
+
+      from.avatar,
+
+      time
+
+    );
+
+    socket.emit("msg-seen", {
+      to: peer,
+      msgId
+    });
+
+    return;
 
   }
 
-// 🔔 3️⃣ MODAL ĐANG ĐÓNG
-if (chatModal.classList.contains("hidden")) {
 
-  // 🔥 BẮT BUỘC: LƯU TIN NHẮN VÀO LOCAL
-  saveChat({
-    id: msgId,
-    from: peer,
-    to: auth.uid,
-    text,
-    time: time ?? Date.now(),
-    peer,
-    seen: false
-  });
+  /* OTHER CONVERSATIONS */
 
   showInboxDot(1);
 
   showMessageToast({
+
     name: from.name,
+
     text,
+
     avatar: from.avatar,
-    uid: from.uid
+
+    uid: peer
+
   });
 
-  return;
-}
-
+  renderUserList();
 
 });
-
-
-
 
 
 socket.on("msg-status", ({ msgId, status }) => {
@@ -613,14 +723,14 @@ if (nearBottom) {
 if (url.startsWith("/chat-images/")) {
   url = url.replace(
     "/chat-images/",
-    process.env.R2_PUBLIC_URL + "/chat/images/"
+    R2_PUBLIC_URL + "/chat/images/"
   );
 }
 
 
     html = `
       <div class="chat-media ${isMe ? "me" : "other"}">
-        <img src="${url}" class="chat-img">
+       <img src="${lspEscapeHTML(lspSafeChatURL(url))}" class="chat-img">
       </div>
     `;
   }
@@ -633,35 +743,62 @@ if (url.startsWith("/chat-images/")) {
 
     html = `
       <div class="chat-media ${isMe ? "me" : "other"}">
-        <video src="${url}" controls playsinline class="chat-video"></video>
+        <video src="${lspEscapeHTML(lspSafeChatURL(url))}" controls playsinline class="chat-video"></video>
       </div>
     `;
   }
 
 // 🖼️ ALBUM + INDICATOR
 else if (text?.startsWith("/album ")) {
-  const urls = text.slice(7).split("|");
+
+  const urls = text.slice(7)
+
+    .split("|")
+
+    .map(lspSafeChatURL)
+
+    .filter(Boolean);
+
   const total = urls.length;
-  const showUrls = total > 4 ? urls.slice(0, 4) : urls;
+
+  const showUrls = urls.slice(0, 4);
 
   html = `
     <div class="chat-album ${isMe ? "me" : "other"}">
-      ${showUrls.map((u, i) => {
-        const isLast = i === 3 && total > 4;
-        const more = total - 3;
+
+      ${showUrls.map((url, index) => {
+
+        const isLast =
+          index === 3 && total > 4;
 
         return `
-          <div class="album-item"
-               onclick='openAlbumZoom(${JSON.stringify(urls)}, ${i})'>
-            <img src="${u}" class="album-img">
-            ${isLast ? `<div class="album-more">+${more}</div>` : ""}
+          <div
+            class="album-item"
+            data-album-index="${index}"
+          >
+            <img
+              src="${lspEscapeHTML(url)}"
+              class="album-img"
+            >
+
+            ${isLast
+              ? `<div class="album-more">+${total - 3}</div>`
+              : ""
+            }
+
           </div>
         `;
+
       }).join("")}
+
     </div>
   `;
-  
-}// 📍 LOCATION
+
+}
+
+// 📍 LOCATION
+
+
 else if (text?.startsWith("/location ")) {
   const raw = text.slice(10);
   const [coords, url] = raw.split("|");
@@ -672,9 +809,14 @@ else if (text?.startsWith("/location ")) {
         <div class="location-icon">📍</div>
         <div class="location-text">
           <div class="location-title">Current Location</div>
-          <div class="location-coords">${coords}</div>
+          <div class="location-coords">${lspEscapeHTML(coords)}</div>
         </div>
-        <a href="${url}" target="_blank" class="location-open">
+        <a
+  href="${lspEscapeHTML(lspSafeChatURL(url))}"
+  target="_blank"
+  rel="noopener noreferrer"
+  class="location-open"
+>
           Open Map
         </a>
       </div>
@@ -749,6 +891,40 @@ div.innerHTML = `
   </div>
 `;
 
+
+
+
+/* SAFE ALBUM EVENT BINDING */
+
+if (text?.startsWith("/album ")) {
+
+  const urls = text.slice(7)
+
+    .split("|")
+
+    .map(lspSafeChatURL)
+
+    .filter(Boolean);
+
+  div.querySelectorAll(
+    "[data-album-index]"
+  ).forEach(item => {
+
+    item.addEventListener("click", () => {
+
+      openAlbumZoom(
+
+        urls,
+
+        Number(item.dataset.albumIndex)
+
+      );
+
+    });
+
+  });
+
+}
 
 
 // 🗑️ THU HỒI – chỉ cho tin của mình
@@ -834,11 +1010,11 @@ usersToShow.sort((a,b)=>{
     div.className = "msg-user " + (isOnline ? "online" : "offline");
 
     div.innerHTML = `
-      <img class="msg-ava" src="${fixMedia(u.avatar)}">
+      <img class="msg-ava" src="${lspEscapeHTML(lspSafeChatURL(fixMedia(String(u.avatar || ""))))}">
 
       <div class="msg-uinfo">
         <div class="msg-uname">
-          ${u.name}
+          ${lspEscapeHTML(u.name)}
           ${u.role === "admin"
             ? `<span class="tick-blue" title="Verified Admin">✔︎</span>`
             : ""
@@ -865,7 +1041,7 @@ usersToShow.sort((a,b)=>{
       currentTargetUID = u.uid;
 
       chatTitle.innerHTML = `
-        ${u.name}
+        ${lspEscapeHTML(u.name)}
         ${u.role === "admin" ? `
           <span class="tick-blue" title="Verified Admin">
             <svg viewBox="0 0 24 24" width="10" height="10" fill="white">
@@ -908,7 +1084,7 @@ async function openChatByUid(uid) {
 
   // ✅ SET TÊN ĐÚNG THEO HTML
   chatTitle.innerHTML = `
-    ${u.name}
+    ${lspEscapeHTML(u.name)}
     ${u.verified ? `
       <span class="tick-blue">
         <svg viewBox="0 0 24 24" width="10" height="10" fill="white">
@@ -964,7 +1140,6 @@ async function openChat(){
 
   }
 
-  clearInboxDot();
 
 }
 
@@ -1038,6 +1213,14 @@ socket.on("inbox-new", (data = {}) => {
 });
 
 
+socket.on("inbox-clear", () => {
+
+  clearInboxDot();
+
+});
+
+
+
 function showInboxDot(count){
   const dot = document.querySelector(".msg-title .dot");
   if(!dot) return;
@@ -1067,14 +1250,26 @@ function showMessageToast({ name, text, avatar, uid }) {
   const div = document.createElement("div");
   div.className = "msg-toast";
 
-  div.innerHTML = `
-    <img src="${fixMedia(avatar) || '/icons/icon-192.png'}" class="toast-ava">
+div.innerHTML = `
+  <img class="toast-ava">
 
-    <div class="toast-body">
-      <div class="toast-name">${name}</div>
-      <div class="toast-text">${text}</div>
-    </div>
-  `;
+  <div class="toast-body">
+    <div class="toast-name"></div>
+    <div class="toast-text"></div>
+  </div>
+`;
+
+div.querySelector(".toast-ava").src =
+
+  lspSafeChatURL(
+    fixMedia(String(avatar || ""))
+  ) || "/icons/icon-192.png";
+
+div.querySelector(".toast-name").textContent =
+  String(name ?? "");
+
+div.querySelector(".toast-text").textContent =
+  String(text ?? "");
 
   Object.assign(div.style, {
     position: "fixed",
@@ -1356,91 +1551,236 @@ function closeImgZoom() {
 
 async function confirmRevoke(msgId) {
 
+  const peer = currentTargetUID;
+
+  if (!peer || !auth?.uid) return;
+
   const ok = await showModal(
+
     "Unsend this message?",
+
     "Unsend",
+
     "Cancel"
+
   );
 
   if (!ok) return;
 
-  revokeMessage(msgId);
+  revokeMessage(msgId, peer);
+
 }
 
+/* ==========================================
+   LSP HARDENING V1.0E.5
+   CONVERSATION SCOPED REVOCATION
+========================================== */
 
-function revokeMessage(msgId) {
-  // 1️⃣ cập nhật localStorage
-  Object.keys(localStorage)
-    .filter(k => k.startsWith("chat_"))
-    .forEach(key => {
-      const arr = JSON.parse(localStorage.getItem(key) || "[]");
-      let changed = false;
+function lspApplyLocalRevoke(msgId, fromUid, toUid) {
 
-      arr.forEach(m => {
-        if (m.id === msgId && m.from === auth.uid) {
-          m.text = "__REVOKED__";
-          m.revoked = true;
-          changed = true;
-        }
-      });
 
-      if (changed) {
-        localStorage.setItem(key, JSON.stringify(arr));
-      }
-    });
+  /* VERIFY MESSAGE IDENTITY */
 
-  // 2️⃣ update UI ngay
-  const el = document.querySelector(
-    `[data-msg-id="${msgId}"]`
+  if (
+
+    !msgId ||
+
+    !auth?.uid ||
+
+    typeof fromUid !== "string" ||
+
+    typeof toUid !== "string"
+
+  ) {
+
+    return false;
+
+  }
+
+
+  const uid = String(auth.uid);
+
+
+  /* CURRENT ACCOUNT MUST BE A PARTICIPANT */
+
+  if (
+
+    uid !== fromUid &&
+
+    uid !== toUid
+
+  ) {
+
+    return false;
+
+  }
+
+
+  const peer =
+
+    uid === fromUid
+
+      ? toUid
+
+      : fromUid;
+
+
+  const key = getChatKeyByUID(peer);
+
+  if (!key) return false;
+
+
+  /* LOAD ONLY THE MATCHING CONVERSATION */
+
+  const arr = JSON.parse(
+
+    localStorage.getItem(key) || "[]"
+
   );
-  if (el) {
-    el.innerHTML = `
-      <div class="msg-revoked">
-        🚫 This message was unsent
-      </div>
-    `;
+
+
+  if (!Array.isArray(arr)) {
+
+    return false;
+
   }
 
-  // 3️⃣ báo cho người kia
-  socket.emit("revoke-message", { msgId });
+
+  let changed = false;
+
+
+  for (const m of arr) {
+
+    if (
+
+      m?.id === msgId &&
+
+      m.from === fromUid &&
+
+      m.to === toUid
+
+    ) {
+
+      m.text = "__REVOKED__";
+
+      m.revoked = true;
+
+      changed = true;
+
+    }
+
+  }
+
+
+  if (!changed) return false;
+
+
+  /* PERSIST CORRECT CONVERSATION */
+
+  localStorage.setItem(
+
+    key,
+
+    JSON.stringify(arr)
+
+  );
+
+
+  /* UPDATE UI ONLY FOR THE OPEN CONVERSATION */
+
+  if (String(currentTargetUID) === peer) {
+
+
+    const el = Array.from(
+
+      chatBox.querySelectorAll("[data-msg-id]")
+
+    ).find(
+
+      item => item.dataset.msgId === String(msgId)
+
+    );
+
+
+    if (el) {
+
+      el.innerHTML = `
+
+        <div class="msg-revoked">
+
+          🚫 This message was unsent
+
+        </div>
+
+      `;
+
+    }
+
+  }
+
+
+  return true;
+
 }
 
 
-// 🔥 NHẬN TIN THU HỒI TỪ NGƯỜI KHÁC
-socket.on("revoke-message", ({ msgId }) => {
-  if (!msgId) return;
+/* ==========================================
+   REQUEST OWN MESSAGE REVOCATION
+========================================== */
 
-  // 1️⃣ update UI nếu đang hiển thị
-  const el = document.querySelector(`[data-msg-id="${msgId}"]`);
-  if (el) {
-    el.innerHTML = `
-      <div class="msg-revoked">
-        🚫 This message was unsent
-      </div>
-    `;
+function revokeMessage(
+  msgId,
+  peer = currentTargetUID
+) {
+
+  if (
+    !peer ||
+    !auth?.uid ||
+    !msgId
+  ) {
+    return;
   }
 
-  // 2️⃣ update localStorage (KHÔNG CHECK auth.uid)
-  Object.keys(localStorage)
-    .filter(k => k.startsWith("chat_"))
-    .forEach(key => {
-      const arr = JSON.parse(localStorage.getItem(key) || "[]");
-      let changed = false;
+  socket.emit("revoke-message", {
 
-      arr.forEach(m => {
-        if (m.id === msgId) {
-          m.text = "__REVOKED__";
-          m.revoked = true;
-          changed = true;
-        }
-      });
+    msgId,
 
-      if (changed) {
-        localStorage.setItem(key, JSON.stringify(arr));
-      }
-    });
+    to: String(peer)
+
+  });
+
+}
+
+/* ==========================================
+   RECEIVE VERIFIED REVOCATION
+========================================== */
+
+socket.on("revoke-message", (payload) => {
+
+  if (
+
+    !payload ||
+
+    typeof payload !== "object"
+
+  ) {
+
+    return;
+
+  }
+
+
+  lspApplyLocalRevoke(
+
+    payload.msgId,
+
+    payload.fromUid,
+
+    payload.toUid
+
+  );
+
 });
-
 
 
 /* ==========================================
@@ -1977,7 +2317,7 @@ function showToast(text, type = "info", timeout = 3500){
   div.className = `toast ${type}`;
   div.innerHTML = `
     <span class="icon">${icons[type] || "🔔"}</span>
-    <span class="msg">${text}</span>
+    <span class="msg">${lspEscapeHTML(text)}</span>
   `;
 
   box.appendChild(div);

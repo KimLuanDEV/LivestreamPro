@@ -42,6 +42,7 @@ const REQUIRED_FILES = [
 
 const BACKUP_FILES = [
   "users.json",
+  "lsp-registration-devices.json",
   "withdraw_requests.json",
   "lsp_pg_orders.json",
   "transfer_auto_settings.json",
@@ -59,12 +60,14 @@ const BACKUP_FILES = [
 ];
 
 const ARRAY_FILES = new Set([
+  "lsp-registration-devices.json",
   "withdraw_requests.json",
   "social_posts.json",
   "wheel8_history.json",
   "dtp_history.json",
   "time_race_history.json"
 ]);
+
 
 let backupKey = null;
 let backupTimer = null;

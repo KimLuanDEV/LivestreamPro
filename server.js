@@ -621,16 +621,96 @@ MEDIA_DIRS.forEach(dir=>{
 
 const INBOX_FILE = "/opt/render/project/data/inbox.json";
 
-function loadInbox(){
-  try{
-    if(!fs.existsSync(INBOX_FILE)) return {};
-    const raw = fs.readFileSync(INBOX_FILE,"utf8");
-    if(!raw.trim()) return {};
-    return JSON.parse(raw);
-  }catch(e){
-    console.error("❌ Inbox JSON corrupted → reset", e.message);
-    return {};
+
+
+/* ==========================================
+   LSP STORAGE INTEGRITY V1.0D.1
+   STRICT INBOX READER
+========================================== */
+
+function lspValidateInbox(db) {
+
+  if (
+
+    !db ||
+
+    typeof db !== "object" ||
+
+    Array.isArray(db) ||
+
+    Object.values(db).some(list =>
+
+      !Array.isArray(list) ||
+
+      list.some(item =>
+
+        !item ||
+
+        typeof item !== "object" ||
+
+        Array.isArray(item)
+
+      )
+
+    )
+
+  ) {
+
+    throw new Error(
+      "INBOX_SCHEMA_INVALID"
+    );
+
   }
+
+}
+
+
+function loadInbox() {
+
+  let raw;
+
+  try {
+
+    raw = fs.readFileSync(
+      INBOX_FILE,
+      "utf8"
+    );
+
+  } catch (error) {
+
+    // Allow initial creation only when file is missing.
+
+    if (error.code === "ENOENT") {
+
+      return {};
+
+    }
+
+    throw error;
+
+  }
+
+
+  try {
+
+    const db = JSON.parse(raw);
+
+    lspValidateInbox(db);
+
+    return db;
+
+  } catch (error) {
+
+    console.error(
+
+      "[INBOX STORAGE] Invalid file; original preserved"
+
+    );
+
+    throw error;
+
+  }
+
 }
 
 
@@ -815,14 +895,441 @@ function saveWithdraws(list) {
 }
 
 
-function saveInbox(db){
-  fs.writeFileSync(INBOX_FILE, JSON.stringify(db,null,2));
+/* ==========================================
+   LSP STORAGE INTEGRITY V1.0D.2
+   ATOMIC INBOX WRITER
+========================================== */
+
+function saveInbox(db) {
+
+  /* VALIDATE BEFORE WRITE */
+
+  lspValidateInbox(db);
+
+
+  /* CREATE UNIQUE TEMPORARY FILE */
+
+  const temp =
+
+    INBOX_FILE +
+
+    "." +
+
+    crypto.randomUUID() +
+
+    ".tmp";
+
+
+  let fd;
+
+  let renamed = false;
+
+
+  try {
+
+
+    /* EXCLUSIVE TEMP FILE */
+
+    fd = fs.openSync(
+
+      temp,
+
+      "wx",
+
+      0o600
+
+    );
+
+
+    /* WRITE COMPLETE DATABASE */
+
+    fs.writeFileSync(
+
+      fd,
+
+      JSON.stringify(db, null, 2),
+
+      "utf8"
+
+    );
+
+
+    /* FLUSH FILE TO STORAGE */
+
+    fs.fsyncSync(fd);
+
+    fs.closeSync(fd);
+
+    fd = undefined;
+
+
+    /* ATOMIC FILE REPLACEMENT */
+
+    fs.renameSync(
+      temp,
+      INBOX_FILE
+    );
+
+    renamed = true;
+
+
+    /* DIRECTORY DURABILITY BARRIER */
+
+    const dir = fs.openSync(
+
+      path.dirname(INBOX_FILE),
+
+      "r"
+
+    );
+
+    try {
+
+      fs.fsyncSync(dir);
+
+    } finally {
+
+      fs.closeSync(dir);
+
+    }
+
+
+  } catch (error) {
+
+
+    /* ======================================
+       POST-RENAME UNCERTAIN DURABILITY
+
+       Do not allow RAM rollback after the
+       new file has already replaced the old.
+    ====================================== */
+
+    if (renamed) {
+
+      console.error(
+
+        "[INBOX STORAGE] Post-rename durability uncertain; stopping"
+
+      );
+
+      process.exit(1);
+
+    }
+
+
+    throw error;
+
+
+  } finally {
+
+
+    /* CLOSE TEMP FILE DESCRIPTOR */
+
+    if (fd !== undefined) {
+
+      try {
+
+        fs.closeSync(fd);
+
+      } catch {}
+
+    }
+
+
+    /* REMOVE UNCOMMITTED TEMP FILE */
+
+    try {
+
+      fs.unlinkSync(temp);
+
+    } catch {}
+
+  }
+
 }
 
 let userInbox = new Map(Object.entries(loadInbox()));
 
 
+/* ==========================================
+   LIVESTREAM PRO SERVER HARDENING V1.0C
+   INBOX STATE SYNCHRONIZATION CORE
+========================================== */
 
+function lspInboxList(uid) {
+  const list = userInbox.get(uid);
+
+  return Array.isArray(list) ? list : [];
+}
+
+
+function lspInboxIsMessage(m) {
+
+  return (
+    !!m?.id &&
+    typeof m.from === "string" &&
+    typeof m.to === "string"
+  );
+
+}
+
+
+/* VERIFIED CONNECTED SOCKETS */
+
+function lspInboxSockets(uid) {
+
+  const result = [];
+
+  for (const sid of activeUsers.get(uid) || []) {
+
+    const target = io.sockets.sockets.get(sid);
+
+    if (
+      target?.connected &&
+      target.data.authenticated === true &&
+      target.data.uid === uid
+    ) {
+
+      result.push(target);
+
+    }
+
+  }
+
+  return result;
+
+}
+
+
+/* QUEUE MESSAGE STATE */
+
+function lspInboxQueueState(updates, record, patch) {
+
+  updates.set(record, {
+    ...updates.get(record),
+    ...patch
+  });
+
+}
+
+
+/* UPDATE BOTH MESSAGE COPIES */
+
+function lspInboxQueueCopies(updates, message, patch) {
+
+  for (const uid of new Set([
+    message.from,
+    message.to
+  ])) {
+
+    for (const item of lspInboxList(uid)) {
+
+      if (
+        item?.id === message.id &&
+        item.from === message.from &&
+        item.to === message.to
+      ) {
+
+        lspInboxQueueState(
+          updates,
+          item,
+          patch
+        );
+
+      }
+
+    }
+
+  }
+
+}
+
+
+/* COMMIT MESSAGE STATE WITH RAM ROLLBACK */
+
+function lspInboxCommitState(updates) {
+
+  const undo = [];
+
+  try {
+
+    for (const [record, patch] of updates) {
+
+      for (const [key, value] of Object.entries(patch)) {
+
+        if (record[key] === value) continue;
+
+        undo.push({
+          record,
+          key,
+          existed: Object.hasOwn(record, key),
+          value: record[key]
+        });
+
+        record[key] = value;
+
+      }
+
+    }
+
+    if (undo.length) {
+
+      saveInbox(
+        Object.fromEntries(userInbox)
+      );
+
+    }
+
+  } catch (error) {
+
+    for (const old of undo.reverse()) {
+
+      if (old.existed) {
+
+        old.record[old.key] = old.value;
+
+      } else {
+
+        delete old.record[old.key];
+
+      }
+
+    }
+
+    throw error;
+
+  }
+
+}
+
+
+/* PERSIST NEW MESSAGE */
+
+function lspInboxStoreMessage(message) {
+
+  const previous = new Map();
+
+  try {
+
+    for (const uid of new Set([
+      message.from,
+      message.to
+    ])) {
+
+      const list = lspInboxList(uid);
+
+      if (
+        list.some(m =>
+          m?.id === message.id &&
+          m.from === message.from &&
+          m.to === message.to
+        )
+      ) {
+        continue;
+      }
+
+      previous.set(
+        uid,
+        userInbox.get(uid)
+      );
+
+      userInbox.set(uid, [
+        ...list,
+        { ...message }
+      ]);
+
+    }
+
+    saveInbox(
+      Object.fromEntries(userInbox)
+    );
+
+  } catch (error) {
+
+    for (const [uid, list] of previous) {
+
+      if (list === undefined) {
+
+        userInbox.delete(uid);
+
+      } else {
+
+        userInbox.set(uid, list);
+
+      }
+
+    }
+
+    throw error;
+
+  }
+
+}
+
+
+/* ACCURATE UNREAD COUNTER */
+
+function lspInboxUnread(uid) {
+
+  return lspInboxList(uid).filter(m => {
+
+    if (!m || typeof m !== "object") {
+      return false;
+    }
+
+    if (lspInboxIsMessage(m)) {
+
+      return (
+        m.to === uid &&
+        m.from !== uid &&
+        m.seen !== true
+      );
+
+    }
+
+    return (
+      m.seen !== true &&
+      m.read !== true
+    );
+
+  }).length;
+
+}
+
+
+/* REALTIME BADGE SYNCHRONIZATION */
+
+function lspInboxEmitBadge(socket, uid) {
+
+  const count = lspInboxUnread(uid);
+
+  if (count > 0) {
+
+    socket.emit("inbox-new", { count });
+
+  } else {
+
+    socket.emit("inbox-clear");
+
+  }
+
+}
+
+
+/* VERIFIED MESSAGE RECEIPT */
+
+function lspInboxEmitStatus(message, status) {
+
+  for (const target of lspInboxSockets(message.from)) {
+
+    target.emit("msg-status", {
+      msgId: message.id,
+      status
+    });
+
+  }
+
+}
 
 
 
@@ -2345,7 +2852,7 @@ function wheel8ResolvePendingBet() {
         return false;
       }
 
-      
+
       entry.committed = true;
 
 
@@ -3900,7 +4407,7 @@ function wheel8FreezeRoundHistory(round, users) {
   const resultSlot = winSlots[0] || 1;
 
 
- 
+
 if (!round.finalResult) {
 
   // =======================
@@ -11239,6 +11746,139 @@ socket.data.sessionId = crypto
 });
 
 
+
+/* ==========================================
+   LSP SERVER HARDENING V1.0A.2
+   SOCKET OBJECT PAYLOAD GUARD
+========================================== */
+
+const LSP_SOCKET_OBJECT_EVENTS = new Set([
+
+  "dtp-bet",
+  "topup-transferred",
+  "lp-gift-post",
+  "transfer-preview",
+  "clear-my-messages",
+  "revoke-message",
+  "user-block",
+  "user-unblock",
+  "friend-request",
+  "friend-respond",
+  "friend-cancel",
+  "friend-remove",
+
+  "lp-like-reply",
+  "lp-reply-child",
+  "lp-like-comment",
+  "lp-delete",
+  "lp-edit-post",
+  "lp-like",
+  "lp-comment",
+  "lp-reply",
+  "lp-delete-comment",
+  "lp-delete-reply",
+  "lp-delete-reply-child",
+  "lp-like-reply-child",
+
+  "private-message",
+  "msg-seen",
+  "auth-ping",
+  "host-profile-update",
+  "profile-update",
+  "viewer-join",
+  "viewer-mini-mode",
+  "live-start",
+  "live-stop",
+  "join-room"
+
+]);
+
+
+/* VALIDATE OBJECT PAYLOAD */
+
+function lspIsSocketObjectPayload(payload) {
+
+  return (
+
+    payload !== null &&
+
+    typeof payload === "object" &&
+
+    Object.prototype.toString.call(payload)
+      === "[object Object]"
+
+  );
+
+}
+
+
+/* INSTALL SOCKET PACKET PROTECTION */
+
+io.use((socket, next) => {
+
+  socket.on("error", (error) => {
+
+    if (
+      error?.message === "INVALID_SOCKET_PAYLOAD"
+    ) {
+      return;
+    }
+
+    console.warn("[SOCKET] Packet error");
+
+  });
+
+
+  socket.use((packet, done) => {
+
+    const event = packet[0];
+
+    // Preserve existing events outside the guard.
+
+    if (!LSP_SOCKET_OBJECT_EVENTS.has(event)) {
+
+      return done();
+
+    }
+
+
+    // Valid object payload.
+
+    if (lspIsSocketObjectPayload(packet[1])) {
+
+      return done();
+
+    }
+
+
+    // Reject invalid payload safely.
+
+    const ack = packet[packet.length - 1];
+
+    if (typeof ack === "function") {
+
+      ack({
+
+        ok: false,
+
+        error: "INVALID_SOCKET_PAYLOAD"
+
+      });
+
+    }
+
+
+    return done(
+      new Error("INVALID_SOCKET_PAYLOAD")
+    );
+
+  });
+
+  next();
+
+});
+
+
 /* ==========================================
    SOCKET SESSION LIFECYCLE PROTECTION
 ========================================== */
@@ -12781,18 +13421,153 @@ if (!/^[A-Za-z0-9_-]{1,128}$/.test(uid)) {
 
 
 
-// ===== GET INBOX (SYNC KHI MỞ MESSAGES) =====
+/* ==========================================
+   LSP HARDENING V1.0E.3
+   VERIFIED INBOX API IDENTITY
+========================================== */
+
 app.get("/api/inbox", (req, res) => {
-  const uid = req.headers["x-uid"];
-  if (!uid) return res.status(403).json({ error: "no_auth" });
 
-  const list = userInbox.get(uid) || [];
+  const uid = req.auth?.uid;
 
-  res.json({
+  if (!uid) {
+
+    return res.status(403).json({
+      error: "no_auth"
+    });
+
+  }
+
+
+  res.setHeader(
+    "Cache-Control",
+    "no-store"
+  );
+
+
+  const list = lspInboxList(uid);
+
+
+  return res.json({
+
     ok: true,
+
     list
+
   });
+
 });
+
+
+/* ==========================================
+   LIVESTREAM PRO SERVER HARDENING V1.0B
+   HTTP ROUTE LIFECYCLE PROTECTION
+   REGISTER ONCE AT SERVER STARTUP
+========================================== */
+
+
+
+
+app.get(
+  "/api/friends/:uid",
+  securityAuth.requireAuth,
+  securityAuth.requireSelf,
+
+  (req, res) => {
+  const uid = req.auth.uid;
+  const db = loadUsersReadOnly();
+  const me = db[uid];
+  if (!me) return res.json({ friends: [], requests: [] });
+
+  const friends = (me.profile.friends || []).map(fid => {
+    const u = db[fid];
+    if (!u) return null;
+    return {
+      uid: fid,
+      name: u.profile.name,
+      avatar: normalizeAvatar(u.profile.avatar),
+      level: u.profile.level || 1,
+      verified: !!u.profile.verified
+    };
+  }).filter(Boolean);
+
+  const requests = (me.profile.friendRequests || []).map(fid => {
+    const u = db[fid];
+    if (!u) return null;
+    return {
+      uid: fid,
+      name: u.profile.name,
+      avatar: u.profile.avatar,
+      level: u.profile.level || 1
+    };
+  }).filter(Boolean);
+
+  /* ==========================================
+   OUTGOING FRIEND REQUESTS - FOLLOW STATUS
+========================================== */
+
+const sentRequests = Object.keys(db).filter(targetUid => {
+
+  if (String(targetUid) === String(uid)) {
+    return false;
+  }
+
+  const incoming = db[targetUid]?.profile?.friendRequests;
+
+  if (!Array.isArray(incoming)) {
+    return false;
+  }
+
+  return incoming.some(
+    senderUid => String(senderUid) === String(uid)
+  );
+
+});
+
+const blocked = Array.isArray(me.profile.blockedUsers)
+  ? me.profile.blockedUsers.map(String)
+  : [];
+
+res.setHeader("Cache-Control", "no-store");
+
+res.json({
+  friends,
+  requests,
+  sentRequests,
+  blocked
+});
+});
+
+
+app.get(
+  "/api/blocked/:uid",
+  securityAuth.requireAuth,
+  securityAuth.requireSelf,
+  (req, res) => {
+  const uid = req.auth.uid;
+  const db = loadUsers();
+  const me = db[uid];
+  if (!me) return res.json({ blocked: [] });
+
+const blocked = (me.profile.blockedUsers || []).map(bid => {
+
+    const u = db[bid];
+    if (!u) return null;
+    return {
+      uid: bid,
+      name: u.profile.name,
+      avatar: normalizeAvatar(u.profile.avatar),
+      level: u.profile.level || 1,
+      verified: !!u.profile.verified
+    };
+  }).filter(Boolean);
+
+  res.json({ blocked });
+});
+
+
+
+
 
 
 
@@ -19113,52 +19888,320 @@ function lspRegContext(req) {
    LOAD REGISTRATION DATABASE
 ========================================== */
 
+
+
+
+/* ==========================================
+   LSP STORAGE INTEGRITY V1.0D.3
+   REGISTRATION RESERVATION RECOVERY
+========================================== */
+
 function lspRegLoad() {
 
   let rows;
 
+
+  /* LOAD REGISTRATION DATABASE */
+
   try {
 
     rows = JSON.parse(
-      fs.readFileSync(LSP_REG_FILE, "utf8")
+
+      fs.readFileSync(
+        LSP_REG_FILE,
+        "utf8"
+      )
+
     );
 
-  } catch (err) {
+  } catch (error) {
 
-    if (err.code === "ENOENT") return [];
+    if (error.code === "ENOENT") {
 
-    throw err;
+      return [];
+
+    }
+
+    throw error;
 
   }
+
+
+  /* VALIDATE LEGACY AND PENDING RECORDS */
 
   const hashPattern = /^[a-f0-9]{64}$/;
 
+  const idPattern =
+    /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+  const uidPattern =
+    /^[a-zA-Z0-9_]{6,256}$/;
+
+
   if (
+
     !Array.isArray(rows) ||
+
     rows.some(row =>
+
       !row ||
+
+      typeof row !== "object" ||
+
+      Array.isArray(row) ||
+
       typeof row.device !== "string" ||
+
       !hashPattern.test(row.device) ||
+
       !Number.isSafeInteger(row.at) ||
+
       row.at <= 0 ||
+
       !(
+
         row.ipHash === null ||
+
         (
+
           typeof row.ipHash === "string" &&
+
           hashPattern.test(row.ipHash)
+
         )
+
+      ) ||
+
+      !(
+
+        row.state === undefined ||
+
+        (
+
+          row.state === "pending" &&
+
+          typeof row.uid === "string" &&
+
+          uidPattern.test(row.uid) &&
+
+          row.uid !== "__proto__" &&
+
+          typeof row.registrationId === "string" &&
+
+          idPattern.test(row.registrationId)
+
+        )
+
       )
+
     )
+
   ) {
 
-    throw new Error("REG_DEVICE_STORE_INVALID");
+    throw new Error(
+      "REG_DEVICE_STORE_INVALID"
+    );
 
   }
 
-  return rows;
+
+  /* FIND INCOMPLETE REGISTRATIONS */
+
+  const pending = rows.filter(
+
+    row => row.state === "pending"
+
+  );
+
+
+  if (!pending.length) {
+
+    return rows;
+
+  }
+
+
+  /* REJECT AMBIGUOUS PENDING RECORDS */
+
+  if (
+
+    new Set(
+      pending.map(row => row.uid)
+    ).size !== pending.length ||
+
+    new Set(
+      pending.map(row => row.registrationId)
+    ).size !== pending.length
+
+  ) {
+
+    throw new Error(
+      "REG_PENDING_DUPLICATE"
+    );
+
+  }
+
+
+  /* ======================================
+     READ AUTHORITATIVE ACCOUNT STORAGE
+
+     Never release a reservation based on
+     missing or corrupted users.json.
+  ====================================== */
+
+  const users = JSON.parse(
+
+    fs.readFileSync(
+      USERS_FILE,
+      "utf8"
+    )
+
+  );
+
+
+  if (
+
+    !users ||
+
+    typeof users !== "object" ||
+
+    Array.isArray(users) ||
+
+    Object.values(users).some(account =>
+
+      !account ||
+
+      typeof account !== "object" ||
+
+      !account.profile ||
+
+      typeof account.profile !== "object"
+
+    )
+
+  ) {
+
+    throw new Error(
+      "REG_RECOVERY_USERS_INVALID"
+    );
+
+  }
+
+
+  /* RECONCILE PENDING RESERVATIONS */
+
+  const recovered = [];
+
+
+  for (const row of rows) {
+
+
+    // Preserve all existing committed records.
+
+    if (row.state !== "pending") {
+
+      recovered.push(row);
+
+      continue;
+
+    }
+
+
+    const account = Object.hasOwn(
+      users,
+      row.uid
+    )
+
+      ? users[row.uid]
+
+      : null;
+
+
+    /* VERIFY ACCOUNT TRANSACTION ID */
+
+    if (
+
+      account &&
+
+      (
+
+        account.registrationId !== row.registrationId ||
+
+        account.profile?.uid !== row.uid
+
+      )
+
+    ) {
+
+      throw new Error(
+
+        "REG_RECOVERY_ACCOUNT_CONFLICT"
+
+      );
+
+    }
+
+
+    /* COMMITTED OR CONSERVATIVELY RETAINED SLOT */
+
+    if (
+
+      account ||
+
+      lspDeletionTombstones.has(row.uid) ||
+
+      readAccountDeleteRequest(row.uid)
+
+    ) {
+
+      recovered.push({
+
+        device: row.device,
+
+        ipHash: row.ipHash,
+
+        at: row.at
+
+      });
+
+    }
+
+
+    // If account never committed and has no
+    // deletion evidence, release its reservation.
+
+  }
+
+
+  /* ACCOUNT DIRECTORY DURABILITY BARRIER */
+
+  const dir = fs.openSync(
+
+    path.dirname(USERS_FILE),
+
+    "r"
+
+  );
+
+
+  try {
+
+    fs.fsyncSync(dir);
+
+  } finally {
+
+    fs.closeSync(dir);
+
+  }
+
+
+  /* ATOMICALLY SAVE RECONCILED RECORDS */
+
+  lspRegSave(recovered);
+
+  return recovered;
 
 }
-
 
 /* ==========================================
    ATOMIC REGISTRATION DATABASE SAVE
@@ -19402,10 +20445,11 @@ app.post("/api/register", async (req, res) => {
        05. PREVENT DUPLICATE ACCOUNT
     ================================ */
 
-    if (
-      Object.hasOwn(loadUsers(), username) ||
-      readAccountDeleteRequest(username)
-    ) {
+if (
+  Object.hasOwn(loadUsers(), username) ||
+  readAccountDeleteRequest(username) ||
+  lspDeletionTombstones.has(username)
+) {
 
       return res.json({
         error: "exists"
@@ -19431,10 +20475,11 @@ app.post("/api/register", async (req, res) => {
 
     const db = loadUsers();
 
-    if (
-      Object.hasOwn(db, username) ||
-      readAccountDeleteRequest(username)
-    ) {
+if (
+  Object.hasOwn(db, username) ||
+  readAccountDeleteRequest(username) ||
+  lspDeletionTombstones.has(username)
+) {
 
       return res.json({
         error: "exists"
@@ -19480,28 +20525,44 @@ app.post("/api/register", async (req, res) => {
        10. RESERVE DEVICE ACCOUNT SLOT
     ================================ */
 
-    rows.push({
+/* CREATE DURABLE REGISTRATION ID */
 
-      device: ctx.device,
+const registrationId = crypto.randomUUID();
 
-      ipHash: ctx.ipHash,
 
-      at: now
+/* PERSIST PENDING DEVICE RESERVATION */
 
-    });
+rows.push({
 
-    lspRegSave(rows);
+  device: ctx.device,
+
+  ipHash: ctx.ipHash,
+
+  at: now,
+
+  state: "pending",
+
+  uid: username,
+
+  registrationId
+
+});
+
+
+lspRegSave(rows);
 
 
     /* ================================
        11. CREATE ACCOUNT
     ================================ */
 
-    db[username] = {
+db[username] = {
 
-      password: hash,
+  registrationId,
 
-      securityCode: secHash,
+  password: hash,
+
+  securityCode: secHash,
 
       profile: {
 
@@ -19538,11 +20599,44 @@ app.post("/api/register", async (req, res) => {
        12. COMMIT ACCOUNT
     ================================ */
 
-    saveUsers(db);
+/* ==========================================
+   LSP STORAGE INTEGRITY V1.0D.4
+   DURABLE REGISTRATION COMMIT
+========================================== */
 
-    return res.json({
-      ok: true
-    });
+/* REQUIRE FRESH ACCOUNT SNAPSHOT */
+
+saveUsers(db, true, true);
+
+
+/* FINALIZE DEVICE RESERVATION */
+
+try {
+
+  lspRegLoad();
+
+} catch (error) {
+
+  // Account has committed.
+  // Reservation is retained for later recovery.
+
+  console.error(
+
+    "[REGISTRATION] Reservation reconciliation pending:",
+
+    error.message
+
+  );
+
+}
+
+
+return res.json({
+
+  ok: true
+
+});
+
 
   } catch (err) {
 
@@ -24122,7 +25216,7 @@ function roomGiftTop(room, limit=5){
   arr.push({ name: k, coins: v });
 }
 
-    
+
   }catch{}
   arr.sort((a,b)=>b.coins-a.coins);
   return arr.slice(0, limit);
@@ -24221,7 +25315,7 @@ function getRoom(roomId) {
   giftByUser: new Map(),
   releaseTimer: null,
   pendingRelease: false,
- 
+
 });
 
 
@@ -24338,7 +25432,7 @@ const requestSessionId = rawSession
       .digest("hex")
   : null;
 
-  
+
 
 
 if (requestedRole === "host") {
@@ -24963,55 +26057,6 @@ function canAccessLiveRoomById(room, uid, db) {
 }
 
 
-/* ==========================================
-   LIVE ROOM ACCESS SECURITY V2.0
-   FRIENDS + EXACT ROOM ID
-========================================== */
-
-function canAccessLiveRoomById(room, uid, db) {
-
-  if (!room || !uid) return false;
-
-  uid = String(uid);
-
-  const hostUid = String(room.ownerUid || "");
-
-  if (!hostUid) return false;
-
-  const users = db || loadUsers();
-
-  const viewer = users[uid]?.profile;
-  const host = users[hostUid]?.profile;
-
-  if (!viewer || !host) return false;
-
-  // Reject blocked accounts
-  if (
-    viewer.accountBlocked ||
-    host.accountBlocked
-  ) {
-    return false;
-  }
-
-  // Host can access own room
-  if (uid === hostUid) return true;
-
-  const viewerBlocked =
-    (viewer.blockedUsers || []).map(String);
-
-  const hostBlocked =
-    (host.blockedUsers || []).map(String);
-
-  // Reject mutual blocking
-  if (
-    viewerBlocked.includes(hostUid) ||
-    hostBlocked.includes(uid)
-  ) {
-    return false;
-  }
-
-  return true;
-}
 
 
 /* ==========================================
@@ -25231,7 +26276,7 @@ function emitLobbyUpdate() {
     if (!client.data.liveLobbySubscribed) continue;
 
 
-    
+
 client.emit("lobby-update", {
 
   query: client.data.liveLobbyQuery || "",
@@ -25549,77 +26594,352 @@ socket.on("disconnect", () => {
 // ================================
 // 🔔 USER ĐÃ CHUYỂN KHOẢN (TOPUP)
 // ================================
-socket.on("topup-transferred", async ({ fromUid, agentUid, time }) => {
+
+
+/* ==========================================
+   LSP SERVER HARDENING V1.0A.3
+   SECURE TOPUP NOTIFICATION
+========================================== */
+
+socket.on("topup-transferred", async (payload, ack) => {
+
+  let responded = false;
+
+  const respond = (result) => {
+
+    if (responded) return;
+
+    responded = true;
+
+    if (typeof ack === "function") {
+      ack(result);
+    }
+
+  };
+
   lspDeletionAsyncInFlight++;
+
   try {
 
-  if (!fromUid || !agentUid) return;
+    /* ======================================
+       01. VALIDATE PAYLOAD
+    ====================================== */
 
-  console.log("💸 TOPUP TRANSFER:", fromUid, "→", agentUid);
+    if (!lspIsSocketObjectPayload(payload)) {
 
-  const ts = time || Date.now();
+      return respond({
+        ok: false,
+        error: "INVALID_PAYLOAD"
+      });
 
-  // =====================
-  // 1️⃣ REALTIME cho đại lý (nếu online)
-  // =====================
-  const sockets = activeUsers.get(agentUid);
-  if (sockets) {
-    for (const sid of sockets) {
+    }
+
+
+    /* ======================================
+       02. VERIFIED SENDER IDENTITY
+    ====================================== */
+
+    const identity =
+      securityAuth.getSocketIdentity(socket);
+
+    const fromUid = identity?.uid;
+
+    if (
+
+      socket.data.authenticated !== true ||
+
+      typeof fromUid !== "string" ||
+
+      fromUid !== socket.data.uid
+
+    ) {
+
+      return respond({
+        ok: false,
+        error: "AUTH_REQUIRED"
+      });
+
+    }
+
+
+    /* ======================================
+       03. VALIDATE TARGET
+    ====================================== */
+
+    const agentUid = payload.agentUid;
+
+    if (
+
+      typeof agentUid !== "string" ||
+
+      !agentUid ||
+
+      agentUid === fromUid ||
+
+      (
+        payload.fromUid !== undefined &&
+        payload.fromUid !== fromUid
+      )
+
+    ) {
+
+      return respond({
+        ok: false,
+        error: "INVALID_TARGET"
+      });
+
+    }
+
+
+    /* ======================================
+       04. LOAD VERIFIED ACCOUNTS
+    ====================================== */
+
+    const db = loadUsersReadOnly();
+
+    const sender = Object.hasOwn(db, fromUid)
+      ? db[fromUid]
+      : null;
+
+    const agent = Object.hasOwn(db, agentUid)
+      ? db[agentUid]
+      : null;
+
+
+    /* ======================================
+       05. VERIFY SENDER ACCOUNT
+    ====================================== */
+
+    if (
+
+      !sender?.profile ||
+
+      sender.profile.accountBlocked ||
+
+      lspDeletionTombstones.has(fromUid)
+
+    ) {
+
+      return respond({
+        ok: false,
+        error: "ACCOUNT_UNAVAILABLE"
+      });
+
+    }
+
+
+    /* ======================================
+       06. VERIFY AGENT AUTHORITY
+    ====================================== */
+
+    const roles = Array.isArray(agent?.roles)
+      ? agent.roles
+      : [];
+
+    if (
+
+      !agent?.profile ||
+
+      agent.profile.accountBlocked ||
+
+      lspDeletionTombstones.has(agentUid) ||
+
+      (
+        agent.role !== "agent" &&
+        !roles.includes("agent")
+      )
+
+    ) {
+
+      return respond({
+        ok: false,
+        error: "AGENT_UNAVAILABLE"
+      });
+
+    }
+
+
+    /* ======================================
+       07. SERVER TIMESTAMP + ANTI DUPLICATE
+    ====================================== */
+
+    const ts = Date.now();
+
+    const previous = userInbox.get(agentUid);
+
+    const inbox = previous || [];
+
+    const duplicate = inbox.some(item => {
+
+      const age = ts - Number(item?.time);
+
+      return (
+
+        item?.type === "topup-waiting" &&
+
+        item.from === fromUid &&
+
+        age >= 0 &&
+
+        age < 60000
+
+      );
+
+    });
+
+
+    if (duplicate) {
+
+      return respond({
+
+        ok: true,
+
+        duplicate: true
+
+      });
+
+    }
+
+
+    /* ======================================
+       08. PERSIST NOTIFICATION FIRST
+    ====================================== */
+
+    userInbox.set(agentUid, [{
+
+      type: "topup-waiting",
+
+      from: fromUid,
+
+      text:
+        `${fromUid} has sent a transfer — please check`,
+
+      time: ts,
+
+      read: false
+
+    }, ...inbox]);
+
+
+    try {
+
+      saveInbox(
+        Object.fromEntries(userInbox)
+      );
+
+    } catch (error) {
+
+      // Restore previous in-memory state.
+
+      if (previous === undefined) {
+
+        userInbox.delete(agentUid);
+
+      } else {
+
+        userInbox.set(agentUid, previous);
+
+      }
+
+      throw error;
+
+    }
+
+
+    /* ======================================
+       09. REALTIME AGENT NOTIFICATION
+    ====================================== */
+
+    for (
+      const sid of activeUsers.get(agentUid) || []
+    ) {
+
       io.to(sid).emit("topup-user-waiting", {
+
         fromUid,
+
         time: ts
+
       });
+
     }
-  }
 
-  // =====================
-  // 2️⃣ LƯU INBOX cho đại lý (offline vẫn thấy)
-  // =====================
-  if (!userInbox.has(agentUid)) {
-    userInbox.set(agentUid, []);
-  }
 
-  userInbox.get(agentUid).unshift({
-    type: "topup-waiting",
-    from: fromUid,
-    text: `${fromUid} has sent a transfer — please check`,
-    time: ts,
-    read: false
-  });
+    /* ======================================
+       10. REALTIME ADMIN NOTIFICATION
+    ====================================== */
 
-  saveInbox(Object.fromEntries(userInbox));
+    for (
+      const [uid, sockets] of activeUsers.entries()
+    ) {
 
-  // =====================
-  // 3️⃣ PUSH NOTIFICATION cho đại lý (khi offline)
-  // =====================
-  await sendPushToUser(agentUid, {
-    title: "Coin top-up request",
-    body: `${fromUid} has sent a transfer`,
-    url: "/lsp-admin-128995.html#topup",
-    tag: "topup-waiting"
-  });
+      if (db[uid]?.role !== "admin") continue;
 
-  // =====================
-  // 4️⃣ THÔNG BÁO CHO ADMIN (realtime)
-  // =====================
-  for (const [uid, sockets] of activeUsers.entries()) {
-    const db = loadUsers();
-    if (db[uid]?.role !== "admin") continue;
+      for (const sid of sockets) {
 
-    for (const sid of sockets) {
-      io.to(sid).emit("topup-admin-notify", {
-        fromUid,
-        agentUid,
-        time: ts
-      });
+        io.to(sid).emit("topup-admin-notify", {
+
+          fromUid,
+
+          agentUid,
+
+          time: ts
+
+        });
+
+      }
+
     }
+
+
+    respond({
+      ok: true
+    });
+
+
+    /* ======================================
+       11. SECURE PUSH NOTIFICATION
+    ====================================== */
+
+    await sendPushToUser(agentUid, {
+
+      title: "Coin top-up request",
+
+      body: `${fromUid} has sent a transfer`,
+
+      url: "/lsp-admin-128995.html#topup",
+
+      tag: "topup-waiting"
+
+    });
+
+
+  } catch (error) {
+
+    console.error(
+
+      "[TOPUP NOTIFICATION]",
+
+      error.message
+
+    );
+
+    respond({
+
+      ok: false,
+
+      error: "TOPUP_NOTIFICATION_FAILED"
+
+    });
+
+
+  } finally {
+
+    lspDeletionAsyncInFlight--;
+
   }
 
-
-  } finally { lspDeletionAsyncInFlight--; }
 });
-
-
 
 
 /* ==========================================
@@ -25638,16 +26958,6 @@ socket.on("socket-login", () => {
 });
 
 
-socket.on("auth-login", () => {
-
-  const uid = socket.data.uid;
-
-  if (!bindSocketToUser(uid, socket)) {
-    return;
-  }
-
-  emitAgentStatus(uid, true);
-});
 
 
 
@@ -26332,35 +27642,139 @@ socket.on("clear-my-messages", ({ peer }) => {
 
 
 
-  // 🚫 THU HỒI TIN NHẮN
-socket.on("revoke-message", ({ msgId }) => {
-  if (!msgId) return;
+/* ==========================================
+   LSP HARDENING V1.0E.4
+   SECURE MESSAGE REVOCATION
+========================================== */
+
+socket.on("revoke-message", ({ msgId, to }) => {
 
   const fromUid = socket.data.uid;
-  if (!fromUid) return;
 
-  // 1️⃣ CẬP NHẬT INBOX SERVER (offline messages)
-  for (const [uid, inbox] of userInbox.entries()) {
-    let changed = false;
 
-    for (const m of inbox) {
-      if (m.id === msgId && m.from === fromUid) {
-        m.text = "__REVOKED__";
-        m.revoked = true;
-        changed = true;
-      }
-    }
+  /* VERIFY AUTHENTICATION */
 
-    if (changed) {
-      userInbox.set(uid, inbox);
-    }
+  if (
+
+    socket.data.authenticated !== true ||
+
+    !fromUid ||
+
+    !msgId ||
+
+    blockIfLocked(socket)
+
+  ) {
+    return;
   }
 
-  saveInbox(Object.fromEntries(userInbox));
 
-  // 2️⃣ BẮN REALTIME CHO TẤT CẢ SOCKET KHÁC
-  socket.broadcast.emit("revoke-message", { msgId });
+  /* VERIFY MESSAGE OWNERSHIP */
+
+  const matches = lspInboxList(fromUid).filter(m =>
+
+    lspInboxIsMessage(m) &&
+
+m.id === msgId &&
+
+m.from === fromUid &&
+
+(
+  to === undefined ||
+  m.to === to
+)
+
+  );
+
+
+  if (!matches.length) return;
+
+
+  /* REJECT AMBIGUOUS MESSAGE ID */
+
+  const peers = new Set(
+
+    matches.map(m => m.to)
+
+  );
+
+
+  if (peers.size !== 1) return;
+
+
+  const message = matches[0];
+
+
+  try {
+
+
+    /* PERSIST REVOCATION FIRST */
+
+    const updates = new Map();
+
+
+    lspInboxQueueCopies(
+
+      updates,
+
+      message,
+
+      {
+        text: "__REVOKED__",
+        revoked: true
+      }
+
+    );
+
+
+    lspInboxCommitState(updates);
+
+
+    /* NOTIFY CONVERSATION PARTICIPANTS ONLY */
+
+    for (const uid of new Set([
+
+      fromUid,
+
+      message.to
+
+    ])) {
+
+
+      for (const target of lspInboxSockets(uid)) {
+
+
+
+
+        target.emit("revoke-message", {
+
+          msgId,
+
+          fromUid,
+
+          toUid: message.to
+
+        });
+
+      }
+
+    }
+
+
+  } catch (error) {
+
+    console.error(
+
+      "[CHAT REVOKE SAVE]",
+
+      error.message
+
+    );
+
+  }
+
 });
+
 
 
 socket.on("user-block", ({ uid }) => {
@@ -27368,369 +28782,424 @@ emitPrivateSocialEvent(
 
 
 
-
-socket.on("private-message", async ({ to, text, type, media, msgId }) => {
-  lspDeletionAsyncInFlight++;
-  try {
-
-
-
-  if (blockIfLocked(socket)) return;
-
-
-  const fromUid = socket.data.uid;
-if (!fromUid || !to) return;
-
-
-
-
-
-// 🔒 CHỈ CHO PHÉP NHẮN TIN VỚI BẠN BÈ
-const db = loadUsers();
-const me = db[fromUid];
-const you = db[to];
-
-if (!me || !you) return;
-
-// 🚫 BLOCK CHECK (2 chiều)
-me.profile.blockedUsers ||= [];
-you.profile.blockedUsers ||= [];
-
-const blockedMe = me.profile.blockedUsers.includes(to);
-const blockedByYou = you.profile.blockedUsers.includes(fromUid);
-
-
-if (blockedMe || blockedByYou) {
-  socket.emit("msg-blocked", {
-    reason: "blocked",
-    to
-  });
-  return;
-}
-
-// 🔧 NORMALIZE FRIEND LIST (FIX BUG)
-const myFriends = Array.isArray(me.profile.friends)
-  ? me.profile.friends
-  : [];
-
-const yourFriends = Array.isArray(you.profile.friends)
-  ? you.profile.friends
-  : [];
-
-const isAdmin =
-  me.role === "admin" ||
-  me.profile?.role === "admin" ||
-  you.role === "admin" ||
-  you.profile?.role === "admin";
-
-
-
-
-// 🔒 USER THƯỜNG → BẮT BUỘC LÀ BẠN 2 CHIỀU
-if (
-  !isAdmin &&
-  (!myFriends.includes(to) || !yourFriends.includes(fromUid))
-) {
-  socket.emit("msg-blocked", {
-    reason: "not_friend",
-    to
-  });
-  return;
-}
-
-
-
-// 🔥 CHUẨN HOÁ NỘI DUNG TIN NHẮN
-let payloadText = text || "";
-
-if (type === "image" && media) {
-  payloadText = "/img " + media;
-}
-
-if (type === "video" && media) {
-  payloadText = "/video " + media;
-}
-
-
-
- const id = msgId || Date.now() + "_" + Math.random().toString(36).slice(2);
-
-
- /* ==========================================
-   PRIVATE MESSAGE - DUPLICATE PROTECTION
+/* ==========================================
+   LSP SERVER HARDENING V1.0C.1
+   PRIVATE MESSAGE TRANSACTION
 ========================================== */
 
-const existingMessage = (
-  userInbox.get(to) || []
-).find(item =>
+socket.on("private-message", async ({
+  to,
+  text,
+  type,
+  media,
+  msgId
+}) => {
 
-  item.id === id &&
-  item.from === fromUid &&
-  item.to === to
+  lspDeletionAsyncInFlight++;
 
-);
+  try {
 
-if (existingMessage) {
+    /* AUTHENTICATION */
 
-  console.log(
-    "[CHAT] Duplicate message ignored:",
-    id
-  );
-
-  socket.emit("msg-status", {
-    msgId: id,
-    status: existingMessage.delivered
-      ? "delivered"
-      : "stored"
-  });
-
-  return;
-
-}
-
-
-  const msg = {
-    id,
-    from: fromUid,
-    to,
-    text: payloadText,
-    peer: fromUid, 
-    time: Date.now(),
-    seen: false,
-    delivered: false
-  };
-
-// SAVE MESSAGE WITHOUT DUPLICATES
-
-for (const uid of new Set([fromUid, to])) {
-
-  if (!userInbox.has(uid)) {
-    userInbox.set(uid, []);
-  }
-
-  const inbox = userInbox.get(uid);
-
-  const exists = inbox.some(
-    item =>
-      item.id === msg.id &&
-      item.from === fromUid &&
-      item.to === to
-  );
-
-  if (!exists) {
-    inbox.push({ ...msg });
-  }
-
-}
-
-saveInbox(Object.fromEntries(userInbox));
-
-  // 2️⃣ GỬI REALTIME NẾU ONLINE
-  const sockets = activeUsers.get(to);
-
-  if (sockets) {
-    const db = loadUsers();
-    const user = db[fromUid];
-
-    const fromProfile = {
-      ...(socket.data.profile || {}),
-      uid: fromUid,
-      verified: !!user?.profile?.verified
-    };
-
-    for (const sid of sockets) {
-
-io.to(sid).emit("private-message", {
-  from: fromProfile,
-  text: payloadText,
-  msgId: id,
-  time: msg.time
-});
-
-      io.to(sid).emit("inbox-new");
+    if (
+      socket.data.authenticated !== true ||
+      blockIfLocked(socket)
+    ) {
+      return;
     }
 
-    msg.delivered = true;
+    const fromUid = socket.data.uid;
+
+    if (
+      !fromUid ||
+      typeof to !== "string" ||
+      !to
+    ) {
+      return;
+    }
+
+
+    /* LOAD ACCOUNTS */
+
+    const db = loadUsers();
+
+    const me = db[fromUid];
+    const you = db[to];
+
+    if (!me?.profile || !you?.profile) return;
+
+    if (
+      you.profile.accountBlocked ||
+      lspDeletionTombstones.has(to)
+    ) {
+      return;
+    }
+
+
+    /* MUTUAL BLOCK CHECK */
+
+    const blocked = (profile, uid) =>
+      Array.isArray(profile.blockedUsers) &&
+      profile.blockedUsers.includes(uid);
+
+    if (
+      blocked(me.profile, to) ||
+      blocked(you.profile, fromUid)
+    ) {
+
+      socket.emit("msg-blocked", {
+        reason: "blocked",
+        to
+      });
+
+      return;
+
+    }
+
+
+    /* FRIENDSHIP SECURITY */
+
+    const myFriends = Array.isArray(me.profile.friends)
+      ? me.profile.friends
+      : [];
+
+    const yourFriends = Array.isArray(you.profile.friends)
+      ? you.profile.friends
+      : [];
+
+    const isAdmin =
+      me.role === "admin" ||
+      me.profile.role === "admin" ||
+      you.role === "admin" ||
+      you.profile.role === "admin";
+
+    if (
+      !isAdmin &&
+      (
+        !myFriends.includes(to) ||
+        !yourFriends.includes(fromUid)
+      )
+    ) {
+
+      socket.emit("msg-blocked", {
+        reason: "not_friend",
+        to
+      });
+
+      return;
+
+    }
+
+
+    /* NORMALIZE MESSAGE */
+
+    let payloadText =
+      typeof text === "string" ? text : "";
+
+    if (
+      type === "image" &&
+      typeof media === "string" &&
+      media
+    ) {
+
+      payloadText = "/img " + media;
+
+    }
+
+    if (
+      type === "video" &&
+      typeof media === "string" &&
+      media
+    ) {
+
+      payloadText = "/video " + media;
+
+    }
+
+    if (!payloadText) return;
+
+
+    /* VALIDATE MESSAGE ID */
+
+    if (
+      msgId != null &&
+      typeof msgId !== "string" &&
+      !Number.isSafeInteger(msgId)
+    ) {
+      return;
+    }
+
+    const id =
+      msgId ||
+      Date.now() + "_" +
+      Math.random().toString(36).slice(2);
+
+
+    /* DUPLICATE PROTECTION */
+
+    const existing = lspInboxList(to).find(m =>
+
+      m?.id === id &&
+      m.from === fromUid &&
+      m.to === to
+
+    );
+
+    if (existing) {
+
+      socket.emit("msg-status", {
+
+        msgId: id,
+
+        status:
+          existing.seen === true
+            ? "seen"
+            : existing.delivered === true
+              ? "delivered"
+              : "stored"
+
+      });
+
+      return;
+
+    }
+
+
+    /* CREATE MESSAGE */
+
+    const msg = {
+
+      id,
+
+      from: fromUid,
+
+      to,
+
+      text: payloadText,
+
+      peer: fromUid,
+
+      time: Date.now(),
+
+      seen: false,
+
+      delivered: false
+
+    };
+
+
+    /* PERSIST BEFORE REALTIME DELIVERY */
+
+    lspInboxStoreMessage(msg);
+
+    const sockets = lspInboxSockets(to);
+
+    let status = "stored";
+
+
+    /* ONLINE DELIVERY */
+
+    if (sockets.length) {
+
+      // Preserve V1.0A public profile protection.
+
+      const senderProfile = me.profile;
+
+      const fromProfile = {
+
+        uid: fromUid,
+
+        name: safeName(
+          senderProfile.name || "Player"
+        ),
+
+        avatar: normalizeAvatar(
+          senderProfile.avatar
+        ),
+
+        level: Number(senderProfile.level) || 1,
+
+        verified: !!senderProfile.verified,
+
+        role:
+          me.role ||
+          senderProfile.role ||
+          "user"
+
+      };
+
+
+      for (const recipient of sockets) {
+
+        recipient.emit("private-message", {
+
+          from: fromProfile,
+
+          text: payloadText,
+
+          msgId: id,
+
+          time: msg.time
+
+        });
+
+        lspInboxEmitBadge(recipient, to);
+
+      }
+
+
+      /* SYNCHRONIZE BOTH MESSAGE COPIES */
+
+      const updates = new Map();
+
+      lspInboxQueueCopies(
+        updates,
+        msg,
+        { delivered: true }
+      );
+
+      try {
+
+        lspInboxCommitState(updates);
+
+        status = "delivered";
+
+      } catch (error) {
+
+        console.error(
+          "[CHAT DELIVERED SAVE]",
+          error.message
+        );
+
+      }
+
+    }
+
+
+    /* SENDER RECEIPT */
+
+    socket.emit("msg-status", {
+
+      msgId: id,
+
+      status
+
+    });
+
+
+    /* SECURE PUSH NOTIFICATION */
+
+    await sendPushToUser(to, {
+
+      title:
+        `💬 ${me.profile.name || "New message"}`,
+
+      body:
+
+        type === "image" ? "📷 Image" :
+
+        type === "video" ? "🎥 Video" :
+
+        payloadText,
+
+      tag: `chat-${fromUid}-${id}`,
+
+      data: {
+
+        type: "chat",
+
+        fromUid,
+
+        msgId: id
+
+      },
+
+      url:
+        `/messages.html?openChat=${encodeURIComponent(fromUid)}`
+
+    });
+
+
+  } catch (error) {
+
+    console.error(
+      "[PRIVATE MESSAGE]",
+      error.message
+    );
+
+  } finally {
+
+    lspDeletionAsyncInFlight--;
+
   }
+
+});
 
 
 /* ==========================================
-   PRIVATE MESSAGE - SECURE PUSH V3.0
+   LSP SERVER HARDENING V1.0C.2
+   VERIFIED MESSAGE SEEN RECEIPT
 ========================================== */
-
-await sendPushToUser(to, {
-
-  title: `💬 ${me.profile?.name || "New message"}`,
-
-  body:
-    type === "image" ? "📷 Image"
-    : type === "video" ? "🎥 Video"
-    : payloadText,
-
-  tag: `chat-${fromUid}-${id}`,
-
-  data: {
-
-    type: "chat",
-
-    fromUid,
-
-    msgId: id
-
-  },
-
-  url: `/messages.html?openChat=${encodeURIComponent(fromUid)}`
-
-});
-
-
-
-
-  // 4️⃣ BÁO NGƯỜI GỬI TRẠNG THÁI
-  socket.emit("msg-status", {
-    msgId: id,
-    status: sockets ? "delivered" : "stored"
-  });
-
-  } finally { lspDeletionAsyncInFlight--; }
-});
-
-
-
-
-app.get(
-  "/api/friends/:uid",
-  securityAuth.requireAuth,
-  securityAuth.requireSelf,
-  (req, res) => {
-  const uid = req.auth.uid;
-  const db = loadUsersReadOnly();
-  const me = db[uid];
-  if (!me) return res.json({ friends: [], requests: [] });
-
-  const friends = (me.profile.friends || []).map(fid => {
-    const u = db[fid];
-    if (!u) return null;
-    return {
-      uid: fid,
-      name: u.profile.name,
-      avatar: normalizeAvatar(u.profile.avatar),
-      level: u.profile.level || 1,
-      verified: !!u.profile.verified
-    };
-  }).filter(Boolean);
-
-  const requests = (me.profile.friendRequests || []).map(fid => {
-    const u = db[fid];
-    if (!u) return null;
-    return {
-      uid: fid,
-      name: u.profile.name,
-      avatar: u.profile.avatar,
-      level: u.profile.level || 1
-    };
-  }).filter(Boolean);
-
-  /* ==========================================
-   OUTGOING FRIEND REQUESTS - FOLLOW STATUS
-========================================== */
-
-const sentRequests = Object.keys(db).filter(targetUid => {
-
-  if (String(targetUid) === String(uid)) {
-    return false;
-  }
-
-  const incoming = db[targetUid]?.profile?.friendRequests;
-
-  if (!Array.isArray(incoming)) {
-    return false;
-  }
-
-  return incoming.some(
-    senderUid => String(senderUid) === String(uid)
-  );
-
-});
-
-const blocked = Array.isArray(me.profile.blockedUsers)
-  ? me.profile.blockedUsers.map(String)
-  : [];
-
-res.setHeader("Cache-Control", "no-store");
-
-res.json({
-  friends,
-  requests,
-  sentRequests,
-  blocked
-});
-});
-
-
-app.get(
-  "/api/blocked/:uid",
-  securityAuth.requireAuth,
-  securityAuth.requireSelf,
-  (req, res) => {
-  const uid = req.auth.uid;
-  const db = loadUsers();
-  const me = db[uid];
-  if (!me) return res.json({ blocked: [] });
-
-const blocked = (me.profile.blockedUsers || []).map(bid => {
-
-    const u = db[bid];
-    if (!u) return null;
-    return {
-      uid: bid,
-      name: u.profile.name,
-      avatar: normalizeAvatar(u.profile.avatar),
-      level: u.profile.level || 1,
-      verified: !!u.profile.verified
-    };
-  }).filter(Boolean);
-
-  res.json({ blocked });
-});
-
-
 
 socket.on("msg-seen", ({ to, msgId }) => {
 
-const sockets = activeUsers.get(to);
-if (sockets) {
-  for (const sid of sockets) {
-    io.to(sid).emit("msg-status", {
-      msgId,
-      status: "seen"
-    });
-  }
-}
-
-
-  // 🔥 update inbox
   const uid = socket.data.uid;
-  
- const inbox = userInbox.get(uid);
-if(inbox){
-  for(const m of inbox){
-    if(m.id === msgId){
-      m.seen = true;
-      break;
-    }
+
+  if (
+    socket.data.authenticated !== true ||
+    !uid ||
+    blockIfLocked(socket)
+  ) {
+    return;
   }
 
-saveInbox(Object.fromEntries(userInbox));
-  // nếu hết tin chưa đọc → tắt badge
-  const unread = inbox.filter(m=>!m.seen).length;
-  if(unread === 0){
-    socket.emit("inbox-clear");
+
+  /* VERIFY MESSAGE OWNERSHIP */
+
+  const message = lspInboxList(uid).find(m =>
+
+    lspInboxIsMessage(m) &&
+
+    m.id === msgId &&
+
+    m.from === to &&
+
+    m.to === uid
+
+  );
+
+  if (!message) return;
+
+
+  try {
+
+    const updates = new Map();
+
+    lspInboxQueueCopies(
+      updates,
+      message,
+      {
+        seen: true,
+        delivered: true
+      }
+    );
+
+    lspInboxCommitState(updates);
+
+    lspInboxEmitStatus(message, "seen");
+
+    lspInboxEmitBadge(socket, uid);
+
+  } catch (error) {
+
+    console.error(
+      "[CHAT SEEN SAVE]",
+      error.message
+    );
+
   }
-}
 
 });
-
 
 
 function isGuest(socket) {
@@ -27782,27 +29251,152 @@ if(socket.data.uid?.startsWith("guest_")){
 });
 
 
-socket.on("msg-seen-all", ()=>{
+
+/* ==========================================
+   LSP SERVER HARDENING V1.0C.3
+   PEER SCOPED MESSAGE READ STATE
+========================================== */
+
+socket.on("msg-seen-all", (payload) => {
+
   const uid = socket.data.uid;
-  if(!uid) return;
 
-  const inbox = userInbox.get(uid);
-  if(!inbox) return;
+  if (
+    socket.data.authenticated !== true ||
+    !uid ||
+    blockIfLocked(socket)
+  ) {
+    return;
+  }
 
-  let changed = false;
 
-  for(const m of inbox){
-    if(!m.seen){
-      m.seen = true;
-      changed = true;
+  /* VALIDATE OPTIONAL PAYLOAD */
+
+  if (
+
+    payload !== undefined &&
+
+    (
+      !payload ||
+      typeof payload !== "object" ||
+      Array.isArray(payload)
+    )
+
+  ) {
+    return;
+  }
+
+
+  const peer = payload?.peer;
+
+  if (
+
+    peer !== undefined &&
+
+    (
+      typeof peer !== "string" ||
+      !peer
+    )
+
+  ) {
+    return;
+  }
+
+
+  const updates = new Map();
+
+  const receipts = [];
+
+
+  for (const m of lspInboxList(uid)) {
+
+    if (!m || typeof m !== "object") {
+      continue;
     }
+
+
+    if (lspInboxIsMessage(m)) {
+
+      // Never mark own outgoing messages as read.
+
+      if (
+        m.to !== uid ||
+        m.from === uid
+      ) {
+        continue;
+      }
+
+
+      // Only mark the currently opened conversation.
+
+      if (
+        peer !== undefined &&
+        m.from !== peer
+      ) {
+        continue;
+      }
+
+
+      lspInboxQueueCopies(
+        updates,
+        m,
+        {
+          seen: true,
+          delivered: true
+        }
+      );
+
+
+      if (m.seen !== true) {
+
+        receipts.push(m);
+
+      }
+
+
+    } else if (peer === undefined) {
+
+      // Preserve legacy global Inbox read behavior.
+
+      lspInboxQueueState(
+        updates,
+        m,
+        {
+          seen: true,
+          read: true
+        }
+      );
+
+    }
+
   }
 
-  if(changed){
-    socket.emit("inbox-clear"); // 🔴 tắt badge
+
+  try {
+
+    lspInboxCommitState(updates);
+
+
+    for (const m of receipts) {
+
+      lspInboxEmitStatus(m, "seen");
+
+    }
+
+
+    lspInboxEmitBadge(socket, uid);
+
+
+  } catch (error) {
+
+    console.error(
+      "[CHAT SEEN ALL SAVE]",
+      error.message
+    );
+
   }
+
 });
-
 
 
 
@@ -27836,6 +29430,15 @@ socket.on("auth-login", () => {
   }
   
 
+  /* ==========================================
+   LSP HARDENING V1.0E.2
+   UNIFIED AUTH LOGIN
+========================================== */
+
+emitAgentStatus(uid, true);
+
+
+
   const db = loadUsers();
   if (db[uid]) {
     socket.data.profile = {
@@ -27855,39 +29458,132 @@ socket.on("auth-login", () => {
 activeUsers.get(uid).add(socket.id);
 
 
- // 🔥 GỬI TIN OFFLINE – CHỈ 1 LẦN
-const inbox = userInbox.get(uid);
-if (inbox && inbox.length) {
 
-  // 👉 CHỈ LẤY TIN CHƯA GỬI
-  const toSend = inbox.filter(m => !m.delivered);
+/* ==========================================
+   LSP SERVER HARDENING V1.0C.4
+   OFFLINE REPLAY SYNCHRONIZATION
+========================================== */
 
-  if (toSend.length) {
-
-    // gắn verified cho sender
-    for (const m of toSend) {
-      const u = db[m.from];
-      m.verified = !!u?.profile?.verified;
-    }
-
-    socket.emit("offline-messages", toSend);
-
-    // ✅ ĐÁNH DẤU ĐÃ GỬI
-    for (const m of toSend) {
-      m.delivered = true;
-    }
+const inbox = lspInboxList(uid);
 
 
-    saveInbox(Object.fromEntries(userInbox)); // ✅ FIX QUAN TRỌNG
+/* INCOMING PENDING MESSAGES ONLY */
 
-    // 🔴 badge chỉ khi còn tin CHƯA XEM
-    const unread = inbox.filter(m => !m.seen).length;
-    if (unread > 0) {
-      socket.emit("inbox-new", { count: unread });
-    }
+const toSend = inbox.filter(m => {
+
+  if (
+    !m ||
+    typeof m !== "object" ||
+    m.delivered === true
+  ) {
+    return false;
   }
 
+  if (lspInboxIsMessage(m)) {
+
+    return (
+      m.to === uid &&
+      m.from !== uid
+    );
+
   }
+
+  // Preserve existing system notifications.
+
+  return true;
+
+});
+
+
+if (toSend.length) {
+
+
+  /* SEND OFFLINE MESSAGES */
+
+  socket.emit(
+
+    "offline-messages",
+
+    toSend.map(m => ({
+
+      ...m,
+
+      verified:
+        !!db[m.from]?.profile?.verified
+
+    }))
+
+  );
+
+
+  /* SYNCHRONIZE DELIVERY STATE */
+
+  const updates = new Map();
+
+
+  for (const m of toSend) {
+
+    if (lspInboxIsMessage(m)) {
+
+      lspInboxQueueCopies(
+        updates,
+        m,
+        { delivered: true }
+      );
+
+    } else {
+
+      lspInboxQueueState(
+        updates,
+        m,
+        { delivered: true }
+      );
+
+    }
+
+  }
+
+
+  try {
+
+    lspInboxCommitState(updates);
+
+
+    for (const m of toSend) {
+
+      if (lspInboxIsMessage(m)) {
+
+        lspInboxEmitStatus(
+
+          m,
+
+          m.seen === true
+            ? "seen"
+            : "delivered"
+
+        );
+
+      }
+
+    }
+
+
+  } catch (error) {
+
+    console.error(
+      "[CHAT OFFLINE SAVE]",
+      error.message
+    );
+
+  }
+
+}
+
+
+/* ALWAYS RESTORE ACCURATE INBOX BADGE */
+
+lspInboxEmitBadge(socket, uid);
+
 
 // UID already verified and bound
 emitActiveUsers();
