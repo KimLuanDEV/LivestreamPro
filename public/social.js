@@ -2735,37 +2735,133 @@ window.addEventListener("scroll", () => {
 
 
 // 🔔 NHẬN THÔNG BÁO CÓ TIN NHẮN MỚI
-socket.on("inbox-new", (data={}) => {
-  showMessageBadge(data.count);
-  showMessageToast();
+/* ==========================================
+   SOCIAL INBOX NOTIFICATION FIX V1.2F.1
+   BADGE SYNC WITHOUT FALSE MESSAGE TOAST
+========================================== */
+
+// Chỉ đồng bộ số lượng thông báo chưa đọc.
+socket.on("inbox-new", (data = {}) => {
+
+  const count = data?.count;
+
+  if (!Number.isSafeInteger(count) || count < 0) {
+    return;
+  }
+
+  if (count === 0) {
+    clearMessageBadge();
+    return;
+  }
+
+  showMessageBadge(count);
+
 });
 
 
-function showMessageBadge(count){
-  const tab = document.querySelector('.lp-tab[data-tab="messages"]');
-  if(!tab) return;
+// Xóa badge khi không còn tin chưa đọc.
+socket.on("inbox-clear", () => {
+
+  clearMessageBadge();
+
+});
+
+
+/* ==========================================
+   REALTIME NEW MESSAGE NOTIFICATION
+========================================== */
+
+const lspSocialNotifiedMessages = new Set();
+
+socket.on("private-message", (data = {}) => {
+
+  if (!data?.from?.uid || !data.msgId || !auth.uid) {
+    return;
+  }
+
+  const sender = String(data.from.uid);
+
+  // Không hiện thông báo cho tin nhắn của chính mình.
+  if (sender === String(auth.uid)) {
+    return;
+  }
+
+  const key = JSON.stringify([
+    sender,
+    String(data.msgId)
+  ]);
+
+  // Không thông báo trùng lặp.
+  if (lspSocialNotifiedMessages.has(key)) {
+    return;
+  }
+
+  lspSocialNotifiedMessages.add(key);
+
+  // Giới hạn bộ nhớ.
+  if (lspSocialNotifiedMessages.size > 100) {
+
+    lspSocialNotifiedMessages.delete(
+      lspSocialNotifiedMessages.values().next().value
+    );
+
+  }
+
+  // Chỉ hiện toast khi nhận tin nhắn realtime.
+  showMessageToast();
+
+});
+
+
+/* ==========================================
+   ACCURATE MESSAGE BADGE
+========================================== */
+
+function showMessageBadge(count) {
+
+  const tab = document.querySelector(
+    '.lp-tab[data-tab="messages"]'
+  );
+
+  if (!tab) return;
+
+  if (!Number.isSafeInteger(count) || count <= 0) {
+
+    clearMessageBadge();
+
+    return;
+
+  }
 
   let badge = tab.querySelector(".badge");
-  if(!badge){
+
+  if (!badge) {
+
     badge = document.createElement("div");
+
     badge.className = "badge";
+
     tab.appendChild(badge);
+
   }
 
-  // nếu có count thì dùng, không thì chỉ hiện chấm đỏ
-  if (count && count > 0) {
-    badge.textContent = count > 9 ? "9+" : count;
-    badge.style.width = "18px";
-    badge.style.height = "18px";
-    badge.style.borderRadius = "999px";
-    badge.style.fontSize = "11px";
-    badge.style.display = "flex";
-    badge.style.alignItems = "center";
-    badge.style.justifyContent = "center";
-    badge.style.color = "#fff";
-  }
+  badge.textContent =
+    count > 9 ? "9+" : String(count);
+
+  Object.assign(badge.style, {
+
+    width: "18px",
+    height: "18px",
+    borderRadius: "999px",
+    fontSize: "11px",
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "center",
+    color: "#fff"
+
+  });
+
 }
-
 
 function showMessageToast(){
   // tránh spam nhiều toast
