@@ -11765,19 +11765,14 @@ socket.on("time-race-stop", () => {
 
 
 
+  /* ==========================================
+     LSP SERVER HARDENING V1.3A.1
+     CENTRALIZED SOCKET PRESENCE CLEANUP
 
-  socket.on("disconnect", () => {
-    const uid = socket.data.uid;
-    if (!uid) return;
+     activeUsers cleanup is handled by
+     the main socket disconnect handler.
+  ========================================== */
 
-    const set = activeUsers.get(uid);
-    if (set) {
-      set.delete(socket.id);
-      if (set.size === 0) {
-        activeUsers.delete(uid);
-      }
-    }
-  });
 });
 
 
@@ -11901,25 +11896,37 @@ if (!socket.data.sessionId) {
   return false;
 }
 
-// Only apply session policy on first binding
+/* ==========================================
+   LSP SERVER HARDENING V1.3A.5
+   ATOMIC SESSION HANDOVER
+========================================== */
+
+if (!socket.connected) {
+  return false;
+}
+
 let set = activeUsers.get(verifiedUid);
 
+// Already bound.
 if (set?.has(socket.id)) {
   return true;
 }
 
-// Disconnect older independent sessions first
-kickOldSessions(verifiedUid, socket);
-
-// Create active user entry if necessary
-set = activeUsers.get(verifiedUid);
-
+// Initialize presence entry.
 if (!set) {
+
   set = new Set();
+
   activeUsers.set(verifiedUid, set);
+
 }
 
+// Register the new verified socket FIRST.
 set.add(socket.id);
+
+// Disconnect older independent sessions AFTER
+// the new socket has been registered.
+kickOldSessions(verifiedUid, socket);
 
 
   socket.data.role =
@@ -30449,26 +30456,71 @@ socket.on("auth", (data = {}) => {
 });
 
 
+/* ==========================================
+   LSP SERVER HARDENING V1.3A.2
+   CENTRALIZED SOCKET DISCONNECT
+========================================== */
+
 socket.on("disconnect", () => {
 
   const uid = socket.data.uid;
+
   if (!uid) return;
 
   const set = activeUsers.get(uid);
+
   if (!set) return;
 
+  // Remove disconnected socket.
   set.delete(socket.id);
 
-  if (set.size === 0) {
+  // Remove stale or invalid socket references.
+  for (const sid of set) {
 
-    activeUsers.delete(uid);
+    const target = io.sockets.sockets.get(sid);
 
-    // Agent offline only when no active socket remains
-    emitAgentStatus(uid, false);
+    if (
+      !target ||
+      !target.connected ||
+      target.data.authenticated !== true ||
+      target.data.uid !== uid
+    ) {
+      set.delete(sid);
+    }
 
-    emitActiveUsers();
   }
 
+  // Other verified sockets are still online.
+  if (set.size > 0) return;
+
+  // Last socket disconnected.
+  activeUsers.delete(uid);
+
+  try {
+
+    emitAgentStatus(uid, false);
+
+  } catch (error) {
+
+    console.error(
+      "[LSP PRESENCE] AGENT_OFFLINE_FAILED",
+      error.message
+    );
+
+  }
+
+  try {
+
+    emitActiveUsers();
+
+  } catch (error) {
+
+    console.error(
+      "[LSP PRESENCE] ACTIVE_USERS_SYNC_FAILED",
+      error.message
+    );
+
+  }
 
 });
 
@@ -33275,18 +33327,55 @@ socket.on("msg-seen-all", (payload) => {
 
 
 
-socket.on("auth-ping", ({ uid }) => {
+/* ==========================================
+   LSP SERVER HARDENING V1.3A.3
+   VERIFIED SOCKET PRESENCE PING
+========================================== */
+
+socket.on("auth-ping", (payload = {}) => {
+
   const currentUid = socket.data.uid;
 
-  if (!currentUid) return;
-  if (String(uid) !== String(currentUid)) return;
-
-  if (!activeUsers.has(currentUid)) {
-    activeUsers.set(currentUid, new Set());
-    emitActiveUsers();
+  if (
+    socket.data.authenticated !== true ||
+    !currentUid ||
+    !socket.data.sessionId ||
+    !socket.connected
+  ) {
+    return;
   }
 
-  activeUsers.get(currentUid).add(socket.id);
+  if (
+    !payload ||
+    typeof payload !== "object" ||
+    String(payload.uid) !== String(currentUid)
+  ) {
+    return;
+  }
+
+  const set = activeUsers.get(currentUid);
+
+  // Already registered.
+  // Avoid repeated database reads.
+  if (set?.has(socket.id)) {
+    return;
+  }
+
+  const wasOnline = Boolean(set?.size);
+
+  // Use the verified binding mechanism.
+  if (!bindSocketToUser(currentUid, socket)) {
+    return;
+  }
+
+  if (!wasOnline) {
+
+    emitAgentStatus(currentUid, true);
+
+    emitActiveUsers();
+
+  }
+
 });
 
 
@@ -33326,11 +33415,13 @@ emitAgentStatus(uid, true);
   socket.data.role = db[uid]?.role || "user";
 
 
-  // ✅ KHÔNG ĐÁ – CHỈ GHI ĐÈ SOCKET MỚI
- if (!activeUsers.has(uid)) {
-  activeUsers.set(uid, new Set());
-}
-activeUsers.get(uid).add(socket.id);
+/* ==========================================
+   LSP SERVER HARDENING V1.3A.4
+   SOCKET BINDING ALREADY VERIFIED
+
+   activeUsers is managed exclusively by
+   bindSocketToUser().
+========================================== */
 
 
 
