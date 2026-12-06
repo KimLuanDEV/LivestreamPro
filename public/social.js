@@ -3002,50 +3002,488 @@ function confirmSelectedGift() {
    SEND GIFT - KEEP EXISTING SOCKET EVENT
 ========================================== */
 
-function sendGift(giftId, coin) {
+/* LSP V1.2C2 - PERSISTENT SOCIAL GIFT */
 
-  if (!giftPostId || !giftPostOwner) return;
+const LSP_GIFT_PENDING_PREFIX =
+  "lsp.social.gift.v1:";
 
-  if (giftSendPending) return;
+function lspGiftCurrentUid() {
 
-  // Only allow items from existing gift catalog
+  try {
 
-  const gift = POST_GIFTS.find(
-    g => g.id === giftId
+    const uid = JSON.parse(
+      localStorage.getItem("user_profile") || "{}"
+    ).uid;
+
+    return typeof uid === "string" &&
+      uid === auth.uid &&
+      uid &&
+      !uid.startsWith("guest_")
+        ? uid
+        : null;
+
+  } catch {
+
+    return null;
+  }
+}
+
+function lspGiftKey(body) {
+
+  return LSP_GIFT_PENDING_PREFIX +
+    encodeURIComponent(body.fromUid) +
+    ":" +
+    body.requestId;
+}
+
+function lspGiftReadPending(uid) {
+
+  const prefix = LSP_GIFT_PENDING_PREFIX +
+    encodeURIComponent(uid) + ":";
+
+  const keys = [];
+
+  for (let i = 0; i < localStorage.length; i++) {
+
+    const key = localStorage.key(i);
+
+    if (key?.startsWith(prefix)) {
+      keys.push(key);
+    }
+  }
+
+  const pending = [];
+
+  for (const key of keys) {
+
+    const raw = localStorage.getItem(key);
+
+    if (raw === null) continue;
+
+    const p = JSON.parse(raw);
+
+    if (
+      !p ||
+      p.fromUid !== uid ||
+      typeof p.postId !== "string" ||
+      !p.postId ||
+      typeof p.toUid !== "string" ||
+      !p.toUid ||
+      p.toUid === uid ||
+      typeof p.giftId !== "string" ||
+      !p.giftId ||
+      !Number.isSafeInteger(p.coin) ||
+      p.coin <= 0 ||
+      typeof p.requestId !== "string" ||
+      !/^\d{13}:[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(p.requestId) ||
+      lspGiftKey(p) !== key
+    ) {
+      throw new Error("INVALID_PENDING_GIFT");
+    }
+
+    pending.push(p);
+  }
+
+  return pending.sort(
+    (a, b) =>
+      a.requestId.localeCompare(b.requestId)
   );
+}
 
-  if (!gift || Number(gift.coin) !== Number(coin)) {
+function lspGiftPersist(body) {
+
+  const key = lspGiftKey(body);
+
+  const json = JSON.stringify(body);
+
+  localStorage.setItem(key, json);
+
+  if (localStorage.getItem(key) !== json) {
+
+    throw new Error("GIFT_STORAGE_UNVERIFIED");
+  }
+}
+
+function lspGiftSame(a, b) {
+
+  return a && b &&
+    a.requestId === b.requestId &&
+    a.fromUid === b.fromUid &&
+    a.toUid === b.toUid &&
+    a.postId === b.postId &&
+    a.giftId === b.giftId &&
+    a.coin === b.coin;
+}
+
+function lspGiftClear(body) {
+
+  const key = lspGiftKey(body);
+
+  const raw = localStorage.getItem(key);
+
+  if (raw === null) return;
+
+  if (!lspGiftSame(JSON.parse(raw), body)) {
+
+    throw new Error("GIFT_PENDING_CONFLICT");
+  }
+
+  localStorage.removeItem(key);
+
+  if (localStorage.getItem(key) !== null) {
+
+    throw new Error("GIFT_CLEAR_UNVERIFIED");
+  }
+}
+
+function lspGiftAckState(body, answer) {
+
+  if (
+    !answer ||
+    answer.requestId !== body.requestId
+  ) {
+    return "unknown";
+  }
+
+  const r = answer.receipt;
+
+  if (
+    answer.ok === true &&
+    r &&
+    r.postId === body.postId &&
+    r.toUid === body.toUid &&
+    r.giftId === body.giftId &&
+    r.cost === body.coin &&
+    Number.isSafeInteger(r.ts)
+  ) {
+    return "success";
+  }
+
+  if (
+    answer.ok === false &&
+    answer.definitive === true &&
+    [
+      "INVALID_GIFT_PRICE",
+      "GIFT_TARGET_UNAVAILABLE",
+      "GIFT_LIMIT",
+      "INVALID_WALLET",
+      "NOT_ENOUGH_COIN",
+      "INVALID_GIFT_HISTORY"
+    ].includes(answer.error)
+  ) {
+    return "rejected";
+  }
+
+  return "unknown";
+}
+
+function lspGiftRefreshPending() {
+
+  const button =
+    document.getElementById("lspGiftRetry");
+
+  if (!button) return;
+
+  const uid = lspGiftCurrentUid();
+
+  button.hidden = true;
+
+  if (!uid) return;
+
+  try {
+
+    const pending = lspGiftReadPending(uid);
+
+    if (!pending.length) return;
+
+    const p = pending[0];
+
+    button.hidden = false;
+
+    button.disabled =
+      giftSendPending ||
+      !socket.connected;
+
+    button.textContent = giftSendPending
+      ? "Confirming gift..."
+      : "Retry pending gift (" +
+        pending.length +
+        ") · 💎 " +
+        p.coin.toLocaleString("en-US");
+
+  } catch {
+
+    button.hidden = false;
+
+    button.disabled = true;
+
+    button.textContent =
+      "Gift recovery needs support";
+  }
+}
+
+function lspGiftDispatch(body) {
+
+  if (
+    giftSendPending ||
+    !socket.connected ||
+    lspGiftCurrentUid() !== body.fromUid
+  ) {
+    return;
+  }
+
+  try {
+
+    const stored = JSON.parse(
+      localStorage.getItem(lspGiftKey(body))
+    );
+
+    if (!lspGiftSame(stored, body)) {
+
+      throw new Error("GIFT_NOT_PERSISTED");
+    }
+
+  } catch {
+
+    showToast(
+      "Gift could not be verified. Nothing sent.",
+      "error"
+    );
+
     return;
   }
 
   giftSendPending = true;
 
-  const sendBtn =
-    document.getElementById("confirmGiftBtn");
+  updateGiftSelection();
 
-  if (sendBtn) {
-    sendBtn.disabled = true;
+  lspGiftRefreshPending();
+
+  function finish(err, answer) {
+
+    giftSendPending = false;
+
+    try {
+
+      if (lspGiftCurrentUid() !== body.fromUid) {
+        return;
+      }
+
+      const state = err
+        ? "unknown"
+        : lspGiftAckState(body, answer);
+
+      if (state === "unknown") {
+
+        if (
+          giftPostId === body.postId &&
+          giftPostOwner === body.toUid
+        ) {
+          closeGift();
+        }
+
+        showToast(
+          answer?.error === "REQUEST_EXPIRED" ||
+          answer?.error === "REQUEST_CONFLICT"
+            ? "Gift needs support review. Do not create a new gift."
+            : "Gift not confirmed. Retry the pending gift, not a new gift.",
+          "warn",
+          6000
+        );
+
+        return;
+      }
+
+      lspGiftClear(body);
+
+      if (state === "success") {
+
+        showToast(
+          "Gift sent successfully!",
+          "success"
+        );
+
+        requestSocialFeed();
+
+        if (
+          giftPostId === body.postId &&
+          giftPostOwner === body.toUid
+        ) {
+          closeGift();
+        }
+
+      } else {
+
+        showToast(
+          answer.error === "NOT_ENOUGH_COIN"
+            ? "Not enough diamonds."
+            : "Gift was rejected.",
+          "error"
+        );
+      }
+
+    } catch {
+
+      if (
+        giftPostId === body.postId &&
+        giftPostOwner === body.toUid
+      ) {
+        closeGift();
+      }
+
+      showToast(
+        "Gift confirmation could not be saved. Retry the pending gift.",
+        "warn",
+        6000
+      );
+
+    } finally {
+
+      updateGiftSelection();
+
+      lspGiftRefreshPending();
+    }
   }
 
-  socket.emit("lp-gift-post", {
+  try {
 
-    postId: giftPostId,
-    toUid: giftPostOwner,
-    fromUid: auth.uid,
-    giftId: gift.id,
-    coin: gift.coin
+    socket.timeout(8000).emit(
+      "lp-gift-post",
+      body,
+      finish
+    );
 
-  });
+  } catch (error) {
 
-  // Existing implementation does not expose an
-  // acknowledgement callback; emitting is not
-  // proof that the gift was accepted by server.
-
-  giftSendPending = false;
-
-  closeGift();
-
+    finish(error);
+  }
 }
+
+function lspGiftRetry() {
+
+  if (
+    giftSendPending ||
+    !socket.connected
+  ) {
+    return;
+  }
+
+  const uid = lspGiftCurrentUid();
+
+  if (!uid) return;
+
+  try {
+
+    const p = lspGiftReadPending(uid)[0];
+
+    if (!p) return;
+
+    if (!window.confirm(
+
+      "Retry the previous gift?\n" +
+      "Gift: " + p.giftId +
+      "\nRecipient: " + p.toUid +
+      "\nDiamonds: " + p.coin +
+      "\nThe same request ID will be reused."
+
+    )) {
+      return;
+    }
+
+    lspGiftDispatch(p);
+
+  } catch {
+
+    showToast(
+      "Gift recovery needs support.",
+      "error"
+    );
+  }
+}
+
+function sendGift(giftId, coin) {
+
+  if (
+    giftSendPending ||
+    !giftPostId ||
+    !giftPostOwner ||
+    !socket.connected
+  ) {
+    return;
+  }
+
+  const uid = lspGiftCurrentUid();
+
+  if (!uid || uid === giftPostOwner) {
+    return;
+  }
+
+  const gift = POST_GIFTS.find(
+    g => g.id === giftId
+  );
+
+  if (
+    !gift ||
+    gift.coin !== Number(coin)
+  ) {
+    return;
+  }
+
+  try {
+
+    // Resolve existing transactions first.
+
+    if (lspGiftReadPending(uid).length) {
+
+      closeGift();
+
+      showToast(
+        "Please resolve your pending gift first.",
+        "warn",
+        5000
+      );
+
+      lspGiftRefreshPending();
+
+      return;
+    }
+
+    const body = {
+
+      postId: giftPostId,
+
+      toUid: giftPostOwner,
+
+      fromUid: uid,
+
+      giftId: gift.id,
+
+      coin: gift.coin,
+
+      requestId:
+        Date.now() +
+        ":" +
+        crypto.randomUUID()
+    };
+
+    // Persist before sending.
+
+    lspGiftPersist(body);
+
+    lspGiftDispatch(body);
+
+  } catch {
+
+    showToast(
+      "Could not save the gift. Nothing sent.",
+      "error"
+    );
+
+    lspGiftRefreshPending();
+  }
+}
+
+/* LSP V1.2C2 - END PERSISTENT SOCIAL GIFT */
 
 
 /* ==========================================
@@ -3469,3 +3907,34 @@ socket.on("lp-action-error", data => {
   );
 
 });
+
+
+/* ==========================================
+   LSP V1.2C2 - PENDING GIFT RECOVERY UI
+========================================== */
+
+document
+  .getElementById("lspGiftRetry")
+  ?.addEventListener("click", lspGiftRetry);
+
+socket.on(
+  "connect",
+  lspGiftRefreshPending
+);
+
+socket.on(
+  "disconnect",
+  lspGiftRefreshPending
+);
+
+window.addEventListener(
+  "storage",
+  lspGiftRefreshPending
+);
+
+window.addEventListener(
+  "pageshow",
+  lspGiftRefreshPending
+);
+
+lspGiftRefreshPending();

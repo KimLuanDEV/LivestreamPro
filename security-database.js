@@ -184,33 +184,47 @@ function validateJSON(filename, raw) {
    between these reads.
 ========================================== */
 
+/* ==========================================
+   LSP V1.2C3
+   CROSS-TRANSACTION BACKUP PROTECTION
+========================================== */
+
 function assertMarketBackupReady() {
 
-  const pending = path.join(
-    DATA_DIR,
-    "market_tx_pending.json"
-  );
+  const journals = [
 
-  try {
+    [
+      "market_tx_pending.json",
+      "MARKET_BACKUP_PENDING_TRANSACTION"
+    ],
 
-    fs.lstatSync(pending);
+    [
+      "social_gift_tx_pending.json",
+      "SOCIAL_GIFT_BACKUP_PENDING_TRANSACTION"
+    ]
 
-  } catch (error) {
+  ];
 
-    if (error.code === "ENOENT") {
-      return;
+  for (const [filename, code] of journals) {
+
+    try {
+
+      fs.lstatSync(
+        path.join(DATA_DIR, filename)
+      );
+
+    } catch (error) {
+
+      if (error.code === "ENOENT") {
+        continue;
+      }
+
+      throw error;
     }
 
-    throw error;
-
+    throw new Error(code);
   }
-
-  throw new Error(
-    "MARKET_BACKUP_PENDING_TRANSACTION"
-  );
-
 }
-
 
 function captureSnapshot() {
 

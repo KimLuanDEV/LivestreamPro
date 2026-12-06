@@ -12755,7 +12755,7 @@ function lspSocialOn(
       // Catch synchronous exceptions
       // and rejected promises.
 
-      await handler(payload);
+     await handler(payload, ack);
 
 } catch (error) {
 
@@ -21465,6 +21465,494 @@ let lspSocialCommittedJson =
 
 
 
+/* ==========================================
+   LSP V1.2C1 - SOCIAL GIFT TRANSACTION ENGINE
+========================================== */
+
+const LSP_SOCIAL_GIFT_FILE = path.join(
+  path.dirname(SOCIAL_FILE),
+  "social_gift_tx_pending.json"
+);
+
+const LSP_SOCIAL_GIFT_PRICES = Object.freeze({
+  rose: 10,
+  beer: 20,
+  cake: 50,
+  diamond: 100,
+  rocket: 200,
+  crown: 500,
+  car: 1000,
+  castle: 2000,
+  sword: 5000,
+  phoenix: 10000,
+  dragon: 20000
+});
+
+const LSP_SOCIAL_GIFT_TTL = 7 * 86400000;
+const LSP_SOCIAL_GIFT_MAX = 1000;
+
+function lspSocialGiftRequestTime(id) {
+
+  if (
+    typeof id !== "string" ||
+    !/^\d{13}:[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(id)
+  ) {
+    return null;
+  }
+
+  return Number(id.slice(0, 13));
+}
+
+function lspSocialGiftReceiptMap(account) {
+
+  const map = account.lspSocialGiftReceipts;
+
+  if (map === undefined) return {};
+
+  if (!lspMarketObjectRecord(map)) {
+    throw new Error("SOCIAL_GIFT_RECEIPTS_INVALID");
+  }
+
+  return map;
+}
+
+function lspSocialGiftClearJournal() {
+
+  fs.unlinkSync(LSP_SOCIAL_GIFT_FILE);
+
+  const fd = fs.openSync(
+    path.dirname(LSP_SOCIAL_GIFT_FILE),
+    "r"
+  );
+
+  try {
+    fs.fsyncSync(fd);
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+
+function lspSocialGiftRecoverPending() {
+
+  const tx = lspMarketReadJson(
+    LSP_SOCIAL_GIFT_FILE,
+    null
+  );
+
+  if (tx === null) return;
+
+  if (
+    tx.version !== 1 ||
+    !lspSocialId(tx.uid) ||
+    lspSocialGiftRequestTime(tx.requestId) === null ||
+    !lspMarketObjectRecord(tx.receipt) ||
+    !Array.isArray(tx.after) ||
+    !/^[a-f0-9]{64}$/.test(tx.beforeHash) ||
+    lspMarketHash(tx.after) !== tx.afterHash
+  ) {
+    throw new Error("SOCIAL_GIFT_JOURNAL_INVALID");
+  }
+
+  const db = lspMarketReadJson(USERS_FILE);
+
+  const account = Object.hasOwn(db, tx.uid)
+    ? db[tx.uid]
+    : null;
+
+  if (!account?.profile) {
+    throw new Error("SOCIAL_GIFT_ACCOUNT_MISSING");
+  }
+
+  const map = lspSocialGiftReceiptMap(account);
+
+  const hasReceipt = Object.hasOwn(
+    map,
+    tx.requestId
+  );
+
+  const currentHash = lspMarketHash(
+    loadSocial()
+  );
+
+  if (hasReceipt) {
+
+    if (
+      lspMarketHash(map[tx.requestId]) !==
+      lspMarketHash(tx.receipt)
+    ) {
+      throw new Error("SOCIAL_GIFT_RECEIPT_CONFLICT");
+    }
+
+    if (currentHash !== tx.afterHash) {
+
+      if (currentHash !== tx.beforeHash) {
+        throw new Error("SOCIAL_GIFT_SOCIAL_CONFLICT");
+      }
+
+      timeRaceSaveJsonAtomic(
+        SOCIAL_FILE,
+        tx.after
+      );
+    }
+
+    lspSocialReplaceCommitted(tx.after);
+
+  } else if (currentHash !== tx.beforeHash) {
+
+    throw new Error("SOCIAL_GIFT_WALLET_CONFLICT");
+  }
+
+  lspSocialGiftClearJournal();
+
+  console.log(
+    "[SOCIAL GIFT TX] RECOVERY_COMPLETE",
+    tx.requestId
+  );
+}
+
+function lspSocialGiftCommit(
+  db,
+  uid,
+  requestId,
+  receipt,
+  after
+) {
+
+  try {
+
+    if (
+      lspMarketReadJson(
+        LSP_SOCIAL_GIFT_FILE,
+        null
+      ) !== null
+    ) {
+      throw new Error("SOCIAL_GIFT_PENDING_JOURNAL");
+    }
+
+    const beforeHash = lspMarketHash(
+      JSON.parse(lspSocialCommittedJson)
+    );
+
+    if (lspMarketHash(loadSocial()) !== beforeHash) {
+      throw new Error("SOCIAL_GIFT_STALE_SOCIAL");
+    }
+
+    const tx = {
+      version: 1,
+      uid,
+      requestId,
+      receipt,
+      beforeHash,
+      afterHash: lspMarketHash(after),
+      after
+    };
+
+    // STEP 1 - Durable transaction journal
+
+    timeRaceSaveJsonAtomic(
+      LSP_SOCIAL_GIFT_FILE,
+      tx
+    );
+
+    // STEP 2 - Protected wallet commit
+
+    saveUsers(db, true, true);
+
+    const disk = lspMarketReadJson(USERS_FILE);
+
+    const map = lspSocialGiftReceiptMap(
+      disk[uid]
+    );
+
+    if (
+      !Object.hasOwn(map, requestId) ||
+      lspMarketHash(map[requestId]) !==
+      lspMarketHash(receipt)
+    ) {
+      throw new Error("SOCIAL_GIFT_WALLET_UNVERIFIED");
+    }
+
+    // STEP 3 - Social commit
+
+    timeRaceSaveJsonAtomic(
+      SOCIAL_FILE,
+      after
+    );
+
+    lspSocialReplaceCommitted(after);
+
+    // STEP 4 - Transaction completed
+
+    lspSocialGiftClearJournal();
+
+  } catch (error) {
+
+    console.error(
+      "[SOCIAL GIFT TX] recovery required:",
+      error.message
+    );
+
+    process.exit(1);
+
+    throw error;
+  }
+}
+
+function lspSocialGiftApply(
+  socket,
+  body,
+  now = Date.now()
+) {
+
+  const fail = error => ({
+    ok: false,
+    error,
+    definitive: true
+  });
+
+  const {
+    postId,
+    toUid,
+    fromUid,
+    giftId,
+    coin,
+    requestId
+  } = body;
+
+  const uid = socket.data.uid;
+
+  if (
+    socket.data.authenticated !== true ||
+    uid !== fromUid ||
+    uid === toUid ||
+    String(uid).startsWith("guest_") ||
+    lspDeletionTombstones.has(uid) ||
+    lspDeletionTombstones.has(toUid)
+  ) {
+    return fail("INVALID_ACCOUNT");
+  }
+
+  const ts = lspSocialGiftRequestTime(requestId);
+
+  if (ts === null) {
+    return fail("INVALID_REQUEST_ID");
+  }
+
+  if (ts > now + 300000) {
+    return fail("INVALID_REQUEST_TIME");
+  }
+
+  const db = loadUsers();
+
+  const from = Object.hasOwn(db, uid)
+    ? db[uid]
+    : null;
+
+  if (
+    !from?.profile ||
+    from.profile.accountBlocked
+  ) {
+    return fail("INVALID_ACCOUNT");
+  }
+
+  const map = lspSocialGiftReceiptMap(from);
+
+  const cost = lspMarketInputInt(coin, 1);
+
+  // Idempotent replay
+
+  if (Object.hasOwn(map, requestId)) {
+
+    const old = map[requestId];
+
+    if (
+      old.postId !== postId ||
+      old.toUid !== toUid ||
+      old.giftId !== giftId ||
+      old.cost !== cost
+    ) {
+      return fail("REQUEST_CONFLICT");
+    }
+
+    return {
+      ok: true,
+      replayed: true,
+      receipt: old
+    };
+  }
+
+  if (now - ts >= LSP_SOCIAL_GIFT_TTL) {
+
+    return {
+      ok: false,
+      error: "REQUEST_EXPIRED",
+      definitive: false
+    };
+  }
+
+  // Server-authoritative gift price
+
+  if (
+    !Object.hasOwn(
+      LSP_SOCIAL_GIFT_PRICES,
+      giftId
+    ) ||
+    LSP_SOCIAL_GIFT_PRICES[giftId] !== cost
+  ) {
+    return fail("INVALID_GIFT_PRICE");
+  }
+
+  const to = Object.hasOwn(db, toUid)
+    ? db[toUid]
+    : null;
+
+  const post = getPost(postId);
+
+  if (
+    !to?.profile ||
+    to.profile.accountBlocked ||
+    !post ||
+    post.uid !== toUid ||
+    !canViewSocialPost(uid, post, db)
+  ) {
+    return fail("GIFT_TARGET_UNAVAILABLE");
+  }
+
+  const active = Object.entries(map)
+    .filter(([id]) => {
+
+      const t = lspSocialGiftRequestTime(id);
+
+      if (t === null) {
+        throw new Error(
+          "SOCIAL_GIFT_RECEIPT_ID_INVALID"
+        );
+      }
+
+      return now - t < LSP_SOCIAL_GIFT_TTL;
+    });
+
+  if (active.length >= LSP_SOCIAL_GIFT_MAX) {
+    return fail("GIFT_LIMIT");
+  }
+
+  const balance = from.profile.coins;
+  const sent = from.profile.coinSent ?? 0;
+  const received = to.profile.coinReceived ?? 0;
+
+  const nextTo = lspProfileAdvance(
+    to.profile,
+    cost
+  );
+
+  const nextFrom = lspProfileAdvance(
+    from.profile,
+    Math.floor(cost * 0.5)
+  );
+
+  if (
+    !lspMarketStoredInt(balance) ||
+    !lspMarketStoredInt(sent) ||
+    !lspMarketStoredInt(received) ||
+    !Number.isSafeInteger(sent + cost) ||
+    !Number.isSafeInteger(received + cost) ||
+    !nextTo ||
+    !nextFrom
+  ) {
+    return fail("INVALID_WALLET");
+  }
+
+  if (balance < cost) {
+    return fail("NOT_ENOUGH_COIN");
+  }
+
+  const after = JSON.parse(
+    lspSocialCommittedJson
+  );
+
+  const nextPost = after.find(
+    p => p.id === postId
+  );
+
+  if (!nextPost || nextPost.uid !== toUid) {
+    return fail("GIFT_TARGET_UNAVAILABLE");
+  }
+
+  const gifts = nextPost.gifts === undefined
+    ? { total: 0, byUser: {} }
+    : nextPost.gifts;
+
+  if (
+    !lspMarketObjectRecord(gifts) ||
+    !lspMarketObjectRecord(gifts.byUser)
+  ) {
+    return fail("INVALID_GIFT_HISTORY");
+  }
+
+  const prev = Object.hasOwn(
+    gifts.byUser,
+    uid
+  ) ? gifts.byUser[uid] : 0;
+
+  if (
+    !lspMarketStoredInt(gifts.total) ||
+    !lspMarketStoredInt(prev) ||
+    !Number.isSafeInteger(gifts.total + cost) ||
+    !Number.isSafeInteger(prev + cost)
+  ) {
+    return fail("INVALID_GIFT_HISTORY");
+  }
+
+  nextPost.gifts = {
+    ...gifts,
+    total: gifts.total + cost,
+    byUser: {
+      ...gifts.byUser,
+      [uid]: prev + cost
+    }
+  };
+
+  from.profile.coins = balance - cost;
+  from.profile.coinSent = sent + cost;
+  to.profile.coinReceived = received + cost;
+
+  Object.assign(from.profile, nextFrom);
+  Object.assign(to.profile, nextTo);
+
+  const receipt = {
+    postId,
+    toUid,
+    giftId,
+    cost,
+    ts: now
+  };
+
+  from.lspSocialGiftReceipts =
+    Object.fromEntries([
+      ...active,
+      [requestId, receipt]
+    ]);
+
+  lspSocialGiftCommit(
+    db,
+    uid,
+    requestId,
+    receipt,
+    after
+  );
+
+  return {
+    ok: true,
+    replayed: false,
+    receipt,
+    db,
+    post: getPost(postId)
+  };
+}
+
+
+
+
 // 🔴🟢 EMIT REALTIME ONLINE / OFFLINE ĐẠI LÝ
 function emitAgentStatus(uid, online) {
   if (!uid) return;
@@ -21729,6 +22217,9 @@ const USERS_FILE = path.join("/opt/render/project/data", "users.json");
 
 // MARKET TRANSACTION STARTUP RECOVERY
 lspMarketRecoverPending();
+
+// V1.2C1 - SOCIAL GIFT STARTUP RECOVERY
+lspSocialGiftRecoverPending();
 
 
 
@@ -30118,202 +30609,146 @@ socket.on("socket-login", () => {
 
 
 
-lspSocialOn(socket, "lp-gift-post", async ({ postId, toUid, fromUid, giftId, coin }) => {
+/* ==========================================
+   LSP V1.2C1 - PROTECTED SOCIAL GIFT
+========================================== */
+
+lspSocialOn(socket, "lp-gift-post", async (body, ack) => {
+
   lspDeletionAsyncInFlight++;
+
   try {
 
+    const result = lspSocialGiftApply(
+      socket,
+      body
+    );
 
-  // 🔒 CHẶN USER BỊ KHOÁ
-  if (blockIfLocked(socket)) return;
+    const response = result.ok
+      ? {
+          ok: true,
+          requestId: body.requestId,
+          replayed: result.replayed,
+          receipt: result.receipt
+        }
+      : {
+          ...result,
+          requestId: body.requestId
+        };
 
-  // 🚫 CHẶN GUEST
-  if (String(socket.data.uid || "").startsWith("guest_")) {
-    socket.emit("need-login", { feature: "gift" });
-    return;
-  }
+    if (typeof ack === "function") {
 
-  if (!postId || !toUid || !fromUid || !coin) return;
+      try {
+        ack(response);
+      } catch {}
 
-  const db = loadUsers();
-  const from = db[fromUid];
-  const to   = db[toUid];
-  const post = getPost(postId);
+    } else {
 
-  if (!from || !to || !post) return;
+      socket.emit(
+        "lp-gift-result",
+        response
+      );
+    }
 
+    // Do not broadcast a replayed payment.
 
-if (!socket.data.uid) return;
+/* ==========================================
+   LSP V1.2C2 - REPLAY WALLET SYNCHRONIZATION
+========================================== */
 
-if (String(fromUid) !== String(socket.data.uid)) {
+if (!result.ok) {
   return;
 }
 
-if (String(toUid) !== String(post.uid)) {
+if (result.replayed) {
+
+  try {
+
+    emitCoinUpdate(body.fromUid);
+
+    emitCoinUpdate(body.toUid);
+
+  } catch (error) {
+
+    console.error(
+      "[SOCIAL GIFT REPLAY SYNC]",
+      error.name
+    );
+  }
+
   return;
 }
 
-if (!canInteractSocialPost(socket, post)) {
-  return;
-}
+    const {
+      postId,
+      toUid,
+      fromUid
+    } = body;
 
+    const {
+      db,
+      post,
+      receipt
+    } = result;
 
-  // 🚫 không cho tự tặng chính mình
-  if (fromUid === toUid) return;
-  /* ==========================================
-     V1.1B - SAFE GIFT & LEVEL TRANSACTION
-  ========================================== */
+    const cost = receipt.cost;
 
-  const cost = lspMarketInputInt(coin, 1);
+    try {
 
-  if (cost === null) return;
+      emitPrivateSocialEvent(
+        "lp-gift-post",
+        post,
+        {
+          postId,
+          total: post.gifts.total,
+          fromUid,
+          amount: cost
+        }
+      );
 
-  const rejectGift = reason =>
-    socket.emit("gift-failed", { reason });
+      emitCoinUpdate(fromUid, db);
+      emitCoinUpdate(toUid, db);
 
-  if (
-    !socket.data.authenticated ||
-    typeof fromUid !== "string" ||
-    typeof toUid !== "string" ||
-    fromUid === toUid ||
-    !from.profile ||
-    !to.profile
-  ) {
-    return rejectGift("invalid_account");
+      const giftText =
+        `🎁 ${db[fromUid].profile.name} gifted you ${cost.toLocaleString()} 💎`;
+
+      if (!userInbox.has(toUid)) {
+        userInbox.set(toUid, []);
+      }
+
+      userInbox.get(toUid).unshift({
+        type: "post-gift",
+        from: fromUid,
+        text: giftText,
+        postId,
+        amount: cost,
+        time: Date.now(),
+        read: false
+      });
+
+      saveInbox(
+        Object.fromEntries(userInbox)
+      );
+
+      await sendPushToUser(toUid, {
+        title: "You received a gift",
+        body: giftText,
+        url: `/social.html#post-${postId}`,
+        tag: "post-gift"
+      });
+
+    } catch (error) {
+
+      console.error(
+        "[SOCIAL GIFT NOTIFY]",
+        error.name
+      );
+    }
+
+  } finally {
+
+    lspDeletionAsyncInFlight--;
   }
-
-  const balance = from.profile.coins;
-
-  const sent = from.profile.coinSent === undefined
-    ? 0 : from.profile.coinSent;
-
-  const received = to.profile.coinReceived === undefined
-    ? 0 : to.profile.coinReceived;
-
-  if (
-    !lspMarketStoredInt(balance) ||
-    !lspMarketStoredInt(sent) ||
-    !lspMarketStoredInt(received) ||
-    !Number.isSafeInteger(sent + cost) ||
-    !Number.isSafeInteger(received + cost)
-  ) {
-    return rejectGift("invalid_wallet");
-  }
-
-  if (balance < cost) {
-    return rejectGift("not_enough_coin");
-  }
-
-  const nextTo = lspProfileAdvance(
-    to.profile,
-    cost
-  );
-
-  const nextFrom = lspProfileAdvance(
-    from.profile,
-    Math.floor(cost * 0.5)
-  );
-
-  if (!nextTo || !nextFrom) {
-    return rejectGift("invalid_profile_progress");
-  }
-
-  // Only mutate wallet after successful validation.
-
-  from.profile.coins = balance - cost;
-
-  from.profile.coinSent = sent + cost;
-
-  to.profile.coinReceived = received + cost;
-
-  Object.assign(to.profile, nextTo);
-
-  Object.assign(from.profile, nextFrom);
-
-  // =========================
-  // 🎁 LƯU GIFT VÀO POST
-  // =========================
-const nextGifts = structuredClone(
-
-  post.gifts || {
-    total: 0,
-    byUser: {}
-  }
-
-);
-
-nextGifts.total += cost;
-
-nextGifts.byUser[fromUid] =
-  (nextGifts.byUser[fromUid] || 0) + cost;
-
-
-// Commit wallet before changing Social RAM.
-
-saveUsers(db);
-
-post.gifts = nextGifts;
-
-
-if (!saveSocial()) {
-
-  emitCoinUpdate(fromUid);
-
-  emitCoinUpdate(toUid);
-
-  throw new Error(
-    "SOCIAL_GIFT_UNCONFIRMED"
-  );
-
-}
-
-  // =========================
-  // 🔄 REALTIME UPDATE
-  // =========================
-
-emitPrivateSocialEvent(
-  "lp-gift-post",
-  post,
-  {
-    postId,
-    total: post.gifts.total,
-    fromUid,
-    amount: cost
-  }
-);
-
-
-  emitCoinUpdate(fromUid);
-  emitCoinUpdate(toUid);
-
-  // =========================
-  // 🔔 INBOX + PUSH
-  // =========================
-  const giftText =
-    `🎁 ${from.profile.name} gifted you ${cost.toLocaleString()} 💎`;
-
-  if (!userInbox.has(toUid)) userInbox.set(toUid, []);
-
-  userInbox.get(toUid).unshift({
-    type: "post-gift",
-    from: fromUid,
-    text: giftText,
-    postId,
-    amount: cost,
-    time: Date.now(),
-    read: false
-  });
-
-  saveInbox(Object.fromEntries(userInbox));
-
-  await sendPushToUser(toUid, {
-    title: "You received a gift",
-    body: giftText,
-    url: `/social.html#post-${postId}`,
-    tag: "post-gift"
-  });
-
-
-  } finally { lspDeletionAsyncInFlight--; }
 });
 
 

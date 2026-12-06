@@ -8209,13 +8209,64 @@ body.social-page.lp-compose-open .lp-tabbar {
 </div>
 
 
+<!-- LSP V1.2C2 - PENDING GIFT RECOVERY -->
 
+<style>
+#lspGiftRetry[hidden] {
+  display: none !important;
+}
+
+#lspGiftRetry {
+  position: fixed;
+  left: 50%;
+  bottom: calc(
+    86px + env(safe-area-inset-bottom, 0px)
+  );
+  transform: translateX(-50%);
+
+  max-width: calc(100% - 32px);
+
+  padding: 12px 18px;
+  border: 1px solid #d7ad45;
+  border-radius: 24px;
+
+  background: linear-gradient(
+    135deg,
+    #fff9e6,
+    #f3d47a
+  );
+
+  color: #624400;
+  font-size: 12px;
+  font-weight: 700;
+  text-align: center;
+
+  box-shadow: 0 4px 18px rgba(0,0,0,.16);
+
+  cursor: pointer;
+  z-index: 14000;
+}
+
+#lspGiftRetry:disabled {
+  opacity: .65;
+  cursor: not-allowed;
+}
+</style>
+
+<button
+  id="lspGiftRetry"
+  type="button"
+  aria-live="polite"
+  hidden
+>
+  Retry pending gift
+</button>
 
 
 
 <script src="/socket.io/socket.io.js"></script>
 <script src="/chat-global.js"></script>
-<script src="/social.js?v=20261207-v12a"></script>
+<script src="/social.js?v=20261207-v12c2"></script>
 <script src="/push-init.js"></script>
 
 </body>
