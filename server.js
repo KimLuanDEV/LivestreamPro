@@ -1737,31 +1737,241 @@ function saveLiveState(state) {
   }
 }
 
-function loadSocial(){
-  try{
-    if(!fs.existsSync(SOCIAL_FILE)) return [];
-    return JSON.parse(fs.readFileSync(SOCIAL_FILE,"utf8"));
-  }catch(e){
-    console.error("Load social failed",e);
-    return [];
-  }
-}
+/* ==========================================
+   LSP SERVER HARDENING V1.2B
+   SOCIAL ATOMIC STORAGE & ROLLBACK
+========================================== */
 
+function loadSocial() {
 
-function saveSocial() {
   try {
-    fs.writeFileSync(
-      SOCIAL_FILE,
-      JSON.stringify(lpPosts, null, 2)
+
+    const data = JSON.parse(
+      fs.readFileSync(
+        SOCIAL_FILE,
+        "utf8"
+      )
     );
-    return true;
+
+    if (!Array.isArray(data)) {
+
+      throw new Error(
+        "SOCIAL_INVALID_DATABASE"
+      );
+
+    }
+
+    return data;
 
   } catch (error) {
-    console.error("Save social failed", error);
-    return false;
+
+    // Only initialize when file does not exist.
+
+    if (error.code === "ENOENT") {
+      return [];
+    }
+
+    console.error(
+      "[SOCIAL STORAGE] Load failed:",
+      error.name
+    );
+
+    // Never replace corrupted data
+    // with an empty database.
+
+    throw error;
+
   }
+
 }
 
+
+/* RESTORE LAST COMMITTED SNAPSHOT */
+
+function lspSocialRestoreCommitted() {
+
+  const data = JSON.parse(
+    lspSocialCommittedJson
+  );
+
+  lpPosts.length = 0;
+
+  for (const post of data) {
+
+    lpPosts.push(post);
+
+  }
+
+}
+
+
+/* UPDATE EXTERNAL COMMITTED SNAPSHOT */
+
+function lspSocialReplaceCommitted(data) {
+
+  if (!Array.isArray(data)) {
+
+    throw new Error(
+      "SOCIAL_INVALID_DATABASE"
+    );
+
+  }
+
+  lspSocialCommittedJson =
+    JSON.stringify(data);
+
+  lspSocialRestoreCommitted();
+
+}
+
+
+/* ATOMIC SOCIAL STORAGE */
+
+function saveSocial() {
+
+  let temp;
+  let fd;
+
+  let renamed = false;
+
+  try {
+
+    const json = JSON.stringify(
+      lpPosts,
+      null,
+      2
+    );
+
+    temp =
+      SOCIAL_FILE +
+      "." +
+      crypto.randomUUID() +
+      ".tmp";
+
+
+    // Create isolated temporary file.
+
+    fd = fs.openSync(
+      temp,
+      "wx",
+      0o600
+    );
+
+
+    // Write complete JSON.
+
+    fs.writeFileSync(
+      fd,
+      json,
+      "utf8"
+    );
+
+
+    // Ensure file contents are synchronized.
+
+    fs.fsyncSync(fd);
+
+    fs.closeSync(fd);
+
+    fd = undefined;
+
+
+    // Atomic replacement.
+
+    fs.renameSync(
+      temp,
+      SOCIAL_FILE
+    );
+
+    renamed = true;
+
+
+    // Ensure directory entry is synchronized.
+
+    const parent = fs.openSync(
+      path.dirname(SOCIAL_FILE),
+      "r"
+    );
+
+    try {
+
+      fs.fsyncSync(parent);
+
+    } finally {
+
+      fs.closeSync(parent);
+
+    }
+
+
+    // Publish new committed snapshot.
+
+    lspSocialCommittedJson = json;
+
+    return true;
+
+
+  } catch (error) {
+
+    console.error(
+      "[SOCIAL STORAGE]",
+      error.name,
+      error.code || ""
+    );
+
+
+    /* UNCERTAIN DURABILITY PROTECTION */
+
+    if (renamed) {
+
+      console.error(
+        "[SOCIAL STORAGE] COMMIT_UNCERTAIN; restarting required"
+      );
+
+      // File replacement already happened.
+      // Do not continue with an old RAM snapshot.
+
+      process.exit(1);
+
+      return false;
+
+    }
+
+
+    // Write failed before replacement.
+    // Restore the last committed data.
+
+    lspSocialRestoreCommitted();
+
+    return false;
+
+
+  } finally {
+
+    if (fd !== undefined) {
+
+      try {
+
+        fs.closeSync(fd);
+
+      } catch {}
+
+    }
+
+
+    if (temp) {
+
+      try {
+
+        fs.unlinkSync(temp);
+
+      } catch {}
+
+    }
+
+  }
+
+}
 
 /* ==========================================
    LIVESTREAM PRO - GLOBAL DOMAIN CONFIG
@@ -12196,6 +12406,381 @@ function lspIsSocketObjectPayload(payload) {
 }
 
 
+/* ==========================================
+   LSP SERVER HARDENING V1.2A
+   SOCIAL SOCKET PAYLOAD & EXCEPTION GUARD
+========================================== */
+
+const LSP_SOCIAL_SCHEMA = Object.freeze({
+  "lp-request-feed": [],
+  "lp-post": ["post"],
+  "lp-edit-post": ["postId", "uid", "post"],
+  "lp-delete": ["postId", "uid"],
+  "lp-like": ["postId", "uid"],
+  "lp-comment": ["postId", "uid", "comment"],
+  "lp-like-comment": ["postId", "uid", "index"],
+  "lp-delete-comment": ["postId", "uid", "index"],
+
+  "lp-reply": [
+    "postId", "uid", "commentIndex", "comment"
+  ],
+
+  "lp-like-reply": [
+    "postId", "uid", "commentIndex", "replyId"
+  ],
+
+  "lp-delete-reply": [
+    "postId", "uid", "commentIndex", "replyId"
+  ],
+
+  "lp-reply-child": [
+    "postId", "uid", "commentIndex",
+    "replyId", "comment"
+  ],
+
+  "lp-like-reply-child": [
+    "postId", "uid", "commentIndex",
+    "replyId", "childId"
+  ],
+
+  "lp-delete-reply-child": [
+    "postId", "uid", "commentIndex",
+    "replyId", "childId"
+  ],
+
+  "lp-gift-post": [
+    "postId", "fromUid", "toUid",
+    "giftId", "coin"
+  ]
+});
+
+
+/* VALIDATE SOCIAL IDENTIFIERS */
+
+function lspSocialId(value) {
+
+  return typeof value === "string" &&
+    value.length > 0 &&
+    value.length <= 256 &&
+    value === value.trim() &&
+    !/[\x00-\x1F\x7F]/.test(value);
+
+}
+
+
+/* VALIDATE MEDIA REFERENCES */
+
+function lspSocialMedia(value) {
+
+  return typeof value === "string" &&
+    value.length <= 4096 &&
+    value === value.trim() &&
+    !/[\x00-\x20\x7F"'<>\\]/.test(value) &&
+    (
+      value === "" ||
+      /^https?:\/\//i.test(value) ||
+      /^\/(?!\/)/.test(value)
+    );
+
+}
+
+
+/* FIELD-LEVEL PAYLOAD VALIDATION */
+
+function lspSocialPayloadError(
+  socket,
+  event,
+  body
+) {
+
+  if (
+    !Object.hasOwn(LSP_SOCIAL_SCHEMA, event)
+  ) {
+    return "INVALID_SOCIAL_EVENT";
+  }
+
+  // Existing feed requests have no payload.
+
+  if (event === "lp-request-feed") {
+
+    return body === undefined || body === null
+      ? null
+      : "INVALID_SOCIAL_PAYLOAD";
+
+  }
+
+
+  if (!lspIsSocketObjectPayload(body)) {
+    return "INVALID_SOCIAL_PAYLOAD";
+  }
+
+  const actor = socket.data.uid;
+
+  if (
+    socket.data.authenticated !== true ||
+    !lspSocialId(actor)
+  ) {
+    return "AUTH_REQUIRED";
+  }
+
+  if (
+    body.uid !== undefined &&
+    body.uid !== actor
+  ) {
+    return "SOCIAL_ACTOR_MISMATCH";
+  }
+
+
+  for (
+    const field of LSP_SOCIAL_SCHEMA[event]
+  ) {
+
+    /* POST CONTENT */
+
+    if (field === "post") {
+
+      if (
+
+        (
+          body.text !== undefined &&
+          typeof body.text !== "string"
+        ) ||
+
+        (
+          body.images !== undefined &&
+          (
+            !Array.isArray(body.images) ||
+            body.images.length > 50 ||
+            !body.images.every(lspSocialMedia)
+          )
+        ) ||
+
+        (
+          body.video !== undefined &&
+          !lspSocialMedia(body.video)
+        )
+
+      ) {
+
+        return "INVALID_SOCIAL_PAYLOAD";
+
+      }
+
+    }
+
+
+    /* COMMENT & REPLY CONTENT */
+
+    else if (field === "comment") {
+
+      if (
+
+        typeof body.text !== "string" ||
+
+        !body.text.trim() ||
+
+        (
+          body.name !== undefined &&
+          (
+            typeof body.name !== "string" ||
+            body.name.length > 256
+          )
+        ) ||
+
+        (
+          body.avatar !== undefined &&
+          !lspSocialMedia(body.avatar)
+        )
+
+      ) {
+
+        return "INVALID_SOCIAL_PAYLOAD";
+
+      }
+
+    }
+
+
+    /* COMMENT INDEX */
+
+    else if (
+      field === "index" ||
+      field === "commentIndex"
+    ) {
+
+      if (
+        !Number.isSafeInteger(body[field]) ||
+        body[field] < 0
+      ) {
+
+        return "INVALID_SOCIAL_INDEX";
+
+      }
+
+    }
+
+
+    /* GIFT AMOUNT */
+
+    else if (field === "coin") {
+
+      if (
+        lspMarketInputInt(body.coin, 1) === null
+      ) {
+
+        return "INVALID_SOCIAL_AMOUNT";
+
+      }
+
+    }
+
+
+    /* IDENTIFIERS */
+
+    else if (!lspSocialId(body[field])) {
+
+      return "INVALID_SOCIAL_PAYLOAD";
+
+    }
+
+  }
+
+
+  if (
+    event === "lp-gift-post" &&
+    body.fromUid !== actor
+  ) {
+
+    return "SOCIAL_ACTOR_MISMATCH";
+
+  }
+
+  return null;
+
+}
+
+
+/* SAFE ERROR RESPONSE */
+
+function lspSocialReject(
+  socket,
+  event,
+  error,
+  ack
+) {
+
+  const result = {
+
+    ok: false,
+    event,
+    error
+
+  };
+
+  try {
+
+    if (typeof ack === "function") {
+
+      ack(result);
+
+    } else {
+
+      socket.emit(
+        "lp-action-error",
+        result
+      );
+
+    }
+
+  } catch {
+
+    // A failed notification must not
+    // escape the handler.
+
+  }
+
+}
+
+
+/* SAFE SOCIAL EVENT REGISTRATION */
+
+function lspSocialOn(
+  socket,
+  event,
+  handler
+) {
+
+  if (
+    !Object.hasOwn(LSP_SOCIAL_SCHEMA, event)
+  ) {
+
+    throw new Error(
+      "INVALID_SOCIAL_HANDLER"
+    );
+
+  }
+
+  socket.on(event, async (payload, ack) => {
+
+    if (
+      event === "lp-request-feed" &&
+      typeof payload === "function"
+    ) {
+
+      ack = payload;
+      payload = undefined;
+
+    }
+
+    try {
+
+      const error = lspSocialPayloadError(
+        socket,
+        event,
+        payload
+      );
+
+      if (error) {
+
+        return lspSocialReject(
+          socket,
+          event,
+          error,
+          ack
+        );
+
+      }
+
+
+      // Catch synchronous exceptions
+      // and rejected promises.
+
+      await handler(payload);
+
+} catch (error) {
+
+  lspSocialRestoreCommitted();
+
+  console.error(
+    "[LSP SOCIAL V1.2A]",
+    event,
+    error?.name
+  );
+
+      lspSocialReject(
+        socket,
+        event,
+        "SOCIAL_ACTION_UNCONFIRMED",
+        ack
+      );
+
+    }
+
+  });
+
+}
+
+
 /* INSTALL SOCKET PACKET PROTECTION */
 
 io.use((socket, next) => {
@@ -12216,6 +12801,14 @@ io.use((socket, next) => {
   socket.use((packet, done) => {
 
     const event = packet[0];
+
+// Social events use the V1.2A field-level guard.
+
+if (Object.hasOwn(LSP_SOCIAL_SCHEMA, event)) {
+
+  return done();
+
+}
 
     // Preserve existing events outside the guard.
 
@@ -17507,9 +18100,18 @@ app.post("/api/admin/delete-comment", (req, res) => {
     }
 
     const reply = cmt.replies[idx];
-    cmt.replies.splice(idx, 1);
+cmt.replies.splice(idx, 1);
 
-    saveSocial();
+if (!saveSocial()) {
+
+  return res.status(503).json({
+
+    ok: false,
+    error: "SOCIAL_SAVE_FAILED"
+
+  });
+
+}
 
     // 🔔 inbox user bị xoá reply
     if (reply.uid) {
@@ -17542,8 +18144,18 @@ emitPrivateSocialEvent(
   // 🔸 XOÁ COMMENT
   const idx = post.comments.findIndex(c => c.id === commentId);
   const removed = post.comments[idx];
-  post.comments.splice(idx, 1);
-  saveSocial();
+post.comments.splice(idx, 1);
+
+if (!saveSocial()) {
+
+  return res.status(503).json({
+
+    ok: false,
+    error: "SOCIAL_SAVE_FAILED"
+
+  });
+
+}
 
   // 🔔 inbox user bị xoá comment
   if (removed.uid) {
@@ -17634,17 +18246,14 @@ function handleAdminDeletePost(req, res) {
   // DELETE POST
   lpPosts.splice(idx, 1);
 
-  if (!saveSocial()) {
+if (!saveSocial()) {
 
-    // Restore if database save fails
-    lpPosts.splice(idx, 0, post);
+  return res.status(503).json({
+    ok: false,
+    error: "SOCIAL_SAVE_FAILED"
+  });
 
-    return res.status(500).json({
-      ok: false,
-      error: "SAVE_FAILED"
-    });
-
-  }
+}
 
   console.log("[SOCIAL ADMIN] Post deleted", {
     adminUid,
@@ -20845,7 +21454,14 @@ function pkRecordGift(roomId, amount) {
 
 
 // ===== LIVESTREAM PRO SOCIAL =====
+/* ==========================================
+   SOCIAL COMMITTED RAM SNAPSHOT V1.2B
+========================================== */
+
 const lpPosts = loadSocial();
+
+let lspSocialCommittedJson =
+  JSON.stringify(lpPosts);
 
 
 
@@ -26533,10 +27149,12 @@ function lspDeletionReadCaches() {
 }
 function lspDeletionApplyCache(name, value) {
   // Refresh the corresponding RAM cache immediately after its atomic disk write.
-  if (name === "social") {
-    lpPosts.length = 0;
-    for (const post of value) lpPosts.push(post);
-  } else if (name === "inbox") {
+if (name === "social") {
+
+  lspSocialReplaceCommitted(value);
+
+}
+  else if (name === "inbox") {
     userInbox = new Map(Object.entries(value));
   } else if (name === "wheel") {
     wheel8UserHistory = value;
@@ -29500,7 +30118,7 @@ socket.on("socket-login", () => {
 
 
 
-socket.on("lp-gift-post", async ({ postId, toUid, fromUid, giftId, coin }) => {
+lspSocialOn(socket, "lp-gift-post", async ({ postId, toUid, fromUid, giftId, coin }) => {
   lspDeletionAsyncInFlight++;
   try {
 
@@ -29614,15 +30232,39 @@ if (!canInteractSocialPost(socket, post)) {
   // =========================
   // 🎁 LƯU GIFT VÀO POST
   // =========================
-  post.gifts ||= { total: 0, byUser: {} };
+const nextGifts = structuredClone(
 
-  post.gifts.total += cost;
+  post.gifts || {
+    total: 0,
+    byUser: {}
+  }
 
-  post.gifts.byUser[fromUid] =
-    (post.gifts.byUser[fromUid] || 0) + cost;
+);
 
-  saveUsers(db);
-  saveSocial();
+nextGifts.total += cost;
+
+nextGifts.byUser[fromUid] =
+  (nextGifts.byUser[fromUid] || 0) + cost;
+
+
+// Commit wallet before changing Social RAM.
+
+saveUsers(db);
+
+post.gifts = nextGifts;
+
+
+if (!saveSocial()) {
+
+  emitCoinUpdate(fromUid);
+
+  emitCoinUpdate(toUid);
+
+  throw new Error(
+    "SOCIAL_GIFT_UNCONFIRMED"
+  );
+
+}
 
   // =========================
   // 🔄 REALTIME UPDATE
@@ -30642,7 +31284,7 @@ refreshSocialFeedForUser(uid);
   socket.emit("friend-removed", { uid });
 });
 
-socket.on("lp-like-reply", async ({ postId, commentIndex, replyId, uid }) => {
+lspSocialOn(socket, "lp-like-reply", async ({ postId, commentIndex, replyId, uid }) => {
   lspDeletionAsyncInFlight++;
   try {
 
@@ -30670,7 +31312,7 @@ if (!canInteractSocialPost(socket, post)) return;
   if (liked) r.likes.push(uid);
   else r.likes.splice(i, 1);
 
-  saveSocial();
+  if (!saveSocial()) { throw new Error("SOCIAL_SAVE_FAILED"); }
 
 
 emitPrivateSocialEvent(
@@ -30697,7 +31339,7 @@ emitPrivateSocialEvent(
   } finally { lspDeletionAsyncInFlight--; }
 });
 
-socket.on("lp-reply-child", ({ postId, commentIndex, replyId, uid, name, avatar, text })=>{
+lspSocialOn(socket, "lp-reply-child", ({ postId, commentIndex, replyId, uid, name, avatar, text })=>{
   const post = getPost(postId);
   if(!post) return;
 
@@ -30725,7 +31367,7 @@ if (!canInteractSocialPost(socket, post)) return;
   };
 
   parent.replies.push(child);
-  saveSocial();
+  if (!saveSocial()) { throw new Error("SOCIAL_SAVE_FAILED"); }
 
 
 emitPrivateSocialEvent(
@@ -30741,7 +31383,7 @@ emitPrivateSocialEvent(
 
 });
 
-socket.on("lp-like-comment", async ({ postId, index, uid }) => {
+lspSocialOn(socket, "lp-like-comment", async ({ postId, index, uid }) => {
   lspDeletionAsyncInFlight++;
   try {
 
@@ -30763,7 +31405,7 @@ if (!canInteractSocialPost(socket, post)) return;
   if (liked) c.likes.push(uid);
   else c.likes.splice(i, 1);
 
-  saveSocial();
+  if (!saveSocial()) { throw new Error("SOCIAL_SAVE_FAILED"); }
 
 
 emitPrivateSocialEvent(
@@ -30790,7 +31432,7 @@ emitPrivateSocialEvent(
 });
 
 
-socket.on("lp-delete", ({ postId, uid }) => {
+lspSocialOn(socket, "lp-delete", ({ postId, uid }) => {
   const actorUid = socket.data.uid;
 
   if (!actorUid) return;
@@ -30813,15 +31455,24 @@ socket.on("lp-delete", ({ postId, uid }) => {
 
   if (!isOwner && !isAdmin) return;
 
-  // Gửi sự kiện trước khi xóa bài
-  emitPrivateSocialEvent(
-    "lp-delete",
-    post,
-    { postId }
+lpPosts.splice(idx, 1);
+
+if (!saveSocial()) {
+
+  throw new Error(
+    "SOCIAL_SAVE_FAILED"
   );
 
-  lpPosts.splice(idx, 1);
-  saveSocial();
+}
+
+// Notify only after the deletion
+// has committed successfully.
+
+emitPrivateSocialEvent(
+  "lp-delete",
+  post,
+  { postId }
+);
 });
 
 
@@ -30833,7 +31484,7 @@ socket.on("lp-delete", ({ postId, uid }) => {
    LOAD SOCIAL FEED - FRIENDS ONLY
 ========================================== */
 
-socket.on("lp-request-feed", () => {
+lspSocialOn(socket, "lp-request-feed", () => {
   const uid = socket.data.uid;
   if (!uid) {
     socket.emit("lp-init", []);
@@ -30851,7 +31502,7 @@ socket.on("lp-request-feed", () => {
 
 
 
-socket.on("lp-edit-post", ({ postId, uid, text, images })=>{
+lspSocialOn(socket, "lp-edit-post", ({ postId, uid, text, images })=>{
   const post = getPost(postId);
   if(!post) return;
 
@@ -30870,7 +31521,7 @@ if (!socket.data.uid ||
 
   post.edited = Date.now();
 
-  saveSocial();
+  if (!saveSocial()) { throw new Error("SOCIAL_SAVE_FAILED"); }
 
 emitSocialPostToAllowedUsers(
   "lp-edit-post",
@@ -30887,7 +31538,7 @@ emitSocialPostToAllowedUsers(
 
 
 
-socket.on("lp-post", post => {
+lspSocialOn(socket, "lp-post", post => {
   const uid = socket.data.uid;
 
   const db = loadUsers();
@@ -30940,19 +31591,10 @@ socket.on("lp-post", post => {
 // Chỉ tiếp tục nếu bài viết đã được lưu.
 if (!saveSocial()) {
 
-  const index = lpPosts.findIndex(
-    item => item.id === clean.id
+  throw new Error(
+    "SOCIAL_SAVE_FAILED"
   );
 
-  if (index !== -1) {
-    lpPosts.splice(index, 1);
-  }
-
-  socket.emit("lp-post-save-error", {
-    message: "Unable to save your post."
-  });
-
-  return;
 }
 
 
@@ -31016,7 +31658,7 @@ try {
 
 
 
-socket.on("lp-like", async ({ postId, uid }) => {
+lspSocialOn(socket, "lp-like", async ({ postId, uid }) => {
   lspDeletionAsyncInFlight++;
   try {
 
@@ -31038,7 +31680,7 @@ if (!canInteractSocialPost(socket, post)) return;
   if (liked) post.likes.push(uid);
   else post.likes.splice(i, 1);
 
-  saveSocial();
+  if (!saveSocial()) { throw new Error("SOCIAL_SAVE_FAILED"); }
 
 
 emitPrivateSocialEvent(
@@ -31064,7 +31706,7 @@ emitPrivateSocialEvent(
 });
 
 
-socket.on("lp-comment", async ({ postId, uid, name, avatar, text }) => {
+lspSocialOn(socket, "lp-comment", async ({ postId, uid, name, avatar, text }) => {
   lspDeletionAsyncInFlight++;
   try {
 
@@ -31092,7 +31734,7 @@ const c = {
 
 
   post.comments.push(c);
-  saveSocial();
+  if (!saveSocial()) { throw new Error("SOCIAL_SAVE_FAILED"); }
 
  
 emitPrivateSocialEvent(
@@ -31121,7 +31763,7 @@ emitPrivateSocialEvent(
 
 
 
-socket.on("lp-reply", async ({ postId, commentIndex, uid, name, avatar, text }) => {
+lspSocialOn(socket, "lp-reply", async ({ postId, commentIndex, uid, name, avatar, text }) => {
   lspDeletionAsyncInFlight++;
   try {
 
@@ -31148,7 +31790,7 @@ if (!canInteractSocialPost(socket, post)) return;
   };
 
   c.replies.push(r);
-  saveSocial();
+  if (!saveSocial()) { throw new Error("SOCIAL_SAVE_FAILED"); }
 
 
 emitPrivateSocialEvent(
@@ -31177,7 +31819,7 @@ emitPrivateSocialEvent(
 
 
 
-socket.on("lp-delete-comment", ({ postId, index, uid })=>{
+lspSocialOn(socket, "lp-delete-comment", ({ postId, index, uid })=>{
   const post = getPost(postId);
   if(!post || !post.comments || !post.comments[index]) return;
 
@@ -31191,7 +31833,7 @@ if (!canInteractSocialPost(socket, post)) return;
   if(c.uid !== uid && post.uid !== uid) return;
 
   post.comments.splice(index,1);
-  saveSocial();
+  if (!saveSocial()) { throw new Error("SOCIAL_SAVE_FAILED"); }
 
   
 emitPrivateSocialEvent(
@@ -31207,7 +31849,7 @@ emitPrivateSocialEvent(
 
 
 
-socket.on("lp-delete-reply", ({ postId, commentIndex, replyId, uid })=>{
+lspSocialOn(socket, "lp-delete-reply", ({ postId, commentIndex, replyId, uid })=>{
   const post = getPost(postId);
   if(!post) return;
 
@@ -31227,7 +31869,7 @@ if (!canInteractSocialPost(socket, post)) return;
   if(r.uid !== uid && post.uid !== uid) return;
 
   c.replies.splice(idx,1);
-  saveSocial();
+  if (!saveSocial()) { throw new Error("SOCIAL_SAVE_FAILED"); }
 
 
 emitPrivateSocialEvent(
@@ -31244,7 +31886,7 @@ emitPrivateSocialEvent(
 
 
 
-socket.on("lp-delete-reply-child", ({ postId, commentIndex, replyId, childId, uid })=>{
+lspSocialOn(socket, "lp-delete-reply-child", ({ postId, commentIndex, replyId, childId, uid })=>{
   const post = getPost(postId);
   if(!post) return;
 
@@ -31267,7 +31909,7 @@ if (!canInteractSocialPost(socket, post)) return;
   if(child.uid !== uid && post.uid !== uid) return;
 
   parent.replies.splice(idx,1);
-  saveSocial();
+  if (!saveSocial()) { throw new Error("SOCIAL_SAVE_FAILED"); }
 
 
 emitPrivateSocialEvent(
@@ -31284,7 +31926,7 @@ emitPrivateSocialEvent(
 });
 
 
-socket.on("lp-like-reply-child", async ({ postId, commentIndex, replyId, childId, uid }) => {
+lspSocialOn(socket, "lp-like-reply-child", async ({ postId, commentIndex, replyId, childId, uid }) => {
   lspDeletionAsyncInFlight++;
   try {
 
@@ -31314,7 +31956,7 @@ if (!canInteractSocialPost(socket, post)) return;
   if (liked) child.likes.push(uid);
   else child.likes.splice(i, 1);
 
-  saveSocial();
+  if (!saveSocial()) { throw new Error("SOCIAL_SAVE_FAILED"); }
 
 
 emitPrivateSocialEvent(
@@ -32407,10 +33049,16 @@ socket.on("profile-update", ({ name, avatar, cover, bio }) => {
       }
     }
 
-    if (changed) saveSocial();
+if (!changed || saveSocial()) {
 
-    // 🔥 broadcast cho client update DOM
-    io.emit("social-avatar-sync", { uid, avatar });
+  io.emit("social-avatar-sync", {
+
+    uid,
+    avatar
+
+  });
+
+}
   }
 
   // ===== SYNC NAME VÀO TOÀN BỘ SOCIAL POSTS =====
@@ -32451,10 +33099,16 @@ if (uid && name) {
     }
   }
 
-  if (changed) saveSocial();
+if (!changed || saveSocial()) {
 
-  // 🔥 broadcast cho client update DOM
-  io.emit("social-name-sync", { uid, name: safeName(name) });
+  io.emit("social-name-sync", {
+
+    uid,
+    name: safeName(name)
+
+  });
+
+}
 }
 
 

@@ -3441,3 +3441,31 @@ socket.on("force-logout", (data) => {
 });
 
 
+/* ==========================================
+   LSP V1.2A - SOCIAL ERROR FEEDBACK
+========================================== */
+
+socket.on("lp-action-error", data => {
+
+  if (!data || data.ok !== false) return;
+
+  const message =
+
+    data.error === "SOCIAL_ACTION_UNCONFIRMED"
+
+      ? "Action could not be confirmed. Refresh before retrying."
+
+      : data.error === "AUTH_REQUIRED" ||
+        data.error === "SOCIAL_ACTOR_MISMATCH"
+
+        ? "Please sign in again."
+
+        : "Invalid request. Please check your input.";
+
+  showToast(
+    message,
+    "error",
+    5000
+  );
+
+});
