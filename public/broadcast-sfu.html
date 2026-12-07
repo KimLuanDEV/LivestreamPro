@@ -20663,7 +20663,530 @@ function recordSfuFreezeTransport(
 }
 
 
+
 let sfuVideoStatsBusy = false;
+
+
+/* ==========================================
+   SFU V5.0E - QUALITY MONITORING ENGINE
+========================================== */
+
+const SFU_QUALITY_WINDOW_MS = 600000;
+
+const SFU_QUALITY_MAX_FLOWS = 24;
+
+const SFU_QUALITY_MAX_SAMPLES = 125;
+
+const sfuQualityFlows = new Map();
+
+const sfuQualityTrackIds = new WeakMap();
+
+let sfuQualityTrackSeq = 0;
+
+let sfuQualityFlowSeq = 0;
+
+
+/* SAFE COUNTER DELTA */
+
+function sfuQualityDelta(old, next, key) {
+
+  const a = old[key];
+  const b = next[key];
+
+  return (
+
+    Number.isFinite(a) &&
+
+    Number.isFinite(b) &&
+
+    b >= a
+
+  ) ? b - a : null;
+
+}
+
+
+/* REMOVE EXPIRED QUALITY DATA */
+
+function pruneSfuQuality(now) {
+
+  for (const [key, flow] of sfuQualityFlows) {
+
+    flow.samples = flow.samples.filter(
+
+      x => now - x.at <= SFU_QUALITY_WINDOW_MS
+
+    );
+
+    if (!flow.samples.length) {
+
+      sfuQualityFlows.delete(key);
+
+    }
+
+  }
+
+}
+
+
+/* ==========================================
+   RECORD QUALITY SAMPLE
+========================================== */
+
+function captureSfuQuality(
+  track,
+  side,
+  source,
+  previous,
+  current,
+  now = performance.now()
+) {
+
+  if (
+
+    track.isMuted ||
+
+    track.streamState === "paused"
+
+  ) return;
+
+  pruneSfuQuality(now);
+
+  let stream =
+    sfuQualityTrackIds.get(track);
+
+  if (!stream) {
+
+    stream = ++sfuQualityTrackSeq;
+
+    sfuQualityTrackIds.set(
+      track,
+      stream
+    );
+
+  }
+
+  for (const [id, s] of current) {
+
+    const old = previous.get(id);
+
+    if (!old) continue;
+
+    const seconds =
+      (s.timestamp - old.timestamp) / 1000;
+
+    if (
+
+      !Number.isFinite(seconds) ||
+
+      seconds <= 0 ||
+
+      seconds > 12
+
+    ) continue;
+
+
+    const host = side === "HOST";
+
+    const frames = sfuQualityDelta(
+      old,
+      s,
+      host
+        ? "framesEncoded"
+        : "framesDecoded"
+    );
+
+    const bytes = sfuQualityDelta(
+      old,
+      s,
+      host
+        ? "bytesSent"
+        : "bytesReceived"
+    );
+
+
+    /* IGNORE INACTIVE SIMULCAST LAYERS */
+
+    if (
+
+      host &&
+
+      (
+        s.active === false ||
+
+        (
+          s.active !== true &&
+          frames === 0 &&
+          bytes === 0
+        )
+      )
+
+    ) continue;
+
+
+    if (
+      frames === null &&
+      bytes === null
+    ) continue;
+
+
+    const layer = s.rid || "default";
+
+    const key = JSON.stringify([
+      source,
+      side,
+      stream,
+      id
+    ]);
+
+    let flow = sfuQualityFlows.get(key);
+
+    if (!flow) {
+
+      flow = {
+
+        flow: ++sfuQualityFlowSeq,
+
+        stream,
+
+        side,
+
+        source,
+
+        layer,
+
+        samples: []
+
+      };
+
+    }
+
+
+    /* STORE QUALITY DATA */
+
+    flow.samples.push({
+
+      at: now,
+
+      seconds,
+
+      frames,
+
+      bytes,
+
+      resolution:
+
+        s.frameWidth > 0 &&
+        s.frameHeight > 0
+
+          ? s.frameWidth + "x" + s.frameHeight
+
+          : null,
+
+      lost: host
+        ? null
+        : sfuQualityDelta(
+            old, s, "packetsLost"
+          ),
+
+      received: host
+        ? null
+        : sfuQualityDelta(
+            old, s, "packetsReceived"
+          ),
+
+      jitterMs:
+
+        !host &&
+        Number.isFinite(s.jitter)
+
+          ? s.jitter * 1000
+
+          : null,
+
+      freezes: host
+        ? null
+        : sfuQualityDelta(
+            old, s, "freezeCount"
+          ),
+
+      dropped: host
+        ? null
+        : sfuQualityDelta(
+            old, s, "framesDropped"
+          ),
+
+      limitation: host
+        ? s.qualityLimitationReason || null
+        : null
+
+    });
+
+
+    /* BOUNDED SAMPLE STORAGE */
+
+    if (
+
+      flow.samples.length >
+      SFU_QUALITY_MAX_SAMPLES
+
+    ) {
+
+      flow.samples.shift();
+
+    }
+
+    sfuQualityFlows.delete(key);
+
+    sfuQualityFlows.set(key, flow);
+
+
+    /* BOUNDED STREAM STORAGE */
+
+    while (
+
+      sfuQualityFlows.size >
+      SFU_QUALITY_MAX_FLOWS
+
+    ) {
+
+      sfuQualityFlows.delete(
+        sfuQualityFlows.keys().next().value
+      );
+
+    }
+
+  }
+
+}
+
+
+/* ==========================================
+   SFU V5.0E - QUALITY REPORT ENGINE
+========================================== */
+
+function summarizeSfuQuality(flow, now) {
+
+  const samples = flow.samples;
+
+  const last =
+    samples[samples.length - 1];
+
+
+  /* SAFE ROUNDING */
+
+  const round = value =>
+
+    Number.isFinite(value)
+
+      ? Number(value.toFixed(2))
+
+      : null;
+
+
+  /* SUM VALID COUNTERS */
+
+  const sum = key => {
+
+    const valid = samples.filter(
+      x => Number.isFinite(x[key])
+    );
+
+    return valid.length
+
+      ? valid.reduce(
+          (n, x) => n + x[key],
+          0
+        )
+
+      : null;
+
+  };
+
+
+  /* TIME-WEIGHTED AVERAGE */
+
+  const rate = (
+    key,
+    multiplier = 1
+  ) => {
+
+    const valid = samples.filter(
+      x => Number.isFinite(x[key])
+    );
+
+    const seconds = valid.reduce(
+      (n, x) => n + x.seconds,
+      0
+    );
+
+    return seconds > 0
+
+      ? round(
+
+          valid.reduce(
+            (n, x) => n + x[key],
+            0
+          ) * multiplier / seconds
+
+        )
+
+      : null;
+
+  };
+
+
+  const fps = samples
+
+    .filter(
+      x => Number.isFinite(x.frames)
+    )
+
+    .map(
+      x => x.frames / x.seconds
+    );
+
+
+  const jitter = samples
+
+    .map(x => x.jitterMs)
+
+    .filter(Number.isFinite);
+
+
+  const packets = samples.filter(
+
+    x => Number.isFinite(x.lost) &&
+         Number.isFinite(x.received)
+
+  );
+
+
+  const lost = packets.reduce(
+    (n, x) => n + x.lost,
+    0
+  );
+
+  const total = packets.reduce(
+    (n, x) =>
+      n + x.lost + x.received,
+    0
+  );
+
+
+  /* BUILD QUALITY SUMMARY */
+
+  return {
+
+    flow: flow.flow,
+
+    stream: flow.stream,
+
+    source: flow.source,
+
+    side: flow.side,
+
+    layer: flow.layer,
+
+    samples: samples.length,
+
+    observedSeconds: round(
+
+      samples.reduce(
+        (n, x) => n + x.seconds,
+        0
+      )
+
+    ),
+
+    lastSeenSeconds: round(
+      (now - last.at) / 1000
+    ),
+
+    resolution: last.resolution,
+
+    avgFps: rate("frames"),
+
+    minFps: fps.length
+      ? round(Math.min(...fps))
+      : null,
+
+    avgBitrateKbps: rate(
+      "bytes",
+      8 / 1000
+    ),
+
+    packetLossPercent: total > 0
+      ? round(lost / total * 100)
+      : null,
+
+    maxJitterMs: jitter.length
+      ? round(Math.max(...jitter))
+      : null,
+
+    freezeCount: sum("freezes"),
+
+    droppedFrames: sum("dropped"),
+
+    limitation: last.limitation
+
+  };
+
+}
+
+
+/* ==========================================
+   PUBLIC LOCAL DIAGNOSTIC COMMAND
+========================================== */
+
+window.sfuQualityReport = function () {
+
+  const now = performance.now();
+
+  pruneSfuQuality(now);
+
+  const rows = [
+
+    ...sfuQualityFlows.values()
+
+  ].map(
+
+    flow => summarizeSfuQuality(
+      flow,
+      now
+    )
+
+  );
+
+
+  const result = {
+
+    version: "5.0E",
+
+    windowSeconds:
+      SFU_QUALITY_WINDOW_MS / 1000,
+
+    role: isViewer
+      ? "VIEWER"
+      : "HOST",
+
+    rows
+
+  };
+
+
+  console.log(
+    "[SFU QUALITY REPORT]",
+    result
+  );
+
+  console.table(rows);
+
+  return result;
+
+};
+
+
 
 async function inspectSfuVideoTrack(
   track,
@@ -20673,9 +21196,42 @@ async function inspectSfuVideoTrack(
 
   if (!track?.getRTCStatsReport) return;
 
-  const report = await track.getRTCStatsReport();
+/* SFU V5.0E - STALE ROOM PROTECTION */
 
-  if (!report) return;
+const sampleRoom = source === "PK"
+
+  ? pkPeerRoom
+
+  : lkRoom;
+
+if (
+
+  !sampleRoom ||
+
+  sampleRoom.state !== "connected"
+
+) return;
+
+
+const report =
+  await track.getRTCStatsReport();
+
+
+if (
+
+  !report ||
+
+  document.hidden ||
+
+  sampleRoom.state !== "connected" ||
+
+  sampleRoom !== (
+    source === "PK"
+      ? pkPeerRoom
+      : lkRoom
+  )
+
+) return;
 
   const previous =
     sfuVideoStatsCache.get(track) || new Map();
@@ -20836,7 +21392,26 @@ if (
 
 }
 
+/* ==========================================
+   SFU V5.0E - QUALITY SAMPLE COLLECTION
+========================================== */
+
+captureSfuQuality(
+
+  track,
+
+  side,
+
+  source,
+
+  previous,
+
+  current
+
+);
+
 sfuVideoStatsCache.set(track, current);
+
 
   if (!results.length) return;
 
