@@ -20571,9 +20571,18 @@ if (
 
   if (!results.length) return;
 
-  console.log(`[SFU ${side} QUALITY]`);
+const settings =
+  track.mediaStreamTrack?.getSettings?.() || {};
 
-  console.table(results);
+console.log(`[SFU ${side} QUALITY]`, {
+  trackSid: track.sid,
+  actualWidth: settings.width,
+  actualHeight: settings.height,
+  actualFps: settings.frameRate,
+  pixelRatio: window.devicePixelRatio
+});
+
+console.table(results);
 
 }
 
@@ -21166,8 +21175,10 @@ class SfuBeautyVideoProcessor {
 
           video.videoWidth > 0 &&
 
-          timestamp - this.lastDraw >=
-            1000 / this.fps - 1
+(
+  typeof video.requestVideoFrameCallback === "function" ||
+  timestamp - this.lastDraw >= 1000 / this.fps - 2
+)
 
         ) {
 
@@ -21579,29 +21590,39 @@ const SFU_LOW_POWER_DEVICE =
   );
 
 const SFU_VIDEO_PROFILE = SFU_LOW_POWER_DEVICE
-
   ? {
       resolution: {
-        width: 960,
-        height: 540
+        width: 540,
+        height: 960,
+        frameRate: 24
       },
       fps: 24,
-      bitrate: 900000
+      bitrate: 1100000
     }
-
   : SFU_IS_MOBILE
+    ? {
+        resolution: {
+          width: 720,
+          height: 1280,
+          frameRate: 30
+        },
+        fps: 30,
+        bitrate: 2000000
+      }
+    : {
+        resolution: VideoPresets.h720.resolution,
+        fps: 30,
+        bitrate: 2200000
+      };
 
-  ? {
-      resolution: VideoPresets.h720.resolution,
-      fps: 30,
-      bitrate: 1500000
-    }
-
-  : {
-      resolution: VideoPresets.h720.resolution,
-      fps: 30,
-      bitrate: 2200000
-    };
+const SFU_ADAPTIVE_STREAM = {
+  pixelDensity: SFU_IS_MOBILE
+    ? Math.min(
+        2,
+        Math.max(1, window.devicePixelRatio || 1)
+      )
+    : 1
+};
 
 console.log(
   "[SFU VIDEO PROFILE]",
@@ -21653,7 +21674,7 @@ clearSfuRemoteMedia(lkRoom);
 
 lkRoom = new Room({
 
-  adaptiveStream: true,
+  adaptiveStream: SFU_ADAPTIVE_STREAM,
 
   dynacast: true,
 
@@ -26176,7 +26197,7 @@ async function pkConnectPeer(match) {
 
     room = new Room({
 
-      adaptiveStream: true,
+      adaptiveStream: SFU_ADAPTIVE_STREAM,
 
       dynacast: true
 
