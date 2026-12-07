@@ -1745,21 +1745,470 @@ function lspInboxEmitStatus(message, status) {
 
 
 
+/* ==========================================
+   SFU STABILITY V1.0E - LIVE STATE PROTECTION
+========================================== */
+
+const LSP_LIVE_STATE_VERSION = 1;
+const LSP_LIVE_STATE_HEARTBEAT = 30000;
+
+let lspLiveStateWriteBlocked = false;
+let lspLiveStateLastJson = null;
+
 function loadLiveState() {
+
+  let raw;
+
   try {
-    if (!fs.existsSync(LIVE_STATE_FILE)) return {};
-    return JSON.parse(fs.readFileSync(LIVE_STATE_FILE, "utf8"));
-  } catch {
+
+    raw = fs.readFileSync(LIVE_STATE_FILE, "utf8");
+
+  } catch (error) {
+
+    if (error.code !== "ENOENT") {
+
+      lspLiveStateWriteBlocked = true;
+
+      console.error(
+        "[LIVE STATE READ]",
+        error.code || error.name
+      );
+
+    }
+
+    return {};
+  }
+
+  try {
+
+    const data = JSON.parse(raw);
+
+    if (
+      !data ||
+      typeof data !== "object" ||
+      Array.isArray(data)
+    ) {
+      throw new Error("LIVE_STATE_INVALID_ROOT");
+    }
+
+    lspLiveStateLastJson = JSON.stringify(data);
+
+    return data;
+
+  } catch (error) {
+
+    const archive =
+      LIVE_STATE_FILE +
+      ".corrupt." +
+      crypto.randomUUID();
+
+    try {
+
+      fs.copyFileSync(
+        LIVE_STATE_FILE,
+        archive,
+        fs.constants.COPYFILE_EXCL
+      );
+
+      fs.chmodSync(archive, 0o600);
+
+      console.error(
+        "[LIVE STATE CORRUPT ARCHIVED]",
+        archive
+      );
+
+    } catch (archiveError) {
+
+      lspLiveStateWriteBlocked = true;
+
+      console.error(
+        "[LIVE STATE WRITE BLOCKED]",
+        archiveError.code || archiveError.name
+      );
+
+    }
+
     return {};
   }
 }
 
 function saveLiveState(state) {
+
+  if (lspLiveStateWriteBlocked) return false;
+
+  let temp;
+  let fd;
+
   try {
-    fs.writeFileSync(LIVE_STATE_FILE, JSON.stringify(state, null, 2));
-  } catch (e) {
-    console.error("Save live state failed:", e);
+
+    const json = JSON.stringify(state);
+
+    if (json === lspLiveStateLastJson) {
+      return true;
+    }
+
+    temp =
+      LIVE_STATE_FILE +
+      "." +
+      crypto.randomUUID() +
+      ".tmp";
+
+    fd = fs.openSync(temp, "wx", 0o600);
+
+    fs.writeFileSync(fd, json, "utf8");
+    fs.fsyncSync(fd);
+    fs.closeSync(fd);
+
+    fd = undefined;
+
+    fs.renameSync(temp, LIVE_STATE_FILE);
+
+    if (process.platform !== "win32") {
+
+      const dir = fs.openSync(
+        path.dirname(LIVE_STATE_FILE),
+        "r"
+      );
+
+      try {
+
+        fs.fsyncSync(dir);
+
+      } finally {
+
+        fs.closeSync(dir);
+
+      }
+    }
+
+    lspLiveStateLastJson = json;
+
+    return true;
+
+  } catch (error) {
+
+    console.error(
+      "[LIVE STATE WRITE]",
+      error.code || error.name
+    );
+
+    return false;
+
+  } finally {
+
+    if (fd !== undefined) {
+      try { fs.closeSync(fd); } catch {}
+    }
+
+    if (temp) {
+      try { fs.unlinkSync(temp); } catch {}
+    }
   }
+}
+
+function lspValidateLiveStateRecord(id, row, now) {
+
+  const validUid = value =>
+    typeof value === "string" &&
+    value.length > 0 &&
+    value.length <= 128;
+
+  const validList = list =>
+    Array.isArray(list) &&
+    list.length <= 10000 &&
+    list.every(validUid);
+
+  return (
+
+    /^[0-9]{6}$/.test(id) &&
+
+    row &&
+
+    row.version === LSP_LIVE_STATE_VERSION &&
+
+    validUid(row.ownerUid) &&
+
+    Number.isSafeInteger(row.liveStartTs) &&
+    row.liveStartTs > 0 &&
+    row.liveStartTs <= now &&
+
+    Number.isSafeInteger(row.recoverUntil) &&
+    row.recoverUntil > now &&
+    row.recoverUntil <= now + ROOM_RELEASE_DELAY &&
+    row.recoverUntil > row.liveStartTs &&
+
+    typeof row.liveTopic === "string" &&
+    row.liveTopic.length <= 60 &&
+
+    (
+      row.passwordHash === null ||
+      (
+        typeof row.passwordHash === "string" &&
+        /^\$2[aby]\$\d{2}\$[./A-Za-z0-9]{53}$/
+          .test(row.passwordHash)
+      )
+    ) &&
+
+    ["user", "environment"]
+      .includes(row.cameraFacing) &&
+
+    validList(row.mutedViewers) &&
+    validList(row.kickedViewers)
+
+  );
+}
+
+function lspPersistLiveState() {
+
+  const now = Date.now();
+  const state = Object.create(null);
+
+  for (const [id, room] of rooms) {
+
+    if (
+      !room.liveStartTs ||
+      !room.ownerUid ||
+      room.mediaMode !== "sfu"
+    ) continue;
+
+    if (
+      lspDeletionTombstones.has(
+        String(room.ownerUid)
+      )
+    ) continue;
+
+    const host = io.sockets.sockets.get(
+      room.broadcasterId
+    );
+
+    if (
+
+      room.streamReady &&
+      host?.connected &&
+
+      host.data.authenticated === true &&
+
+      String(host.data.uid) ===
+        String(room.ownerUid) &&
+
+      host.data.roomId === id
+
+    ) {
+
+      room.liveRecoverUntil =
+        now + ROOM_RELEASE_DELAY;
+
+    }
+
+    const row = {
+
+      version: LSP_LIVE_STATE_VERSION,
+
+      ownerUid: String(room.ownerUid),
+
+      liveStartTs: room.liveStartTs,
+
+      recoverUntil: room.liveRecoverUntil,
+
+      liveTopic: String(
+        room.liveTopic || "Welcome to my live"
+      ).slice(0, 60),
+
+      passwordHash: room.passwordHash ?? null,
+
+      cameraFacing:
+        room.sfuCameraFacing === "user"
+          ? "user"
+          : "environment",
+
+      mutedViewers: [
+        ...(room.mutedViewers || [])
+      ],
+
+      kickedViewers: [
+        ...(room.kickedViewers || [])
+      ]
+
+    };
+
+    if (lspValidateLiveStateRecord(id, row, now)) {
+
+      state[id] = row;
+
+    }
+  }
+
+  return saveLiveState(state);
+}
+
+function lspRestoreLiveState() {
+
+  const persisted = loadLiveState();
+  const now = Date.now();
+
+  let db;
+
+  try {
+
+    db = loadUsers();
+
+    if (
+      !db ||
+      typeof db !== "object" ||
+      Array.isArray(db)
+    ) {
+      throw new Error("LIVE_STATE_INVALID_USERS");
+    }
+
+  } catch (error) {
+
+    lspLiveStateWriteBlocked = true;
+
+    console.error(
+      "[LIVE STATE OWNER VALIDATION]",
+      error.message
+    );
+
+    return;
+  }
+
+  let restored = 0;
+
+  for (const [id, row] of Object.entries(persisted)) {
+
+    if (
+      !lspValidateLiveStateRecord(id, row, now)
+    ) continue;
+
+    const owner = row.ownerUid;
+
+    const account = Object.hasOwn(db, owner)
+      ? db[owner]
+      : null;
+
+    if (
+
+      !account?.profile ||
+      account.profile.accountBlocked ||
+
+      lspDeletionTombstones.has(owner) ||
+
+      rooms.has(id)
+
+    ) continue;
+
+    const room = getRoom(id);
+
+    Object.assign(room, {
+
+      ownerUid: owner,
+
+      mediaMode: "sfu",
+
+      liveStartTs: row.liveStartTs,
+
+      liveRecoverUntil: row.recoverUntil,
+
+      liveTopic: row.liveTopic,
+
+      passwordHash: row.passwordHash,
+
+      sfuCameraFacing: row.cameraFacing,
+
+      mutedViewers: new Set(row.mutedViewers),
+
+      kickedViewers: new Set(row.kickedViewers),
+
+      hostProfile: {
+
+        uid: owner,
+
+        name: safeName(
+          account.profile.name || "Host"
+        ),
+
+        avatar: account.profile.avatar || "",
+
+        level: lspProfileDisplayLevel(
+          account.profile
+        ),
+
+        ts: now
+
+      },
+
+      broadcasterId: null,
+
+      streamReady: false,
+
+      pendingRelease: true
+
+    });
+
+    const remaining = Math.max(
+      0,
+      row.recoverUntil - Date.now()
+    );
+
+    room.releaseTimer = setTimeout(() => {
+
+      if (
+
+        rooms.get(id) === room &&
+
+        !room.streamReady &&
+
+        room.liveRecoverUntil <= Date.now()
+
+      ) {
+
+        closeRoom(id, "host_timeout");
+
+      }
+
+    }, remaining);
+
+    room.releaseTimer.unref?.();
+
+    restored++;
+  }
+
+  console.log("[LIVE STATE RESTORE]", {
+
+    restored,
+
+    skipped:
+      Object.keys(persisted).length - restored
+
+  });
+
+  lspPersistLiveState();
+}
+
+function lspLiveStateHeartbeat() {
+
+  const now = Date.now();
+
+  for (const [id, room] of rooms) {
+
+    if (
+
+      room.liveStartTs &&
+
+      !room.streamReady &&
+
+      Number.isSafeInteger(room.liveRecoverUntil) &&
+
+      room.liveRecoverUntil <= now
+
+    ) {
+
+      closeRoom(id, "host_timeout");
+
+    }
+  }
+
+  lspPersistLiveState();
 }
 
 /* ==========================================
@@ -29096,36 +29545,13 @@ app.get(
 
 
 
-// ♻️ RESTORE LIVE ROOMS AFTER SERVER RESTART
-const persisted = loadLiveState();
 
-for (const roomId in persisted) {
-  const data = persisted[roomId];
+lspRestoreLiveState();
 
-rooms.set(roomId, {
-  broadcasterId: null,
-  viewers: new Set(),
-  viewerProfiles: new Map(),
-  liveStartTs: null,
-  pinnedNote: null,
-  hostProfile: null,
-  giftTotal: 0,
-  giftByUser: new Map(),
-  releaseTimer: null,
-  pendingRelease: false,
-  streamReady: false // ✅ THÊM
-});
-
-
-}
-
-console.log("♻️ Restored live rooms:", Object.keys(persisted));
-
-
-
-
-
-
+setInterval(
+  lspLiveStateHeartbeat,
+  LSP_LIVE_STATE_HEARTBEAT
+).unref();
 
 
 const START_COINS = 0; // coin mặc định cho mỗi người (demo)
@@ -30291,9 +30717,21 @@ function getLobbyList() {
 
   for (const [roomId, room] of rooms.entries()) {
 
-    if (!room.broadcasterId || !room.liveStartTs) {
-      continue;
-    }
+
+if (
+
+  !room.broadcasterId ||
+
+  !room.liveStartTs ||
+
+  (room.mediaMode === "sfu" && !room.streamReady)
+
+) {
+
+  continue;
+
+}
+
 
     // Verify that the host socket is connected.
     const hostSocket = io.sockets.sockets.get(
@@ -30508,17 +30946,21 @@ clearSfuVoiceRoom(roomId);
   }
 
   // 💾 xóa live_state
-  const state = loadLiveState();
-  delete state[roomId];
-  saveLiveState(state);
+
 
   // 🚨 báo cho toàn bộ viewer + guest
   io.to(roomId).emit("room-closed", { reason });
 
   // clear state
-  room.broadcasterId = null;
-  room.liveStartTs = null;
-  room.viewers.clear();
+
+room.broadcasterId = null;
+room.liveStartTs = null;
+room.liveRecoverUntil = null;
+
+lspPersistLiveState();
+
+room.viewers.clear();
+
   safeMap(room.viewerProfiles).clear();
 
 
@@ -33780,10 +34222,25 @@ socket.on("host-reconnect", (data = {}, ack) => {
   const roomId = normRoomId(data?.roomId);
   const room = rooms.get(roomId);
 
-  if (!room || !room.liveStartTs) {
-    return reply({
-      ok: false,
-      code: "ROOM_ENDED",
+
+if (
+
+  !room ||
+
+  !room.liveStartTs ||
+
+  (
+    !room.streamReady &&
+    Number.isSafeInteger(room.liveRecoverUntil) &&
+    room.liveRecoverUntil <= Date.now()
+  )
+
+) {
+
+  return reply({
+    ok: false,
+    code: "ROOM_ENDED",
+
       error: "Your livestream session has ended."
     });
   }
@@ -35027,8 +35484,12 @@ room.giftByUser = new Map();
 
 
 
+
+lspPersistLiveState();
+
 // Thông báo livestream đã bắt đầu
 // tới Host và tất cả Viewer trong phòng.
+
 io.to(roomId).emit("sfu:chat:live-state", {
   roomId,
   live: true
@@ -35074,11 +35535,9 @@ io.to(roomId).emit("sfu:chat:live-state", {
 
   emitLobbyUpdate();
 
-const state = loadLiveState();
-delete state[roomId];
-saveLiveState(state);
 
-  closeRoom(roomId, "host_stop");
+closeRoom(roomId, "host_stop");
+
 });
 
 
@@ -35605,9 +36064,40 @@ socket.on("host-stream-ready", (data = {}, ack) => {
     });
   }
 
-  room.streamReady = true;
 
-  io.to(roomId).emit("host-stream-ready");
+if (
+
+  room.liveStartTs &&
+
+  !room.streamReady &&
+
+  Number.isSafeInteger(room.liveRecoverUntil) &&
+
+  room.liveRecoverUntil <= Date.now()
+
+) {
+
+  closeRoom(roomId, "host_timeout");
+
+  return reply({
+    ok: false,
+    error: "ROOM_ENDED"
+  });
+
+}
+
+room.streamReady = true;
+
+if (room.liveStartTs) {
+
+  lspPersistLiveState();
+
+  emitLobbyUpdate();
+
+}
+
+io.to(roomId).emit("host-stream-ready");
+
 
   reply({
     ok: true,
@@ -35683,11 +36173,25 @@ pkEndForRoom(
 
 // Mark the host as offline immediately.
 
+
+const wasStreamReady = room.streamReady === true;
+
 room.broadcasterId = null;
-
 room.streamReady = false;
-
 room.pendingRelease = true;
+
+if (
+  wasStreamReady ||
+  !Number.isSafeInteger(room.liveRecoverUntil)
+) {
+
+  room.liveRecoverUntil =
+    Date.now() + ROOM_RELEASE_DELAY;
+
+}
+
+lspPersistLiveState();
+
 
   // Prevent multiple release timers.
   if (room.releaseTimer) {
@@ -35731,8 +36235,10 @@ room.pendingRelease = true;
 
     closeRoom(roomId, "host_timeout");
 
-  }, ROOM_RELEASE_DELAY);
+
+}, Math.max(0, room.liveRecoverUntil - Date.now()));
 }
+
 
 
 
@@ -37405,12 +37911,15 @@ socket.on("sfu:viewer:moderate", async (data, ack) => {
 
     } else {
 
-      room.mutedViewers.delete(targetUid);
 
-    }
+room.mutedViewers.delete(targetUid);
 
+}
 
-    targetSocket.emit(
+lspPersistLiveState();
+
+targetSocket.emit(
+
       "sfu:viewer:comment-status",
       {
         roomId: id,
@@ -37463,7 +37972,11 @@ socket.on("sfu:viewer:moderate", async (data, ack) => {
 
 
     // Prevent rejoining before removing media.
-    room.kickedViewers.add(targetUid);
+
+room.kickedViewers.add(targetUid);
+
+lspPersistLiveState();
+
 
 
     /* REMOVE VOICE PERMISSIONS */
