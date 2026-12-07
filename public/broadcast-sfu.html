@@ -22978,21 +22978,43 @@ const SFU_VIDEO_PROFILE = SFU_LOW_POWER_DEVICE
    SFU V5.0B - NETWORK AWARE ADAPTIVE STREAM
 ========================================== */
 
-function getSfuAdaptiveStreamOptions() {
+/* ==========================================
+   SFU V5.0G - HD ADAPTIVE STREAM
+========================================== */
+
+function getSfuAdaptiveStreamOptions(
+  preferHD = false
+) {
 
   const saveData =
     navigator.connection?.saveData === true;
 
-  return {
+  const devicePixelRatio =
+    window.devicePixelRatio || 1;
 
-    pixelDensity: saveData
-      ? 1
+  const pixelDensity = saveData
+
+    ? 1
+
+    : preferHD
+
+      ? Math.min(
+          3,
+          Math.max(2, devicePixelRatio)
+        )
+
       : SFU_IS_MOBILE
+
         ? Math.min(
             2,
-            Math.max(1, window.devicePixelRatio || 1)
+            Math.max(1, devicePixelRatio)
           )
-        : 1,
+
+        : 1;
+
+  return {
+
+    pixelDensity,
 
     pauseVideoInBackground: true
 
@@ -23051,8 +23073,8 @@ clearSfuRemoteMedia(lkRoom);
 lkRoom = new Room({
 
   adaptiveStream: SFU_HD_PROBE
-  ? false
-  : getSfuAdaptiveStreamOptions(),
+    ? false
+    : getSfuAdaptiveStreamOptions(isViewer),
 
   dynacast: true,
 
