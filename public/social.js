@@ -2591,12 +2591,12 @@ function editPost(postId){
 
         <!-- TEXT EDITOR -->
 
-        <textarea
-          id="editText"
-          placeholder="Edit your post..."
-          aria-label="Post content"
-        ></textarea>
-
+<textarea
+  id="editText"
+  maxlength="5000"
+  placeholder="Edit your post..."
+  aria-label="Post content"
+></textarea>
 
         <!-- IMAGE PREVIEW -->
 

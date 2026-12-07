@@ -7968,11 +7968,12 @@ body.social-page.lp-compose-open > :is(
       </div>
 
       <!-- TEXT CONTENT -->
-      <textarea
-        id="postTextModal"
-        placeholder="Share something..."
-        aria-label="Post content"
-      ></textarea>
+<textarea
+  id="postTextModal"
+  maxlength="5000"
+  placeholder="Share something..."
+  aria-label="Post content"
+></textarea>
 
       <!-- MEDIA PREVIEW -->
       <div id="composePreview"
@@ -8331,7 +8332,7 @@ body.social-page.lp-compose-open > :is(
 
 <script src="/socket.io/socket.io.js"></script>
 <script src="/chat-global.js?v=20261207-v12f2"></script>
-<script src="/social.js?v=20261207-edit-v6.1"></script>
+<script src="/social.js?v=20261207-post-limit-v6.3"></script>
 <script src="/push-init.js?v=20261207-v12f3"></script>
 
 </body>

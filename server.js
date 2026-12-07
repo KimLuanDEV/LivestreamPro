@@ -22148,6 +22148,8 @@ function pkRecordGift(roomId, amount) {
    SOCIAL COMMITTED RAM SNAPSHOT V1.2B
 ========================================== */
 
+const LSP_SOCIAL_POST_TEXT_MAX = 5000;
+
 const lpPosts = loadSocial();
 
 let lspSocialCommittedJson =
@@ -33015,7 +33017,10 @@ if (!socket.data.uid ||
   return;
 }
 
-  post.text = String(text || "").slice(0,500);
+  post.text = String(text || "").slice(
+  0,
+  LSP_SOCIAL_POST_TEXT_MAX
+);
 
   // 🔥 QUAN TRỌNG: cập nhật ảnh
   if (Array.isArray(images)) {
@@ -33074,7 +33079,7 @@ lspSocialOn(socket, "lp-post", post => {
       user.profile?.avatar || ""
     ),
 
-    text: text.slice(0, 500),
+    text: text.slice(0, LSP_SOCIAL_POST_TEXT_MAX),
 
     images,
     video,
