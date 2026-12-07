@@ -22588,27 +22588,6 @@ body.page-profile .pf-my-posts[hidden] {
 
 }
 
-body.page-profile #pfOpenSocial {
-
-  width: auto;
-  padding: 8px 12px;
-
-  display: flex;
-  align-items: center;
-  gap: 7px;
-
-  background: #FAF5E8;
-  border: 1px solid #EEE1BF;
-  border-radius: 20px;
-
-  color: #9C762E;
-
-  font-size: 12px;
-  font-weight: 700;
-
-  box-shadow: none;
-
-}
 
 
 /* ===== POST CARD ===== */
@@ -22797,23 +22776,68 @@ body.page-profile #pfOpenSocial {
 
 }
 
-body.page-profile .pf-post-open {
+/* ===== MY POSTS - DELETE BUTTON V1.1 ===== */
+
+body.page-profile .pf-post-delete {
 
   width: auto;
+  min-height: 32px;
 
   margin-left: auto;
-  padding: 6px 0;
+  padding: 6px 12px;
 
-  border: none;
-  background: transparent;
-  box-shadow: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
 
-  color: #A47B30;
+  background: #FFF3F2;
+
+  border: 1px solid #F2DAD7;
+  border-radius: 10px;
+
+  color: #C65B54;
 
   font-size: 11px;
   font-weight: 700;
 
   white-space: nowrap;
+
+  box-shadow: none;
+
+  transition:
+    background .18s ease,
+    opacity .18s ease,
+    transform .18s ease;
+
+}
+
+body.page-profile .pf-post-delete svg {
+
+  width: 15px;
+  height: 15px;
+
+  flex-shrink: 0;
+
+}
+
+body.page-profile .pf-post-delete:hover {
+
+  background: #FCE5E2;
+
+}
+
+body.page-profile .pf-post-delete:active {
+
+  transform: scale(.96);
+
+}
+
+body.page-profile .pf-post-delete:disabled {
+
+  opacity: .45;
+
+  cursor: wait;
 
 }
 
@@ -23255,10 +23279,6 @@ body.page-profile #pfLoadMorePosts {
 
     </div>
 
-    <button type="button" id="pfOpenSocial">
-      Social
-      <span>›</span>
-    </button>
 
   </div>
 
@@ -24775,7 +24795,7 @@ body.page-profile #pfLoadMorePosts {
 
 
 
-<script src="/profile.js?v=20261208-02"></script>
+<script src="/profile.js?v=20261208-03"></script>
 <script src="/push-init.js?v=20261207-v12f3"></script>
 <script src="/app-entry-guard.js"></script>
 

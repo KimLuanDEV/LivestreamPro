@@ -4818,8 +4818,7 @@ document
   const more =
     document.getElementById("pfLoadMorePosts");
 
-  const openSocial =
-    document.getElementById("pfOpenSocial");
+
 
   if (!section || !list || !count || !more) {
     return;
@@ -4848,6 +4847,91 @@ document
   let responseTimer = null;
 
   let hasLoaded = false;
+
+
+  /* ===== MY POSTS DELETE STATE V1.1 ===== */
+
+const pendingDeletes = new Map();
+
+function clearPendingDelete(postId) {
+
+  const id = String(postId);
+
+  const timer = pendingDeletes.get(id);
+
+  if (timer !== undefined) {
+
+    clearTimeout(timer);
+
+    pendingDeletes.delete(id);
+
+  }
+
+}
+
+function deleteMyPost(post) {
+
+  if (!post || !post.id) return;
+
+  if (String(post.uid) !== myUid) return;
+
+  const postId = String(post.id);
+
+  // Chặn gửi yêu cầu xóa nhiều lần
+  if (pendingDeletes.has(postId)) return;
+
+  // Không gửi yêu cầu khi mất kết nối
+  if (!socket.connected) {
+
+    showMsg(
+      "Connection lost. Please try again.",
+      "Delete post"
+    );
+
+    return;
+
+  }
+
+  // Xác nhận trước khi xóa
+  const confirmed = window.confirm(
+    "Delete this post permanently?\n" +
+    "It will also be removed from Social."
+  );
+
+  if (!confirmed) return;
+
+  if (!socket.connected) return;
+
+  // Chờ server xác nhận
+  const timer = setTimeout(() => {
+
+    clearPendingDelete(postId);
+
+    renderPosts();
+
+    requestPosts();
+
+    showMsg(
+      "Deletion could not be confirmed. Please check your posts.",
+      "Delete post"
+    );
+
+  }, 10000);
+
+  pendingDeletes.set(postId, timer);
+
+  renderPosts();
+
+  // Sử dụng chức năng xóa bài đăng hiện có
+  socket.emit("lp-delete", {
+
+    postId: post.id,
+
+    uid: myUid
+
+  });
+
+}
 
 
   /* ===== SAFE MEDIA URL ===== */
@@ -4939,21 +5023,6 @@ function safeMediaUrl(value) {
 
   }
 
-
-  /* ===== OPEN SOCIAL POST ===== */
-
-  function openPost(id) {
-
-    navigateProfilePage(
-
-      "/social.html#post-" +
-      encodeURIComponent(String(id)),
-
-      "Opening post..."
-
-    );
-
-  }
 
 
   /* ===== POST STAT ===== */
@@ -5188,23 +5257,53 @@ if (
       createStat("comment", post.commentCount)
     );
 
-    const button = createElement(
+/* ===== DELETE POST BUTTON ===== */
 
-      "button",
-      "pf-post-open",
-      "View post ›"
+const button = createElement(
+  "button",
+  "pf-post-delete"
+);
 
-    );
+button.type = "button";
 
-    button.type = "button";
+button.setAttribute(
+  "aria-label",
+  "Delete post"
+);
 
-    button.addEventListener("click", () => {
+const isDeleting =
+  pendingDeletes.has(String(post.id));
 
-      openPost(post.id);
+button.disabled = isDeleting;
 
-    });
+button.innerHTML = `
+  <svg viewBox="0 0 24 24"
+       fill="none"
+       stroke="currentColor"
+       stroke-width="1.7"
+       stroke-linecap="round"
+       stroke-linejoin="round">
 
-    footer.appendChild(button);
+    <path d="M3 6h18"/>
+    <path d="M8 6V4h8v2"/>
+    <path d="M19 6l-1 14H6L5 6"/>
+    <path d="M10 10v6"/>
+    <path d="M14 10v6"/>
+
+  </svg>
+
+  <span>
+    ${isDeleting ? "Deleting..." : "Delete"}
+  </span>
+`;
+
+button.addEventListener("click", () => {
+
+  deleteMyPost(post);
+
+});
+
+footer.appendChild(button);
 
     card.appendChild(footer);
 
@@ -5293,20 +5392,80 @@ if (
   });
 
 
-  /* ===== OPEN SOCIAL ===== */
 
-  if (openSocial) {
+  /* ==========================================
+   MY POSTS - REALTIME DELETE SYNC V1.1
+========================================== */
 
-    openSocial.addEventListener("click", () => {
+socket.on("lp-delete", data => {
 
-      navigateProfilePage(
-        "/social.html",
-        "Opening Social..."
-      );
+  if (!data || data.postId == null) return;
 
-    });
+  const postId = String(data.postId);
+
+  const exists = posts.some(
+    post => String(post.id) === postId
+  );
+
+  clearPendingDelete(postId);
+
+  if (!exists) return;
+
+  // Server đã xác nhận xóa thành công
+  posts = posts.filter(
+    post => String(post.id) !== postId
+  );
+
+  // Cập nhật giao diện và số lượng bài đăng
+  renderPosts();
+
+  // Đồng bộ lại dữ liệu chính thức từ server
+  scheduleRefresh();
+
+});
+
+
+/* ===== DELETE ERROR HANDLING ===== */
+
+socket.on("lp-action-error", data => {
+
+  if (data?.event !== "lp-delete") return;
+
+  if (!pendingDeletes.size) return;
+
+  for (const postId of pendingDeletes.keys()) {
+
+    clearPendingDelete(postId);
 
   }
+
+  renderPosts();
+
+  scheduleRefresh();
+
+  showMsg(
+    "Unable to confirm deletion. Please try again.",
+    "Delete post"
+  );
+
+});
+
+
+/* ===== DELETE CONNECTION RECOVERY ===== */
+
+socket.on("disconnect", () => {
+
+  if (!pendingDeletes.size) return;
+
+  for (const postId of pendingDeletes.keys()) {
+
+    clearPendingDelete(postId);
+
+  }
+
+  renderPosts();
+
+});
 
 
   /* ===== RECEIVE POSTS ===== */
@@ -5393,20 +5552,19 @@ if (
 
   // Social realtime changes
 
-  [
+[
 
-    "lp-post",
-    "lp-delete",
-    "lp-edit-post",
-    "lp-like",
-    "lp-comment",
-    "lp-delete-comment"
+  "lp-post",
+  "lp-edit-post",
+  "lp-like",
+  "lp-comment",
+  "lp-delete-comment"
 
-  ].forEach(event => {
+].forEach(event => {
 
-    socket.on(event, scheduleRefresh);
+  socket.on(event, scheduleRefresh);
 
-  });
+});
 
 
   // Return from background
