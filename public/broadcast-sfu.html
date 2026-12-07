@@ -22958,6 +22958,10 @@ const SFU_LOW_POWER_DEVICE =
     navigator.connection?.saveData === true
   );
 
+/* ==========================================
+   SFU V5.0G - HD BANDWIDTH OPTIMIZATION
+========================================== */
+
 const SFU_VIDEO_PROFILE = SFU_LOW_POWER_DEVICE
   ? {
       resolution: {
@@ -22970,9 +22974,7 @@ const SFU_VIDEO_PROFILE = SFU_LOW_POWER_DEVICE
   : {
       resolution: VideoPresets.h720.resolution,
       fps: 30,
-      bitrate: SFU_IS_MOBILE
-        ? 2000000
-        : 2200000
+      bitrate: 1600000
     };
 /* ==========================================
    SFU V5.0B - NETWORK AWARE ADAPTIVE STREAM
