@@ -1982,6 +1982,7 @@ modalVideo?.addEventListener("change", () => {
 function updateComposeViewport() {
 
   const composeModal =
+    document.getElementById("editPostModal") ||
     document.getElementById("composeModal");
 
   if (
@@ -2487,179 +2488,476 @@ function showToast(text, timeout = 2000){
 }
 
 
+/* ==========================================
+   EDIT POST - CHAMPAGNE WHITE V6.1
+   LIVESTREAM PRO
+========================================== */
 
 function editPost(postId){
-  const postEl = document.querySelector(`.lp-post[data-id="${postId}"]`);
-  if(!postEl) return;
 
+  const postEl = document.querySelector(
+    `.lp-post[data-id="${postId}"]`
+  );
 
-  const oldImages = [...postEl.querySelectorAll(".lp-post-images img")]
-  .map(img => fixMedia(img.src.replace(location.origin, "")));
+  if (
+    !postEl ||
+    document.getElementById("editPostModal")
+  ) return;
 
+  const cached = window.lpPostMap?.[postId];
 
-  const textEl = postEl.querySelector(".lp-post-text");
-  const oldText = textEl?.innerText || "";
+  const oldImages = Array.isArray(cached?.images)
+    ? [...cached.images]
+    : [...postEl.querySelectorAll(".lp-post-images img")]
+        .map(img => fixMedia(
+          img.src.replace(location.origin, "")
+        ));
+
+  const oldText =
+    postEl.querySelector(".lp-post-text")?.innerText || "";
+
+  const scrollY = window.scrollY;
 
   const modal = document.createElement("div");
+
+  modal.id = "editPostModal";
   modal.className = "lp-compose-modal";
 
+  modal.setAttribute("role", "dialog");
+  modal.setAttribute("aria-modal", "true");
+  modal.setAttribute(
+    "aria-labelledby",
+    "editPostTitle"
+  );
+
   modal.innerHTML = `
+
     <div class="lp-compose-sheet">
-    
-      <div class="lp-compose-header">
-  <button class="lp-close">✕</button>
 
-<div class="lp-header-title">Edit Post</div>
+      <!-- HEADER -->
 
-<button
-  class="lp-submit icon"
-  id="saveEdit"
-  title="Save"
-  disabled
->
-  ✓
-</button>
+      <header class="lp-compose-header">
 
-</div>
+        <button
+          type="button"
+          class="lp-close"
+          aria-label="Close">
 
+          <svg viewBox="0 0 24 24">
+            <path d="M6 6l12 12M18 6L6 18"/>
+          </svg>
+
+        </button>
+
+        <div
+          id="editPostTitle"
+          class="lp-header-title">
+
+          Edit Post
+
+        </div>
+
+        <button
+          type="button"
+          class="lp-submit icon"
+          id="saveEdit"
+          disabled>
+
+          Save
+
+        </button>
+
+      </header>
+
+
+      <!-- CONTENT -->
 
       <div class="lp-compose-body">
-        <textarea id="editText"
-          style="width:100%;height:100%;background:transparent;color:#fff;font-size:16px;">${oldText}</textarea>
 
-            <!-- preview ảnh cũ -->
-  <div id="editImagePreview" class="lp-preview-grid"></div>
+        <div class="lp-compose-author">
+
+          <img
+            class="lp-compose-avatar"
+            alt="Profile">
+
+          <div class="lp-compose-author-info">
+
+            <div class="lp-compose-name"></div>
+
+          </div>
+
+        </div>
+
+
+        <!-- TEXT EDITOR -->
+
+        <textarea
+          id="editText"
+          placeholder="Edit your post..."
+          aria-label="Post content"
+        ></textarea>
+
+
+        <!-- IMAGE PREVIEW -->
+
+        <div
+          id="editImagePreview"
+          class="lp-compose-preview hidden">
+
+          <div class="lp-preview-grid"></div>
+
+        </div>
 
       </div>
-    </div>
 
-<!-- footer -->
-<div class="lp-compose-footer">
-  <label class="lp-tool">
-    📷
-    <input type="file" id="editImageInput" accept="image/*" multiple hidden>
-  </label>
-</div>
+
+      <!-- FOOTER -->
+
+      <footer class="lp-compose-footer">
+
+        <div class="lp-compose-tools-grid">
+
+          <label class="lp-tool tool-photo">
+
+            <svg class="lp-i">
+              <use href="#ls-image"></use>
+            </svg>
+
+            <span>Photo</span>
+
+            <input
+              type="file"
+              id="editImageInput"
+              accept="image/*"
+              multiple
+              hidden>
+
+          </label>
+
+        </div>
+
+      </footer>
+
+    </div>
 
   `;
 
-  document.body.appendChild(modal);
+
+  /* AUTHOR INFORMATION */
+
+  const avatar =
+    modal.querySelector(".lp-compose-avatar");
+
+  avatar.src =
+    postEl.querySelector(".lp-post-head .lp-ava")?.src
+    || "/icons/icon-192.png";
+
+  avatar.onerror = () => {
+
+    avatar.onerror = null;
+    avatar.src = "/icons/icon-192.png";
+
+  };
+
+  modal.querySelector(".lp-compose-name").textContent =
+    postEl.querySelector(".lp-post-name")?.innerText.trim()
+    || auth.uid;
 
 
-// ===== EDIT IMAGE LOGIC (PHẢI Ở TRONG editPost) =====
-let editImages = [...oldImages]; // string url hoặc { file, preview }
-
-const preview = modal.querySelector("#editImagePreview");
-const input = modal.querySelector("#editImageInput");
-
-function renderEditImages(){
-  preview.innerHTML = "";
-
-  editImages.forEach((img, index) => {
-    const wrap = document.createElement("div");
-    wrap.className = "lp-preview-item";
-
-    const src = typeof img === "string" ? img : img.preview;
-
-    wrap.innerHTML = `
-      <img src="${src}">
-      <button class="lp-preview-remove">✕</button>
-    `;
-
-    wrap.querySelector("button").onclick = () => {
-      editImages.splice(index, 1);
-      renderEditImages();
-      checkEditChanged();
-    };
-
-    preview.appendChild(wrap);
-  });
-}
-
-renderEditImages();
-
-input.onchange = () => {
-  [...input.files].forEach(file => {
-    editImages.push({
-      file,
-      preview: URL.createObjectURL(file)
-    });
-  });
-  input.value = "";
-  renderEditImages();
-  checkEditChanged();
-};
-
-
-
-
-
+  /* ELEMENTS */
 
   const textarea = modal.querySelector("#editText");
-const saveBtn  = modal.querySelector("#saveEdit");
 
-const originalText = oldText.trim();
+  const saveBtn = modal.querySelector("#saveEdit");
 
-// trạng thái ban đầu
-saveBtn.disabled = true;
+  const closeBtn = modal.querySelector(".lp-close");
 
-function checkEditChanged(){
-  const textChanged =
-    textarea.value.trim() !== originalText;
+  const input = modal.querySelector("#editImageInput");
 
-  const imageChanged =
-    editImages.length !== oldImages.length ||
-    editImages.some((img, i) => img !== oldImages[i]);
+  const preview = modal.querySelector("#editImagePreview");
 
-  saveBtn.disabled = !(textChanged || imageChanged);
-}
+  const grid = preview.querySelector(".lp-preview-grid");
 
-textarea.addEventListener("input", checkEditChanged);
+  textarea.value = oldText;
+
+  let editImages = [...oldImages];
+
+  let saving = false;
 
 
+  /* CHECK CHANGES */
 
-  modal.querySelector(".lp-close").onclick = () => modal.remove();
+  function checkEditChanged(){
 
+    const textChanged =
+      textarea.value.trim() !== oldText.trim();
 
-saveBtn.onclick = async () => {
-  if (saveBtn.disabled) return;
+    const imageChanged =
+      editImages.length !== oldImages.length ||
+      editImages.some(
+        (img, i) => img !== oldImages[i]
+      );
 
-  const newText = textarea.value.trim();
+    saveBtn.disabled =
+      saving || !(textChanged || imageChanged);
 
-  let imageUrls = [];
-
-  for(const img of editImages){
-    if(typeof img === "string"){
-      imageUrls.push(img); // ảnh cũ
-    }else{
-      const fd = new FormData();
-      fd.append("image", img.file);
-
-      const r = await fetch("/api/upload-post-image", {
-        method: "POST",
-        body: fd
-      });
-
-      const d = await r.json();
-      if(d.url) imageUrls.push(d.url);
-    }
   }
 
-  socket.emit("lp-edit-post", {
-    postId,
-    uid: auth.uid,
-    text: newText,
-    images: imageUrls
-  });
 
-  modal.remove();
-};
+  /* RENDER IMAGES */
 
+  function renderEditImages(){
+
+    grid.replaceChildren();
+
+    preview.classList.toggle(
+      "hidden",
+      !editImages.length
+    );
+
+    modal.querySelector(".lp-compose-body")
+      .classList.toggle(
+        "center-image",
+        !!editImages.length
+      );
+
+    editImages.forEach((img, index) => {
+
+      const wrap = document.createElement("div");
+
+      wrap.className = "lp-preview-item";
+
+      const picture = document.createElement("img");
+
+      picture.src =
+        typeof img === "string"
+          ? fixMedia(img)
+          : img.preview;
+
+      picture.alt = "Post image";
+
+
+      const remove = document.createElement("button");
+
+      remove.type = "button";
+      remove.className = "lp-preview-remove";
+      remove.textContent = "✕";
+
+      remove.setAttribute(
+        "aria-label",
+        "Remove photo"
+      );
+
+      remove.onclick = () => {
+
+        if (saving) return;
+
+        if (typeof img !== "string") {
+          URL.revokeObjectURL(img.preview);
+        }
+
+        editImages.splice(index, 1);
+
+        renderEditImages();
+        checkEditChanged();
+
+      };
+
+      wrap.append(picture, remove);
+
+      grid.appendChild(wrap);
+
+    });
+
+  }
+
+
+  /* CLOSE EDIT */
+
+  function closeEdit(){
+
+    if (saving) return;
+
+    textarea.blur();
+
+    editImages.forEach(img => {
+
+      if (typeof img !== "string") {
+        URL.revokeObjectURL(img.preview);
+      }
+
+    });
+
+    modal.remove();
+
+    document.documentElement.classList.remove(
+      "lp-compose-open"
+    );
+
+    document.body.classList.remove(
+      "lp-compose-open"
+    );
+
+    window.scrollTo(0, scrollY);
+
+  }
+
+  textarea.addEventListener(
+    "input",
+    checkEditChanged
+  );
+
+  closeBtn.onclick = closeEdit;
+
+
+  /* ADD IMAGES */
+
+  input.onchange = () => {
+
+    if (saving) return;
+
+    [...input.files].forEach(file => {
+
+      editImages.push({
+
+        file,
+        preview: URL.createObjectURL(file)
+
+      });
+
+    });
+
+    input.value = "";
+
+    renderEditImages();
+    checkEditChanged();
+
+  };
+
+
+  /* SAVE POST */
+
+  saveBtn.onclick = async () => {
+
+    if (saving || saveBtn.disabled) return;
+
+    const newText = textarea.value.trim();
+
+    saving = true;
+
+    checkEditChanged();
+
+    closeBtn.disabled =
+      input.disabled =
+      textarea.readOnly = true;
+
+    saveBtn.textContent = "Saving…";
+
+    try {
+
+      const imageUrls = [];
+
+      for (const img of editImages){
+
+        if (typeof img === "string"){
+
+          imageUrls.push(img);
+
+        } else {
+
+          const fd = new FormData();
+
+          fd.append("image", img.file);
+
+          const r = await fetch(
+            "/api/upload-post-image",
+            {
+              method: "POST",
+              body: fd
+            }
+          );
+
+          const d = await r.json();
+
+          if (!r.ok || !d.url) {
+            throw new Error("Upload failed");
+          }
+
+          imageUrls.push(d.url);
+
+        }
+
+      }
+
+      socket.emit("lp-edit-post", {
+
+        postId,
+        uid: auth.uid,
+        text: newText,
+        images: imageUrls
+
+      });
+
+      saving = false;
+
+      closeEdit();
+
+    } catch (error) {
+
+      console.error(error);
+
+      saving = false;
+
+      closeBtn.disabled =
+        input.disabled =
+        textarea.readOnly = false;
+
+      saveBtn.textContent = "Save";
+
+      checkEditChanged();
+
+      showToast("Failed to update the post");
+
+    }
+
+  };
+
+
+  /* OPEN EDIT MODAL */
+
+  document.body.appendChild(modal);
+
+  renderEditImages();
+
+  document.documentElement.classList.add(
+    "lp-compose-open"
+  );
+
+  document.body.classList.add(
+    "lp-compose-open"
+  );
+
+  updateComposeViewport();
+
+  requestAnimationFrame(updateComposeViewport);
 
 }
 
-
 socket.on("lp-edit-post", ({ postId, text, images })=>{
+
+  const cached = window.lpPostMap?.[postId];
+
+  if (cached) {
+
+    cached.text = text;
+
+    if (Array.isArray(images)) {
+
+      cached.images = [...images];
+
+    }
+
+  }
   const postEl = document.querySelector(`.lp-post[data-id="${postId}"]`);
   if(!postEl) return;
 

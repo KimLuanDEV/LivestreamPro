@@ -639,7 +639,7 @@
 }
 
 
-#postTextModal{
+:is(#postTextModal,#editText){
   width:100%;
   height:100%;
   resize:none;
@@ -2389,7 +2389,7 @@ body.social-page .lp-compose-body {
   background: transparent;
 }
 
-body.social-page #postTextModal,
+body.social-page :is(#postTextModal,#editText),
 body.social-page #editText {
   width: 100%;
   min-height: 160px;
@@ -2406,7 +2406,7 @@ body.social-page #editText {
   line-height: 1.7;
 }
 
-body.social-page #postTextModal::placeholder {
+body.social-page :is(#postTextModal,#editText)::placeholder {
   color: #8e8d91;
 }
 
@@ -4073,7 +4073,7 @@ body.social-page .lp-tabbar.hide {
    CREATE POST - PREMIUM V2.0
 ========================================== */
 
-body.social-page #composeModal {
+body.social-page :is(#composeModal,#editPostModal) {
   --cp-bg: #101114;
   --cp-card: #1b1d22;
   --cp-border: rgba(255,255,255,.08);
@@ -4093,13 +4093,13 @@ body.social-page #composeModal {
   overscroll-behavior: contain;
 }
 
-#composeModal * {
+:is(#composeModal,#editPostModal) * {
   box-sizing: border-box;
 }
 
 /* MAIN SHEET */
 
-body.social-page #composeModal .lp-compose-sheet {
+body.social-page :is(#composeModal,#editPostModal) .lp-compose-sheet {
   width: 100%;
   max-width: 720px;
   height: 100%;
@@ -4130,7 +4130,7 @@ body.social-page #composeModal .lp-compose-sheet {
    HEADER
 ========================================== */
 
-body.social-page #composeModal .lp-compose-header {
+body.social-page :is(#composeModal,#editPostModal) .lp-compose-header {
   position: relative;
   flex: 0 0 auto;
 
@@ -4152,7 +4152,7 @@ body.social-page #composeModal .lp-compose-header {
 
 /* CLOSE BUTTON */
 
-body.social-page #composeModal .lp-close {
+body.social-page :is(#composeModal,#editPostModal) .lp-close {
   width: 38px;
   height: 38px;
 
@@ -4169,7 +4169,7 @@ body.social-page #composeModal .lp-close {
   cursor: pointer;
 }
 
-#composeModal .lp-close svg {
+:is(#composeModal,#editPostModal) .lp-close svg {
   width: 20px;
   height: 20px;
 
@@ -4181,7 +4181,7 @@ body.social-page #composeModal .lp-close {
 
 /* TITLE */
 
-body.social-page #composeModal .lp-header-title {
+body.social-page :is(#composeModal,#editPostModal) .lp-header-title {
   position: static;
   transform: none;
 
@@ -4196,7 +4196,7 @@ body.social-page #composeModal .lp-header-title {
 
 /* POST BUTTON */
 
-body.social-page #composeModal .lp-submit.icon {
+body.social-page :is(#composeModal,#editPostModal) .lp-submit.icon {
   width: 72px;
   height: 36px;
 
@@ -4222,16 +4222,16 @@ body.social-page #composeModal .lp-submit.icon {
     transform .2s ease;
 }
 
-#composeModal .lp-submit.icon:active {
+:is(#composeModal,#editPostModal) .lp-submit.icon:active {
   transform: scale(.96);
 }
 
-body.social-page #composeModal .lp-submit.icon:disabled {
+body.social-page :is(#composeModal,#editPostModal) .lp-submit.icon:disabled {
   opacity: .35;
   cursor: default;
 }
 
-#composeModal .lp-submit.loading {
+:is(#composeModal,#editPostModal) .lp-submit.loading {
   pointer-events: none;
   opacity: .5;
 }
@@ -4240,7 +4240,7 @@ body.social-page #composeModal .lp-submit.icon:disabled {
    COMPOSE CONTENT
 ========================================== */
 
-body.social-page #composeModal .lp-compose-body {
+body.social-page :is(#composeModal,#editPostModal) .lp-compose-body {
   flex: 1;
   min-height: 0;
 
@@ -4262,7 +4262,7 @@ body.social-page #composeModal .lp-compose-body {
 
 /* AUTHOR */
 
-#composeModal .lp-compose-author {
+:is(#composeModal,#editPostModal) .lp-compose-author {
   display: flex;
   align-items: center;
   gap: 12px;
@@ -4270,7 +4270,7 @@ body.social-page #composeModal .lp-compose-body {
   flex-shrink: 0;
 }
 
-#composeModal .lp-compose-avatar {
+:is(#composeModal,#editPostModal) .lp-compose-avatar {
   width: 48px;
   height: 48px;
 
@@ -4282,12 +4282,12 @@ body.social-page #composeModal .lp-compose-body {
   background: var(--cp-card);
 }
 
-#composeModal .lp-compose-author-info {
+:is(#composeModal,#editPostModal) .lp-compose-author-info {
   flex: 1;
   min-width: 0;
 }
 
-#composeModal .lp-compose-name {
+:is(#composeModal,#editPostModal) .lp-compose-name {
   font-size: 15px;
   font-weight: 700;
   color: var(--cp-text);
@@ -4299,7 +4299,7 @@ body.social-page #composeModal .lp-compose-body {
 
 /* PUBLIC POST */
 
-#composeModal .lp-compose-visibility {
+:is(#composeModal,#editPostModal) .lp-compose-visibility {
   display: flex;
   align-items: center;
   gap: 5px;
@@ -4311,7 +4311,7 @@ body.social-page #composeModal .lp-compose-body {
   font-weight: 500;
 }
 
-#composeModal .lp-compose-visibility svg {
+:is(#composeModal,#editPostModal) .lp-compose-visibility svg {
   width: 13px;
   height: 13px;
 
@@ -4324,7 +4324,7 @@ body.social-page #composeModal .lp-compose-body {
    TEXTAREA
 ========================================== */
 
-body.social-page #composeModal #postTextModal {
+body.social-page :is(#composeModal,#editPostModal) :is(#postTextModal,#editText) {
   display: block;
 
   width: 100%;
@@ -4354,7 +4354,7 @@ body.social-page #composeModal #postTextModal {
   resize: none;
 }
 
-body.social-page #composeModal #postTextModal::placeholder {
+body.social-page :is(#composeModal,#editPostModal) :is(#postTextModal,#editText)::placeholder {
   color: #777a84;
 }
 
@@ -4362,7 +4362,7 @@ body.social-page #composeModal #postTextModal::placeholder {
    MEDIA PREVIEW
 ========================================== */
 
-body.social-page #composeModal .lp-compose-preview {
+body.social-page :is(#composeModal,#editPostModal) .lp-compose-preview {
   position: relative;
 
   display: block;
@@ -4384,12 +4384,12 @@ body.social-page #composeModal .lp-compose-preview {
   overflow: hidden;
 }
 
-#composeModal .lp-compose-preview.hidden {
+:is(#composeModal,#editPostModal) .lp-compose-preview.hidden {
   display: none !important;
 }
 
-#composeModal .lp-compose-preview img,
-#composeModal .lp-compose-preview video {
+:is(#composeModal,#editPostModal) .lp-compose-preview img,
+:is(#composeModal,#editPostModal) .lp-compose-preview video {
   display: block;
 
   width: 100%;
@@ -4400,7 +4400,7 @@ body.social-page #composeModal .lp-compose-preview {
   border-radius: 9px;
 }
 
-#composeModal .lp-preview-grid {
+:is(#composeModal,#editPostModal) .lp-preview-grid {
   display: grid;
 
   grid-template-columns:
@@ -4409,7 +4409,7 @@ body.social-page #composeModal .lp-compose-preview {
   gap: 5px;
 }
 
-#composeModal .lp-preview-item {
+:is(#composeModal,#editPostModal) .lp-preview-item {
   position: relative;
   min-width: 0;
   overflow: hidden;
@@ -4417,14 +4417,14 @@ body.social-page #composeModal .lp-compose-preview {
   border-radius: 9px;
 }
 
-#composeModal .lp-preview-item img {
+:is(#composeModal,#editPostModal) .lp-preview-item img {
   width: 100%;
   height: 150px;
 
   object-fit: cover;
 }
 
-body.social-page #composeModal .lp-preview-remove {
+body.social-page :is(#composeModal,#editPostModal) .lp-preview-remove {
   position: absolute;
   top: 8px;
   right: 8px;
@@ -4449,7 +4449,7 @@ body.social-page #composeModal .lp-preview-remove {
    BOTTOM TOOLBAR
 ========================================== */
 
-body.social-page #composeModal .lp-compose-footer {
+body.social-page :is(#composeModal,#editPostModal) .lp-compose-footer {
   position: relative;
 
   inset: auto;
@@ -4482,7 +4482,7 @@ body.social-page #composeModal .lp-compose-footer {
 
 /* TOOLBAR TITLE */
 
-#composeModal .lp-compose-tools-title {
+:is(#composeModal,#editPostModal) .lp-compose-tools-title {
   color: #a2a4ad;
 
   font-size: 11px;
@@ -4493,7 +4493,7 @@ body.social-page #composeModal .lp-compose-footer {
 
 /* TOOL GRID */
 
-#composeModal .lp-compose-tools-grid {
+:is(#composeModal,#editPostModal) .lp-compose-tools-grid {
   display: grid;
 
   grid-template-columns:
@@ -4504,7 +4504,7 @@ body.social-page #composeModal .lp-compose-footer {
 
 /* TOOL BUTTON */
 
-body.social-page #composeModal .lp-tool {
+body.social-page :is(#composeModal,#editPostModal) .lp-tool {
   width: 100%;
   height: 65px;
 
@@ -4527,12 +4527,12 @@ body.social-page #composeModal .lp-tool {
     transform .18s ease;
 }
 
-#composeModal .lp-tool:active {
+:is(#composeModal,#editPostModal) .lp-tool:active {
   transform: scale(.96);
   background: #272930;
 }
 
-body.social-page #composeModal .lp-tool .lp-i {
+body.social-page :is(#composeModal,#editPostModal) .lp-tool .lp-i {
   width: 23px;
   height: 23px;
 
@@ -4541,7 +4541,7 @@ body.social-page #composeModal .lp-tool .lp-i {
   stroke-width: 1.7;
 }
 
-#composeModal .lp-tool span {
+:is(#composeModal,#editPostModal) .lp-tool span {
   color: #d7d8dd;
   font-size: 12px;
   font-weight: 600;
@@ -4549,15 +4549,15 @@ body.social-page #composeModal .lp-tool .lp-i {
 
 /* ICON COLORS */
 
-#composeModal .tool-photo {
+:is(#composeModal,#editPostModal) .tool-photo {
   color: #64d6a0 !important;
 }
 
-#composeModal .tool-video {
+:is(#composeModal,#editPostModal) .tool-video {
   color: #7caaff !important;
 }
 
-#composeModal .tool-file {
+:is(#composeModal,#editPostModal) .tool-file {
   color: #e6c478 !important;
 }
 
@@ -4565,16 +4565,16 @@ body.social-page #composeModal .lp-tool .lp-i {
 
 @media (max-width: 360px) {
 
-  body.social-page #composeModal .lp-compose-body {
+  body.social-page :is(#composeModal,#editPostModal) .lp-compose-body {
     padding: 16px 14px;
   }
 
-  body.social-page #composeModal .lp-compose-footer {
+  body.social-page :is(#composeModal,#editPostModal) .lp-compose-footer {
     padding-left: 14px;
     padding-right: 14px;
   }
 
-  body.social-page #composeModal .lp-tool {
+  body.social-page :is(#composeModal,#editPostModal) .lp-tool {
     height: 58px;
   }
 
@@ -4598,7 +4598,7 @@ body.social-page.lp-compose-open .lp-tabbar {
 
 /* FULLSCREEN MODAL */
 
-body.social-page #composeModal {
+body.social-page :is(#composeModal,#editPostModal) {
   position: fixed !important;
 
   top: var(--compose-top, 0px) !important;
@@ -4632,7 +4632,7 @@ body.social-page #composeModal {
 
 /* MAIN SHEET */
 
-body.social-page #composeModal .lp-compose-sheet {
+body.social-page :is(#composeModal,#editPostModal) .lp-compose-sheet {
   position: relative !important;
 
   width: 100% !important;
@@ -4658,7 +4658,7 @@ body.social-page #composeModal .lp-compose-sheet {
 
 /* HEADER */
 
-body.social-page #composeModal .lp-compose-header {
+body.social-page :is(#composeModal,#editPostModal) .lp-compose-header {
   position: relative !important;
   flex: 0 0 auto !important;
 
@@ -4670,7 +4670,7 @@ body.social-page #composeModal .lp-compose-header {
 
 /* CONTENT */
 
-body.social-page #composeModal .lp-compose-body {
+body.social-page :is(#composeModal,#editPostModal) .lp-compose-body {
   flex: 1 1 0 !important;
 
   min-height: 0 !important;
@@ -4685,7 +4685,7 @@ body.social-page #composeModal .lp-compose-body {
 
 /* BOTTOM TOOLBAR */
 
-body.social-page #composeModal .lp-compose-footer {
+body.social-page :is(#composeModal,#editPostModal) .lp-compose-footer {
   position: relative !important;
 
   inset: auto !important;
@@ -4713,12 +4713,12 @@ body.social-page #composeModal .lp-compose-footer {
 
 /* KEYBOARD */
 
-body.social-page #composeModal.keyboard-open
+body.social-page :is(#composeModal,#editPostModal).keyboard-open
 .lp-compose-footer {
   padding-bottom: 10px !important;
 }
 
-body.social-page #composeModal.keyboard-open
+body.social-page :is(#composeModal,#editPostModal).keyboard-open
 .lp-compose-header {
   padding-top: 8px !important;
   min-height: 60px !important;
@@ -5344,11 +5344,11 @@ body.social-page .lp-tabbar .lp-tab.active .icon {
    CREATE POST - SIMPLIFY TOOLBAR
 ========================================== */
 
-#composeModal .lp-compose-tools-title {
+:is(#composeModal,#editPostModal) .lp-compose-tools-title {
   display: none !important;
 }
 
-body.social-page #composeModal .lp-tool {
+body.social-page :is(#composeModal,#editPostModal) .lp-tool {
   height: 45px;
 
   background: transparent;
@@ -5357,16 +5357,16 @@ body.social-page #composeModal .lp-tool {
   box-shadow: none;
 }
 
-body.social-page #composeModal .lp-tool > span {
+body.social-page :is(#composeModal,#editPostModal) .lp-tool > span {
   display: none;
 }
 
-body.social-page #composeModal .lp-tool .lp-i {
+body.social-page :is(#composeModal,#editPostModal) .lp-tool .lp-i {
   width: 25px;
   height: 25px;
 }
 
-body.social-page #composeModal .lp-compose-footer {
+body.social-page :is(#composeModal,#editPostModal) .lp-compose-footer {
   gap: 0;
 }
 
@@ -6043,7 +6043,7 @@ body.social-page .lp-reply-box button {
    CREATE POST - FULLSCREEN MODAL
 ========================================== */
 
-body.social-page #composeModal {
+body.social-page :is(#composeModal,#editPostModal) {
 
   --cp-bg: #FFFDF8;
   --cp-card: #F8F3E6;
@@ -6056,7 +6056,7 @@ body.social-page #composeModal {
 
 }
 
-body.social-page #composeModal .lp-compose-sheet {
+body.social-page :is(#composeModal,#editPostModal) .lp-compose-sheet {
 
   background: #FFFDF8 !important;
 
@@ -6064,7 +6064,7 @@ body.social-page #composeModal .lp-compose-sheet {
 
 }
 
-body.social-page #composeModal .lp-compose-header {
+body.social-page :is(#composeModal,#editPostModal) .lp-compose-header {
 
   background: #FFFFFF !important;
 
@@ -6076,7 +6076,7 @@ body.social-page #composeModal .lp-compose-header {
 
 }
 
-body.social-page #composeModal .lp-header-title {
+body.social-page :is(#composeModal,#editPostModal) .lp-header-title {
 
   color: var(--ink) !important;
 
@@ -6084,7 +6084,7 @@ body.social-page #composeModal .lp-header-title {
 
 }
 
-body.social-page #composeModal .lp-close {
+body.social-page :is(#composeModal,#editPostModal) .lp-close {
 
   background: #F5EFDF !important;
 
@@ -6096,7 +6096,7 @@ body.social-page #composeModal .lp-close {
 
 }
 
-body.social-page #composeModal .lp-submit {
+body.social-page :is(#composeModal,#editPostModal) .lp-submit {
 
   background:
     linear-gradient(
@@ -6113,7 +6113,7 @@ body.social-page #composeModal .lp-submit {
 
 }
 
-body.social-page #composeModal .lp-compose-body {
+body.social-page :is(#composeModal,#editPostModal) .lp-compose-body {
 
   background: #FFFDF8;
 
@@ -6121,11 +6121,11 @@ body.social-page #composeModal .lp-compose-body {
 
 }
 
-body.social-page #composeModal .lp-compose-name {
+body.social-page :is(#composeModal,#editPostModal) .lp-compose-name {
   color: var(--ink) !important;
 }
 
-body.social-page #composeModal .lp-compose-visibility {
+body.social-page :is(#composeModal,#editPostModal) .lp-compose-visibility {
 
   color: var(--muted);
 
@@ -6135,7 +6135,7 @@ body.social-page #composeModal .lp-compose-visibility {
 
 }
 
-body.social-page #composeModal #postTextModal {
+body.social-page :is(#composeModal,#editPostModal) :is(#postTextModal,#editText) {
 
   color: var(--ink) !important;
 
@@ -6147,7 +6147,7 @@ body.social-page #composeModal #postTextModal {
 
 }
 
-body.social-page #composeModal #postTextModal::placeholder {
+body.social-page :is(#composeModal,#editPostModal) :is(#postTextModal,#editText)::placeholder {
 
   color: var(--muted);
 
@@ -6155,7 +6155,7 @@ body.social-page #composeModal #postTextModal::placeholder {
 
 }
 
-body.social-page #composeModal .lp-compose-footer {
+body.social-page :is(#composeModal,#editPostModal) .lp-compose-footer {
 
   background: #FFFDF8 !important;
 
@@ -6165,13 +6165,13 @@ body.social-page #composeModal .lp-compose-footer {
 
 }
 
-body.social-page #composeModal .lp-compose-tools-title {
+body.social-page :is(#composeModal,#editPostModal) .lp-compose-tools-title {
 
   display: none;
 
 }
 
-body.social-page #composeModal .lp-tool {
+body.social-page :is(#composeModal,#editPostModal) .lp-tool {
 
   background: #F8F3E6 !important;
 
@@ -6184,7 +6184,7 @@ body.social-page #composeModal .lp-tool {
 
 }
 
-body.social-page #composeModal .lp-tool .lp-i {
+body.social-page :is(#composeModal,#editPostModal) .lp-tool .lp-i {
 
   color: var(--gold);
 
@@ -6192,7 +6192,7 @@ body.social-page #composeModal .lp-tool .lp-i {
 
 }
 
-body.social-page #composeModal .lp-compose-preview {
+body.social-page :is(#composeModal,#editPostModal) .lp-compose-preview {
 
   background: #F8F3E6;
 
@@ -6577,7 +6577,7 @@ body.social-page button {
    LIVESTREAM PRO
 ========================================== */
 
-body.social-page #composeModal {
+body.social-page :is(#composeModal,#editPostModal) {
 
   --cp-bg: #FAF6E9;
   --cp-card: #FFFFFF;
@@ -6598,7 +6598,7 @@ body.social-page #composeModal {
    MAIN CONTAINER
 ========================================== */
 
-body.social-page #composeModal .lp-compose-sheet {
+body.social-page :is(#composeModal,#editPostModal) .lp-compose-sheet {
 
   background: #FAF6E9 !important;
   color: #29251D !important;
@@ -6613,7 +6613,7 @@ body.social-page #composeModal .lp-compose-sheet {
    HEADER
 ========================================== */
 
-body.social-page #composeModal .lp-compose-header {
+body.social-page :is(#composeModal,#editPostModal) .lp-compose-header {
 
   background: linear-gradient(
     120deg,
@@ -6633,7 +6633,7 @@ body.social-page #composeModal .lp-compose-header {
 
 /* TITLE */
 
-body.social-page #composeModal .lp-header-title {
+body.social-page :is(#composeModal,#editPostModal) .lp-header-title {
 
   color: #29251D !important;
 
@@ -6648,7 +6648,7 @@ body.social-page #composeModal .lp-header-title {
 
 /* CLOSE BUTTON */
 
-body.social-page #composeModal .lp-close {
+body.social-page :is(#composeModal,#editPostModal) .lp-close {
 
   width: 38px;
   height: 38px;
@@ -6668,7 +6668,7 @@ body.social-page #composeModal .lp-close {
 
 }
 
-body.social-page #composeModal .lp-close svg {
+body.social-page :is(#composeModal,#editPostModal) .lp-close svg {
 
   width: 19px;
   height: 19px;
@@ -6684,7 +6684,7 @@ body.social-page #composeModal .lp-close svg {
    POST BUTTON
 ========================================== */
 
-body.social-page #composeModal .lp-submit.icon {
+body.social-page :is(#composeModal,#editPostModal) .lp-submit.icon {
 
   width: auto !important;
   min-width: 66px;
@@ -6710,13 +6710,13 @@ body.social-page #composeModal .lp-submit.icon {
 
 }
 
-body.social-page #composeModal .lp-submit.icon span {
+body.social-page :is(#composeModal,#editPostModal) .lp-submit.icon span {
 
   color: #594114 !important;
 
 }
 
-body.social-page #composeModal .lp-submit.icon:disabled {
+body.social-page :is(#composeModal,#editPostModal) .lp-submit.icon:disabled {
 
   background: #EDE6D5 !important;
 
@@ -6733,7 +6733,7 @@ body.social-page #composeModal .lp-submit.icon:disabled {
    CONTENT AREA
 ========================================== */
 
-body.social-page #composeModal .lp-compose-body {
+body.social-page :is(#composeModal,#editPostModal) .lp-compose-body {
 
   background: #FAF6E9 !important;
 
@@ -6750,7 +6750,7 @@ body.social-page #composeModal .lp-compose-body {
    AUTHOR INFORMATION
 ========================================== */
 
-body.social-page #composeModal .lp-compose-author {
+body.social-page :is(#composeModal,#editPostModal) .lp-compose-author {
 
   display: flex;
   align-items: center;
@@ -6768,7 +6768,7 @@ body.social-page #composeModal .lp-compose-author {
 
 }
 
-body.social-page #composeModal .lp-compose-avatar {
+body.social-page :is(#composeModal,#editPostModal) .lp-compose-avatar {
 
   width: 48px;
   height: 48px;
@@ -6786,13 +6786,13 @@ body.social-page #composeModal .lp-compose-avatar {
 
 }
 
-body.social-page #composeModal .lp-compose-author-info {
+body.social-page :is(#composeModal,#editPostModal) .lp-compose-author-info {
 
   min-width: 0;
 
 }
 
-body.social-page #composeModal .lp-compose-name {
+body.social-page :is(#composeModal,#editPostModal) .lp-compose-name {
 
   color: #29251D !important;
 
@@ -6806,7 +6806,7 @@ body.social-page #composeModal .lp-compose-name {
 
 /* PUBLIC POST */
 
-body.social-page #composeModal .lp-compose-visibility {
+body.social-page :is(#composeModal,#editPostModal) .lp-compose-visibility {
 
   display: inline-flex;
   align-items: center;
@@ -6827,7 +6827,7 @@ body.social-page #composeModal .lp-compose-visibility {
 
 }
 
-body.social-page #composeModal .lp-compose-visibility svg {
+body.social-page :is(#composeModal,#editPostModal) .lp-compose-visibility svg {
 
   width: 13px;
   height: 13px;
@@ -6844,7 +6844,7 @@ body.social-page #composeModal .lp-compose-visibility svg {
    POST TEXT EDITOR
 ========================================== */
 
-body.social-page #composeModal #postTextModal {
+body.social-page :is(#composeModal,#editPostModal) :is(#postTextModal,#editText) {
 
   width: 100% !important;
 
@@ -6876,14 +6876,14 @@ body.social-page #composeModal #postTextModal {
 
 }
 
-body.social-page #composeModal #postTextModal::placeholder {
+body.social-page :is(#composeModal,#editPostModal) :is(#postTextModal,#editText)::placeholder {
 
   color: #958B77 !important;
   opacity: 1 !important;
 
 }
 
-body.social-page #composeModal #postTextModal:focus {
+body.social-page :is(#composeModal,#editPostModal) :is(#postTextModal,#editText):focus {
 
   border-color: #C9A65D !important;
 
@@ -6892,8 +6892,8 @@ body.social-page #composeModal #postTextModal:focus {
 
 /* SMALL EDITOR WHEN MEDIA IS SELECTED */
 
-body.social-page #composeModal
-.lp-compose-body.center-image #postTextModal {
+body.social-page :is(#composeModal,#editPostModal)
+.lp-compose-body.center-image :is(#postTextModal,#editText) {
 
   flex: 0 0 auto;
 
@@ -6907,7 +6907,7 @@ body.social-page #composeModal
    IMAGE / VIDEO PREVIEW
 ========================================== */
 
-body.social-page #composeModal .lp-compose-preview {
+body.social-page :is(#composeModal,#editPostModal) .lp-compose-preview {
 
   width: 100% !important;
 
@@ -6924,7 +6924,7 @@ body.social-page #composeModal .lp-compose-preview {
 
 }
 
-body.social-page #composeModal .lp-preview-item {
+body.social-page :is(#composeModal,#editPostModal) .lp-preview-item {
 
   background: #F8F3E6;
 
@@ -6932,7 +6932,7 @@ body.social-page #composeModal .lp-preview-item {
 
 }
 
-body.social-page #composeModal .lp-preview-remove {
+body.social-page :is(#composeModal,#editPostModal) .lp-preview-remove {
 
   background: rgba(41,37,29,.75) !important;
 
@@ -6948,7 +6948,7 @@ body.social-page #composeModal .lp-preview-remove {
    MEDIA TOOLBAR
 ========================================== */
 
-body.social-page #composeModal .lp-compose-footer {
+body.social-page :is(#composeModal,#editPostModal) .lp-compose-footer {
 
   background: #FFFFFF !important;
 
@@ -6967,7 +6967,7 @@ body.social-page #composeModal .lp-compose-footer {
 
 /* REMOVE TOOLBAR HEADING */
 
-body.social-page #composeModal .lp-compose-tools-title {
+body.social-page :is(#composeModal,#editPostModal) .lp-compose-tools-title {
 
   display: none !important;
 
@@ -6976,7 +6976,7 @@ body.social-page #composeModal .lp-compose-tools-title {
 
 /* TOOLS GRID */
 
-body.social-page #composeModal .lp-compose-tools-grid {
+body.social-page :is(#composeModal,#editPostModal) .lp-compose-tools-grid {
 
   width: 100%;
 
@@ -6991,7 +6991,7 @@ body.social-page #composeModal .lp-compose-tools-grid {
 
 /* TOOL BUTTONS */
 
-body.social-page #composeModal .lp-tool {
+body.social-page :is(#composeModal,#editPostModal) .lp-tool {
 
   width: 100% !important;
   height: 64px !important;
@@ -7024,7 +7024,7 @@ body.social-page #composeModal .lp-tool {
 
 /* TOOL ICONS */
 
-body.social-page #composeModal .lp-tool .lp-i {
+body.social-page :is(#composeModal,#editPostModal) .lp-tool .lp-i {
 
   display: block;
 
@@ -7042,9 +7042,9 @@ body.social-page #composeModal .lp-tool .lp-i {
 
 /* PHOTO / VIDEO / FILE */
 
-body.social-page #composeModal .lp-tool.tool-photo,
-body.social-page #composeModal .lp-tool.tool-video,
-body.social-page #composeModal .lp-tool.tool-file {
+body.social-page :is(#composeModal,#editPostModal) .lp-tool.tool-photo,
+body.social-page :is(#composeModal,#editPostModal) .lp-tool.tool-video,
+body.social-page :is(#composeModal,#editPostModal) .lp-tool.tool-file {
 
   color: #947025 !important;
 
@@ -7053,7 +7053,7 @@ body.social-page #composeModal .lp-tool.tool-file {
 
 /* TOOL LABEL */
 
-body.social-page #composeModal .lp-tool > span {
+body.social-page :is(#composeModal,#editPostModal) .lp-tool > span {
 
   display: block !important;
 
@@ -7069,7 +7069,7 @@ body.social-page #composeModal .lp-tool > span {
 
 /* TOUCH EFFECT */
 
-body.social-page #composeModal .lp-tool:active {
+body.social-page :is(#composeModal,#editPostModal) .lp-tool:active {
 
   background: #F3E4BE !important;
 
@@ -7082,21 +7082,21 @@ body.social-page #composeModal .lp-tool:active {
    MOBILE KEYBOARD
 ========================================== */
 
-body.social-page #composeModal.keyboard-open
+body.social-page :is(#composeModal,#editPostModal).keyboard-open
 .lp-compose-footer {
 
   padding-bottom: 10px !important;
 
 }
 
-body.social-page #composeModal.keyboard-open
+body.social-page :is(#composeModal,#editPostModal).keyboard-open
 .lp-tool {
 
   height: 48px !important;
 
 }
 
-body.social-page #composeModal.keyboard-open
+body.social-page :is(#composeModal,#editPostModal).keyboard-open
 .lp-tool > span {
 
   display: none !important;
@@ -7110,19 +7110,19 @@ body.social-page #composeModal.keyboard-open
 
 @media (max-width: 370px) {
 
-  body.social-page #composeModal .lp-compose-body {
+  body.social-page :is(#composeModal,#editPostModal) .lp-compose-body {
 
     padding: 12px !important;
 
   }
 
-  body.social-page #composeModal .lp-compose-tools-grid {
+  body.social-page :is(#composeModal,#editPostModal) .lp-compose-tools-grid {
 
     gap: 6px;
 
   }
 
-  body.social-page #composeModal .lp-header-title {
+  body.social-page :is(#composeModal,#editPostModal) .lp-header-title {
 
     font-size: 16px;
 
@@ -7543,6 +7543,34 @@ body.social-page.lp-compose-open .lp-tabbar {
 }
 
 /* ===== END PREMIUM BOTTOM BAR V6.0 ===== */
+
+
+/* ==========================================
+   EDIT POST - CHAMPAGNE WHITE V6.1
+========================================== */
+
+body.social-page #editPostModal .lp-compose-tools-grid {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+body.social-page #editPostModal .lp-compose-preview {
+  max-height: none;
+  flex-shrink: 0;
+}
+
+body.social-page #editPostModal .lp-preview-item img {
+  width: 100%;
+  height: 150px;
+  max-height: none;
+  object-fit: contain;
+  background: #F8F3E6;
+}
+
+body.social-page #editPostModal
+.lp-compose-body.center-image #editText {
+  min-height: 120px !important;
+  height: 120px !important;
+}
 
 
 </style>
@@ -8266,7 +8294,7 @@ body.social-page.lp-compose-open .lp-tabbar {
 
 <script src="/socket.io/socket.io.js"></script>
 <script src="/chat-global.js?v=20261207-v12f2"></script>
-<script src="/social.js?v=20261207-v12f-hotfix1"></script>
+<script src="/social.js?v=20261207-edit-v6.1"></script>
 <script src="/push-init.js?v=20261207-v12f3"></script>
 
 </body>
