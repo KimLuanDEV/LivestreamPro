@@ -14623,7 +14623,8 @@ import {
   Room,
   RoomEvent,
   Track,
-  VideoPresets
+  VideoPresets,
+  VideoQuality
 } from "https://cdn.jsdelivr.net/npm/livekit-client@2.17.0/+esm";
 
 const qs = new URLSearchParams(location.search);
@@ -14633,6 +14634,14 @@ const roomId = String(qs.get("room") || "")
   .toLowerCase();
 
 const isViewer = qs.get("mode") === "viewer";
+
+/* ==========================================
+   SFU V5.0F - HD QUALITY PROBE
+========================================== */
+
+const SFU_HD_PROBE =
+  isViewer &&
+  qs.get("sfuQualityProbe") === "1";
 const role = isViewer ? "viewer" : "host";
 
 /* ==========================================
@@ -20533,6 +20542,220 @@ function addRemoteTrack(
 const sfuVideoStatsCache = new WeakMap();
 
 /* ==========================================
+   SFU V5.0F - TRANSPORT QUALITY PROBE
+========================================== */
+
+const sfuTransportSamples = [];
+
+function captureSfuTransportProbe(
+  track,
+  side,
+  source,
+  report
+) {
+
+  if (source !== "PRIMARY") return;
+
+  try {
+
+    const number = (value, scale = 1) =>
+      Number.isFinite(value)
+        ? Math.round(value * scale * 100) / 100
+        : null;
+
+    const capture =
+      track.mediaStreamTrack?.getSettings?.() || {};
+
+    const rows = [];
+
+    report.forEach(s => {
+
+      const expectedType =
+        side === "HOST"
+          ? "outbound-rtp"
+          : "inbound-rtp";
+
+      if (s.type !== expectedType) return;
+
+      if (
+        s.kind !== "video" &&
+        s.mediaType !== "video"
+      ) return;
+
+      if (s.isRemote) return;
+
+      const transport =
+        report.get(s.transportId);
+
+      const pair = transport
+        ? report.get(
+            transport.selectedCandidatePairId
+          )
+        : null;
+
+      const local = pair
+        ? report.get(pair.localCandidateId)
+        : null;
+
+      const remote = pair
+        ? report.get(pair.remoteCandidateId)
+        : null;
+
+      const feedback = s.remoteId
+        ? report.get(s.remoteId)
+        : null;
+
+      const codec =
+        report.get(s.codecId);
+
+      rows.push({
+
+        layer: s.rid || "default",
+
+        active: s.active ?? null,
+
+        width: s.frameWidth ?? null,
+
+        height: s.frameHeight ?? null,
+
+        fps: number(s.framesPerSecond),
+
+        codec: codec?.mimeType || null,
+
+        limitation:
+          s.qualityLimitationReason || null,
+
+        availableOutgoingKbps:
+          number(
+            pair?.availableOutgoingBitrate,
+            0.001
+          ),
+
+        availableIncomingKbps:
+          number(
+            pair?.availableIncomingBitrate,
+            0.001
+          ),
+
+        targetBitrateKbps:
+          number(s.targetBitrate, 0.001),
+
+        rttMs:
+          number(
+            pair?.currentRoundTripTime,
+            1000
+          ),
+
+        remoteRttMs:
+          number(
+            feedback?.roundTripTime,
+            1000
+          ),
+
+        remotePacketLossPercent:
+          number(
+            feedback?.fractionLost,
+            100
+          ),
+
+        protocol:
+          local?.protocol || null,
+
+        relayProtocol:
+          local?.relayProtocol || null,
+
+        localCandidate:
+          local?.candidateType || null,
+
+        remoteCandidate:
+          remote?.candidateType || null,
+
+        freezeCount:
+          s.freezeCount ?? null,
+
+        freezeDurationSeconds:
+          number(s.totalFreezesDuration)
+
+      });
+
+    });
+
+    if (!rows.length) return;
+
+    sfuTransportSamples.push({
+
+      timestamp: Date.now(),
+
+      side,
+
+      source,
+
+      probeMode: SFU_HD_PROBE,
+
+      mediaSettings: {
+
+        width: capture.width ?? null,
+
+        height: capture.height ?? null,
+
+        fps: capture.frameRate ?? null
+
+      },
+
+      rows
+
+    });
+
+    // Keep only the latest 12 samples.
+
+    if (sfuTransportSamples.length > 12) {
+
+      sfuTransportSamples.splice(
+        0,
+        sfuTransportSamples.length - 12
+      );
+
+    }
+
+  } catch (error) {
+
+    console.warn(
+      "[SFU TRANSPORT PROBE]",
+      error?.message
+    );
+
+  }
+
+}
+
+window.sfuTransportReport = function () {
+
+  return {
+
+    version: "5.0F",
+
+    role: isViewer ? "VIEWER" : "HOST",
+
+    probeMode: SFU_HD_PROBE,
+
+    samples: sfuTransportSamples.map(sample => ({
+
+      ...sample,
+
+      ageSeconds:
+        Math.round(
+          (Date.now() - sample.timestamp) / 1000
+        )
+
+    }))
+
+  };
+
+};
+
+
+
+/* ==========================================
    SFU V5.0C - INBOUND TRANSPORT ANALYSIS
 ========================================== */
 
@@ -21232,6 +21455,15 @@ if (
   )
 
 ) return;
+
+
+captureSfuTransportProbe(
+  track,
+  side,
+  source,
+  report
+);
+
 
   const previous =
     sfuVideoStatsCache.get(track) || new Map();
@@ -22818,7 +23050,9 @@ clearSfuRemoteMedia(lkRoom);
 
 lkRoom = new Room({
 
-  adaptiveStream: getSfuAdaptiveStreamOptions(),
+  adaptiveStream: SFU_HD_PROBE
+  ? false
+  : getSfuAdaptiveStreamOptions(),
 
   dynacast: true,
 
@@ -22928,13 +23162,44 @@ lkRoom.on(
 
     }
 
-    if (isViewer) {
+if (isViewer) {
 
-      addRemoteTrack(track, primaryMediaRoom);
+  /* V5.0F - HD QUALITY REQUEST */
 
-      return;
+  if (
+    SFU_HD_PROBE &&
+    !pkMatch &&
+    track.kind === Track.Kind.Video &&
+    publication.source === Track.Source.Camera &&
+    participant.identity.startsWith("host_")
+  ) {
+
+    try {
+
+      publication.setVideoQuality(
+        VideoQuality.HIGH
+      );
+
+      console.info(
+        "[SFU HD PROBE]",
+        "HIGH quality requested"
+      );
+
+    } catch (error) {
+
+      console.warn(
+        "[SFU HD PROBE]",
+        error?.message
+      );
 
     }
+
+  }
+
+  addRemoteTrack(track, primaryMediaRoom);
+
+  return;
+}
 
     // Host receives approved viewer audio.
     if (
