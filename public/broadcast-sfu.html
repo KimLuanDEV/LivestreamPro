@@ -22630,7 +22630,11 @@ if (!isViewer) {
       const button =
         event.target.closest("[data-beauty]");
 
-      if (!button || sfuBeautyBusy) return;
+      if (
+  !button ||
+  sfuBeautyBusy ||
+  cameraSwitching
+) return;
 
       const nextMode = button.dataset.beauty;
 
@@ -22725,29 +22729,19 @@ const SFU_LOW_POWER_DEVICE =
 const SFU_VIDEO_PROFILE = SFU_LOW_POWER_DEVICE
   ? {
       resolution: {
-        width: 540,
-        height: 960,
-        frameRate: 24
+        width: 960,
+        height: 540
       },
       fps: 24,
       bitrate: 1100000
     }
-  : SFU_IS_MOBILE
-    ? {
-        resolution: {
-          width: 720,
-          height: 1280,
-          frameRate: 30
-        },
-        fps: 30,
-        bitrate: 2000000
-      }
-    : {
-        resolution: VideoPresets.h720.resolution,
-        fps: 30,
-        bitrate: 2200000
-      };
-
+  : {
+      resolution: VideoPresets.h720.resolution,
+      fps: 30,
+      bitrate: SFU_IS_MOBILE
+        ? 2000000
+        : 2200000
+    };
 /* ==========================================
    SFU V5.0B - NETWORK AWARE ADAPTIVE STREAM
 ========================================== */
@@ -23166,6 +23160,315 @@ let hostRecoveryBusy = false;
 let hostRecoveryTimer = null;
 let hostRecoveryAttempts = 0;
 let hostSessionEnded = false;
+
+
+/* ==========================================
+   SFU V5.0E.1 - HOST CAMERA RESUME RECOVERY
+========================================== */
+
+let hostCameraResumeTimer = null;
+
+let hostCameraResumeEpoch = 0;
+
+
+function isHostCameraResumeCurrent(room, epoch) {
+
+  return (
+
+    !isViewer &&
+
+    started &&
+
+    cameraOn &&
+
+    !stopping &&
+
+    !hostSessionEnded &&
+
+    !sfuRecoveryTerminated &&
+
+    !document.hidden &&
+
+    epoch === hostCameraResumeEpoch &&
+
+    room === lkRoom &&
+
+    room?.state === "connected"
+
+  );
+
+}
+
+
+/* CHECK ORIGINAL CAMERA SOURCE */
+
+function getSfuRawHostCamera(track) {
+
+  const processor =
+    track?.getProcessor?.();
+
+  if (
+    processor?.name === "livestreampro-beauty"
+  ) {
+
+    return processor.video
+      ?.srcObject
+      ?.getVideoTracks?.()?.[0] || null;
+
+  }
+
+  return track?.mediaStreamTrack || null;
+
+}
+
+
+function hostCameraNeedsResume(track) {
+
+  const raw =
+    getSfuRawHostCamera(track);
+
+  return (
+
+    !raw ||
+
+    raw.readyState !== "live" ||
+
+    raw.muted
+
+  );
+
+}
+
+
+/* SCHEDULE SAFE CAMERA RECOVERY */
+
+function queueHostCameraResume(
+  room,
+  epoch,
+  attempt = 0
+) {
+
+  clearTimeout(hostCameraResumeTimer);
+
+  hostCameraResumeTimer = setTimeout(() => {
+
+    hostCameraResumeTimer = null;
+
+    void resumeHostCamera(
+      room,
+      epoch,
+      attempt
+    );
+
+  }, attempt === 0 ? 3500 : 4000);
+
+}
+
+
+/* RESUME FAILED CAMERA SOURCE */
+
+async function resumeHostCamera(
+  room,
+  epoch,
+  attempt
+) {
+
+  if (
+    !isHostCameraResumeCurrent(room, epoch)
+  ) return;
+
+
+  if (
+
+    cameraSwitching ||
+
+    sfuBeautyBusy ||
+
+    hostRecoveryBusy ||
+
+    sfuStarting
+
+  ) {
+
+    if (attempt === 0) {
+
+      queueHostCameraResume(room, epoch, 1);
+
+    }
+
+    return;
+
+  }
+
+
+  const getTrack = () =>
+
+    room.localParticipant
+
+      .getTrackPublication(
+        Track.Source.Camera
+      )?.videoTrack;
+
+
+  const track = getTrack();
+
+
+  /* DO NOT RESTART A HEALTHY CAMERA */
+
+  if (!hostCameraNeedsResume(track)) {
+
+    return;
+
+  }
+
+
+  cameraSwitching = true;
+
+
+  try {
+
+    const options = {
+
+      facingMode: cameraFacing,
+
+      ...(attempt === 0 ? {
+
+        resolution:
+          SFU_VIDEO_PROFILE.resolution,
+
+        frameRate:
+          SFU_VIDEO_PROFILE.fps
+
+      } : {})
+
+    };
+
+
+    if (track) {
+
+      await track.restartTrack(options);
+
+    } else {
+
+      await room.localParticipant
+        .setCameraEnabled(true, options);
+
+    }
+
+
+    if (
+      !isHostCameraResumeCurrent(room, epoch)
+    ) return;
+
+
+    if (hostCameraNeedsResume(getTrack())) {
+
+      throw new Error(
+        "Camera source is not ready"
+      );
+
+    }
+
+
+    const facing =
+
+      getSfuRawHostCamera(getTrack())
+        ?.getSettings?.()
+        .facingMode;
+
+
+    if (
+      facing === "user" ||
+      facing === "environment"
+    ) {
+
+      cameraFacing = facing;
+
+    }
+
+
+    await applySfuBeautyFilter();
+
+
+    if (
+      !isHostCameraResumeCurrent(room, epoch)
+    ) return;
+
+
+    attachLocalCamera();
+
+
+    console.log(
+      "[SFU HOST CAMERA RESUME] RESTORED"
+    );
+
+
+  } catch (error) {
+
+    console.warn(
+      "[SFU HOST CAMERA RESUME]",
+      {
+        attempt: attempt + 1,
+        name: error.name,
+        message: error.message
+      }
+    );
+
+
+    if (
+
+      attempt === 0 &&
+
+      isHostCameraResumeCurrent(room, epoch)
+
+    ) {
+
+      queueHostCameraResume(room, epoch, 1);
+
+    }
+
+  } finally {
+
+    cameraSwitching = false;
+
+  }
+
+}
+
+
+/* HOST RETURN FROM BACKGROUND */
+
+document.addEventListener(
+  "visibilitychange",
+  () => {
+
+    if (isViewer) return;
+
+    const epoch = ++hostCameraResumeEpoch;
+
+    clearTimeout(hostCameraResumeTimer);
+
+    hostCameraResumeTimer = null;
+
+
+    if (
+
+      !document.hidden &&
+
+      isHostCameraResumeCurrent(lkRoom, epoch)
+
+    ) {
+
+      queueHostCameraResume(
+        lkRoom,
+        epoch
+      );
+
+    }
+
+  }
+);
+
 
 function hostLiveKitOK() {
   return !!lkRoom && lkRoom.state === "connected";
@@ -23726,7 +24029,11 @@ socket.emit("live-start", { roomId });
 }
 
 async function toggleCamera() {
-  if (!lkRoom || !started) return;
+  if (
+    !lkRoom ||
+    !started ||
+    cameraSwitching
+  ) return;
 
   try {
     const next = !cameraOn;
