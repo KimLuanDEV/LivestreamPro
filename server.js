@@ -21493,44 +21493,158 @@ function pkStartNextRound(match) {
 }
 
 
+/* ==========================================
+   SFU STABILITY V1.0D - PK LIFECYCLE SAFETY
+========================================== */
 
 function pkFinish(match, reason = "timeout") {
-  if (!match || pkMatches.get(match.rooms[0]) !== match) {
-    return;
-  }
+
+  if (!match || match.ending) return false;
+
+
+  /* VALIDATE MATCH OWNERSHIP */
+
+  const ownedRooms = match.rooms.filter(
+
+    id => pkMatches.get(id) === match
+
+  );
+
+  if (!ownedRooms.length) return false;
+
+
+  /* PREVENT DUPLICATE SETTLEMENT */
+
+  match.ending = true;
+
+
+  /* CANCEL ROUND TIMER */
 
   clearTimeout(match.timer);
 
-  // Cancel any pending rematch invitation.
-if (match.rematchInvite?.timer) {
-  clearTimeout(match.rematchInvite.timer);
-}
+  match.timer = null;
 
-match.rematchInvite = null;
 
-// Remove outstanding PK invitations.
-pkClearInvitesFor(match.rooms[0]);
-pkClearInvitesFor(match.rooms[1]);
+  /* CANCEL REMATCH TIMER */
 
-// Disconnect PK-only video subscribers.
-// Normal livestream participants remain connected.
-void pkRevokePeerParticipants(match);
+  if (match.rematchInvite?.timer) {
 
-  const [a, b] = match.scores;
-  const winnerRoom =
-    a === b ? null : match.rooms[a > b ? 0 : 1];
+    clearTimeout(match.rematchInvite.timer);
 
-  const result = {
-    ...pkPublicState(match),
-    reason,
-    winnerRoom
-  };
-
-  for (const id of match.rooms) {
-    pkMatches.delete(id);
   }
 
-  pkBroadcast(match, "sfu:pk:ended", result);
+  match.rematchInvite = null;
+
+
+  /* PRESERVE EXISTING SCORE RULES */
+
+  const [a, b] = match.scores;
+
+  const winnerRoom =
+
+    a === b
+      ? null
+      : match.rooms[a > b ? 0 : 1];
+
+
+  const result = {
+
+    ...pkPublicState(match),
+
+    reason,
+
+    winnerRoom
+
+  };
+
+
+  /* REMOVE AUTHORITATIVE PK STATE FIRST */
+
+  for (const id of ownedRooms) {
+
+    if (pkMatches.get(id) === match) {
+
+      pkMatches.delete(id);
+
+    }
+
+  }
+
+
+  /* CANCEL OUTSTANDING INVITATIONS */
+
+  for (const id of ownedRooms) {
+
+    pkClearInvitesFor(id);
+
+  }
+
+
+  /* NOTIFY BOTH ROOMS */
+
+  for (const id of ownedRooms) {
+
+    io.to(id).emit(
+
+      "sfu:pk:ended",
+
+      result
+
+    );
+
+  }
+
+
+  /* REVOKE ONLY THIS MATCH'S PK MEDIA */
+
+  void pkRevokePeerParticipants(match)
+    .catch(error => {
+
+      console.error(
+
+        "[SFU PK CLEANUP]",
+
+        error
+
+      );
+
+    });
+
+
+  return true;
+
+}
+
+
+/* ==========================================
+   CENTRALIZED PK ROOM CLEANUP
+========================================== */
+
+function pkEndForRoom(roomId, reason) {
+
+  const id = normRoomId(roomId);
+
+  if (!id) return false;
+
+
+  const match = pkMatches.get(id);
+
+
+  const ended = match
+
+    ? pkFinish(match, reason)
+
+    : false;
+
+
+  // Cancel pending invitations even
+  // when no active PK match exists.
+
+  pkClearInvitesFor(id);
+
+
+  return ended;
+
 }
 
 
@@ -29666,7 +29780,83 @@ const grant = new AccessToken(
 
 const token = await grant.toJwt();
 
+
+/* ==========================================
+   SFU V1.0D - PK TOKEN RACE PROTECTION
+========================================== */
+
+const stillHost =
+
+  room.broadcasterId === socketId &&
+
+  String(room.ownerUid) === uid;
+
+
+const stillViewer =
+
+  room.viewerProfiles?.get(uid)?.socketId
+    === socketId &&
+
+  room.viewers?.has(socketId);
+
+
+if (
+
+  match.ending ||
+
+  pkMatches.get(id) !== match ||
+
+  pkMatches.get(peerId) !== match ||
+
+  rooms.get(id) !== room ||
+
+  rooms.get(peerId) !== peer ||
+
+  !room.liveStartTs ||
+
+  !room.streamReady ||
+
+  !peer.liveStartTs ||
+
+  !peer.streamReady ||
+
+  peer.broadcasterId !== peerHost.id ||
+
+  !peerHost.connected ||
+
+  !client.connected ||
+
+  client.data.authenticated !== true ||
+
+  client.data.uid !== uid ||
+
+  client.data.sessionId !== sessionId ||
+
+  client.data.roomId !== id ||
+
+  !client.rooms.has(id) ||
+
+  (!stillHost && !stillViewer) ||
+
+  room.kickedViewers?.has(String(uid))
+
+) {
+
+  return res.status(409).json({
+
+    ok: false,
+
+    error: "PK_EXPIRED"
+
+  });
+
+}
+
+
 // Track issued PK participant identities.
+
+
+
 match.peerParticipants ||= new Map();
 
 match.peerParticipants.set(identity, {
@@ -30285,8 +30475,25 @@ if (room.releaseTimer) {
 }
 
 room.pendingRelease = false;
+
 room.streamReady = false;
 
+
+/* ==========================================
+   SFU V1.0D - CLOSE ROOM PK CLEANUP
+========================================== */
+
+pkEndForRoom(
+
+  roomId,
+
+  reason === "host_stop"
+
+    ? "host_stopped"
+
+    : reason
+
+);
 
 
 clearSfuVoiceRoom(roomId);
@@ -33612,10 +33819,37 @@ socket.on("host-reconnect", (data = {}, ack) => {
     }
   }
 
-  const sameHostSocket =
+
+
+const sameHostSocket =
+
   room.broadcasterId === socket.id;
 
+
+/* ==========================================
+   SFU V1.0D - STALE PK RECOVERY GUARD
+========================================== */
+
+if (!sameHostSocket) {
+
+  // Defensive cleanup if the old
+  // disconnect event was missed.
+
+  pkEndForRoom(
+
+    roomId,
+
+    "host_disconnected"
+
+  );
+
+}
+
+
 room.broadcasterId = socket.id;
+
+
+
 room.pendingRelease = false;
 
 if (!sameHostSocket) {
@@ -34812,13 +35046,10 @@ socket.on("live-stop", ({ roomId }) => {
   const room = getRoom(roomId);
   if (room.broadcasterId !== socket.id) return;
 
-const currentPk = pkMatches.get(normRoomId(roomId));
-
-if (currentPk) {
-  pkFinish(currentPk, "host_stopped");
-}
-
-pkClearInvitesFor(normRoomId(roomId));
+pkEndForRoom(
+  roomId,
+  "host_stopped"
+);
 
 // 📊 Thống kê buổi live
   const stats = {
@@ -35169,8 +35400,23 @@ if (role === "viewer") {
   }
   room.pendingRelease = false;
 
-  const old = room.broadcasterId;
-  room.broadcasterId = socket.id;
+const old = room.broadcasterId;
+
+
+if (old && old !== socket.id) {
+
+  pkEndForRoom(
+
+    roomId,
+
+    "host_disconnected"
+
+  );
+
+}
+
+
+room.broadcasterId = socket.id;
 
 
 // 🔄 AUTO RESUME LIVE NẾU ĐANG LIVE TRƯỚC ĐÓ
@@ -35425,10 +35671,23 @@ if (role === "broadcaster") {
     return;
   }
 
-  // Mark the host as offline immediately.
-  room.broadcasterId = null;
-  room.streamReady = false;
-  room.pendingRelease = true;
+/* ==========================================
+   SFU V1.0D - FINISH PK BEFORE HOST CLEANUP
+========================================== */
+
+pkEndForRoom(
+  roomId,
+  "host_disconnected"
+);
+
+
+// Mark the host as offline immediately.
+
+room.broadcasterId = null;
+
+room.streamReady = false;
+
+room.pendingRelease = true;
 
   // Prevent multiple release timers.
   if (room.releaseTimer) {
@@ -36366,37 +36625,17 @@ socket.on("sfu:pk:stop", (data, ack) => {
     return ack({ ok: false });
   }
 
-  const match = pkMatches.get(host.id);
-
-  if (match) pkFinish(match, "host_stopped");
-pkClearInvitesFor(host.id);
+pkEndForRoom(
+  host.id,
+  "host_stopped"
+);
 
   ack({ ok: true });
 });
 
-// ==========================================
-// PK - HOST DISCONNECT HANDLING
-// ==========================================
-
-socket.on("disconnect", () => {
-
-  const roomId = socket.data.roomId;
-  const room = rooms.get(roomId);
-
-  // Viewer disconnect must not end the battle.
-  if (!room || room.broadcasterId !== socket.id) {
-    return;
-  }
-
-  const match = pkMatches.get(roomId);
-
-  if (match) {
-    pkFinish(match, "host_disconnected");
-  }
-
-  pkClearInvitesFor(roomId);
-});
-
+// SFU V1.0D:
+// PK disconnect cleanup is handled by
+// the verified host lifecycle.
 
 
 /* ==========================================
