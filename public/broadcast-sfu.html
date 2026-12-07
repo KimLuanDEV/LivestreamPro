@@ -20608,7 +20608,26 @@ function captureSfuTransportProbe(
       const codec =
         report.get(s.codecId);
 
+      /* SFU V5.0H - CAMERA SOURCE DIAGNOSTICS */
+
+      const mediaSource =
+        side === "HOST" && s.mediaSourceId
+          ? report.get(s.mediaSourceId)
+          : null;
+
       rows.push({
+
+        sourceFps:
+          number(mediaSource?.framesPerSecond),
+
+        sourceFrames:
+          mediaSource?.frames ?? null,
+
+        encoderImplementation:
+          s.encoderImplementation ?? null,
+
+        powerEfficientEncoder:
+          s.powerEfficientEncoder ?? null,
 
         layer: s.rid || "default",
 
@@ -20732,7 +20751,7 @@ window.sfuTransportReport = function () {
 
   return {
 
-    version: "5.0F",
+    version: "5.0H",
 
     role: isViewer ? "VIEWER" : "HOST",
 
