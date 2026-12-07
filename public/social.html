@@ -7576,6 +7576,43 @@ body.social-page #editPostModal
 </style>
 
 
+<style>
+/* ==========================================
+   COMPOSE - MOBILE KEYBOARD FIX V6.2
+   LIVESTREAM PRO
+========================================== */
+
+/* Đồng bộ màu nền phía sau bàn phím */
+
+html.lp-compose-open,
+body.social-page.lp-compose-open {
+
+  background: #FAF6E9 !important;
+
+  overflow: hidden !important;
+  overscroll-behavior: none !important;
+
+}
+
+/* Ẩn hoàn toàn giao diện Social phía sau */
+
+body.social-page.lp-compose-open > :is(
+  .lp-topbar,
+  .lp-compose,
+  #lpFeed,
+  .lp-shell,
+  .lp-tabbar
+) {
+
+  visibility: hidden !important;
+  opacity: 0 !important;
+  pointer-events: none !important;
+
+}
+
+</style>
+
+
 
 </head>
 
