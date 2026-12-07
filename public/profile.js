@@ -4869,7 +4869,69 @@ function clearPendingDelete(postId) {
 
 }
 
-function deleteMyPost(post) {
+
+/* ==========================================
+   MY POSTS - PREMIUM DELETE CONFIRM V1.2
+========================================== */
+
+function confirmMyPostDelete() {
+
+  return new Promise(resolve => {
+
+    const dialog =
+      document.getElementById("pfDeleteDialog");
+
+    if (
+      !dialog ||
+      typeof dialog.showModal !== "function" ||
+      dialog.open
+    ) {
+
+      resolve(false);
+
+      return;
+
+    }
+
+    // Reset kết quả từ lần mở trước
+    dialog.returnValue = "cancel";
+
+    function handleClose() {
+
+      resolve(
+        dialog.returnValue === "delete"
+      );
+
+    }
+
+    dialog.addEventListener(
+      "close",
+      handleClose,
+      { once: true }
+    );
+
+    try {
+
+      dialog.showModal();
+
+    } catch (error) {
+
+      dialog.removeEventListener(
+        "close",
+        handleClose
+      );
+
+      resolve(false);
+
+    }
+
+  });
+
+}
+
+
+
+async function deleteMyPost(post) {
 
   if (!post || !post.id) return;
 
@@ -4892,15 +4954,31 @@ function deleteMyPost(post) {
 
   }
 
-  // Xác nhận trước khi xóa
-  const confirmed = window.confirm(
-    "Delete this post permanently?\n" +
-    "It will also be removed from Social."
+// Xác nhận bằng Premium Delete Modal
+const confirmed =
+  await confirmMyPostDelete();
+
+if (!confirmed) return;
+
+// Kiểm tra lại kết nối sau khi xác nhận
+if (!socket.connected) {
+
+  showMsg(
+    "Connection lost. Please try again.",
+    "Delete post"
   );
 
-  if (!confirmed) return;
+  return;
 
-  if (!socket.connected) return;
+}
+
+// Chặn yêu cầu xóa trùng lặp
+if (pendingDeletes.has(postId)) return;
+
+// Kiểm tra bài đăng vẫn còn tồn tại
+if (!posts.some(
+  item => String(item.id) === postId
+)) return;
 
   // Chờ server xác nhận
   const timer = setTimeout(() => {
