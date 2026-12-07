@@ -14644,6 +14644,143 @@ const SFU_HD_PROBE =
   qs.get("sfuQualityProbe") === "1";
 const role = isViewer ? "viewer" : "host";
 
+
+/* ==========================================
+   SFU V5.0I - SMART PLAYBACK BUFFER PILOT
+========================================== */
+
+const SFU_BUFFER_MS = isViewer && !SFU_HD_PROBE &&
+  ["500", "1000", "1500"].includes(
+    qs.get("sfuBufferMs")
+  )
+    ? Number(qs.get("sfuBufferMs"))
+    : 0;
+
+
+const sfuBufferOriginal = new WeakMap();
+
+
+function syncSfuPlaybackBuffer(room = lkRoom) {
+
+  if (
+    !isViewer ||
+    !SFU_BUFFER_MS ||
+    !room ||
+    room !== lkRoom
+  ) return;
+
+
+  for (
+    const participant of
+    room.remoteParticipants.values()
+  ) {
+
+    if (
+      !participant.identity.startsWith("host_")
+    ) continue;
+
+
+    for (
+      const pub of
+      participant.trackPublications.values()
+    ) {
+
+      if (
+        pub.source !== Track.Source.Camera &&
+        pub.source !== Track.Source.Microphone
+      ) continue;
+
+
+      const receiver = pub.track?.receiver;
+
+      if (!receiver) continue;
+
+
+      try {
+
+        const previous =
+          sfuBufferOriginal.get(receiver);
+
+
+        /* RESTORE ORIGINAL BUFFER DURING PK */
+
+        if (pkMatch) {
+
+          if (previous) {
+
+            receiver[previous.key] =
+              previous.value;
+
+            sfuBufferOriginal.delete(receiver);
+
+          }
+
+          continue;
+
+        }
+
+
+        /* AVOID REPEATED BUFFER CHANGES */
+
+        if (previous) continue;
+
+
+        /* BROWSER COMPATIBILITY */
+
+        const key =
+          "jitterBufferTarget" in receiver
+
+            ? "jitterBufferTarget"
+
+            : "playoutDelayHint" in receiver
+
+              ? "playoutDelayHint"
+
+              : null;
+
+
+        if (!key) continue;
+
+
+        const value = receiver[key];
+
+        if (
+          value !== null &&
+          !Number.isFinite(value)
+        ) continue;
+
+
+        /* APPLY REQUESTED PLAYBACK BUFFER */
+
+        receiver[key] =
+          key === "jitterBufferTarget"
+
+            ? SFU_BUFFER_MS
+
+            : SFU_BUFFER_MS / 1000;
+
+
+        sfuBufferOriginal.set(receiver, {
+          key,
+          value
+        });
+
+
+      } catch (error) {
+
+        console.warn(
+          "[SFU BUFFER PILOT]",
+          error?.message
+        );
+
+      }
+
+    }
+
+  }
+
+}
+
 /* ==========================================
    SFU ROLE BASED UI
 ========================================== */
@@ -20464,6 +20601,11 @@ function addRemoteTrack(
     mediaRoom !== lkRoom
   ) return;
 
+  /* SFU V5.0I - VIEWER PLAYBACK BUFFER */
+
+  syncSfuPlaybackBuffer(mediaRoom);
+
+
   const video =
     track.kind === Track.Kind.Video;
 
@@ -20639,6 +20781,56 @@ function captureSfuTransportProbe(
 
         fps: number(s.framesPerSecond),
 
+
+        /* SFU V5.0I - PLAYBACK BUFFER STATS */
+
+        requestedBufferMs:
+
+          side === "VIEWER" && !pkMatch
+
+            ? SFU_BUFFER_MS
+
+            : 0,
+
+
+        receiverBufferMs:
+
+          side === "VIEWER"
+
+            ? number(
+
+                track.receiver?.jitterBufferTarget ??
+
+                (
+                  Number.isFinite(
+                    track.receiver?.playoutDelayHint
+                  )
+
+                    ? track.receiver.playoutDelayHint * 1000
+
+                    : null
+                )
+
+              )
+
+            : null,
+
+
+        jitterBufferDelaySeconds:
+
+          s.jitterBufferDelay ?? null,
+
+
+        jitterBufferEmittedCount:
+
+          s.jitterBufferEmittedCount ?? null,
+
+
+        jitterBufferTargetSeconds:
+
+          s.jitterBufferTargetDelay ?? null,
+
+
         codec: codec?.mimeType || null,
 
         limitation:
@@ -20751,7 +20943,7 @@ window.sfuTransportReport = function () {
 
   return {
 
-    version: "5.0H",
+    version: "5.0I",
 
     role: isViewer ? "VIEWER" : "HOST",
 
@@ -21843,6 +22035,11 @@ setInterval(async () => {
     /* PRIMARY ROOM */
 
     if (primary?.state === "connected") {
+
+      /* SFU V5.0I - BUFFER RECOVERY */
+
+      syncSfuPlaybackBuffer(primary);
+
 
       sampleSfuNetwork(
         primary,
@@ -28271,6 +28468,11 @@ async function pkBegin(state) {
   pkMatch = state;
 
 
+  /* SFU V5.0I - RESTORE REALTIME FOR PK */
+
+  syncSfuPlaybackBuffer();
+
+
   /* DISABLE VIEWER VOICE IMMEDIATELY */
 
   disableSfuVoiceForPkClient();
@@ -28343,6 +28545,13 @@ if (result.winnerRoom === roomId) {
 }
 
 pkMatch = null;
+
+
+/* SFU V5.0I - RESTORE SOLO BUFFER */
+
+syncSfuPlaybackBuffer();
+
+
 pkInvite = null;
 pkRematchInvite = null;
 
