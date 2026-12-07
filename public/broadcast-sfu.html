@@ -20416,7 +20416,11 @@ const sfuVideoStatsCache = new WeakMap();
 
 let sfuVideoStatsBusy = false;
 
-async function inspectSfuVideoTrack(track, side) {
+async function inspectSfuVideoTrack(
+  track,
+  side,
+  source = "PRIMARY"
+) {
 
   if (!track?.getRTCStatsReport) return;
 
@@ -20575,6 +20579,7 @@ const settings =
   track.mediaStreamTrack?.getSettings?.() || {};
 
 console.log(`[SFU ${side} QUALITY]`, {
+  source,
   trackSid: track.sid,
   actualWidth: settings.width,
   actualHeight: settings.height,
@@ -20586,48 +20591,268 @@ console.table(results);
 
 }
 
+
+/* ==========================================
+   SFU V5.0B - SMART NETWORK MONITOR
+========================================== */
+
+const sfuNetworkStates = new WeakMap();
+
+function updateSfuNetworkState(
+  state,
+  quality,
+  now
+) {
+
+  // Reset counters after a sampling interruption
+
+  if (now - state.lastSample > 15000) {
+    state.bad = 0;
+    state.good = 0;
+  }
+
+  state.lastSample = now;
+
+  const bad =
+    quality === "poor" ||
+    quality === "lost";
+
+  const good =
+    quality === "good" ||
+    quality === "excellent";
+
+  if (bad) {
+
+    state.bad++;
+    state.good = 0;
+
+  } else if (good) {
+
+    state.good++;
+    state.bad = 0;
+
+  } else {
+
+    state.good = 0;
+    state.bad = 0;
+
+  }
+
+  // Confirm sustained weak connection
+
+  if (state.bad >= 2) {
+    state.mode = "NETWORK_WEAK";
+  }
+
+  // Require longer stability before recovery
+
+  if (state.good >= 4) {
+    state.mode = "NETWORK_STABLE";
+  }
+
+  return state.mode;
+
+}
+
+
+/* ==========================================
+   SAMPLE INDIVIDUAL LIVEKIT ROOM
+========================================== */
+
+function sampleSfuNetwork(room, source) {
+
+  if (
+    !room ||
+    room.state !== "connected"
+  ) return;
+
+  const quality = String(
+    room.localParticipant.connectionQuality ||
+    "unknown"
+  ).toLowerCase();
+
+  let state =
+    sfuNetworkStates.get(room);
+
+  if (!state) {
+
+    state = {
+
+      mode: "CHECKING",
+
+      bad: 0,
+
+      good: 0,
+
+      lastSample: 0
+
+    };
+
+    sfuNetworkStates.set(room, state);
+
+  }
+
+  const previous = state.mode;
+
+  const mode = updateSfuNetworkState(
+    state,
+    quality,
+    performance.now()
+  );
+
+  // Log only when the confirmed state changes
+
+  if (mode !== previous) {
+
+    console.log("[SFU NETWORK]", {
+
+      source,
+
+      mode,
+
+      quality,
+
+      remoteQuality:
+        [...room.remoteParticipants.values()]
+          .filter(p =>
+            p.identity.startsWith("host_")
+          )
+          .map(p => p.connectionQuality)
+
+    });
+
+  }
+
+}
+
+
+/* ==========================================
+   PRIMARY + PK QUALITY MONITOR
+========================================== */
+
 setInterval(async () => {
 
- if (
+  const primary = lkRoom;
+  const peer = pkPeerRoom;
 
-  !lkRoom ||
+  if (
+    sfuVideoStatsBusy ||
+    document.hidden
+  ) return;
 
-  sfuVideoStatsBusy ||
-
-  document.hidden ||
-
-  lkRoom.state !== "connected"
-
-) return;
+  if (
+    primary?.state !== "connected" &&
+    peer?.state !== "connected"
+  ) return;
 
   sfuVideoStatsBusy = true;
 
   try {
 
-    if (!isViewer) {
+    /* PRIMARY ROOM */
 
-      const publication = lkRoom.localParticipant
-        .getTrackPublication(Track.Source.Camera);
+    if (primary?.state === "connected") {
 
-      if (publication?.videoTrack) {
-        await inspectSfuVideoTrack(
-          publication.videoTrack,
-          "HOST"
-        );
+      sampleSfuNetwork(
+        primary,
+        "PRIMARY"
+      );
+
+      if (!isViewer) {
+
+        const pub = primary.localParticipant
+          .getTrackPublication(
+            Track.Source.Camera
+          );
+
+        if (
+          pub?.videoTrack &&
+          !pub.isMuted
+        ) {
+
+          await inspectSfuVideoTrack(
+            pub.videoTrack,
+            "HOST"
+          );
+
+        }
+
+      } else {
+
+        for (
+          const participant of
+          primary.remoteParticipants.values()
+        ) {
+
+          if (
+            lkRoom !== primary ||
+            primary.state !== "connected"
+          ) break;
+
+          if (
+            !participant.identity.startsWith("host_")
+          ) continue;
+
+          const pub =
+            participant.getTrackPublication(
+              Track.Source.Camera
+            );
+
+          if (
+            !pub?.videoTrack ||
+            pub.isMuted
+          ) continue;
+
+          await inspectSfuVideoTrack(
+            pub.videoTrack,
+            "VIEWER"
+          );
+
+        }
+
       }
 
-    } else {
+    }
 
-      for (const participant of lkRoom.remoteParticipants.values()) {
 
-        const publication = participant
-          .getTrackPublication(Track.Source.Camera);
+    /* PK PEER ROOM */
 
-        if (!publication?.videoTrack) continue;
+    if (
+      peer &&
+      pkPeerRoom === peer &&
+      peer.state === "connected"
+    ) {
+
+      sampleSfuNetwork(peer, "PK");
+
+      for (
+        const participant of
+        peer.remoteParticipants.values()
+      ) {
+
+        if (
+          pkPeerRoom !== peer ||
+          peer.state !== "connected"
+        ) break;
+
+        if (
+          !participant.identity.startsWith("host_")
+        ) continue;
+
+        const pub =
+          participant.getTrackPublication(
+            Track.Source.Camera
+          );
+
+        if (
+          !pub?.videoTrack ||
+          pub.isMuted
+        ) continue;
 
         await inspectSfuVideoTrack(
-          publication.videoTrack,
-          "VIEWER"
+          pub.videoTrack,
+          "VIEWER",
+          "PK"
         );
 
       }
@@ -20636,7 +20861,10 @@ setInterval(async () => {
 
   } catch (error) {
 
-    console.warn("[SFU VIDEO DIAGNOSTICS]", error);
+    console.warn(
+      "[SFU VIDEO DIAGNOSTICS]",
+      error
+    );
 
   } finally {
 
@@ -20645,8 +20873,6 @@ setInterval(async () => {
   }
 
 }, 5000);
-
-
 
 
 /* ==========================================
@@ -21615,14 +21841,31 @@ const SFU_VIDEO_PROFILE = SFU_LOW_POWER_DEVICE
         bitrate: 2200000
       };
 
-const SFU_ADAPTIVE_STREAM = {
-  pixelDensity: SFU_IS_MOBILE
-    ? Math.min(
-        2,
-        Math.max(1, window.devicePixelRatio || 1)
-      )
-    : 1
-};
+/* ==========================================
+   SFU V5.0B - NETWORK AWARE ADAPTIVE STREAM
+========================================== */
+
+function getSfuAdaptiveStreamOptions() {
+
+  const saveData =
+    navigator.connection?.saveData === true;
+
+  return {
+
+    pixelDensity: saveData
+      ? 1
+      : SFU_IS_MOBILE
+        ? Math.min(
+            2,
+            Math.max(1, window.devicePixelRatio || 1)
+          )
+        : 1,
+
+    pauseVideoInBackground: true
+
+  };
+
+}
 
 console.log(
   "[SFU VIDEO PROFILE]",
@@ -21674,7 +21917,7 @@ clearSfuRemoteMedia(lkRoom);
 
 lkRoom = new Room({
 
-  adaptiveStream: SFU_ADAPTIVE_STREAM,
+  adaptiveStream: getSfuAdaptiveStreamOptions(),
 
   dynacast: true,
 
@@ -26197,7 +26440,7 @@ async function pkConnectPeer(match) {
 
     room = new Room({
 
-      adaptiveStream: SFU_ADAPTIVE_STREAM,
+      adaptiveStream: getSfuAdaptiveStreamOptions(),
 
       dynacast: true
 
