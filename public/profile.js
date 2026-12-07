@@ -4794,3 +4794,637 @@ document
     });
 
   });
+
+
+  /* ==========================================
+   PROFILE - MY SOCIAL POSTS V1.0
+========================================== */
+
+(function initProfileMyPosts() {
+
+  const myUid = String(
+    window.__profileAuth?.uid || ""
+  );
+
+  const section =
+    document.getElementById("pfMyPosts");
+
+  const list =
+    document.getElementById("pfMyPostsList");
+
+  const count =
+    document.getElementById("pfMyPostCount");
+
+  const more =
+    document.getElementById("pfLoadMorePosts");
+
+  const openSocial =
+    document.getElementById("pfOpenSocial");
+
+  if (!section || !list || !count || !more) {
+    return;
+  }
+
+  // Chỉ hiển thị trên profile của bản thân
+  if (
+    !myUid ||
+    (viewUid && String(viewUid) !== myUid)
+  ) {
+
+    section.hidden = true;
+
+    return;
+
+  }
+
+  section.hidden = false;
+
+  const PAGE_SIZE = 5;
+
+  let posts = [];
+  let visibleCount = PAGE_SIZE;
+
+  let refreshTimer = null;
+  let responseTimer = null;
+
+  let hasLoaded = false;
+
+
+  /* ===== SAFE MEDIA URL ===== */
+
+  function safeMediaUrl(value) {
+
+    if (typeof value !== "string") return "";
+
+    try {
+
+      const url = new URL(
+        fixMedia(value),
+        location.origin
+      );
+
+      if (
+        url.protocol !== "https:" &&
+        url.protocol !== "http:"
+      ) {
+        return "";
+      }
+
+      return url.href;
+
+    } catch {
+
+      return "";
+
+    }
+
+  }
+
+
+  /* ===== CREATE DOM ===== */
+
+  function createElement(tag, className, text) {
+
+    const el = document.createElement(tag);
+
+    if (className) {
+      el.className = className;
+    }
+
+    if (text !== undefined) {
+      el.textContent = String(text);
+    }
+
+    return el;
+
+  }
+
+
+  /* ===== FORMAT TIME ===== */
+
+  function formatPostTime(value) {
+
+    const date = new Date(Number(value));
+
+    if (!Number.isFinite(date.getTime())) {
+      return "";
+    }
+
+    return date.toLocaleString("en-US", {
+
+      month: "short",
+      day: "numeric",
+      year: "numeric",
+
+      hour: "2-digit",
+      minute: "2-digit",
+
+      hour12: false
+
+    });
+
+  }
+
+
+  /* ===== OPEN SOCIAL POST ===== */
+
+  function openPost(id) {
+
+    navigateProfilePage(
+
+      "/social.html#post-" +
+      encodeURIComponent(String(id)),
+
+      "Opening post..."
+
+    );
+
+  }
+
+
+  /* ===== POST STAT ===== */
+
+  function createStat(type, value) {
+
+    const el = createElement(
+      "span",
+      "pf-post-stat"
+    );
+
+    const svg = document.createElementNS(
+      "http://www.w3.org/2000/svg",
+      "svg"
+    );
+
+    svg.setAttribute("viewBox", "0 0 24 24");
+    svg.setAttribute("fill", "none");
+    svg.setAttribute("stroke", "currentColor");
+    svg.setAttribute("stroke-width", "1.7");
+    svg.setAttribute("stroke-linejoin", "round");
+
+    const path = document.createElementNS(
+      "http://www.w3.org/2000/svg",
+      "path"
+    );
+
+    path.setAttribute(
+
+      "d",
+
+      type === "like"
+
+        ? "M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1.1-1.1a5.5 5.5 0 0 0-7.8 7.8L12 21l8.8-8.6a5.5 5.5 0 0 0 0-7.8z"
+
+        : "M21 11.5a8.5 8.5 0 0 1-8.5 8.5H4l1.5-4.5A8.5 8.5 0 1 1 21 11.5z"
+
+    );
+
+    svg.appendChild(path);
+
+    el.appendChild(svg);
+
+    el.appendChild(
+
+      createElement(
+        "span",
+        "",
+        Math.max(
+          0,
+          Number(value) || 0
+        ).toLocaleString("en-US")
+      )
+
+    );
+
+    return el;
+
+  }
+
+
+  /* ===== RENDER SINGLE POST ===== */
+
+  function renderPost(post) {
+
+    const card = createElement(
+      "article",
+      "pf-my-post-card"
+    );
+
+
+    // AUTHOR
+
+    const author = createElement(
+      "div",
+      "pf-post-author"
+    );
+
+    const avatar = createElement(
+      "img",
+      "pf-post-avatar"
+    );
+
+    avatar.src =
+      safeMediaUrl(post.avatar) ||
+      "/icons/icon-192.png";
+
+    avatar.alt = "";
+    avatar.loading = "lazy";
+
+    avatar.onerror = function () {
+
+      this.onerror = null;
+      this.src = "/icons/icon-192.png";
+
+    };
+
+    const info = createElement(
+      "div",
+      "pf-post-author-info"
+    );
+
+    info.appendChild(
+
+      createElement(
+        "div",
+        "pf-post-name",
+        post.name || "User"
+      )
+
+    );
+
+    info.appendChild(
+
+      createElement(
+        "div",
+        "pf-post-time",
+        formatPostTime(post.time)
+      )
+
+    );
+
+    author.append(avatar, info);
+
+    card.appendChild(author);
+
+
+    // TEXT
+
+    if (post.text) {
+
+      card.appendChild(
+
+        createElement(
+          "div",
+          "pf-post-text",
+          post.text
+        )
+
+      );
+
+    }
+
+
+    // IMAGES
+
+    const images = Array.isArray(post.images)
+
+      ? post.images
+          .map(safeMediaUrl)
+          .filter(Boolean)
+
+      : [];
+
+    if (images.length) {
+
+      const media = createElement(
+
+        "div",
+
+        "pf-post-media" +
+
+        (images.length === 1
+          ? " is-single"
+          : "")
+
+      );
+
+      images.forEach(url => {
+
+        const img = document.createElement("img");
+
+        img.src = url;
+        img.alt = "Post image";
+
+        img.loading = "lazy";
+        img.decoding = "async";
+
+        img.addEventListener("error", () => {
+          img.remove();
+        });
+
+        media.appendChild(img);
+
+      });
+
+      card.appendChild(media);
+
+    }
+
+
+    // VIDEO
+
+    const videoUrl = safeMediaUrl(post.video);
+
+    if (videoUrl) {
+
+      const video = createElement(
+        "video",
+        "pf-post-video"
+      );
+
+      video.src = videoUrl;
+
+      video.controls = true;
+      video.playsInline = true;
+
+      video.preload = "none";
+
+      card.appendChild(video);
+
+    }
+
+
+    // FOOTER
+
+    const footer = createElement(
+      "div",
+      "pf-post-footer"
+    );
+
+    footer.appendChild(
+      createStat("like", post.likeCount)
+    );
+
+    footer.appendChild(
+      createStat("comment", post.commentCount)
+    );
+
+    const button = createElement(
+
+      "button",
+      "pf-post-open",
+      "View post ›"
+
+    );
+
+    button.type = "button";
+
+    button.addEventListener("click", () => {
+
+      openPost(post.id);
+
+    });
+
+    footer.appendChild(button);
+
+    card.appendChild(footer);
+
+    return card;
+
+  }
+
+
+  /* ===== RENDER POSTS ===== */
+
+  function renderPosts() {
+
+    count.textContent =
+
+      posts.length.toLocaleString("en-US") +
+
+      (posts.length === 1
+        ? " post"
+        : " posts");
+
+    list.replaceChildren();
+
+    if (!posts.length) {
+
+      list.appendChild(
+
+        createElement(
+          "div",
+          "pf-posts-empty",
+          "No posts yet"
+        )
+
+      );
+
+      more.hidden = true;
+
+      return;
+
+    }
+
+    const fragment =
+      document.createDocumentFragment();
+
+    posts
+      .slice(0, visibleCount)
+      .forEach(post => {
+
+        fragment.appendChild(
+          renderPost(post)
+        );
+
+      });
+
+    list.appendChild(fragment);
+
+    more.hidden =
+      visibleCount >= posts.length;
+
+  }
+
+
+  /* ===== LOAD MORE ===== */
+
+  more.addEventListener("click", () => {
+
+    const nextPosts = posts.slice(
+
+      visibleCount,
+      visibleCount + PAGE_SIZE
+
+    );
+
+    nextPosts.forEach(post => {
+
+      list.appendChild(
+        renderPost(post)
+      );
+
+    });
+
+    visibleCount += PAGE_SIZE;
+
+    more.hidden =
+      visibleCount >= posts.length;
+
+  });
+
+
+  /* ===== OPEN SOCIAL ===== */
+
+  if (openSocial) {
+
+    openSocial.addEventListener("click", () => {
+
+      navigateProfilePage(
+        "/social.html",
+        "Opening Social..."
+      );
+
+    });
+
+  }
+
+
+  /* ===== RECEIVE POSTS ===== */
+
+  socket.on("lp-my-posts", data => {
+
+    clearTimeout(responseTimer);
+
+    if (!Array.isArray(data)) return;
+
+    posts = data
+
+      .filter(post =>
+
+        post &&
+        String(post.uid) === myUid
+
+      )
+
+      .sort((a, b) =>
+
+        Number(b.time || 0) -
+        Number(a.time || 0)
+
+      );
+
+    hasLoaded = true;
+
+    renderPosts();
+
+  });
+
+
+  /* ===== REQUEST POSTS ===== */
+
+  function requestPosts() {
+
+    if (!socket.connected) return;
+
+    clearTimeout(responseTimer);
+
+    socket.emit("lp-request-my-posts");
+
+    responseTimer = setTimeout(() => {
+
+      if (hasLoaded) return;
+
+      list.replaceChildren(
+
+        createElement(
+          "div",
+          "pf-posts-empty",
+          "Unable to load posts. Tap to retry."
+        )
+
+      );
+
+      list.firstElementChild.onclick =
+        requestPosts;
+
+    }, 8000);
+
+  }
+
+
+  /* ===== REFRESH ===== */
+
+  function scheduleRefresh() {
+
+    clearTimeout(refreshTimer);
+
+    refreshTimer = setTimeout(
+      requestPosts,
+      1200
+    );
+
+  }
+
+
+  // Reconnect
+
+  socket.on("connect", scheduleRefresh);
+
+
+  // Social realtime changes
+
+  [
+
+    "lp-post",
+    "lp-delete",
+    "lp-edit-post",
+    "lp-like",
+    "lp-comment",
+    "lp-delete-comment"
+
+  ].forEach(event => {
+
+    socket.on(event, scheduleRefresh);
+
+  });
+
+
+  // Return from background
+
+  document.addEventListener(
+    "visibilitychange",
+    () => {
+
+      if (!document.hidden) {
+
+        scheduleRefresh();
+
+      }
+
+    }
+  );
+
+
+  // Restore from browser cache
+
+  window.addEventListener(
+    "pageshow",
+    event => {
+
+      if (event.persisted) {
+
+        scheduleRefresh();
+
+      }
+
+    }
+  );
+
+
+  // Initial load
+
+  scheduleRefresh();
+
+})();
+

@@ -12894,6 +12894,7 @@ function lspIsSocketObjectPayload(payload) {
 
 const LSP_SOCIAL_SCHEMA = Object.freeze({
   "lp-request-feed": [],
+  "lp-request-my-posts": [],
   "lp-post": ["post"],
   "lp-edit-post": ["postId", "uid", "post"],
   "lp-delete": ["postId", "uid"],
@@ -12982,7 +12983,10 @@ function lspSocialPayloadError(
 
   // Existing feed requests have no payload.
 
-  if (event === "lp-request-feed") {
+  if (
+  event === "lp-request-feed" ||
+  event === "lp-request-my-posts"
+) {
 
     return body === undefined || body === null
       ? null
@@ -32989,6 +32993,66 @@ emitPrivateSocialEvent(
 /* ==========================================
    LOAD SOCIAL FEED - FRIENDS ONLY
 ========================================== */
+/* ==========================================
+   PROFILE - MY SOCIAL POSTS V1.0
+========================================== */
+
+lspSocialOn(socket, "lp-request-my-posts", () => {
+
+  const uid = String(socket.data.uid || "");
+
+  if (!uid) return;
+
+  const db = loadUsersReadOnly();
+
+  if (!Object.hasOwn(db, uid)) return;
+
+  const posts = lpPosts
+    .filter(post =>
+      String(post.uid) === uid
+    )
+    .sort((a, b) =>
+      Number(b.time || 0) -
+      Number(a.time || 0)
+    )
+    .map(post => ({
+
+      id: post.id,
+      uid: post.uid,
+
+      name: db[uid]?.profile?.name || post.name,
+
+      avatar: normalizeAvatar(
+        db[uid]?.profile?.avatar || post.avatar
+      ),
+
+      text: post.text || "",
+
+      images: Array.isArray(post.images)
+        ? post.images.slice(0, 5)
+        : post.image
+          ? [post.image]
+          : [],
+
+      video: post.video || "",
+
+      time: post.time,
+
+      likeCount: Array.isArray(post.likes)
+        ? post.likes.length
+        : 0,
+
+      commentCount: Array.isArray(post.comments)
+        ? post.comments.length
+        : 0
+
+    }));
+
+  socket.emit("lp-my-posts", posts);
+
+});
+
+
 
 lspSocialOn(socket, "lp-request-feed", () => {
   const uid = socket.data.uid;
