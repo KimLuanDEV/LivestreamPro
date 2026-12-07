@@ -22776,6 +22776,466 @@ body.page-profile .pf-my-posts[hidden] {
 
 }
 
+
+/* ==========================================
+   MY POSTS - SOCIAL INTERACTION V1.5
+========================================== */
+
+body.page-profile .pf-post-interactions {
+
+  display: flex;
+
+  align-items: center;
+
+  justify-content: space-between;
+
+  flex-wrap: wrap;
+
+  gap: 8px;
+
+  padding: 10px 0;
+
+  border-bottom: 1px solid #F0E8D7;
+
+  margin-bottom: 6px;
+
+}
+
+
+/* ===== INTERACTION BUTTON ===== */
+
+body.page-profile button.pf-interaction-btn {
+
+  width: auto;
+
+  min-width: 54px;
+
+  min-height: 36px;
+
+  padding: 6px 8px;
+
+  display: inline-flex;
+
+  align-items: center;
+
+  justify-content: center;
+
+  gap: 6px;
+
+  border: 0;
+
+  border-radius: 10px;
+
+  background: transparent;
+
+  color: #8D7C60;
+
+  font-size: 13px;
+
+  font-weight: 700;
+
+  box-shadow: none;
+
+  cursor: pointer;
+
+  transition:
+    background .18s ease,
+    color .18s ease,
+    transform .18s ease;
+
+}
+
+body.page-profile button.pf-interaction-btn svg {
+
+  width: 20px;
+
+  height: 20px;
+
+  flex-shrink: 0;
+
+  color: inherit;
+
+}
+
+body.page-profile button.pf-interaction-btn:hover {
+
+  background: #FAF3E4;
+
+}
+
+body.page-profile button.pf-interaction-btn:active {
+
+  transform: scale(.94);
+
+}
+
+
+/* ===== LIKED STATE ===== */
+
+body.page-profile button.pf-interaction-btn.is-liked {
+
+  color: #E05B68;
+
+}
+
+body.page-profile button.pf-interaction-btn.is-liked svg {
+
+  fill: #E05B68;
+
+  stroke: #E05B68;
+
+}
+
+
+/* ===== ACTIVE COMMENT ===== */
+
+body.page-profile button.pf-interaction-btn.is-open {
+
+  background: #F7EED9;
+
+  color: #B28B3C;
+
+}
+
+
+/* ===== GIFT TOTAL ===== */
+
+body.page-profile .pf-post-gifts {
+
+  display: inline-flex;
+
+  align-items: center;
+
+  justify-content: flex-end;
+
+  gap: 5px;
+
+  padding: 6px 4px;
+
+  color: #B28B3C;
+
+  font-size: 12px;
+
+  font-weight: 800;
+
+  font-variant-numeric: tabular-nums;
+
+  overflow-wrap: anywhere;
+
+}
+
+.pf-post-gifts svg {
+
+  width: 19px;
+
+  height: 19px;
+
+  flex-shrink: 0;
+
+}
+
+.pf-post-gifts .pf-gift-diamond {
+
+  width: 13px;
+
+  height: 13px;
+
+}
+
+
+/* ===== COMMENT PANEL ===== */
+
+body.page-profile .pf-post-comments {
+
+  margin-top: 12px;
+
+  padding-top: 12px;
+
+  border-top: 1px solid #F0E8D7;
+
+}
+
+.pf-post-comments[hidden] {
+
+  display: none !important;
+
+}
+
+.pf-comment-heading {
+
+  font-size: 12px;
+
+  font-weight: 800;
+
+  color: #94743C;
+
+  margin-bottom: 10px;
+
+}
+
+.pf-comment-list {
+
+  display: flex;
+
+  flex-direction: column;
+
+  gap: 12px;
+
+  max-height: 340px;
+
+  overflow-y: auto;
+
+  overscroll-behavior: contain;
+
+  -webkit-overflow-scrolling: touch;
+
+  padding: 2px;
+
+}
+
+.pf-comment-empty {
+
+  text-align: center;
+
+  color: #AA9B83;
+
+  font-size: 12px;
+
+  padding: 16px 5px;
+
+}
+
+
+/* ===== SINGLE COMMENT ===== */
+
+.pf-comment-item {
+
+  display: flex;
+
+  align-items: flex-start;
+
+  gap: 8px;
+
+}
+
+.pf-comment-avatar {
+
+  width: 32px;
+
+  height: 32px;
+
+  flex-shrink: 0;
+
+  border-radius: 50%;
+
+  object-fit: cover;
+
+  border: 1px solid #EDE1C7;
+
+}
+
+.pf-comment-content {
+
+  flex: 1;
+
+  min-width: 0;
+
+}
+
+.pf-comment-bubble {
+
+  background: #F8F5EE;
+
+  border-radius: 4px 13px 13px 13px;
+
+  padding: 9px 12px;
+
+}
+
+.pf-comment-name {
+
+  font-size: 12px;
+
+  font-weight: 800;
+
+  color: #66502B;
+
+  overflow-wrap: anywhere;
+
+}
+
+.pf-comment-text {
+
+  margin-top: 4px;
+
+  font-size: 13px;
+
+  line-height: 1.5;
+
+  color: #40382C;
+
+  white-space: pre-wrap;
+
+  overflow-wrap: anywhere;
+
+}
+
+.pf-comment-time {
+
+  font-size: 10px;
+
+  color: #AA9B83;
+
+  margin-top: 4px;
+
+  padding-left: 3px;
+
+}
+
+
+/* ===== COMMENT COMPOSER ===== */
+
+.pf-comment-form {
+
+  display: flex;
+
+  align-items: center;
+
+  gap: 8px;
+
+  margin-top: 12px;
+
+}
+
+body.page-profile .pf-comment-input {
+
+  flex: 1;
+
+  width: 0;
+
+  min-width: 0;
+
+  height: 42px;
+
+  margin: 0;
+
+  padding: 0 14px;
+
+  background: #FFFFFF;
+
+  color: #40382C;
+
+  border: 1px solid #E9DFC9;
+
+  border-radius: 22px;
+
+  font-size: 16px;
+
+  box-shadow: none;
+
+  outline: none;
+
+}
+
+body.page-profile .pf-comment-input:focus {
+
+  border-color: #C9A34E;
+
+  box-shadow: 0 0 0 3px #C9A34E18;
+
+}
+
+.pf-comment-input::placeholder {
+
+  color: #B1A38E;
+
+}
+
+body.page-profile button.pf-comment-send {
+
+  width: 42px;
+
+  height: 42px;
+
+  min-width: 42px;
+
+  flex-shrink: 0;
+
+  display: flex;
+
+  align-items: center;
+
+  justify-content: center;
+
+  padding: 0;
+
+  margin: 0;
+
+  border: 0;
+
+  border-radius: 50%;
+
+  background: linear-gradient(
+    145deg,
+    #D9B86C,
+    #B28A39
+  );
+
+  color: #FFFFFF;
+
+  box-shadow: 0 3px 10px #B28A3925;
+
+}
+
+.pf-comment-send svg {
+
+  width: 19px;
+
+  height: 19px;
+
+}
+
+.pf-comment-status {
+
+  color: #C65B54;
+
+  font-size: 11px;
+
+  margin-top: 7px;
+
+  overflow-wrap: anywhere;
+
+}
+
+.pf-comment-status:empty {
+
+  display: none;
+
+}
+
+
+/* ===== MANAGEMENT FOOTER ===== */
+
+body.page-profile .pf-post-footer {
+
+  display: flex;
+
+  justify-content: flex-end;
+
+  gap: 8px;
+
+}
+
+body.page-profile .pf-post-footer .pf-post-edit,
+
+body.page-profile .pf-post-footer .pf-post-delete {
+
+  margin-left: 0;
+
+}
+
+
+
 /* ===== MY POSTS - DELETE BUTTON V1.1 ===== */
 
 body.page-profile .pf-post-delete {
@@ -25822,7 +26282,7 @@ body.page-profile .pf-post-edit + .pf-post-delete {
 </dialog>
 
 
-<script src="/profile.js?v=20261208-06"></script>
+<script src="/profile.js?v=20261208-07"></script>
 <script src="/push-init.js?v=20261207-v12f3"></script>
 <script src="/app-entry-guard.js"></script>
 

@@ -6340,6 +6340,920 @@ function safeMediaUrl(value) {
   }
 
 
+
+/* ==========================================
+   MY POSTS - SOCIAL INTERACTION ENGINE V1.5
+========================================== */
+
+const openedPostComments = new Set();
+
+const postCommentDrafts = new Map();
+
+const pendingPostLikes = new Set();
+
+const pendingPostComments = new Set();
+
+const postInteractionErrors = new Map();
+
+
+/* ===== ICONS ===== */
+
+const PF_SOCIAL_ICONS = {
+
+  heart: `
+    <svg viewBox="0 0 24 24"
+         fill="none"
+         stroke="currentColor"
+         stroke-width="1.7"
+         stroke-linejoin="round">
+
+      <path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1.1-1.1a5.5 5.5 0 0 0-7.8 7.8L12 21l8.8-8.6a5.5 5.5 0 0 0 0-7.8z"/>
+
+    </svg>
+  `,
+
+  comment: `
+    <svg viewBox="0 0 24 24"
+         fill="none"
+         stroke="currentColor"
+         stroke-width="1.7"
+         stroke-linejoin="round">
+
+      <path d="M21 11.5a8.5 8.5 0 0 1-8.5 8.5H4l1.5-4.5A8.5 8.5 0 1 1 21 11.5z"/>
+
+    </svg>
+  `,
+
+  gift: `
+    <svg viewBox="0 0 24 24"
+         fill="none"
+         stroke="currentColor"
+         stroke-width="1.7"
+         stroke-linejoin="round">
+
+      <rect x="3" y="8" width="18" height="4" rx="1"/>
+
+      <path d="M5 12v9h14v-9M12 8v13"/>
+
+      <path d="M12 8H8a3 3 0 1 1 3-3z"/>
+
+      <path d="M12 8h4a3 3 0 1 0-3-3z"/>
+
+    </svg>
+  `,
+
+  diamond: `
+    <svg class="pf-gift-diamond"
+         viewBox="0 0 24 24"
+         fill="none"
+         stroke="currentColor"
+         stroke-width="1.8"
+         stroke-linejoin="round">
+
+      <path d="M3 8l4-5h10l4 5-9 13z"/>
+
+      <path d="M3 8h18M9 8l3 13 3-13"/>
+
+    </svg>
+  `,
+
+  send: `
+    <svg viewBox="0 0 24 24"
+         fill="none"
+         stroke="currentColor"
+         stroke-width="1.8"
+         stroke-linejoin="round"
+         stroke-linecap="round">
+
+      <path d="M22 2L7 13"/>
+
+      <path d="M22 2l-7 20-4-9-9-4z"/>
+
+    </svg>
+  `
+
+};
+
+
+/* ===== NUMBER FORMAT ===== */
+
+function formatPostInteraction(value) {
+
+  const number = Number(value);
+
+  return (
+    Number.isFinite(number)
+      ? Math.max(0, number)
+      : 0
+  ).toLocaleString("en-US");
+
+}
+
+
+/* ===== GET CURRENT POST ===== */
+
+function findInteractionPost(postId) {
+
+  return posts.find(
+    item => String(item.id) === String(postId)
+  );
+
+}
+
+
+/* ===== FIND CURRENT CARD ===== */
+
+function findInteractionCard(postId) {
+
+  return Array.from(
+
+    list.querySelectorAll(".pf-my-post-card")
+
+  ).find(card =>
+
+    card.dataset.postId === String(postId)
+
+  );
+
+}
+
+
+/* ===== UPDATE INTERACTION STATUS ===== */
+
+function setPostInteractionError(postId, message) {
+
+  const id = String(postId);
+
+  if (message) {
+
+    postInteractionErrors.set(id, message);
+
+  } else {
+
+    postInteractionErrors.delete(id);
+
+  }
+
+  const status = findInteractionCard(id)
+    ?.querySelector(".pf-comment-status");
+
+  if (status) {
+
+    status.textContent = message || "";
+
+  }
+
+}
+
+
+/* ===== REFRESH LIKE BUTTON ===== */
+
+function refreshPostLikeButton(postId) {
+
+  const id = String(postId);
+
+  const post = findInteractionPost(id);
+
+  const card = findInteractionCard(id);
+
+  const button = card?.querySelector(
+    ".pf-like-button"
+  );
+
+  if (!post || !button) return;
+
+  button.classList.toggle(
+    "is-liked",
+    Boolean(post.likedByMe)
+  );
+
+  button.setAttribute(
+    "aria-pressed",
+    String(Boolean(post.likedByMe))
+  );
+
+  button.disabled = pendingPostLikes.has(id);
+
+  const number = button.querySelector("span");
+
+  if (number) {
+
+    number.textContent =
+      formatPostInteraction(post.likeCount);
+
+  }
+
+}
+
+
+/* ===== LIKE / UNLIKE ===== */
+
+async function toggleMyPostLike(postId) {
+
+  const id = String(postId);
+
+  const post = findInteractionPost(id);
+
+  if (
+    !post ||
+    pendingPostLikes.has(id) ||
+    pendingDeletes.has(id)
+  ) return;
+
+  if (!socket.connected) {
+
+    showMsg(
+      "Connection lost. Please try again.",
+      "Like post"
+    );
+
+    return;
+
+  }
+
+  pendingPostLikes.add(id);
+
+  refreshPostLikeButton(id);
+
+  try {
+
+    const result = await new Promise(
+      (resolve, reject) => {
+
+        socket.timeout(10000).emit(
+
+          "lp-like",
+
+          {
+            postId: post.id,
+            uid: myUid
+          },
+
+          (error, response) => {
+
+            if (error || !response?.ok) {
+
+              reject(
+                new Error("LIKE_UNCONFIRMED")
+              );
+
+              return;
+
+            }
+
+            resolve(response);
+
+          }
+
+        );
+
+      }
+    );
+
+    if (String(result.postId) !== id) {
+
+      throw new Error("LIKE_UNCONFIRMED");
+
+    }
+
+    const current = findInteractionPost(id);
+
+    if (current) {
+
+      current.likedByMe = Boolean(result.liked);
+
+      current.likeCount = Number(result.likes) || 0;
+
+    }
+
+  } catch {
+
+    showMsg(
+      "Like could not be confirmed. Please check again.",
+      "Like post"
+    );
+
+  } finally {
+
+    pendingPostLikes.delete(id);
+
+    refreshPostLikeButton(id);
+
+    scheduleRefresh();
+
+  }
+
+}
+
+
+/* ===== RENDER COMMENTS ===== */
+
+function renderMyPostComments(container, post) {
+
+  container.replaceChildren();
+
+  const comments = Array.isArray(post.comments)
+    ? post.comments
+    : [];
+
+  if (!comments.length) {
+
+    container.appendChild(
+
+      createElement(
+        "div",
+        "pf-comment-empty",
+        "No comments yet"
+      )
+
+    );
+
+    return;
+
+  }
+
+  const fragment = document.createDocumentFragment();
+
+  comments.forEach(comment => {
+
+    if (!comment) return;
+
+    const item = createElement(
+      "div",
+      "pf-comment-item"
+    );
+
+    const avatar = createElement(
+      "img",
+      "pf-comment-avatar"
+    );
+
+    avatar.src =
+      safeMediaUrl(comment.avatar) ||
+      "/icons/icon-192.png";
+
+    avatar.alt = "";
+
+    avatar.loading = "lazy";
+
+    avatar.onerror = function () {
+
+      this.onerror = null;
+
+      this.src = "/icons/icon-192.png";
+
+    };
+
+    const content = createElement(
+      "div",
+      "pf-comment-content"
+    );
+
+    const bubble = createElement(
+      "div",
+      "pf-comment-bubble"
+    );
+
+    bubble.appendChild(
+
+      createElement(
+        "div",
+        "pf-comment-name",
+        String(comment.name || "User")
+      )
+
+    );
+
+    bubble.appendChild(
+
+      createElement(
+        "div",
+        "pf-comment-text",
+        String(comment.text || "")
+      )
+
+    );
+
+    content.appendChild(bubble);
+
+    const time = new Date(Number(comment.time));
+
+    if (Number.isFinite(time.getTime())) {
+
+      content.appendChild(
+
+        createElement(
+          "div",
+          "pf-comment-time",
+
+          time.toLocaleString("en-GB", {
+
+            day: "2-digit",
+
+            month: "short",
+
+            hour: "2-digit",
+
+            minute: "2-digit"
+
+          })
+
+        )
+
+      );
+
+    }
+
+    item.appendChild(avatar);
+
+    item.appendChild(content);
+
+    fragment.appendChild(item);
+
+  });
+
+  container.appendChild(fragment);
+
+}
+
+
+/* ===== SEND COMMENT ===== */
+
+async function sendMyPostComment(postId) {
+
+  const id = String(postId);
+
+  const post = findInteractionPost(id);
+
+  if (
+    !post ||
+    pendingPostComments.has(id) ||
+    pendingDeletes.has(id)
+  ) return;
+
+  const text = String(
+    postCommentDrafts.get(id) || ""
+  ).trim();
+
+  if (!text) return;
+
+  if (text.length > 200) {
+
+    setPostInteractionError(
+      id,
+      "Maximum 200 characters."
+    );
+
+    return;
+
+  }
+
+  if (!socket.connected) {
+
+    setPostInteractionError(
+      id,
+      "Connection lost. Please try again."
+    );
+
+    return;
+
+  }
+
+  pendingPostComments.add(id);
+
+  setPostInteractionError(id, "");
+
+  const card = findInteractionCard(id);
+
+  const input = card?.querySelector(
+    ".pf-comment-input"
+  );
+
+  const button = card?.querySelector(
+    ".pf-comment-send"
+  );
+
+  if (input) input.readOnly = true;
+
+  if (button) button.disabled = true;
+
+  try {
+
+    const result = await new Promise(
+      (resolve, reject) => {
+
+        socket.timeout(10000).emit(
+
+          "lp-comment",
+
+          {
+
+            postId: post.id,
+
+            uid: myUid,
+
+            text
+
+          },
+
+          (error, response) => {
+
+            if (error || !response?.ok) {
+
+              reject(
+                new Error("COMMENT_UNCONFIRMED")
+              );
+
+              return;
+
+            }
+
+            resolve(response);
+
+          }
+
+        );
+
+      }
+    );
+
+    if (String(result.postId) !== id) {
+
+      throw new Error("COMMENT_UNCONFIRMED");
+
+    }
+
+    postCommentDrafts.delete(id);
+
+    const current = findInteractionPost(id);
+
+    if (current && result.comment) {
+
+      if (!Array.isArray(current.comments)) {
+
+        current.comments = [];
+
+      }
+
+      const exists = current.comments.some(
+
+        item => String(item.id) ===
+          String(result.comment.id)
+
+      );
+
+      if (!exists) {
+
+        current.comments.push(result.comment);
+
+      }
+
+      current.commentCount =
+        Number(result.count) || 0;
+
+    }
+
+    renderPosts();
+
+  } catch {
+
+    setPostInteractionError(
+
+      id,
+
+      "Comment could not be confirmed. Check the list before sending again."
+
+    );
+
+  } finally {
+
+    pendingPostComments.delete(id);
+
+    const latestCard = findInteractionCard(id);
+
+    const latestInput = latestCard?.querySelector(
+      ".pf-comment-input"
+    );
+
+    const latestButton = latestCard?.querySelector(
+      ".pf-comment-send"
+    );
+
+    if (latestInput) {
+
+      latestInput.readOnly = false;
+
+    }
+
+    if (latestButton) {
+
+      latestButton.disabled = false;
+
+    }
+
+    scheduleRefresh();
+
+  }
+
+}
+
+
+/* ===== BUILD INTERACTION BAR ===== */
+
+function createPostInteractions(post) {
+
+  const id = String(post.id);
+
+  const bar = createElement(
+    "div",
+    "pf-post-interactions"
+  );
+
+
+  /* LIKE */
+
+  const like = createElement(
+
+    "button",
+
+    "pf-interaction-btn pf-like-button"
+
+  );
+
+  like.type = "button";
+
+  like.setAttribute("aria-label", "Like post");
+
+  like.setAttribute(
+
+    "aria-pressed",
+
+    String(Boolean(post.likedByMe))
+
+  );
+
+  like.innerHTML = PF_SOCIAL_ICONS.heart;
+
+  like.appendChild(
+
+    createElement(
+      "span",
+      "",
+      formatPostInteraction(post.likeCount)
+    )
+
+  );
+
+  like.classList.toggle(
+
+    "is-liked",
+
+    Boolean(post.likedByMe)
+
+  );
+
+  like.disabled = pendingPostLikes.has(id);
+
+  like.addEventListener("click", () => {
+
+    toggleMyPostLike(id);
+
+  });
+
+  bar.appendChild(like);
+
+
+  /* COMMENT */
+
+  const comment = createElement(
+
+    "button",
+
+    "pf-interaction-btn pf-comment-button"
+
+  );
+
+  comment.type = "button";
+
+  comment.setAttribute(
+    "aria-label",
+    "Show comments"
+  );
+
+  comment.setAttribute(
+
+    "aria-expanded",
+
+    String(openedPostComments.has(id))
+
+  );
+
+  comment.innerHTML = PF_SOCIAL_ICONS.comment;
+
+  comment.appendChild(
+
+    createElement(
+      "span",
+      "",
+      formatPostInteraction(post.commentCount)
+    )
+
+  );
+
+  comment.classList.toggle(
+
+    "is-open",
+
+    openedPostComments.has(id)
+
+  );
+
+  comment.addEventListener("click", () => {
+
+    if (openedPostComments.has(id)) {
+
+      openedPostComments.delete(id);
+
+    } else {
+
+      openedPostComments.add(id);
+
+    }
+
+    const panel = findInteractionCard(id)
+      ?.querySelector(".pf-post-comments");
+
+    const opened = openedPostComments.has(id);
+
+    if (panel) panel.hidden = !opened;
+
+    comment.classList.toggle("is-open", opened);
+
+    comment.setAttribute(
+      "aria-expanded",
+      String(opened)
+    );
+
+  });
+
+  bar.appendChild(comment);
+
+
+  /* GIFTS */
+
+  const gifts = createElement(
+    "div",
+    "pf-post-gifts"
+  );
+
+  gifts.title = "Total gift value received";
+
+  gifts.innerHTML = PF_SOCIAL_ICONS.gift;
+
+  gifts.appendChild(
+
+    createElement(
+
+      "span",
+
+      "pf-gift-value",
+
+      formatPostInteraction(post.giftTotal)
+
+    )
+
+  );
+
+  const diamond = createElement("span", "");
+
+  diamond.innerHTML = PF_SOCIAL_ICONS.diamond;
+
+  gifts.appendChild(diamond);
+
+  bar.appendChild(gifts);
+
+  return bar;
+
+}
+
+
+/* ===== BUILD COMMENT PANEL ===== */
+
+function createPostCommentPanel(post) {
+
+  const id = String(post.id);
+
+  const panel = createElement(
+    "section",
+    "pf-post-comments"
+  );
+
+  panel.hidden = !openedPostComments.has(id);
+
+  panel.appendChild(
+
+    createElement(
+      "div",
+      "pf-comment-heading",
+      "Comments"
+    )
+
+  );
+
+  const commentList = createElement(
+    "div",
+    "pf-comment-list"
+  );
+
+  renderMyPostComments(commentList, post);
+
+  panel.appendChild(commentList);
+
+  const form = createElement(
+    "form",
+    "pf-comment-form"
+  );
+
+  const input = createElement(
+    "input",
+    "pf-comment-input"
+  );
+
+  input.type = "text";
+
+  input.maxLength = 200;
+
+  input.placeholder = "Write a comment...";
+
+  input.autocomplete = "off";
+
+  input.setAttribute(
+    "aria-label",
+    "Write a comment"
+  );
+
+  input.value =
+    postCommentDrafts.get(id) || "";
+
+  input.readOnly =
+    pendingPostComments.has(id);
+
+  input.addEventListener("input", () => {
+
+    postCommentDrafts.set(id, input.value);
+
+    setPostInteractionError(id, "");
+
+  });
+
+  const send = createElement(
+    "button",
+    "pf-comment-send"
+  );
+
+  send.type = "submit";
+
+  send.setAttribute(
+    "aria-label",
+    "Send comment"
+  );
+
+  send.innerHTML = PF_SOCIAL_ICONS.send;
+
+  send.disabled = pendingPostComments.has(id);
+
+  form.addEventListener("submit", event => {
+
+    event.preventDefault();
+
+    sendMyPostComment(id);
+
+  });
+
+  form.appendChild(input);
+
+  form.appendChild(send);
+
+  panel.appendChild(form);
+
+  panel.appendChild(
+
+    createElement(
+
+      "div",
+
+      "pf-comment-status",
+
+      postInteractionErrors.get(id) || ""
+
+    )
+
+  );
+
+  return panel;
+
+}
+
   /* ===== RENDER SINGLE POST ===== */
 
   function renderPost(post) {
@@ -6348,6 +7262,8 @@ function safeMediaUrl(value) {
       "article",
       "pf-my-post-card"
     );
+
+    card.dataset.postId = String(post.id);
 
 
     // AUTHOR
@@ -6498,19 +7414,23 @@ if (
     }
 
 
-    // FOOTER
+    /* ===== SOCIAL INTERACTION BAR V1.5 ===== */
+
+    card.appendChild(
+
+      createPostInteractions(post)
+
+    );
+
+
+    /* ===== MANAGEMENT FOOTER ===== */
 
     const footer = createElement(
+
       "div",
+
       "pf-post-footer"
-    );
 
-    footer.appendChild(
-      createStat("like", post.likeCount)
-    );
-
-    footer.appendChild(
-      createStat("comment", post.commentCount)
     );
 
 
@@ -6619,6 +7539,15 @@ footer.appendChild(button);
 
     card.appendChild(footer);
 
+
+    /* ===== COMMENTS PANEL ===== */
+
+    card.appendChild(
+
+      createPostCommentPanel(post)
+
+    );
+
     return card;
 
   }
@@ -6627,6 +7556,60 @@ footer.appendChild(button);
   /* ===== RENDER POSTS ===== */
 
   function renderPosts() {
+
+        /* ===== PRESERVE COMMENT INPUT STATE ===== */
+
+    const activeInput = document.activeElement;
+
+    const activeCommentInput =
+
+      activeInput?.classList.contains(
+        "pf-comment-input"
+      ) &&
+
+      list.contains(activeInput);
+
+    const focusedPostId = activeCommentInput
+
+      ? activeInput.closest(
+          ".pf-my-post-card"
+        )?.dataset.postId
+
+      : null;
+
+    const selectionStart = activeCommentInput
+      ? activeInput.selectionStart
+      : null;
+
+    const selectionEnd = activeCommentInput
+      ? activeInput.selectionEnd
+      : null;
+
+    const commentScrollPositions = new Map();
+
+    list.querySelectorAll(
+      ".pf-my-post-card"
+    ).forEach(card => {
+
+      const commentList = card.querySelector(
+        ".pf-comment-list"
+      );
+
+      if (commentList) {
+
+        commentScrollPositions.set(
+
+          card.dataset.postId,
+
+          commentList.scrollTop
+
+        );
+
+      }
+
+    });
+
+
 
     count.textContent =
 
@@ -6670,6 +7653,65 @@ footer.appendChild(button);
       });
 
     list.appendChild(fragment);
+
+
+    /* ===== RESTORE COMMENT SCROLL ===== */
+
+    commentScrollPositions.forEach(
+
+      (scrollTop, postId) => {
+
+        const commentList =
+
+          findInteractionCard(postId)
+            ?.querySelector(".pf-comment-list");
+
+        if (commentList) {
+
+          commentList.scrollTop = scrollTop;
+
+        }
+
+      }
+
+    );
+
+
+    /* ===== RESTORE INPUT FOCUS ===== */
+
+    if (focusedPostId) {
+
+      const input =
+
+        findInteractionCard(focusedPostId)
+          ?.querySelector(".pf-comment-input");
+
+      if (input && !input.readOnly) {
+
+        input.focus({
+
+          preventScroll: true
+
+        });
+
+        if (
+          selectionStart !== null &&
+          selectionEnd !== null
+        ) {
+
+          input.setSelectionRange(
+
+            selectionStart,
+
+            selectionEnd
+
+          );
+
+        }
+
+      }
+
+    }
 
     more.hidden =
       visibleCount >= posts.length;
@@ -6948,13 +7990,172 @@ socket.on("lp-delete", data => {
   socket.on("connect", scheduleRefresh);
 
 
-// Social realtime changes
+/* ==========================================
+   MY POSTS - SOCIAL REALTIME SYNC V1.5
+========================================== */
+
+
+/* ===== LIKE UPDATE ===== */
+
+socket.on("lp-like", data => {
+
+  if (data?.postId == null) return;
+
+  const post = findInteractionPost(data.postId);
+
+  if (!post) return;
+
+  if (Number.isFinite(data.likes)) {
+
+    post.likeCount = data.likes;
+
+  }
+
+  refreshPostLikeButton(data.postId);
+
+  scheduleRefresh();
+
+});
+
+
+/* ===== COMMENT UPDATE ===== */
+
+socket.on("lp-comment", data => {
+
+  if (data?.postId == null) return;
+
+  const post = findInteractionPost(data.postId);
+
+  if (!post) return;
+
+  if (!Array.isArray(post.comments)) {
+
+    post.comments = [];
+
+  }
+
+  if (data.comment) {
+
+    const exists = post.comments.some(
+
+      item => String(item.id) ===
+        String(data.comment.id)
+
+    );
+
+    if (!exists) {
+
+      post.comments.push(data.comment);
+
+    }
+
+  }
+
+  if (Number.isFinite(data.count)) {
+
+    post.commentCount = data.count;
+
+  }
+
+  const card = findInteractionCard(data.postId);
+
+  const number = card?.querySelector(
+    ".pf-comment-button span"
+  );
+
+  if (number) {
+
+    number.textContent =
+      formatPostInteraction(post.commentCount);
+
+  }
+
+  const commentList = card?.querySelector(
+    ".pf-comment-list"
+  );
+
+  if (commentList) {
+
+    const oldScroll = commentList.scrollTop;
+
+    renderMyPostComments(commentList, post);
+
+    commentList.scrollTop = oldScroll;
+
+  }
+
+  scheduleRefresh();
+
+});
+
+
+/* ===== GIFT UPDATE ===== */
+
+socket.on("lp-gift-post", data => {
+
+  if (data?.postId == null) return;
+
+  const post = findInteractionPost(data.postId);
+
+  if (!post) return;
+
+  if (
+
+    Number.isSafeInteger(data.total) &&
+
+    data.total >= 0
+
+  ) {
+
+    post.giftTotal = data.total;
+
+  }
+
+  const giftValue =
+
+    findInteractionCard(data.postId)
+      ?.querySelector(".pf-gift-value");
+
+  if (giftValue) {
+
+    giftValue.textContent =
+
+      formatPostInteraction(post.giftTotal);
+
+  }
+
+  scheduleRefresh();
+
+});
+
+
+/* ===== CLEAR REMOVED POST STATE ===== */
+
+socket.on("lp-delete", data => {
+
+  if (data?.postId == null) return;
+
+  const id = String(data.postId);
+
+  openedPostComments.delete(id);
+
+  postCommentDrafts.delete(id);
+
+  postInteractionErrors.delete(id);
+
+  pendingPostLikes.delete(id);
+
+  pendingPostComments.delete(id);
+
+});
+
+
+/* ===== OTHER SOCIAL CHANGES ===== */
 
 [
 
   "lp-post",
-  "lp-like",
-  "lp-comment",
+
   "lp-delete-comment"
 
 ].forEach(event => {
@@ -6962,7 +8163,6 @@ socket.on("lp-delete", data => {
   socket.on(event, scheduleRefresh);
 
 });
-
 
   // Return from background
 

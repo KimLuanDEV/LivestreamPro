@@ -33038,13 +33038,55 @@ lspSocialOn(socket, "lp-request-my-posts", () => {
 
       time: post.time,
 
+      /* ===== LIKE ===== */
+
       likeCount: Array.isArray(post.likes)
         ? post.likes.length
         : 0,
 
+      likedByMe: Array.isArray(post.likes)
+        ? post.likes.some(id => String(id) === uid)
+        : false,
+
+
+      /* ===== COMMENTS ===== */
+
       commentCount: Array.isArray(post.comments)
         ? post.comments.length
-        : 0
+        : 0,
+
+      comments: Array.isArray(post.comments)
+        ? post.comments.map(c => ({
+
+            id: c.id,
+
+            uid: c.uid,
+
+            name:
+              db[c.uid]?.profile?.name ||
+              c.name ||
+              "User",
+
+            avatar: normalizeAvatar(
+              db[c.uid]?.profile?.avatar ||
+              c.avatar
+            ),
+
+            text: String(c.text || ""),
+
+            time: c.time
+
+          }))
+        : [],
+
+
+      /* ===== GIFTS ===== */
+
+      giftTotal:
+        Number.isSafeInteger(post.gifts?.total) &&
+        post.gifts.total >= 0
+          ? post.gifts.total
+          : 0
 
     }));
 
@@ -33373,7 +33415,7 @@ try {
 
 
 
-lspSocialOn(socket, "lp-like", async ({ postId, uid }) => {
+lspSocialOn(socket, "lp-like", async ({ postId, uid }, ack) => {
   lspDeletionAsyncInFlight++;
   try {
 
@@ -33381,9 +33423,21 @@ lspSocialOn(socket, "lp-like", async ({ postId, uid }) => {
 const post = getPost(postId);
 const actorUid = socket.data.uid;
 
-if (!actorUid || !post) return;
-if (String(uid) !== String(actorUid)) return;
-if (!canInteractSocialPost(socket, post)) return;
+if (
+  !actorUid ||
+  !post ||
+  String(uid) !== String(actorUid) ||
+  !canInteractSocialPost(socket, post)
+) {
+
+  return lspSocialReject(
+    socket,
+    "lp-like",
+    "POST_ACCESS_DENIED",
+    ack
+  );
+
+}
 
 
   
@@ -33408,6 +33462,24 @@ emitPrivateSocialEvent(
 );
 
 
+/* ===== LIKE COMMIT ACK ===== */
+
+if (typeof ack === "function") {
+
+  ack({
+
+    ok: true,
+
+    postId,
+
+    liked,
+
+    likes: post.likes.length
+
+  });
+
+}
+
   // 🔔 PUSH cho chủ bài (nếu like mới & không tự like)
   if (liked && post.uid !== uid) {
     await sendPushToUser(post.uid, {
@@ -33421,7 +33493,7 @@ emitPrivateSocialEvent(
 });
 
 
-lspSocialOn(socket, "lp-comment", async ({ postId, uid, name, avatar, text }) => {
+lspSocialOn(socket, "lp-comment", async ({ postId, uid, name, avatar, text }, ack) => {
   lspDeletionAsyncInFlight++;
   try {
 
@@ -33429,9 +33501,46 @@ lspSocialOn(socket, "lp-comment", async ({ postId, uid, name, avatar, text }) =>
 const post = getPost(postId);
 const actorUid = socket.data.uid;
 
-if (!post || !actorUid || !text) return;
-if (String(uid) !== String(actorUid)) return;
-if (!canInteractSocialPost(socket, post)) return;
+if (
+  !post ||
+  !actorUid ||
+  String(uid) !== String(actorUid) ||
+  !canInteractSocialPost(socket, post)
+) {
+
+  return lspSocialReject(
+    socket,
+    "lp-comment",
+    "POST_ACCESS_DENIED",
+    ack
+  );
+
+}
+
+text = String(text || "").trim();
+
+if (!text || text.length > 200) {
+
+  return lspSocialReject(
+    socket,
+    "lp-comment",
+    "INVALID_COMMENT",
+    ack
+  );
+
+}
+
+/* ===== TRUST SERVER PROFILE ===== */
+
+const commentUser = loadUsersReadOnly()[actorUid];
+
+name = String(
+  commentUser?.profile?.name || "User"
+).slice(0, 256);
+
+avatar = normalizeAvatar(
+  commentUser?.profile?.avatar
+);
 
 
   post.comments = post.comments || [];
@@ -33462,6 +33571,27 @@ emitPrivateSocialEvent(
     count: post.comments.length
   }
 );
+
+
+/* ===== COMMENT COMMIT ACK ===== */
+
+if (typeof ack === "function") {
+
+  ack({
+
+    ok: true,
+
+    postId,
+
+    comment: c,
+
+    count: post.comments.length
+
+  });
+
+}
+
+
 
 
   // 🔔 PUSH cho chủ bài
