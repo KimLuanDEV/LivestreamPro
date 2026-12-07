@@ -22450,7 +22450,9 @@ function scheduleViewerRecovery(delay = 3000) {
 
 }
 
-async function recoverViewerConnection() {
+async function recoverViewerConnection(
+  forceMediaReconnect = false
+) {
 
   if (
     !isViewer ||
@@ -22485,11 +22487,14 @@ async function recoverViewerConnection() {
 
     // If LiveKit is still connected, only
     // restore Socket.IO room membership.
-    if (viewerLiveKitConnected()) {
+if (
+  viewerLiveKitConnected() &&
+  !forceMediaReconnect
+) {
 
-      await joinSignalingRoom();
+  await joinSignalingRoom();
 
-      viewerConnected = true;
+  viewerConnected = true;
 
     } else {
 
@@ -22502,18 +22507,27 @@ async function recoverViewerConnection() {
       }
 
       // Clean up a disconnected LiveKit room.
-      const oldRoom = lkRoom;
-      lkRoom = null;
-      viewerConnected = false;
+const oldRoom = lkRoom;
+lkRoom = null;
+viewerConnected = false;
+
+// SFU V1.0B - Release old media safely.
+clearSfuRemoteMedia(oldRoom);
 
       if (oldRoom) {
         await oldRoom.disconnect().catch(() => {});
       }
 
-      // Clear stale video/audio elements.
-      $("remoteMedia").replaceChildren();
+// Clear stale video/audio elements.
+$("remoteMedia").replaceChildren();
 
-      await joinAsViewer();
+// Do not rejoin an ended livestream.
+if (
+  viewerLeaving ||
+  sfuEndStarted
+) return;
+
+await joinAsViewer();
 
       if (!viewerLiveKitConnected() || !viewerConnected) {
         throw new Error(
@@ -22576,6 +22590,683 @@ async function recoverViewerConnection() {
     }
   }
 }
+
+
+
+/* ==========================================
+   SFU STABILITY V1.0B - VIDEO FREEZE RECOVERY
+   PRIMARY VIEWER CAMERA
+========================================== */
+
+const SFU_FREEZE_INTERVAL = 3000;
+
+const SFU_FREEZE_PLAY_AT = 9000;
+
+const SFU_FREEZE_REATTACH_AT = 15000;
+
+const SFU_FREEZE_RECONNECT_AT = 24000;
+
+const SFU_FREEZE_COOLDOWN = 90000;
+
+const SFU_FREEZE_HEALTHY_AT = 15000;
+
+
+let sfuFreezeWatch = null;
+
+let sfuFreezeHardUsed = false;
+
+let sfuFreezeNextReconnectAt = 0;
+
+
+/* ==========================================
+   READ ACTUAL PRESENTED VIDEO FRAMES
+========================================== */
+
+function readSfuPresentedFrames(video) {
+
+  try {
+
+    const quality =
+      video.getVideoPlaybackQuality?.();
+
+    if (
+      Number.isFinite(
+        quality?.totalVideoFrames
+      ) &&
+
+      Number.isFinite(
+        quality?.droppedVideoFrames
+      )
+    ) {
+
+      return Math.max(
+
+        0,
+
+        quality.totalVideoFrames -
+        quality.droppedVideoFrames
+
+      );
+
+    }
+
+  } catch {}
+
+  return null;
+
+}
+
+
+/* ==========================================
+   CANCEL FRAME MONITOR
+========================================== */
+
+function cancelSfuFreezeProbe(watch) {
+
+  if (!watch) return;
+
+  watch.probeEpoch++;
+
+  if (watch.callbackId !== null) {
+
+    try {
+
+      watch.video.cancelVideoFrameCallback?.(
+        watch.callbackId
+      );
+
+    } catch {}
+
+  }
+
+  watch.callbackId = null;
+
+  watch.frameSeen = false;
+
+}
+
+
+function resetSfuFreezeWatch() {
+
+  cancelSfuFreezeProbe(sfuFreezeWatch);
+
+  sfuFreezeWatch = null;
+
+}
+
+
+/* ==========================================
+   MONITOR NEXT PRESENTED FRAME
+========================================== */
+
+function armSfuFreezeProbe(watch) {
+
+  if (
+
+    watch.callbackId !== null ||
+
+    typeof watch.video.requestVideoFrameCallback
+      !== "function"
+
+  ) return;
+
+
+  const epoch = watch.probeEpoch;
+
+  try {
+
+    watch.callbackId =
+
+      watch.video.requestVideoFrameCallback(() => {
+
+        if (
+
+          sfuFreezeWatch !== watch ||
+
+          watch.probeEpoch !== epoch
+
+        ) return;
+
+        watch.callbackId = null;
+
+        watch.frameSeen = true;
+
+      });
+
+  } catch {
+
+    watch.callbackId = null;
+
+  }
+
+}
+
+
+/* ==========================================
+   VALIDATE FREEZE MONITOR TARGET
+========================================== */
+
+function getSfuFreezeTarget() {
+
+  if (
+
+    !isViewer ||
+
+    viewerLeaving ||
+
+    sfuEndStarted ||
+
+    !viewerConnected ||
+
+    viewerConnecting ||
+
+    viewerRecoveryBusy ||
+
+    viewerRecoveryTimer ||
+
+    sfuConnecting ||
+
+    document.hidden ||
+
+    !navigator.onLine ||
+
+    !socket.connected ||
+
+    !viewerLiveKitConnected()
+
+  ) return null;
+
+
+  const room = lkRoom;
+
+  const root = $("remoteMedia");
+
+  const entries =
+    sfuRemoteMediaRegistry.get(room);
+
+  if (!root || !entries) return null;
+
+
+  // Monitor only the primary host camera.
+
+  for (
+    const participant of
+    room.remoteParticipants.values()
+  ) {
+
+    if (
+      !participant.identity.startsWith("host_")
+    ) continue;
+
+
+    const publication =
+
+      participant.getTrackPublication(
+        Track.Source.Camera
+      );
+
+
+    const track = publication?.videoTrack;
+
+
+    if (
+
+      !track ||
+
+      publication.isMuted ||
+
+      track.isMuted ||
+
+      track.streamState === "paused" ||
+
+      track.mediaStreamTrack?.readyState === "ended"
+
+    ) continue;
+
+
+    const entry = entries.get(
+      sfuRemoteTrackKey(track)
+    );
+
+    const video = entry?.element;
+
+
+    if (
+
+      entry?.track !== track ||
+
+      entry.root !== root ||
+
+      !video ||
+
+      video.parentNode !== root ||
+
+      !video.isConnected
+
+    ) continue;
+
+
+    const rect =
+      video.getBoundingClientRect();
+
+
+    // Ignore hidden or offscreen video.
+
+    if (
+
+      rect.width <= 0 ||
+
+      rect.height <= 0 ||
+
+      rect.bottom <= 0 ||
+
+      rect.right <= 0 ||
+
+      rect.top >= window.innerHeight ||
+
+      rect.left >= window.innerWidth
+
+    ) continue;
+
+
+    return {
+      room,
+      track,
+      video
+    };
+
+  }
+
+
+  return null;
+
+}
+
+
+/* ==========================================
+   SAFE VIDEO PLAYBACK RECOVERY
+========================================== */
+
+function playSfuFrozenVideo(watch) {
+
+  function onError(error) {
+
+    if (sfuFreezeWatch !== watch) return;
+
+    if (error?.name === "NotAllowedError") {
+
+      watch.autoplayBlocked = true;
+
+    }
+
+    console.warn(
+      "[SFU FREEZE PLAY]",
+      error
+    );
+
+  }
+
+
+  try {
+
+    Promise.resolve(
+
+      watch.video.play()
+
+    ).catch(onError);
+
+  } catch (error) {
+
+    onError(error);
+
+  }
+
+}
+
+
+/* ==========================================
+   MAIN VIDEO FREEZE WATCHDOG
+========================================== */
+
+function checkSfuVideoFreeze() {
+
+  const target = getSfuFreezeTarget();
+
+
+  if (!target) {
+
+    resetSfuFreezeWatch();
+
+    return;
+
+  }
+
+
+  const now = performance.now();
+
+  const frames =
+    readSfuPresentedFrames(target.video);
+
+  const hasFrameCallback =
+
+    typeof target.video.requestVideoFrameCallback
+      === "function";
+
+
+  // Do not guess a freeze from currentTime alone.
+
+  if (!hasFrameCallback && frames === null) {
+
+    resetSfuFreezeWatch();
+
+    return;
+
+  }
+
+
+  let watch = sfuFreezeWatch;
+
+
+  /* RESET AFTER ROOM OR CAMERA CHANGE */
+
+  if (
+
+    !watch ||
+
+    watch.room !== target.room ||
+
+    watch.track !== target.track ||
+
+    watch.video !== target.video ||
+
+    now - watch.lastTick >
+      SFU_FREEZE_INTERVAL * 2.5
+
+  ) {
+
+    resetSfuFreezeWatch();
+
+
+    watch = {
+
+      ...target,
+
+      frames,
+
+      frameSeen: false,
+
+      callbackId: null,
+
+      probeEpoch: 0,
+
+      lastTick: now,
+
+      lastFrameAt: now,
+
+      healthySince: null,
+
+      stage: 0,
+
+      autoplayBlocked: false
+
+    };
+
+
+    sfuFreezeWatch = watch;
+
+    armSfuFreezeProbe(watch);
+
+    return;
+
+  }
+
+
+  watch.lastTick = now;
+
+
+  /* CHECK ACTUAL FRAME PROGRESS */
+
+  const moved =
+
+    watch.frameSeen ||
+
+    (
+      frames !== null &&
+
+      watch.frames !== null &&
+
+      frames > watch.frames
+    );
+
+
+  watch.frames = frames;
+
+  watch.frameSeen = false;
+
+  armSfuFreezeProbe(watch);
+
+
+  /* VIDEO IS HEALTHY */
+
+  if (moved) {
+
+    watch.lastFrameAt = now;
+
+    watch.stage = 0;
+
+    watch.autoplayBlocked = false;
+
+
+    if (watch.healthySince === null) {
+
+      watch.healthySince = now;
+
+    }
+
+
+    if (
+
+      now - watch.healthySince >=
+      SFU_FREEZE_HEALTHY_AT
+
+    ) {
+
+      sfuFreezeHardUsed = false;
+
+    }
+
+
+    return;
+
+  }
+
+
+  watch.healthySince = null;
+
+
+  const frozenFor =
+
+    now - watch.lastFrameAt;
+
+
+
+  /* ==========================================
+     LEVEL 1 - RESUME VIDEO PLAYBACK
+  ========================================== */
+
+  if (
+
+    watch.stage === 0 &&
+
+    frozenFor >= SFU_FREEZE_PLAY_AT
+
+  ) {
+
+    watch.stage = 1;
+
+    console.warn(
+      "[SFU FREEZE] L1 PLAY",
+      frozenFor
+    );
+
+    playSfuFrozenVideo(watch);
+
+    return;
+
+  }
+
+
+
+  /* ==========================================
+     LEVEL 2 - REATTACH CAMERA TRACK
+  ========================================== */
+
+  if (
+
+    watch.stage === 1 &&
+
+    frozenFor >= SFU_FREEZE_REATTACH_AT
+
+  ) {
+
+    if (watch.autoplayBlocked) return;
+
+    watch.stage = 2;
+
+
+    console.warn(
+      "[SFU FREEZE] L2 REATTACH",
+      frozenFor
+    );
+
+
+    cancelSfuFreezeProbe(watch);
+
+
+    try {
+
+      // Keep the same registered media element.
+      // Do not create duplicate video elements.
+
+      watch.track.detach(watch.video);
+
+      watch.track.attach(watch.video);
+
+    } catch (error) {
+
+      console.warn(
+        "[SFU FREEZE REATTACH]",
+        error
+      );
+
+    }
+
+
+    watch.frames =
+      readSfuPresentedFrames(watch.video);
+
+    armSfuFreezeProbe(watch);
+
+    playSfuFrozenVideo(watch);
+
+    return;
+
+  }
+
+
+
+  /* ==========================================
+     LEVEL 3 - CONTROLLED MEDIA RECONNECT
+  ========================================== */
+
+  if (
+
+    watch.stage === 2 &&
+
+    frozenFor >= SFU_FREEZE_RECONNECT_AT &&
+
+    !watch.autoplayBlocked &&
+
+    !watch.video.paused &&
+
+    !pkMatch &&
+
+    !sfuVoiceApproved &&
+
+    !sfuVoicePending &&
+
+    !sfuVoiceMicOn &&
+
+    !sfuVoiceBusy &&
+
+    !sfuFreezeHardUsed &&
+
+    now >= sfuFreezeNextReconnectAt
+
+  ) {
+
+    watch.stage = 3;
+
+    sfuFreezeHardUsed = true;
+
+
+    sfuFreezeNextReconnectAt =
+
+      now + SFU_FREEZE_COOLDOWN;
+
+
+    console.warn(
+      "[SFU FREEZE] L3 MEDIA RECONNECT",
+      frozenFor
+    );
+
+
+    resetSfuFreezeWatch();
+
+
+    void recoverViewerConnection(true);
+
+  }
+
+}
+
+
+/* ==========================================
+   RESET ON APP VISIBILITY CHANGE
+========================================== */
+
+document.addEventListener(
+
+  "visibilitychange",
+
+  resetSfuFreezeWatch
+
+);
+
+
+/* ==========================================
+   START VIDEO FREEZE WATCHDOG
+========================================== */
+
+setInterval(() => {
+
+  try {
+
+    checkSfuVideoFreeze();
+
+  } catch (error) {
+
+    resetSfuFreezeWatch();
+
+    console.warn(
+      "[SFU FREEZE WATCHDOG]",
+      error
+    );
+
+  }
+
+}, SFU_FREEZE_INTERVAL);
+
 
 
 /* ==========================================
