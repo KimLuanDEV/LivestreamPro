@@ -4853,6 +4853,401 @@ document
 
 const pendingDeletes = new Map();
 
+
+/* ==========================================
+   MY POSTS - EDIT POST ENGINE V1.3
+========================================== */
+
+const POST_TEXT_MAX = 5000;
+
+const editDialog =
+  document.getElementById("pfEditDialog");
+
+const editText =
+  document.getElementById("pfEditText");
+
+const editCount =
+  document.getElementById("pfEditCount");
+
+const editStatus =
+  document.getElementById("pfEditStatus");
+
+const editCancel =
+  document.getElementById("pfEditCancel");
+
+const editSave =
+  document.getElementById("pfEditSave");
+
+let editingPostId = null;
+
+let editingOriginalText = "";
+
+let editingExpectedText = "";
+
+let editSaving = false;
+
+let editTimer = null;
+
+
+/* ===== CHARACTER COUNTER ===== */
+
+function updateEditPostCount() {
+
+  if (!editText || !editCount) return;
+
+  editCount.textContent =
+
+    editText.value.length.toLocaleString("en-US") +
+
+    " / " +
+
+    POST_TEXT_MAX.toLocaleString("en-US");
+
+  if (editSave) {
+
+    editSave.disabled =
+
+      editSaving ||
+
+      editText.value.trim() === editingOriginalText;
+
+  }
+
+}
+
+
+/* ===== SAVING STATE ===== */
+
+function setEditPostSaving(saving) {
+
+  editSaving = Boolean(saving);
+
+  if (editText) {
+
+    editText.readOnly = editSaving;
+
+  }
+
+  if (editCancel) {
+
+    editCancel.disabled = editSaving;
+
+  }
+
+  if (editSave) {
+
+    editSave.textContent = editSaving
+
+      ? "Saving..."
+
+      : "Save changes";
+
+  }
+
+  updateEditPostCount();
+
+}
+
+
+/* ===== CLEAR TIMER ===== */
+
+function clearEditPostTimer() {
+
+  if (editTimer !== null) {
+
+    clearTimeout(editTimer);
+
+    editTimer = null;
+
+  }
+
+}
+
+
+/* ===== OPEN EDIT MODAL ===== */
+
+function openEditMyPost(post) {
+
+  if (!post || !post.id) return;
+
+  if (String(post.uid) !== myUid) return;
+
+  if (pendingDeletes.has(String(post.id))) return;
+
+  if (
+    !editDialog ||
+    !editText ||
+    !editSave ||
+    !editCancel ||
+    !editStatus ||
+    typeof editDialog.showModal !== "function"
+  ) return;
+
+  if (editDialog.open || editSaving) return;
+
+  const currentPost = posts.find(
+
+    item => String(item.id) === String(post.id)
+
+  );
+
+  if (!currentPost) return;
+
+  editingPostId = String(currentPost.id);
+
+  editingOriginalText = String(
+
+    currentPost.text || ""
+
+  ).trim();
+
+  editingExpectedText = "";
+
+  editText.value = editingOriginalText;
+
+  editStatus.textContent = "";
+
+  clearEditPostTimer();
+
+  setEditPostSaving(false);
+
+  try {
+
+    editDialog.showModal();
+
+  } catch (error) {
+
+    editingPostId = null;
+
+    return;
+
+  }
+
+  // Không tự động mở bàn phím trên mobile
+
+  editCancel.focus({
+
+    preventScroll: true
+
+  });
+
+}
+
+
+/* ===== CLOSE EDIT MODAL ===== */
+
+function closeEditMyPost() {
+
+  if (editSaving) return;
+
+  if (editDialog?.open) {
+
+    editDialog.close();
+
+  }
+
+}
+
+
+/* ===== SAVE EDITED POST ===== */
+
+function saveEditedMyPost() {
+
+  if (editSaving || !editingPostId) return;
+
+  const post = posts.find(
+
+    item => String(item.id) === editingPostId
+
+  );
+
+  if (!post || String(post.uid) !== myUid) {
+
+    editStatus.textContent =
+
+      "This post is no longer available.";
+
+    return;
+
+  }
+
+  if (pendingDeletes.has(editingPostId)) {
+
+    editStatus.textContent =
+
+      "This post is being deleted.";
+
+    return;
+
+  }
+
+  if (!socket.connected) {
+
+    editStatus.textContent =
+
+      "Connection lost. Please try again.";
+
+    return;
+
+  }
+
+  const text = editText.value.trim();
+
+  if (text.length > POST_TEXT_MAX) {
+
+    editStatus.textContent =
+
+      "Maximum 5,000 characters.";
+
+    return;
+
+  }
+
+  const hasMedia =
+
+    (
+      Array.isArray(post.images) &&
+      post.images.some(url =>
+
+        typeof url === "string" && url.trim()
+
+      )
+    ) ||
+
+    (
+      typeof post.video === "string" &&
+      Boolean(post.video.trim())
+    );
+
+  if (!text && !hasMedia) {
+
+    editStatus.textContent =
+
+      "Your post cannot be empty.";
+
+    return;
+
+  }
+
+  if (text === editingOriginalText) {
+
+    closeEditMyPost();
+
+    return;
+
+  }
+
+  // Không ghi đè nếu nội dung đã được sửa
+  // từ một thiết bị khác.
+
+  if (
+    String(post.text || "").trim() !==
+    editingOriginalText
+  ) {
+
+    editStatus.textContent =
+
+      "This post has changed. Reopen the editor.";
+
+    return;
+
+  }
+
+  editingExpectedText = text;
+
+  editStatus.textContent = "";
+
+  setEditPostSaving(true);
+
+  clearEditPostTimer();
+
+  editTimer = setTimeout(() => {
+
+    clearEditPostTimer();
+
+    setEditPostSaving(false);
+
+    editStatus.textContent =
+
+      "Save could not be confirmed. Please check again.";
+
+    requestPosts();
+
+  }, 10000);
+
+  // Chỉ gửi nội dung văn bản.
+  // Không gửi images hoặc video để tránh
+  // ghi đè media hiện tại trên server.
+
+  socket.emit("lp-edit-post", {
+
+    postId: post.id,
+
+    uid: myUid,
+
+    text: text
+
+  });
+
+}
+
+
+/* ===== EDIT MODAL EVENTS ===== */
+
+editText?.addEventListener("input", () => {
+
+  if (editStatus) {
+
+    editStatus.textContent = "";
+
+  }
+
+  updateEditPostCount();
+
+});
+
+editCancel?.addEventListener(
+
+  "click",
+
+  closeEditMyPost
+
+);
+
+editSave?.addEventListener(
+
+  "click",
+
+  saveEditedMyPost
+
+);
+
+editDialog?.addEventListener("cancel", event => {
+
+  if (editSaving) {
+
+    event.preventDefault();
+
+  }
+
+});
+
+editDialog?.addEventListener("close", () => {
+
+  clearEditPostTimer();
+
+  editingPostId = null;
+
+  editingOriginalText = "";
+
+  editingExpectedText = "";
+
+  setEditPostSaving(false);
+
+});
+
+
+
 function clearPendingDelete(postId) {
 
   const id = String(postId);
@@ -5335,6 +5730,62 @@ if (
       createStat("comment", post.commentCount)
     );
 
+
+
+/* ===== EDIT POST BUTTON ===== */
+
+const editButton = createElement(
+
+  "button",
+
+  "pf-post-edit"
+
+);
+
+editButton.type = "button";
+
+editButton.setAttribute(
+
+  "aria-label",
+
+  "Edit post"
+
+);
+
+editButton.disabled =
+
+  pendingDeletes.has(String(post.id));
+
+editButton.innerHTML = `
+
+  <svg
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    stroke-width="1.7"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+  >
+
+    <path d="M12 20h9"/>
+
+    <path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L9 17l-4 1 1-4Z"/>
+
+  </svg>
+
+  <span>Edit</span>
+
+`;
+
+editButton.addEventListener("click", () => {
+
+  openEditMyPost(post);
+
+});
+
+footer.appendChild(editButton);
+
+
 /* ===== DELETE POST BUTTON ===== */
 
 const button = createElement(
@@ -5546,6 +5997,132 @@ socket.on("disconnect", () => {
 });
 
 
+
+/* ==========================================
+   MY POSTS - EDIT REALTIME SYNC V1.3
+========================================== */
+
+socket.on("lp-edit-post", data => {
+
+  if (!data || data.postId == null) return;
+
+  const postId = String(data.postId);
+
+  const post = posts.find(
+
+    item => String(item.id) === postId
+
+  );
+
+  if (!post) return;
+
+  if (typeof data.text === "string") {
+
+    post.text = data.text;
+
+  }
+
+  // Giữ nguyên media cục bộ.
+  // Danh sách đầy đủ sẽ được tải lại
+  // từ server qua scheduleRefresh().
+
+  renderPosts();
+
+  if (
+
+    editingPostId === postId &&
+
+    editSaving &&
+
+    data.text === editingExpectedText
+
+  ) {
+
+    clearEditPostTimer();
+
+    setEditPostSaving(false);
+
+    if (editDialog?.open) {
+
+      editDialog.close();
+
+    }
+
+  }
+
+  scheduleRefresh();
+
+});
+
+
+/* ===== EDIT ERROR HANDLER ===== */
+
+socket.on("lp-action-error", data => {
+
+  if (data?.event !== "lp-edit-post") return;
+
+  if (!editSaving) return;
+
+  clearEditPostTimer();
+
+  setEditPostSaving(false);
+
+  if (editStatus) {
+
+    editStatus.textContent =
+
+      "Unable to save changes. Please try again.";
+
+  }
+
+  scheduleRefresh();
+
+});
+
+
+/* ===== EDIT CONNECTION RECOVERY ===== */
+
+socket.on("disconnect", () => {
+
+  if (!editSaving) return;
+
+  clearEditPostTimer();
+
+  setEditPostSaving(false);
+
+  if (editStatus) {
+
+    editStatus.textContent =
+
+      "Connection lost. Your changes are not confirmed.";
+
+  }
+
+});
+
+
+/* ===== POST DELETED WHILE EDITING ===== */
+
+socket.on("lp-delete", data => {
+
+  if (data?.postId == null) return;
+
+  if (String(data.postId) !== editingPostId) return;
+
+  clearEditPostTimer();
+
+  setEditPostSaving(false);
+
+  if (editDialog?.open) {
+
+    editDialog.close();
+
+  }
+
+});
+
+
+
   /* ===== RECEIVE POSTS ===== */
 
   socket.on("lp-my-posts", data => {
@@ -5628,12 +6205,11 @@ socket.on("disconnect", () => {
   socket.on("connect", scheduleRefresh);
 
 
-  // Social realtime changes
+// Social realtime changes
 
 [
 
   "lp-post",
-  "lp-edit-post",
   "lp-like",
   "lp-comment",
   "lp-delete-comment"
