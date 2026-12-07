@@ -7256,6 +7256,439 @@ function createPostCommentPanel(post) {
 
   /* ===== RENDER SINGLE POST ===== */
 
+
+  /* ==========================================
+   MY POSTS - PHOTO VIEWER ENGINE V1.6
+========================================== */
+
+const pfPhotoViewer =
+  document.getElementById("pfPhotoViewer");
+
+const pfPhotoStage =
+  document.getElementById("pfPhotoStage");
+
+const pfPhotoImage =
+  document.getElementById("pfPhotoImage");
+
+const pfPhotoCount =
+  document.getElementById("pfPhotoCount");
+
+const pfPhotoClose =
+  document.getElementById("pfPhotoClose");
+
+const pfPhotoPrev =
+  document.getElementById("pfPhotoPrev");
+
+const pfPhotoNext =
+  document.getElementById("pfPhotoNext");
+
+const pfPhotoDots =
+  document.getElementById("pfPhotoDots");
+
+const pfPhotoError =
+  document.getElementById("pfPhotoError");
+
+
+let pfViewerImages = [];
+
+let pfViewerIndex = 0;
+
+let pfViewerTrigger = null;
+
+let pfViewerPostId = null;
+
+let pfTouchStartX = null;
+
+let pfTouchStartY = null;
+
+
+/* ===== RENDER CURRENT PHOTO ===== */
+
+function renderMyPostPhoto() {
+
+  if (!pfViewerImages.length) return;
+
+  const total = pfViewerImages.length;
+
+  pfViewerIndex = Math.max(
+
+    0,
+
+    Math.min(pfViewerIndex, total - 1)
+
+  );
+
+  pfPhotoError.hidden = true;
+
+  pfPhotoImage.style.visibility = "visible";
+
+  pfPhotoImage.src =
+    pfViewerImages[pfViewerIndex];
+
+  pfPhotoImage.alt =
+
+    `Post photo ${pfViewerIndex + 1} of ${total}`;
+
+  pfPhotoCount.textContent =
+
+    `${pfViewerIndex + 1} / ${total}`;
+
+
+  /* ===== NAVIGATION ===== */
+
+  pfPhotoPrev.hidden =
+    pfViewerIndex === 0;
+
+  pfPhotoNext.hidden =
+    pfViewerIndex >= total - 1;
+
+
+  /* ===== PHOTO INDICATORS ===== */
+
+  pfPhotoDots.replaceChildren();
+
+  if (total > 1) {
+
+    for (let i = 0; i < total; i++) {
+
+      const dot = document.createElement("span");
+
+      dot.classList.toggle(
+
+        "is-active",
+
+        i === pfViewerIndex
+
+      );
+
+      pfPhotoDots.appendChild(dot);
+
+    }
+
+  }
+
+}
+
+
+/* ===== OPEN PHOTO VIEWER ===== */
+
+function openMyPostPhoto(
+  images,
+  index = 0,
+  trigger = null,
+  postId = null
+) {
+
+  if (
+    !pfPhotoViewer ||
+    !pfPhotoImage ||
+    typeof pfPhotoViewer.showModal !== "function"
+  ) return;
+
+  if (pfPhotoViewer.open) return;
+
+  const validImages = Array.isArray(images)
+
+    ? images.map(safeMediaUrl).filter(Boolean)
+
+    : [];
+
+  if (!validImages.length) return;
+
+  pfViewerImages = validImages;
+
+  pfViewerIndex = Math.max(
+
+    0,
+
+    Math.min(
+
+      Number(index) || 0,
+
+      validImages.length - 1
+
+    )
+
+  );
+
+  pfViewerTrigger = trigger;
+
+  pfViewerPostId = postId == null
+    ? null
+    : String(postId);
+
+  renderMyPostPhoto();
+
+  try {
+
+    pfPhotoViewer.showModal();
+
+  } catch (error) {
+
+    pfViewerImages = [];
+
+    pfViewerIndex = 0;
+
+    pfViewerTrigger = null;
+
+    pfViewerPostId = null;
+
+    pfPhotoImage.removeAttribute("src");
+
+  }
+
+}
+
+
+/* ===== CLOSE PHOTO VIEWER ===== */
+
+function closeMyPostPhoto() {
+
+  if (pfPhotoViewer?.open) {
+
+    pfPhotoViewer.close();
+
+  }
+
+}
+
+
+/* ===== CHANGE PHOTO ===== */
+
+function changeMyPostPhoto(direction) {
+
+  if (!pfPhotoViewer?.open) return;
+
+  const next = pfViewerIndex + direction;
+
+  if (
+    next < 0 ||
+    next >= pfViewerImages.length
+  ) return;
+
+  pfViewerIndex = next;
+
+  renderMyPostPhoto();
+
+}
+
+
+/* ===== VIEWER BUTTON EVENTS ===== */
+
+pfPhotoClose?.addEventListener(
+
+  "click",
+
+  closeMyPostPhoto
+
+);
+
+pfPhotoPrev?.addEventListener("click", () => {
+
+  changeMyPostPhoto(-1);
+
+});
+
+pfPhotoNext?.addEventListener("click", () => {
+
+  changeMyPostPhoto(1);
+
+});
+
+
+/* ===== IMAGE LOAD ERROR ===== */
+
+pfPhotoImage?.addEventListener("error", () => {
+
+  if (!pfPhotoViewer?.open) return;
+
+  pfPhotoImage.style.visibility = "hidden";
+
+  pfPhotoError.hidden = false;
+
+});
+
+
+/* ===== MOBILE SWIPE ===== */
+
+pfPhotoStage?.addEventListener(
+
+  "touchstart",
+
+  event => {
+
+    pfTouchStartX = null;
+
+    pfTouchStartY = null;
+
+    if (event.touches.length !== 1) return;
+
+    if (event.target.closest("button")) return;
+
+    pfTouchStartX =
+      event.touches[0].clientX;
+
+    pfTouchStartY =
+      event.touches[0].clientY;
+
+  },
+
+  { passive: true }
+
+);
+
+pfPhotoStage?.addEventListener(
+
+  "touchend",
+
+  event => {
+
+    if (
+      pfTouchStartX === null ||
+      pfTouchStartY === null
+    ) return;
+
+    const touch = event.changedTouches[0];
+
+    if (!touch) return;
+
+    const dx =
+      touch.clientX - pfTouchStartX;
+
+    const dy =
+      touch.clientY - pfTouchStartY;
+
+    pfTouchStartX = null;
+
+    pfTouchStartY = null;
+
+    if (Math.abs(dx) < 45) return;
+
+    if (
+      Math.abs(dx) <= Math.abs(dy) * 1.3
+    ) return;
+
+    if (dx < 0) {
+
+      changeMyPostPhoto(1);
+
+    } else {
+
+      changeMyPostPhoto(-1);
+
+    }
+
+  },
+
+  { passive: true }
+
+);
+
+pfPhotoStage?.addEventListener(
+
+  "touchcancel",
+
+  () => {
+
+    pfTouchStartX = null;
+
+    pfTouchStartY = null;
+
+  }
+
+);
+
+
+/* ===== PC KEYBOARD NAVIGATION ===== */
+
+pfPhotoViewer?.addEventListener(
+
+  "keydown",
+
+  event => {
+
+    if (event.key === "ArrowLeft") {
+
+      event.preventDefault();
+
+      changeMyPostPhoto(-1);
+
+    }
+
+    if (event.key === "ArrowRight") {
+
+      event.preventDefault();
+
+      changeMyPostPhoto(1);
+
+    }
+
+  }
+
+);
+
+
+/* ===== CLEANUP AFTER CLOSE ===== */
+
+pfPhotoViewer?.addEventListener(
+
+  "close",
+
+  () => {
+
+    const trigger = pfViewerTrigger;
+
+    pfViewerImages = [];
+
+    pfViewerIndex = 0;
+
+    pfViewerTrigger = null;
+
+    pfViewerPostId = null;
+
+    pfTouchStartX = null;
+
+    pfTouchStartY = null;
+
+    pfPhotoImage.removeAttribute("src");
+
+    pfPhotoDots.replaceChildren();
+
+    pfPhotoError.hidden = true;
+
+    if (trigger?.isConnected) {
+
+      trigger.focus({
+
+        preventScroll: true
+
+      });
+
+    }
+
+  }
+
+);
+
+
+/* ===== CLOSE IF POST IS DELETED ===== */
+
+socket.on("lp-delete", data => {
+
+  if (data?.postId == null) return;
+
+  if (
+    pfViewerPostId !== null &&
+    String(data.postId) === pfViewerPostId
+  ) {
+
+    closeMyPostPhoto();
+
+  }
+
+});
+
+
   function renderPost(post) {
 
     const card = createElement(
@@ -7363,18 +7796,80 @@ function createPostCommentPanel(post) {
 
       );
 
-      images.forEach(url => {
+      /* ===== CLICKABLE PHOTO GALLERY V1.6 ===== */
+
+      images.forEach((url, index) => {
 
         const img = document.createElement("img");
 
         img.src = url;
-        img.alt = "Post image";
+
+        img.alt = `Post photo ${index + 1}`;
 
         img.loading = "lazy";
+
         img.decoding = "async";
 
+        img.draggable = false;
+
+        img.tabIndex = 0;
+
+        img.setAttribute("role", "button");
+
+        img.setAttribute(
+
+          "aria-label",
+
+          `View photo ${index + 1} of ${images.length}`
+
+        );
+
+
+        /* ===== OPEN PHOTO ===== */
+
+        function openPhoto() {
+
+          openMyPostPhoto(
+
+            images,
+
+            index,
+
+            img,
+
+            post.id
+
+          );
+
+        }
+
+        img.addEventListener("click", openPhoto);
+
+
+        /* ===== KEYBOARD SUPPORT ===== */
+
+        img.addEventListener("keydown", event => {
+
+          if (
+            event.key === "Enter" ||
+            event.key === " "
+          ) {
+
+            event.preventDefault();
+
+            openPhoto();
+
+          }
+
+        });
+
+
+        /* ===== LOAD ERROR ===== */
+
         img.addEventListener("error", () => {
+
           img.remove();
+
         });
 
         media.appendChild(img);
@@ -7446,6 +7941,7 @@ const editButton = createElement(
 );
 
 editButton.type = "button";
+editButton.title = "Edit post";
 
 editButton.setAttribute(
 
@@ -7476,7 +7972,6 @@ editButton.innerHTML = `
 
   </svg>
 
-  <span>Edit</span>
 
 `;
 
@@ -7507,6 +8002,9 @@ const isDeleting =
   pendingDeletes.has(String(post.id));
 
 button.disabled = isDeleting;
+button.title = isDeleting
+  ? "Deleting..."
+  : "Delete post";
 
 button.innerHTML = `
   <svg viewBox="0 0 24 24"
@@ -7524,9 +8022,7 @@ button.innerHTML = `
 
   </svg>
 
-  <span>
-    ${isDeleting ? "Deleting..." : "Delete"}
-  </span>
+
 `;
 
 button.addEventListener("click", () => {
@@ -7537,7 +8033,7 @@ button.addEventListener("click", () => {
 
 footer.appendChild(button);
 
-    card.appendChild(footer);
+      author.appendChild(footer);
 
 
     /* ===== COMMENTS PANEL ===== */

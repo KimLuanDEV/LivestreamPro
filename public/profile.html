@@ -24125,6 +24125,464 @@ body.page-profile .pf-post-edit + .pf-post-delete {
 
 
 
+/* ==========================================
+   MY POSTS - PREMIUM HEADER V1.6
+========================================== */
+
+body.page-profile .pf-post-author {
+
+  display: flex;
+
+  align-items: center;
+
+  gap: 9px;
+
+  min-width: 0;
+
+  margin-bottom: 12px;
+
+}
+
+body.page-profile .pf-post-author-info {
+
+  flex: 1;
+
+  min-width: 0;
+
+}
+
+
+/* ===== TOP RIGHT ACTIONS ===== */
+
+body.page-profile .pf-post-author .pf-post-footer {
+
+  display: flex;
+
+  align-items: center;
+
+  justify-content: flex-end;
+
+  flex-shrink: 0;
+
+  gap: 6px;
+
+  padding: 0;
+
+  margin: 0;
+
+}
+
+body.page-profile .pf-post-author button.pf-post-edit,
+
+body.page-profile .pf-post-author button.pf-post-delete {
+
+  width: 34px;
+
+  min-width: 34px;
+
+  height: 34px;
+
+  min-height: 34px;
+
+  padding: 0;
+
+  margin: 0;
+
+  display: inline-flex;
+
+  align-items: center;
+
+  justify-content: center;
+
+  border-radius: 10px;
+
+  box-shadow: none;
+
+  flex-shrink: 0;
+
+}
+
+body.page-profile .pf-post-author .pf-post-edit svg,
+
+body.page-profile .pf-post-author .pf-post-delete svg {
+
+  width: 17px;
+
+  height: 17px;
+
+}
+
+body.page-profile .pf-post-author .pf-post-edit {
+
+  background: #FAF3E2;
+
+  border: 1px solid #EBDCB7;
+
+  color: #A17B32;
+
+}
+
+body.page-profile .pf-post-author .pf-post-delete {
+
+  background: #FFF3F2;
+
+  border: 1px solid #F2DAD7;
+
+  color: #C65B54;
+
+}
+
+
+/* ===== CLICKABLE POST IMAGES ===== */
+
+body.page-profile .pf-post-media img {
+
+  cursor: zoom-in;
+
+  transition: filter .18s ease;
+
+  -webkit-tap-highlight-color: transparent;
+
+}
+
+body.page-profile .pf-post-media img:active {
+
+  filter: brightness(.92);
+
+}
+
+body.page-profile .pf-post-media img:focus-visible {
+
+  outline: 2px solid #C6A052;
+
+  outline-offset: -3px;
+
+}
+
+
+/* ===== CLEAN INTERACTION BAR ===== */
+
+body.page-profile .pf-post-interactions {
+
+  border-bottom: 0;
+
+  margin-bottom: 0;
+
+  padding-bottom: 2px;
+
+}
+
+
+/* ==========================================
+   MY POSTS - FULLSCREEN PHOTO VIEWER V1.6
+========================================== */
+
+#pfPhotoViewer {
+
+  position: fixed;
+
+  inset: 0;
+
+  width: 100%;
+
+  max-width: none;
+
+  height: 100%;
+
+  height: 100dvh;
+
+  max-height: none;
+
+  margin: 0;
+
+  padding: 0;
+
+  border: 0;
+
+  border-radius: 0;
+
+  background: #080808;
+
+  color: #FFFFFF;
+
+  overflow: hidden;
+
+  color-scheme: dark;
+
+}
+
+#pfPhotoViewer[open] {
+
+  display: flex;
+
+  flex-direction: column;
+
+  animation: pfPhotoViewerIn .2s ease both;
+
+}
+
+#pfPhotoViewer::backdrop {
+
+  background: #080808;
+
+}
+
+@keyframes pfPhotoViewerIn {
+
+  from {
+    opacity: 0;
+  }
+
+  to {
+    opacity: 1;
+  }
+
+}
+
+
+/* ===== VIEWER HEADER ===== */
+
+#pfPhotoViewer .pf-photo-topbar {
+
+  display: flex;
+
+  align-items: center;
+
+  justify-content: space-between;
+
+  flex-shrink: 0;
+
+  padding: 12px 16px;
+
+  padding-top: calc(
+    12px + env(safe-area-inset-top, 0px)
+  );
+
+  background: #080808;
+
+}
+
+#pfPhotoCount {
+
+  font-size: 13px;
+
+  font-weight: 600;
+
+  color: #FFFFFF;
+
+  font-variant-numeric: tabular-nums;
+
+}
+
+
+/* ===== VIEWER IMAGE ===== */
+
+#pfPhotoStage {
+
+  position: relative;
+
+  flex: 1;
+
+  min-height: 0;
+
+  min-width: 0;
+
+  display: flex;
+
+  align-items: center;
+
+  justify-content: center;
+
+  overflow: hidden;
+
+  touch-action: pan-y;
+
+}
+
+#pfPhotoImage {
+
+  display: block;
+
+  width: 100%;
+
+  height: 100%;
+
+  max-width: 100%;
+
+  max-height: 100%;
+
+  object-fit: contain;
+
+  user-select: none;
+
+  -webkit-user-select: none;
+
+  -webkit-user-drag: none;
+
+}
+
+
+/* ===== VIEWER BUTTONS ===== */
+
+body.page-profile #pfPhotoViewer button {
+
+  width: 42px;
+
+  min-width: 42px;
+
+  height: 42px;
+
+  min-height: 42px;
+
+  padding: 0;
+
+  margin: 0;
+
+  display: flex;
+
+  align-items: center;
+
+  justify-content: center;
+
+  border: 1px solid #FFFFFF20;
+
+  border-radius: 50%;
+
+  background: #FFFFFF18;
+
+  color: #FFFFFF;
+
+  box-shadow: none;
+
+  cursor: pointer;
+
+}
+
+#pfPhotoViewer button svg {
+
+  width: 22px;
+
+  height: 22px;
+
+}
+
+#pfPhotoViewer button[hidden] {
+
+  display: none !important;
+
+}
+
+#pfPhotoPrev,
+
+#pfPhotoNext {
+
+  position: absolute;
+
+  top: 50%;
+
+  transform: translateY(-50%);
+
+  z-index: 2;
+
+}
+
+#pfPhotoPrev {
+
+  left: 12px;
+
+}
+
+#pfPhotoNext {
+
+  right: 12px;
+
+}
+
+
+/* ===== PHOTO INDICATORS ===== */
+
+#pfPhotoDots {
+
+  min-height: 48px;
+
+  padding: 14px;
+
+  padding-bottom: calc(
+    14px + env(safe-area-inset-bottom, 0px)
+  );
+
+  display: flex;
+
+  align-items: center;
+
+  justify-content: center;
+
+  gap: 7px;
+
+  flex-shrink: 0;
+
+}
+
+#pfPhotoDots span {
+
+  width: 6px;
+
+  height: 6px;
+
+  border-radius: 50%;
+
+  background: #FFFFFF45;
+
+  transition: background .2s ease;
+
+}
+
+#pfPhotoDots span.is-active {
+
+  width: 18px;
+
+  border-radius: 8px;
+
+  background: #D9B86C;
+
+}
+
+#pfPhotoError {
+
+  position: absolute;
+
+  inset: 0;
+
+  display: flex;
+
+  align-items: center;
+
+  justify-content: center;
+
+  color: #FFFFFF80;
+
+  font-size: 13px;
+
+  pointer-events: none;
+
+}
+
+#pfPhotoError[hidden] {
+
+  display: none !important;
+
+}
+
+@media (prefers-reduced-motion: reduce) {
+
+  #pfPhotoViewer[open] {
+
+    animation: none;
+
+  }
+
+}
+
 </style>
 
 
@@ -26282,7 +26740,128 @@ body.page-profile .pf-post-edit + .pf-post-delete {
 </dialog>
 
 
-<script src="/profile.js?v=20261208-07"></script>
+<!-- ==========================================
+     MY POSTS - FULLSCREEN PHOTO VIEWER V1.6
+========================================== -->
+
+<dialog
+  id="pfPhotoViewer"
+  aria-label="Post photo viewer"
+>
+
+  <!-- TOP BAR -->
+
+  <div class="pf-photo-topbar">
+
+    <span id="pfPhotoCount">
+      1 / 1
+    </span>
+
+    <button
+      type="button"
+      id="pfPhotoClose"
+      aria-label="Close photo viewer"
+      autofocus
+    >
+
+      <svg
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="1.8"
+        stroke-linecap="round"
+      >
+
+        <path d="M6 6l12 12"/>
+
+        <path d="M18 6L6 18"/>
+
+      </svg>
+
+    </button>
+
+  </div>
+
+
+  <!-- PHOTO STAGE -->
+
+  <div id="pfPhotoStage">
+
+    <img
+      id="pfPhotoImage"
+      alt="Post photo"
+      draggable="false"
+    >
+
+    <div id="pfPhotoError" hidden>
+      Unable to load photo
+    </div>
+
+
+    <!-- PREVIOUS -->
+
+    <button
+      type="button"
+      id="pfPhotoPrev"
+      aria-label="Previous photo"
+      hidden
+    >
+
+      <svg
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="1.8"
+        stroke-linecap="round"
+        stroke-linejoin="round"
+      >
+
+        <path d="M15 18l-6-6 6-6"/>
+
+      </svg>
+
+    </button>
+
+
+    <!-- NEXT -->
+
+    <button
+      type="button"
+      id="pfPhotoNext"
+      aria-label="Next photo"
+      hidden
+    >
+
+      <svg
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="1.8"
+        stroke-linecap="round"
+        stroke-linejoin="round"
+      >
+
+        <path d="M9 18l6-6-6-6"/>
+
+      </svg>
+
+    </button>
+
+  </div>
+
+
+  <!-- PHOTO INDICATORS -->
+
+  <div
+    id="pfPhotoDots"
+    aria-hidden="true"
+  ></div>
+
+</dialog>
+
+
+
+<script src="/profile.js?v=20261208-08"></script>
 <script src="/push-init.js?v=20261207-v12f3"></script>
 <script src="/app-entry-guard.js"></script>
 
