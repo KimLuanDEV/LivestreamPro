@@ -4852,34 +4852,48 @@ document
 
   /* ===== SAFE MEDIA URL ===== */
 
-  function safeMediaUrl(value) {
+function safeMediaUrl(value) {
 
-    if (typeof value !== "string") return "";
+  // Không xử lý URL rỗng
+  if (
+    typeof value !== "string" ||
+    !value.trim()
+  ) {
+    return "";
+  }
 
-    try {
+  const media = fixMedia(value.trim());
 
-      const url = new URL(
-        fixMedia(value),
-        location.origin
-      );
+  if (
+    typeof media !== "string" ||
+    !media.trim()
+  ) {
+    return "";
+  }
 
-      if (
-        url.protocol !== "https:" &&
-        url.protocol !== "http:"
-      ) {
-        return "";
-      }
+  try {
 
-      return url.href;
+    const url = new URL(
+      media,
+      location.origin
+    );
 
-    } catch {
-
+    if (
+      url.protocol !== "https:" &&
+      url.protocol !== "http:"
+    ) {
       return "";
-
     }
+
+    return url.href;
+
+  } catch {
+
+    return "";
 
   }
 
+}
 
   /* ===== CREATE DOM ===== */
 
@@ -5133,9 +5147,14 @@ document
 
     // VIDEO
 
-    const videoUrl = safeMediaUrl(post.video);
+const videoUrl = safeMediaUrl(post.video);
 
-    if (videoUrl) {
+if (
+  videoUrl &&
+  /\.(mp4|webm|mov|m4v)$/i.test(
+    new URL(videoUrl).pathname
+  )
+) {
 
       const video = createElement(
         "video",
