@@ -19420,91 +19420,270 @@ socket.on("sfu:camera-facing", data => {
 });
 
 
+/* ==========================================
+   SFU STABILITY V1.0A - REMOTE MEDIA SAFETY
+========================================== */
 
-function addRemoteTrack(track) {
-  if (
-    track.kind !== Track.Kind.Video &&
-    track.kind !== Track.Kind.Audio
-  ) return;
+const sfuRemoteMediaRegistry = new Map();
+const sfuRetiredMediaRooms = new WeakSet();
 
-  const element = track.attach();
-
-  element.autoplay = true;
-
-  if (track.kind === Track.Kind.Video) {
-    element.playsInline = true;
-
-element.style.width = "100%";
-element.style.height = "100%";
-element.style.objectFit = "cover";
-element.style.objectPosition = "center center";
-
-    $("remoteMedia").querySelectorAll("video")
-      .forEach(video => video.remove());
+function sfuRemoteTrackKey(track) {
+  return track.sid || track;
+}
 
 
-$("remoteMedia").appendChild(element);
+/* DETACH ONE REMOTE MEDIA TRACK */
 
-updateViewerCameraMirror();
+function detachSfuRemoteMedia(room, track) {
 
-$("remoteMedia").classList.remove("hidden");
+  const entries = sfuRemoteMediaRegistry.get(room);
+  const key = sfuRemoteTrackKey(track);
+  const entry = entries?.get(key);
 
-setPlaceholder(false);
+  // A late unsubscribe must not detach
+  // a replacement track.
+  if (!entry || entry.track !== track) return;
 
+  entries.delete(key);
 
+  if (!entries.size) {
+    sfuRemoteMediaRegistry.delete(room);
+  }
 
-} else {
+  try {
 
-  // AUDIO TRACK
-  element.style.display = "none";
-  element.autoplay = true;
-  element.muted = false;
-  element.volume = 1;
+    entry.track.detach(entry.element);
 
-  if (isViewer) {
+  } catch (error) {
 
-    // VIEWER: giữ nguyên luồng âm thanh
-    $("remoteMedia").appendChild(element);
+    console.warn("[SFU MEDIA DETACH]", error);
 
-    void enableViewerAudioAutomatically();
+  } finally {
 
-  } else {
-
-    // HOST: vùng phát Voice Chat riêng
-    const hostAudioRoot =
-      document.getElementById(
-        "sfuHostVoiceAudio"
-      );
-
-    if (hostAudioRoot) {
-
-      element.classList.add(
-        "sfu-host-voice-track"
-      );
-
-      hostAudioRoot.appendChild(element);
-
-      // Thử kích hoạt âm thanh ngay khi
-      // nhận microphone của viewer.
-      void enableHostVoiceAudio();
-
-    } else {
-
-      console.warn(
-        "[HOST VOICE] Audio container missing"
-      );
-
-      element.remove();
-
-    }
+    entry.element.remove();
 
   }
 
 }
 
+
+/* CLEAN ALL MEDIA BELONGING TO A ROOM */
+
+function clearSfuRemoteMedia(room) {
+
+  if (!room) return;
+
+  sfuRetiredMediaRooms.add(room);
+
+  const entries = sfuRemoteMediaRegistry.get(room);
+
+  if (!entries) return;
+
+  for (const entry of [...entries.values()]) {
+
+    detachSfuRemoteMedia(room, entry.track);
+
+  }
+
 }
 
 
+/* SAFE REMOTE MEDIA ATTACHMENT */
+
+function attachSfuRemoteMedia(
+  room,
+  track,
+  root,
+  configure
+) {
+
+  if (
+    !room ||
+    !track ||
+    !root ||
+    sfuRetiredMediaRooms.has(room)
+  ) return null;
+
+  if (
+    track.kind !== Track.Kind.Video &&
+    track.kind !== Track.Kind.Audio
+  ) return null;
+
+  const key = sfuRemoteTrackKey(track);
+
+  const existing =
+    sfuRemoteMediaRegistry.get(room)?.get(key);
+
+  // Same track and same element:
+  // prevent duplicate attachment.
+  if (
+    existing?.track === track &&
+    existing.root === root &&
+    existing.element.parentNode === root
+  ) return null;
+
+  if (existing) {
+
+    detachSfuRemoteMedia(room, existing.track);
+
+  }
+
+  // Each video container displays one camera.
+  if (track.kind === Track.Kind.Video) {
+
+    for (
+      const [owner, entries]
+      of [...sfuRemoteMediaRegistry]
+    ) {
+
+      for (const entry of [...entries.values()]) {
+
+        if (
+          entry.root === root &&
+          entry.track.kind === Track.Kind.Video
+        ) {
+
+          detachSfuRemoteMedia(owner, entry.track);
+
+        }
+
+      }
+
+    }
+
+  }
+
+  let element;
+
+  try {
+
+    element = track.attach();
+
+    element.autoplay = true;
+
+    configure(element);
+
+    root.appendChild(element);
+
+    if (!sfuRemoteMediaRegistry.has(room)) {
+
+      sfuRemoteMediaRegistry.set(room, new Map());
+
+    }
+
+    sfuRemoteMediaRegistry.get(room).set(key, {
+
+      track,
+      root,
+      element
+
+    });
+
+    return element;
+
+  } catch (error) {
+
+    if (element) {
+
+      try {
+        track.detach(element);
+      } catch {}
+
+      element.remove();
+
+    }
+
+    console.warn("[SFU MEDIA ATTACH]", error);
+
+    return null;
+
+  }
+
+}
+
+
+/* PRIMARY LIVESTREAM MEDIA */
+
+function addRemoteTrack(
+  track,
+  mediaRoom = lkRoom
+) {
+
+  if (
+    !mediaRoom ||
+    mediaRoom !== lkRoom
+  ) return;
+
+  const video =
+    track.kind === Track.Kind.Video;
+
+  if (video && !isViewer) return;
+
+  const root = isViewer
+    ? $("remoteMedia")
+    : $("sfuHostVoiceAudio");
+
+  const element = attachSfuRemoteMedia(
+
+    mediaRoom,
+
+    track,
+
+    root,
+
+    el => {
+
+      if (video) {
+
+        el.playsInline = true;
+
+        el.style.width = "100%";
+        el.style.height = "100%";
+
+        el.style.objectFit = "cover";
+        el.style.objectPosition = "center center";
+
+      } else {
+
+        el.style.display = "none";
+        el.muted = false;
+        el.volume = 1;
+
+        if (!isViewer) {
+
+          el.classList.add(
+            "sfu-host-voice-track"
+          );
+
+        }
+
+      }
+
+    }
+
+  );
+
+  if (!element) return;
+
+  if (video) {
+
+    updateViewerCameraMirror();
+
+    root.classList.remove("hidden");
+
+    setPlaceholder(false);
+
+  } else if (isViewer) {
+
+    void enableViewerAudioAutomatically();
+
+  } else {
+
+    void enableHostVoiceAudio();
+
+  }
+
+}
 /* ==========================================
    SFU - VIDEO TRANSPORT DIAGNOSTICS
    HOST + VIEWER
@@ -20734,6 +20913,8 @@ async function connectSFU() {
   try {
 
     const credentials = await getToken();
+
+clearSfuRemoteMedia(lkRoom);
     // Clear audio elements from an old room.
   if (!isViewer) {
 
@@ -20833,9 +21014,20 @@ lkRoom.on(
 
 
 
+/* ==========================================
+   SFU V1.0A - PRIMARY TRACK EVENTS
+========================================== */
+
+const primaryMediaRoom = lkRoom;
+
 lkRoom.on(
+
   RoomEvent.TrackSubscribed,
+
   (track, publication, participant) => {
+
+    // Ignore events from outdated rooms.
+    if (lkRoom !== primaryMediaRoom) return;
 
     if (
       pkMatch &&
@@ -20847,35 +21039,58 @@ lkRoom.on(
     }
 
     if (isViewer) {
-      addRemoteTrack(track);
+
+      addRemoteTrack(track, primaryMediaRoom);
+
       return;
+
     }
 
-    // Host nhận âm thanh từ người xem được duyệt.
+    // Host receives approved viewer audio.
     if (
       track.kind === Track.Kind.Audio &&
       participant.identity.startsWith("viewer_")
     ) {
-      addRemoteTrack(track);
+
+      addRemoteTrack(track, primaryMediaRoom);
+
     }
+
   }
+
 );
 
-lkRoom.on(RoomEvent.TrackUnsubscribed, track => {
 
-  track.detach().forEach(el => el.remove());
+lkRoom.on(
 
-  if (
-    !isViewer &&
-    track.kind === Track.Kind.Audio &&
-    !document.querySelector(
-      "#sfuHostVoiceAudio audio"
-    )
-  ) {
-    hideHostVoiceAudioUnlock();
+  RoomEvent.TrackUnsubscribed,
+
+  track => {
+
+    detachSfuRemoteMedia(
+      primaryMediaRoom,
+      track
+    );
+
+    // Old room events must not change
+    // the current room's interface.
+    if (lkRoom !== primaryMediaRoom) return;
+
+    if (
+      !isViewer &&
+      track.kind === Track.Kind.Audio &&
+      !document.querySelector(
+        "#sfuHostVoiceAudio audio"
+      )
+    ) {
+
+      hideHostVoiceAudioUnlock();
+
+    }
+
   }
 
-});
+);
 
 
 /* ==========================================
@@ -20945,6 +21160,9 @@ if (!isViewer) {
 });
 
 lkRoom.on(RoomEvent.Disconnected, (reason) => {
+
+  // Release media owned by this exact room.
+  clearSfuRemoteMedia(monitoredRoom);
 
   console.warn("[LIVEKIT DISCONNECTED]", {
     reason,
@@ -24426,140 +24644,230 @@ showPkResultModal({
 
 
 
+/* ==========================================
+   SFU V1.0A - PK REMOTE MEDIA SAFETY
+========================================== */
 
 async function pkConnectPeer(match) {
+
   if (pkConnecting || pkPeerRoom) return;
 
   pkConnecting = true;
 
+  const connectEpoch = pkConnectEpoch;
+
   let room = null;
 
   try {
-    const response = await fetch("/api/sfu/pk-token", {
-      method: "POST",
-      credentials: "same-origin",
-      headers: {
-        "Content-Type": "application/json"
-      },
-      body: JSON.stringify({
-        roomId,
-        socketId: socket.id
-      })
-    });
+
+    const response = await fetch(
+      "/api/sfu/pk-token",
+      {
+        method: "POST",
+
+        credentials: "same-origin",
+
+        headers: {
+          "Content-Type": "application/json"
+        },
+
+        body: JSON.stringify({
+          roomId,
+          socketId: socket.id
+        })
+      }
+    );
 
     const credentials = await response.json();
 
     if (!response.ok || !credentials.ok) {
-      throw new Error(credentials.error || "PK access denied.");
+
+      throw new Error(
+        credentials.error || "PK access denied."
+      );
+
     }
 
-
-    const connectEpoch = pkConnectEpoch;
+    // Ignore an expired PK token response.
+    if (
+      pkMatch?.id !== match.id ||
+      connectEpoch !== pkConnectEpoch
+    ) return;
 
 
     room = new Room({
+
       adaptiveStream: true,
+
       dynacast: true
+
     });
 
 
+    /* SAFE PK TRACK SUBSCRIPTION */
 
     room.on(
-  RoomEvent.TrackSubscribed,
-  (track, publication, participant) => {
 
-    /* ONLY ACCEPT OPPONENT HOST MEDIA */
+      RoomEvent.TrackSubscribed,
+
+      (track, publication, participant) => {
+
+        if (
+          pkMatch?.id !== match.id ||
+          connectEpoch !== pkConnectEpoch ||
+          !participant.identity.startsWith("host_")
+        ) return;
+
+        attachSfuRemoteMedia(
+
+          room,
+
+          track,
+
+          pkPeerMedia,
+
+          element => {
+
+            if (track.kind === Track.Kind.Video) {
+
+              element.playsInline = true;
+              element.muted = true;
+
+            } else {
+
+              element.style.display = "none";
+              element.muted = !pkAudioEnabled;
+
+            }
+
+          }
+
+        );
+
+      }
+
+    );
+
+
+    /* SAFE PK TRACK REMOVAL */
+
+    room.on(
+
+      RoomEvent.TrackUnsubscribed,
+
+      track => {
+
+        detachSfuRemoteMedia(room, track);
+
+      }
+
+    );
+
+
+    /* CLEANUP PK ROOM MEDIA */
+
+    room.on(
+
+      RoomEvent.Disconnected,
+
+      () => {
+
+        clearSfuRemoteMedia(room);
+
+      }
+
+    );
+
+
+    await room.connect(
+
+      credentials.url,
+
+      credentials.token,
+
+      { autoSubscribe: true }
+
+    );
+
+
+    /* REVALIDATE PK AFTER CONNECT */
 
     if (
-      !participant.identity.startsWith("host_")
+      pkMatch?.id !== match.id ||
+      connectEpoch !== pkConnectEpoch
     ) {
+
+      clearSfuRemoteMedia(room);
+
+      await room.disconnect();
 
       return;
 
     }
-      if (
-        track.kind !== Track.Kind.Video &&
-        track.kind !== Track.Kind.Audio
-      ) return;
-
-const element = track.attach();
-
-element.autoplay = true;
-
-if (track.kind === Track.Kind.Video) {
-  element.playsInline = true;
-  element.muted = true;
-
-  pkPeerMedia.querySelectorAll("video")
-    .forEach(video => video.remove());
-
-} else {
-  element.style.display = "none";
-  element.muted = !pkAudioEnabled;
-}
-
-pkPeerMedia.appendChild(element);
-    });
-
-    room.on(RoomEvent.TrackUnsubscribed, track => {
-      track.detach().forEach(element => element.remove());
-    });
-
-    await room.connect(
-      credentials.url,
-      credentials.token,
-      { autoSubscribe: true }
-    );
 
 
-if (
-  pkMatch?.id !== match.id ||
-  connectEpoch !== pkConnectEpoch
-) {
-  await room.disconnect();
-  return;
-}
+    /* PK PEER RECOVERY */
 
-// Reconnect only while the same PK is active.
-room.on(RoomEvent.Disconnected, () => {
+    room.on(RoomEvent.Disconnected, () => {
 
-  if (pkPeerRoom !== room) return;
+      if (pkPeerRoom !== room) return;
 
-  pkPeerRoom = null;
+      pkPeerRoom = null;
 
-  if (
-    pkMatch?.id === match.id &&
-    socket.connected
-  ) {
-    showMessage(
-      "Opponent video disconnected. Reconnecting..."
-    );
-
-    setTimeout(() => {
       if (
         pkMatch?.id === match.id &&
-        !pkPeerRoom
+        socket.connected
       ) {
-        pkConnectPeer(match);
-      }
-    }, 2500);
-  }
-});
 
-pkPeerRoom = room;
+        showMessage(
+          "Opponent video disconnected. Reconnecting..."
+        );
+
+        setTimeout(() => {
+
+          if (
+            pkMatch?.id === match.id &&
+            !pkPeerRoom
+          ) {
+
+            pkConnectPeer(match);
+
+          }
+
+        }, 2500);
+
+      }
+
+    });
+
+
+    pkPeerRoom = room;
 
 
   } catch (error) {
+
     if (room) {
+
+      clearSfuRemoteMedia(room);
+
       await room.disconnect().catch(() => {});
+
     }
 
     console.error("[SFU PK PEER]", error);
-    showMessage("Unable to connect opponent video.");
+
+    showMessage(
+      "Unable to connect opponent video."
+    );
+
   } finally {
+
     pkConnecting = false;
+
   }
+
 }
+
 
 async function pkBegin(state) {
 
@@ -25085,8 +25393,10 @@ function disableSfuVoiceForPkClient(
           Track.Kind.Audio
         ) continue;
 
-        publication.track.detach()
-          .forEach(element => element.remove());
+  detachSfuRemoteMedia(
+  lkRoom,
+  publication.track
+);
 
       }
 
