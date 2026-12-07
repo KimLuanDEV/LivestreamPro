@@ -30198,23 +30198,49 @@ function canAccessCurrentPkMedia(asHost, users) {
   }
 
 
-  /* VIEWER ACCESS - KEEP EXISTING POLICY */
+/* ==========================================
+   SFU STABILITY V1.0H - PK VIEWER MEDIA ACCESS
+========================================== */
 
-  return (
+// Viewer must already be authorized
+// in one of the two PK rooms.
 
-    canAccessFriendLiveRoom(
-      room,
-      uid,
-      users
-    ) &&
+if (
 
-    canAccessFriendLiveRoom(
-      peer,
-      uid,
-      users
-    )
+  room.viewerProfiles?.get(uid)?.socketId
+    !== socketId ||
 
-  );
+  !room.viewers?.has(socketId) ||
+
+  room.kickedViewers?.has(String(uid)) ||
+
+  peer.kickedViewers?.has(String(uid))
+
+) {
+
+  return false;
+
+}
+
+
+// Friendship with the opponent host
+// is not required during an active PK.
+
+return (
+
+  canAccessLiveRoomById(
+    room,
+    uid,
+    users
+  ) &&
+
+  canAccessLiveRoomById(
+    peer,
+    uid,
+    users
+  )
+
+);
 
 }
 
@@ -30227,9 +30253,7 @@ if (!canAccessCurrentPkMedia(isHost, pkUsers)) {
 
     ok: false,
 
-    error: isHost
-      ? "PK_ACCESS_DENIED"
-      : "FRIENDS_ONLY_PK"
+error: "PK_ACCESS_DENIED"
 
   });
 
