@@ -33072,42 +33072,184 @@ lspSocialOn(socket, "lp-request-feed", () => {
 
 
 
-lspSocialOn(socket, "lp-edit-post", ({ postId, uid, text, images })=>{
+/* ==========================================
+   SOCIAL - FULL MEDIA EDIT V1.4
+========================================== */
+
+lspSocialOn(socket, "lp-edit-post", (payload, ack) => {
+
+  const {
+    postId,
+    text,
+    images,
+    video
+  } = payload;
+
+  const reject = error => {
+
+    return lspSocialReject(
+      socket,
+      "lp-edit-post",
+      error,
+      ack
+    );
+
+  };
+
+  const actorUid = socket.data.uid;
+
   const post = getPost(postId);
-  if(!post) return;
 
-if (!socket.data.uid ||
-    String(post.uid) !== String(socket.data.uid)) {
-  return;
-}
+  if (
+    !actorUid ||
+    !post ||
+    String(post.uid) !== String(actorUid)
+  ) {
 
-  post.text = String(text || "").slice(
-  0,
-  LSP_SOCIAL_POST_TEXT_MAX
-);
+    return reject("POST_ACCESS_DENIED");
 
-  // 🔥 QUAN TRỌNG: cập nhật ảnh
-  if (Array.isArray(images)) {
-    post.images = images;
-    delete post.image; // xoá legacy field nếu còn
   }
+
+  const nextText = typeof text === "string"
+
+    ? text.trim().slice(0, LSP_SOCIAL_POST_TEXT_MAX)
+
+    : String(post.text || "");
+
+
+  /* ===== EXISTING MEDIA ===== */
+
+  const oldImages = Array.isArray(post.images)
+
+    ? post.images
+
+    : post.image
+
+      ? [post.image]
+
+      : [];
+
+  const oldVideo = String(post.video || "");
+
+
+  /* ===== VALIDATE NEW IMAGES ===== */
+
+  if (
+    images !== undefined &&
+    (
+      !Array.isArray(images) ||
+      images.length > 5 ||
+      !images.every(url =>
+        lspSocialMedia(url) && Boolean(url)
+      )
+    )
+  ) {
+
+    return reject("INVALID_POST_IMAGES");
+
+  }
+
+
+  /* ===== VALIDATE NEW VIDEO ===== */
+
+  if (
+    video !== undefined &&
+    !lspSocialMedia(video)
+  ) {
+
+    return reject("INVALID_POST_VIDEO");
+
+  }
+
+
+  const nextImages = Array.isArray(images)
+
+    ? [...images]
+
+    : [...oldImages];
+
+  const nextVideo = typeof video === "string"
+
+    ? video
+
+    : oldVideo;
+
+
+  /* ===== PREVENT EMPTY POST ===== */
+
+  if (
+    !nextText &&
+    !nextImages.length &&
+    !nextVideo
+  ) {
+
+    return reject("EMPTY_POST");
+
+  }
+
+
+  /* ===== UPDATE POST ===== */
+
+  post.text = nextText;
+
+  post.images = nextImages;
+
+  post.video = nextVideo;
+
+  delete post.image;
 
   post.edited = Date.now();
 
-  if (!saveSocial()) { throw new Error("SOCIAL_SAVE_FAILED"); }
 
-emitSocialPostToAllowedUsers(
-  "lp-edit-post",
-  post,
-  {
-    postId,
-    text: post.text,
-    images: post.images || []
+  /* ===== PERSIST BEFORE BROADCAST ===== */
+
+  if (!saveSocial()) {
+
+    throw new Error("SOCIAL_SAVE_FAILED");
+
   }
-);
+
+
+  /* ===== REALTIME SOCIAL SYNC ===== */
+
+  emitSocialPostToAllowedUsers(
+
+    "lp-edit-post",
+
+    post,
+
+    {
+
+      postId: post.id,
+
+      text: post.text,
+
+      images: post.images,
+
+      video: post.video,
+
+      edited: post.edited
+
+    }
+
+  );
+
+
+  /* ===== SUCCESS ACK ===== */
+
+  if (typeof ack === "function") {
+
+    ack({
+
+      ok: true,
+
+      postId: post.id
+
+    });
+
+  }
+
 });
-
-
 
 
 

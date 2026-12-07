@@ -4854,11 +4854,29 @@ document
 const pendingDeletes = new Map();
 
 
+
 /* ==========================================
-   MY POSTS - EDIT POST ENGINE V1.3
+   MY POSTS - FULL MEDIA EDIT ENGINE V1.4
 ========================================== */
 
 const POST_TEXT_MAX = 5000;
+
+const EDIT_MAX_IMAGES = 5;
+
+const EDIT_MAX_FILE_SIZE = 30 * 1024 * 1024;
+
+const EDIT_IMAGE_TYPES = new Set([
+  "image/jpeg",
+  "image/png",
+  "image/webp",
+  "image/gif"
+]);
+
+const EDIT_VIDEO_TYPES = new Set([
+  "video/mp4",
+  "video/webm",
+  "video/quicktime"
+]);
 
 const editDialog =
   document.getElementById("pfEditDialog");
@@ -4878,18 +4896,189 @@ const editCancel =
 const editSave =
   document.getElementById("pfEditSave");
 
+const editPreview =
+  document.getElementById("pfEditMediaPreview");
+
+const editMediaCount =
+  document.getElementById("pfEditMediaCount");
+
+const editImageInput =
+  document.getElementById("pfEditImageInput");
+
+const editVideoInput =
+  document.getElementById("pfEditVideoInput");
+
+const editAddImages =
+  document.getElementById("pfEditAddImages");
+
+const editAddVideo =
+  document.getElementById("pfEditAddVideo");
+
+const editVideoLabel =
+  document.getElementById("pfEditVideoLabel");
+
+
 let editingPostId = null;
 
 let editingOriginalText = "";
 
-let editingExpectedText = "";
+let editingOriginalImages = [];
+
+let editingOriginalVideo = "";
+
+let editingImages = [];
+
+let editingVideo = null;
 
 let editSaving = false;
 
-let editTimer = null;
+let editGeneration = 0;
 
 
-/* ===== CHARACTER COUNTER ===== */
+/* ===== READ POST MEDIA ===== */
+
+function readEditPostImages(post) {
+
+  return (
+
+    Array.isArray(post.images)
+
+      ? post.images
+
+      : post.image
+
+        ? [post.image]
+
+        : []
+
+  ).filter(url =>
+
+    typeof url === "string" &&
+    Boolean(url.trim())
+
+  );
+
+}
+
+
+/* ===== MEDIA OBJECT ===== */
+
+function makeEditMedia(url) {
+
+  return {
+
+    url: url,
+
+    preview: safeMediaUrl(url),
+
+    file: null,
+
+    uploadedUrl: ""
+
+  };
+
+}
+
+
+/* ===== LOCAL FILE PREVIEW ===== */
+
+function makeEditFile(file) {
+
+  return {
+
+    url: "",
+
+    preview: URL.createObjectURL(file),
+
+    file: file,
+
+    uploadedUrl: ""
+
+  };
+
+}
+
+
+/* ===== RELEASE MEMORY ===== */
+
+function releaseEditMedia(item) {
+
+  if (
+
+    item?.preview &&
+
+    item.preview.startsWith("blob:")
+
+  ) {
+
+    URL.revokeObjectURL(item.preview);
+
+  }
+
+}
+
+function clearEditMedia() {
+
+  editingImages.forEach(releaseEditMedia);
+
+  releaseEditMedia(editingVideo);
+
+  editingImages = [];
+
+  editingVideo = null;
+
+  if (editPreview) {
+
+    editPreview.replaceChildren();
+
+  }
+
+}
+
+
+/* ===== DETECT CHANGES ===== */
+
+function hasEditPostChanges() {
+
+  const imagesChanged =
+
+    editingImages.length !==
+      editingOriginalImages.length ||
+
+    editingImages.some((item, index) =>
+
+      Boolean(item.file) ||
+
+      item.url !== editingOriginalImages[index]
+
+    );
+
+  const videoChanged =
+
+    Boolean(editingVideo?.file) ||
+
+    (editingVideo?.url || "") !==
+      editingOriginalVideo;
+
+  const textChanged =
+
+    editText.value.trim() !==
+      editingOriginalText;
+
+  return (
+
+    textChanged ||
+
+    imagesChanged ||
+
+    videoChanged
+
+  );
+
+}
+
+
+/* ===== UPDATE BUTTONS ===== */
 
 function updateEditPostCount() {
 
@@ -4909,9 +5098,170 @@ function updateEditPostCount() {
 
       editSaving ||
 
-      editText.value.trim() === editingOriginalText;
+      !hasEditPostChanges();
 
   }
+
+  if (editMediaCount) {
+
+    editMediaCount.textContent =
+
+      editingImages.length +
+
+      " / " +
+
+      EDIT_MAX_IMAGES +
+
+      " photos";
+
+  }
+
+  if (editAddImages) {
+
+    editAddImages.disabled =
+
+      editSaving ||
+
+      editingImages.length >= EDIT_MAX_IMAGES;
+
+  }
+
+  if (editAddVideo) {
+
+    editAddVideo.disabled = editSaving;
+
+  }
+
+  if (editVideoLabel) {
+
+    editVideoLabel.textContent = editingVideo
+
+      ? "Replace video"
+
+      : "Add video";
+
+  }
+
+}
+
+
+/* ===== RENDER MEDIA PREVIEW ===== */
+
+function renderEditMedia() {
+
+  if (!editPreview) return;
+
+  editPreview.replaceChildren();
+
+  function addMedia(item, isVideo, index) {
+
+    const wrap = createElement(
+
+      "div",
+
+      isVideo
+
+        ? "pf-media-item pf-media-video"
+
+        : "pf-media-item"
+
+    );
+
+    const media = document.createElement(
+
+      isVideo ? "video" : "img"
+
+    );
+
+    if (item.preview) {
+
+      media.src = item.preview;
+
+    }
+
+    if (isVideo) {
+
+      media.controls = true;
+
+      media.playsInline = true;
+
+      media.preload = "metadata";
+
+    } else {
+
+      media.alt = "Post photo";
+
+      media.loading = "lazy";
+
+    }
+
+    const remove = createElement(
+
+      "button",
+
+      "pf-media-remove",
+
+      "×"
+
+    );
+
+    remove.type = "button";
+
+    remove.disabled = editSaving;
+
+    remove.setAttribute(
+
+      "aria-label",
+
+      isVideo ? "Remove video" : "Remove photo"
+
+    );
+
+    remove.addEventListener("click", () => {
+
+      if (editSaving) return;
+
+      if (isVideo) {
+
+        releaseEditMedia(editingVideo);
+
+        editingVideo = null;
+
+      } else {
+
+        releaseEditMedia(editingImages[index]);
+
+        editingImages.splice(index, 1);
+
+      }
+
+      editStatus.textContent = "";
+
+      renderEditMedia();
+
+    });
+
+    wrap.appendChild(media);
+
+    wrap.appendChild(remove);
+
+    editPreview.appendChild(wrap);
+
+  }
+
+  editingImages.forEach((item, index) => {
+
+    addMedia(item, false, index);
+
+  });
+
+  if (editingVideo) {
+
+    addMedia(editingVideo, true, 0);
+
+  }
+
+  updateEditPostCount();
 
 }
 
@@ -4922,44 +5272,31 @@ function setEditPostSaving(saving) {
 
   editSaving = Boolean(saving);
 
-  if (editText) {
+  editText.readOnly = editSaving;
 
-    editText.readOnly = editSaving;
+  editCancel.disabled = editSaving;
 
-  }
+  editImageInput.disabled = editSaving;
 
-  if (editCancel) {
+  editVideoInput.disabled = editSaving;
 
-    editCancel.disabled = editSaving;
+  editSave.textContent = editSaving
 
-  }
+    ? "Saving..."
 
-  if (editSave) {
+    : "Save changes";
 
-    editSave.textContent = editSaving
+  editPreview.querySelectorAll(
 
-      ? "Saving..."
+    ".pf-media-remove"
 
-      : "Save changes";
+  ).forEach(button => {
 
-  }
+    button.disabled = editSaving;
+
+  });
 
   updateEditPostCount();
-
-}
-
-
-/* ===== CLEAR TIMER ===== */
-
-function clearEditPostTimer() {
-
-  if (editTimer !== null) {
-
-    clearTimeout(editTimer);
-
-    editTimer = null;
-
-  }
 
 }
 
@@ -4974,16 +5311,7 @@ function openEditMyPost(post) {
 
   if (pendingDeletes.has(String(post.id))) return;
 
-  if (
-    !editDialog ||
-    !editText ||
-    !editSave ||
-    !editCancel ||
-    !editStatus ||
-    typeof editDialog.showModal !== "function"
-  ) return;
-
-  if (editDialog.open || editSaving) return;
+  if (!editDialog || editDialog.open || editSaving) return;
 
   const currentPost = posts.find(
 
@@ -4993,6 +5321,10 @@ function openEditMyPost(post) {
 
   if (!currentPost) return;
 
+  editGeneration++;
+
+  clearEditMedia();
+
   editingPostId = String(currentPost.id);
 
   editingOriginalText = String(
@@ -5001,15 +5333,41 @@ function openEditMyPost(post) {
 
   ).trim();
 
-  editingExpectedText = "";
+  editingOriginalImages = readEditPostImages(
+
+    currentPost
+
+  );
+
+  editingOriginalVideo = String(
+
+    currentPost.video || ""
+
+  );
+
+  editingImages = editingOriginalImages.map(
+
+    makeEditMedia
+
+  );
+
+  editingVideo = editingOriginalVideo
+
+    ? makeEditMedia(editingOriginalVideo)
+
+    : null;
 
   editText.value = editingOriginalText;
 
   editStatus.textContent = "";
 
-  clearEditPostTimer();
+  editImageInput.value = "";
+
+  editVideoInput.value = "";
 
   setEditPostSaving(false);
+
+  renderEditMedia();
 
   try {
 
@@ -5017,13 +5375,13 @@ function openEditMyPost(post) {
 
   } catch (error) {
 
+    clearEditMedia();
+
     editingPostId = null;
 
     return;
 
   }
-
-  // Không tự động mở bàn phím trên mobile
 
   editCancel.focus({
 
@@ -5049,33 +5407,270 @@ function closeEditMyPost() {
 }
 
 
-/* ===== SAVE EDITED POST ===== */
+/* ===== SELECT IMAGES ===== */
 
-function saveEditedMyPost() {
+editAddImages?.addEventListener("click", () => {
 
-  if (editSaving || !editingPostId) return;
+  if (editSaving) return;
 
-  const post = posts.find(
+  if (editingImages.length >= EDIT_MAX_IMAGES) return;
 
-    item => String(item.id) === editingPostId
+  editImageInput.click();
+
+});
+
+editImageInput?.addEventListener("change", () => {
+
+  if (editSaving) return;
+
+  const files = Array.from(
+
+    editImageInput.files || []
 
   );
 
-  if (!post || String(post.uid) !== myUid) {
+  editImageInput.value = "";
+
+  editStatus.textContent = "";
+
+  const errors = [];
+
+  for (const file of files) {
+
+    if (editingImages.length >= EDIT_MAX_IMAGES) {
+
+      errors.push("Maximum 5 photos.");
+
+      break;
+
+    }
+
+    if (!EDIT_IMAGE_TYPES.has(file.type)) {
+
+      errors.push("Unsupported image format.");
+
+      continue;
+
+    }
+
+    if (
+
+      file.size <= 0 ||
+
+      file.size > EDIT_MAX_FILE_SIZE
+
+    ) {
+
+      errors.push("Each photo must be under 30 MB.");
+
+      continue;
+
+    }
+
+    editingImages.push(
+
+      makeEditFile(file)
+
+    );
+
+  }
+
+  editStatus.textContent = [
+
+    ...new Set(errors)
+
+  ].join(" ");
+
+  renderEditMedia();
+
+});
+
+
+/* ===== SELECT OR REPLACE VIDEO ===== */
+
+editAddVideo?.addEventListener("click", () => {
+
+  if (editSaving) return;
+
+  editVideoInput.click();
+
+});
+
+editVideoInput?.addEventListener("change", () => {
+
+  if (editSaving) return;
+
+  const file = editVideoInput.files?.[0];
+
+  editVideoInput.value = "";
+
+  if (!file) return;
+
+  if (!EDIT_VIDEO_TYPES.has(file.type)) {
 
     editStatus.textContent =
 
-      "This post is no longer available.";
+      "Unsupported video format.";
 
     return;
 
   }
 
-  if (pendingDeletes.has(editingPostId)) {
+  if (
+
+    file.size <= 0 ||
+
+    file.size > EDIT_MAX_FILE_SIZE
+
+  ) {
 
     editStatus.textContent =
 
-      "This post is being deleted.";
+      "Video must be under 30 MB.";
+
+    return;
+
+  }
+
+  releaseEditMedia(editingVideo);
+
+  editingVideo = makeEditFile(file);
+
+  editStatus.textContent = "";
+
+  renderEditMedia();
+
+});
+
+
+/* ===== AUTHENTICATED R2 UPLOAD ===== */
+
+async function uploadEditedMedia(item, isVideo) {
+
+  if (!item) return "";
+
+  // Existing media does not need another upload.
+
+  if (!item.file) {
+
+    return item.url;
+
+  }
+
+  // Reuse a successful upload when retrying.
+
+  if (item.uploadedUrl) {
+
+    return item.uploadedUrl;
+
+  }
+
+  const field = isVideo ? "video" : "image";
+
+  const endpoint = isVideo
+
+    ? "/api/upload-post-video"
+
+    : "/api/upload-post-image";
+
+  const fd = new FormData();
+
+  fd.append(field, item.file);
+
+  const controller = new AbortController();
+
+  const timeout = setTimeout(() => {
+
+    controller.abort();
+
+  }, 120000);
+
+  try {
+
+    const response = await fetch(endpoint, {
+
+      method: "POST",
+
+      credentials: "same-origin",
+
+      headers: {
+
+        "x-uid": myUid
+
+      },
+
+      body: fd,
+
+      signal: controller.signal
+
+    });
+
+    if (!response.ok) {
+
+      throw new Error("MEDIA_UPLOAD_FAILED");
+
+    }
+
+    const data = await response.json();
+
+    if (
+
+      typeof data.url !== "string" ||
+
+      !data.url.trim() ||
+
+      !safeMediaUrl(data.url)
+
+    ) {
+
+      throw new Error("INVALID_MEDIA_RESPONSE");
+
+    }
+
+    item.uploadedUrl = data.url;
+
+    return item.uploadedUrl;
+
+  } finally {
+
+    clearTimeout(timeout);
+
+  }
+
+}
+
+
+/* ===== SAVE FULL POST ===== */
+
+async function saveEditedMyPost() {
+
+  if (editSaving || !editingPostId) return;
+
+  if (!hasEditPostChanges()) return;
+
+  const postId = editingPostId;
+
+  const generation = editGeneration;
+
+  const post = posts.find(
+
+    item => String(item.id) === postId
+
+  );
+
+  if (
+
+    !post ||
+
+    String(post.uid) !== myUid ||
+
+    pendingDeletes.has(postId)
+
+  ) {
+
+    editStatus.textContent =
+
+      "This post is no longer available.";
 
     return;
 
@@ -5103,23 +5698,15 @@ function saveEditedMyPost() {
 
   }
 
-  const hasMedia =
+  if (
 
-    (
-      Array.isArray(post.images) &&
-      post.images.some(url =>
+    !text &&
 
-        typeof url === "string" && url.trim()
+    !editingImages.length &&
 
-      )
-    ) ||
+    !editingVideo
 
-    (
-      typeof post.video === "string" &&
-      Boolean(post.video.trim())
-    );
-
-  if (!text && !hasMedia) {
+  ) {
 
     editStatus.textContent =
 
@@ -5129,21 +5716,35 @@ function saveEditedMyPost() {
 
   }
 
-  if (text === editingOriginalText) {
 
-    closeEditMyPost();
+  /* ===== CHECK CONCURRENT CHANGES ===== */
 
-    return;
+  function checkCurrentPost() {
+
+    const current = posts.find(
+
+      item => String(item.id) === postId
+
+    );
+
+    return (
+
+      current &&
+
+      String(current.text || "").trim() ===
+        editingOriginalText &&
+
+      JSON.stringify(readEditPostImages(current)) ===
+        JSON.stringify(editingOriginalImages) &&
+
+      String(current.video || "") ===
+        editingOriginalVideo
+
+    );
 
   }
 
-  // Không ghi đè nếu nội dung đã được sửa
-  // từ một thiết bị khác.
-
-  if (
-    String(post.text || "").trim() !==
-    editingOriginalText
-  ) {
+  if (!checkCurrentPost()) {
 
     editStatus.textContent =
 
@@ -5153,54 +5754,227 @@ function saveEditedMyPost() {
 
   }
 
-  editingExpectedText = text;
+  const isCurrentEdit = () =>
 
-  editStatus.textContent = "";
+    editGeneration === generation &&
+
+    editingPostId === postId &&
+
+    editDialog.open;
 
   setEditPostSaving(true);
 
-  clearEditPostTimer();
+  editStatus.textContent = "";
 
-  editTimer = setTimeout(() => {
+  try {
 
-    clearEditPostTimer();
+    const images = [];
+
+    const total = editingImages.length;
+
+    /* ===== UPLOAD SEQUENTIALLY ===== */
+
+    for (let i = 0; i < total; i++) {
+
+      if (!isCurrentEdit()) return;
+
+      if (editingImages[i].file) {
+
+        editSave.textContent =
+
+          `Uploading ${i + 1}/${total}...`;
+
+      }
+
+      const url = await uploadEditedMedia(
+
+        editingImages[i],
+
+        false
+
+      );
+
+      if (!isCurrentEdit()) return;
+
+      images.push(url);
+
+    }
+
+    let video = "";
+
+    if (editingVideo) {
+
+      if (editingVideo.file) {
+
+        editSave.textContent =
+
+          "Uploading video...";
+
+      }
+
+      video = await uploadEditedMedia(
+
+        editingVideo,
+
+        true
+
+      );
+
+    }
+
+    if (!isCurrentEdit()) return;
+
+    if (!socket.connected) {
+
+      throw new Error("CONNECTION_LOST");
+
+    }
+
+    if (!checkCurrentPost()) {
+
+      throw new Error("POST_CHANGED");
+
+    }
+
+    editSave.textContent = "Saving...";
+
+
+    /* ===== WAIT FOR SERVER CONFIRMATION ===== */
+
+    const result = await new Promise(
+
+      (resolve, reject) => {
+
+        socket.timeout(15000).emit(
+
+          "lp-edit-post",
+
+          {
+
+            postId: post.id,
+
+            uid: myUid,
+
+            text: text,
+
+            images: images,
+
+            video: video
+
+          },
+
+          (error, response) => {
+
+            if (error) {
+
+              reject(
+
+                new Error("SAVE_UNCONFIRMED")
+
+              );
+
+              return;
+
+            }
+
+            if (!response?.ok) {
+
+              reject(
+
+                new Error(
+
+                  response?.error || "SAVE_FAILED"
+
+                )
+
+              );
+
+              return;
+
+            }
+
+            resolve(response);
+
+          }
+
+        );
+
+      }
+
+    );
+
+    if (!isCurrentEdit()) return;
+
+    if (
+
+      String(result.postId) !== postId
+
+    ) {
+
+      throw new Error("SAVE_UNCONFIRMED");
+
+    }
 
     setEditPostSaving(false);
 
-    editStatus.textContent =
-
-      "Save could not be confirmed. Please check again.";
+    editDialog.close();
 
     requestPosts();
 
-  }, 10000);
+  } catch (error) {
 
-  // Chỉ gửi nội dung văn bản.
-  // Không gửi images hoặc video để tránh
-  // ghi đè media hiện tại trên server.
+    if (!isCurrentEdit()) return;
 
-  socket.emit("lp-edit-post", {
+    const messages = {
 
-    postId: post.id,
+      CONNECTION_LOST:
 
-    uid: myUid,
+        "Connection lost. Please try again.",
 
-    text: text
+      POST_CHANGED:
 
-  });
+        "This post has changed. Reopen the editor.",
+
+      SAVE_UNCONFIRMED:
+
+        "Save could not be confirmed. Please check your post.",
+
+      EMPTY_POST:
+
+        "Your post cannot be empty.",
+
+      MEDIA_UPLOAD_FAILED:
+
+        "Media upload failed. Please try again."
+
+    };
+
+    editStatus.textContent =
+
+      messages[error.message] ||
+
+      "Unable to save changes. Please try again.";
+
+    requestPosts();
+
+  } finally {
+
+    if (isCurrentEdit()) {
+
+      setEditPostSaving(false);
+
+    }
+
+  }
 
 }
 
 
-/* ===== EDIT MODAL EVENTS ===== */
+/* ===== MODAL EVENTS ===== */
 
 editText?.addEventListener("input", () => {
 
-  if (editStatus) {
-
-    editStatus.textContent = "";
-
-  }
+  editStatus.textContent = "";
 
   updateEditPostCount();
 
@@ -5234,18 +6008,27 @@ editDialog?.addEventListener("cancel", event => {
 
 editDialog?.addEventListener("close", () => {
 
-  clearEditPostTimer();
+  editGeneration++;
 
   editingPostId = null;
 
   editingOriginalText = "";
 
-  editingExpectedText = "";
+  editingOriginalImages = [];
+
+  editingOriginalVideo = "";
+
+  clearEditMedia();
+
+  editImageInput.value = "";
+
+  editVideoInput.value = "";
+
+  editStatus.textContent = "";
 
   setEditPostSaving(false);
 
 });
-
 
 
 function clearPendingDelete(postId) {
@@ -5998,8 +6781,9 @@ socket.on("disconnect", () => {
 
 
 
+
 /* ==========================================
-   MY POSTS - EDIT REALTIME SYNC V1.3
+   MY POSTS - FULL MEDIA REALTIME SYNC V1.4
 ========================================== */
 
 socket.on("lp-edit-post", data => {
@@ -6016,87 +6800,48 @@ socket.on("lp-edit-post", data => {
 
   if (!post) return;
 
+
+  /* ===== UPDATE TEXT ===== */
+
   if (typeof data.text === "string") {
 
     post.text = data.text;
 
   }
 
-  // Giữ nguyên media cục bộ.
-  // Danh sách đầy đủ sẽ được tải lại
-  // từ server qua scheduleRefresh().
+
+  /* ===== UPDATE IMAGES ===== */
+
+  if (Array.isArray(data.images)) {
+
+    post.images = [...data.images];
+
+    delete post.image;
+
+  }
+
+
+  /* ===== UPDATE VIDEO ===== */
+
+  if (typeof data.video === "string") {
+
+    post.video = data.video;
+
+  }
+
+
+  /* ===== UPDATE EDIT TIMESTAMP ===== */
+
+  if (Number.isFinite(data.edited)) {
+
+    post.edited = data.edited;
+
+  }
+
 
   renderPosts();
 
-  if (
-
-    editingPostId === postId &&
-
-    editSaving &&
-
-    data.text === editingExpectedText
-
-  ) {
-
-    clearEditPostTimer();
-
-    setEditPostSaving(false);
-
-    if (editDialog?.open) {
-
-      editDialog.close();
-
-    }
-
-  }
-
   scheduleRefresh();
-
-});
-
-
-/* ===== EDIT ERROR HANDLER ===== */
-
-socket.on("lp-action-error", data => {
-
-  if (data?.event !== "lp-edit-post") return;
-
-  if (!editSaving) return;
-
-  clearEditPostTimer();
-
-  setEditPostSaving(false);
-
-  if (editStatus) {
-
-    editStatus.textContent =
-
-      "Unable to save changes. Please try again.";
-
-  }
-
-  scheduleRefresh();
-
-});
-
-
-/* ===== EDIT CONNECTION RECOVERY ===== */
-
-socket.on("disconnect", () => {
-
-  if (!editSaving) return;
-
-  clearEditPostTimer();
-
-  setEditPostSaving(false);
-
-  if (editStatus) {
-
-    editStatus.textContent =
-
-      "Connection lost. Your changes are not confirmed.";
-
-  }
 
 });
 
@@ -6109,7 +6854,7 @@ socket.on("lp-delete", data => {
 
   if (String(data.postId) !== editingPostId) return;
 
-  clearEditPostTimer();
+  editGeneration++;
 
   setEditPostSaving(false);
 
@@ -6120,8 +6865,6 @@ socket.on("lp-delete", data => {
   }
 
 });
-
-
 
   /* ===== RECEIVE POSTS ===== */
 
