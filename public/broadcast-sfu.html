@@ -12233,6 +12233,109 @@ body.sfu-role-viewer #sfuPkPeerMedia {
 }
 
 
+
+/* SFU WIFI RECOVERY UI V1.0 */
+
+#sfuRecoveryOverlay:not(.is-ended) {
+  padding: 0;
+  background: transparent;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  pointer-events: none;
+}
+
+#sfuRecoveryOverlay:not(.is-ended) .sfu-recovery-card {
+  width: 90px;
+  height: 90px;
+  box-sizing: border-box;
+  padding: 0;
+  border: 1px solid rgba(255,255,255,.14);
+  border-radius: 50%;
+  background: rgba(12,12,15,.65);
+  box-shadow: 0 5px 24px rgba(0,0,0,.25);
+  display: grid;
+  place-items: center;
+  position: relative;
+}
+
+#sfuRecoveryOverlay:not(.is-ended) .sfu-recovery-card::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border: 1px solid rgba(236,207,153,.65);
+  border-radius: 50%;
+  animation: sfuWifiPulse 1.8s ease-out infinite;
+}
+
+/* Hide text and buttons during recovery */
+
+#sfuRecoveryOverlay:not(.is-ended) .sfu-recovery-title,
+#sfuRecoveryOverlay:not(.is-ended) .sfu-recovery-description,
+#sfuRecoveryOverlay:not(.is-ended) .sfu-recovery-actions {
+  display: none !important;
+}
+
+#sfuRecoveryOverlay .sfu-recovery-icon {
+  display: grid;
+  place-items: center;
+  margin: 0;
+  color: #fff;
+}
+
+#sfuRecoveryOverlay .sfu-wifi-svg {
+  width: 48px;
+  height: 48px;
+  overflow: visible;
+}
+
+/* Animated Wi-Fi signal */
+
+#sfuRecoveryOverlay:not(.is-ended) .sfu-wifi-wave {
+  animation: sfuWifiSignal 1.5s ease-in-out infinite;
+}
+
+#sfuRecoveryOverlay:not(.is-ended) .sfu-wifi-middle {
+  animation-delay: .18s;
+}
+
+#sfuRecoveryOverlay:not(.is-ended) .sfu-wifi-outer {
+  animation-delay: .36s;
+}
+
+#sfuRecoveryOverlay.is-ended .sfu-recovery-icon {
+  margin-bottom: 15px;
+}
+
+/* Champagne gold pulse */
+
+@keyframes sfuWifiPulse {
+  0% {
+    transform: scale(1);
+    opacity: .75;
+  }
+  100% {
+    transform: scale(1.28);
+    opacity: 0;
+  }
+}
+
+@keyframes sfuWifiSignal {
+  0%, 100% {
+    opacity: .25;
+  }
+  45% {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #sfuRecoveryOverlay:not(.is-ended) .sfu-recovery-card::before,
+  #sfuRecoveryOverlay:not(.is-ended) .sfu-wifi-wave {
+    animation: none;
+    opacity: 1;
+  }
+}
+
 </style>
 
 
@@ -19196,6 +19299,7 @@ function showSfuLiveEndedModal() {
   if (!isViewer || sfuEndStarted) return;
 
   sfuEndStarted = true;
+  $("sfuRecoveryOverlay")?.classList.add("hidden");
 
   // Ẩn chat và khóa gửi bình luận.
   setSfuChatLive(false);
@@ -19389,6 +19493,7 @@ function terminateSfuRecovery(
   $("sfuRecoveryRetry").textContent =
     "SESSION ENDED";
 
+  $("sfuRecoveryOverlay")?.classList.add("hidden");
   showMessage(message, "error");
 
 
@@ -21698,7 +21803,7 @@ function showHostRecovery(message) {
 if (hostLiveKitOK()) {
 
   $("sfuRecoveryOverlay")
-    .classList.add("hidden");
+    .classList.remove("hidden");
 
   $("connectionLabel").textContent =
     "RECONNECTING";
@@ -21783,7 +21888,15 @@ function showHostSessionEnded(message) {
   $("sfuRecoveryRetry").textContent =
     "SESSION ENDED";
 
-  $("sfuRecoveryOverlay").classList.remove("hidden");
+  const recoveryOverlay = $("sfuRecoveryOverlay");
+
+  recoveryOverlay.classList.add("is-ended");
+  recoveryOverlay.setAttribute("role", "dialog");
+  recoveryOverlay.setAttribute("aria-modal", "true");
+  recoveryOverlay.setAttribute("aria-labelledby", "sfuRecoveryTitle");
+  recoveryOverlay.removeAttribute("aria-label");
+  recoveryOverlay.removeAttribute("aria-live");
+  recoveryOverlay.classList.remove("hidden");
 }
 
 /* ==========================================
@@ -21960,10 +22073,7 @@ await syncCameraFacingToServer();
 
     $("videoBadge").textContent = "LIVE · SFU";
 
-    showMessage(
-      "Livestream connection restored.",
-      "success"
-    );
+    // Recovery indicator disappears silently.
 
     console.log("[HOST RECOVERY] Restored");
 
@@ -22782,7 +22892,9 @@ if (socket.connected && viewerLiveKitConnected()) {
 
     setStatus("WAITING");
     setPlaceholder(true, "Waiting for host");
-    showMessage(error.message || "Waiting for livestream.");
+    if (!viewerRecoveryBusy) {
+      showMessage(error.message || "Waiting for livestream.");
+    }
 
   } finally {
     viewerConnecting = false;
@@ -22816,7 +22928,7 @@ function showViewerRecovery(message) {
 if (viewerLiveKitConnected()) {
 
   $("sfuRecoveryOverlay")
-    .classList.add("hidden");
+    .classList.remove("hidden");
 
   $("connectionLabel").textContent =
     "RECONNECTING";
@@ -22997,9 +23109,7 @@ await joinAsViewer();
     // Chat becomes enabled after server ACK.
     hideViewerRecovery();
 
-    showMessage(
-      "Livestream connection restored."
-    );
+    // Recovery indicator disappears silently.
 
     console.log(
       "[SFU VIEWER] Reconnected successfully"
@@ -27517,14 +27627,30 @@ const GAMES = Object.freeze({
 <div
   id="sfuRecoveryOverlay"
   class="sfu-recovery-overlay hidden"
-  role="dialog"
-  aria-modal="true"
-  aria-labelledby="sfuRecoveryTitle"
+  role="status"
+  aria-live="polite"
+  aria-label="Reconnecting automatically"
 >
   <div class="sfu-recovery-card">
 
-    <div class="sfu-recovery-icon">
-      📡
+    <div class="sfu-recovery-icon" aria-hidden="true">
+      <svg class="sfu-wifi-svg" viewBox="0 0 48 48"
+           fill="none" stroke="currentColor"
+           stroke-width="3.5" stroke-linecap="round">
+
+        <path class="sfu-wifi-wave sfu-wifi-outer"
+              d="M5 17 Q24 0 43 17"/>
+
+        <path class="sfu-wifi-wave sfu-wifi-middle"
+              d="M12 24 Q24 13 36 24"/>
+
+        <path class="sfu-wifi-wave"
+              d="M19 31 Q24 26 29 31"/>
+
+        <circle cx="24" cy="39" r="2.5"
+                fill="currentColor" stroke="none"/>
+
+      </svg>
     </div>
 
     <div
