@@ -16888,7 +16888,18 @@ function playNextSfuGiftEffect() {
 
   rocketVideo.load();
 
-  rocketVideo.play().catch(finishVideo);
+  rocketVideo.play().catch(error => {
+
+  console.error("[SFU GIFT EFFECT ERROR]", {
+    giftId: gift.giftId,
+    src: rocketVideo.currentSrc || rocketVideo.src,
+    mediaError: rocketVideo.error?.code,
+    message: error.message
+  });
+
+  finishVideo();
+
+});
 
 }
 
