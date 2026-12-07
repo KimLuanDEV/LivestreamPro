@@ -30128,29 +30128,108 @@ if (
     const peer = rooms.get(peerId);
 
 
-    /* FRIENDS ONLY - PK MEDIA ACCESS */
+/* ==========================================
+   SFU STABILITY V1.0G
+   PK MEDIA AUTHORIZATION
+========================================== */
+
+function canAccessCurrentPkMedia(asHost, users) {
+
+  // Both rooms must belong to the same active PK.
+
+  if (
+
+    !room ||
+    !peer ||
+
+    room === peer ||
+
+    rooms.get(id) !== room ||
+    rooms.get(peerId) !== peer ||
+
+    pkMatches.get(id) !== match ||
+    pkMatches.get(peerId) !== match
+
+  ) {
+
+    return false;
+
+  }
+
+
+  /* VERIFIED HOST ACCESS */
+
+  if (asHost === true) {
+
+    if (
+
+      room.broadcasterId !== socketId ||
+
+      String(room.ownerUid) !== String(uid)
+
+    ) {
+
+      return false;
+
+    }
+
+
+    // Accepted PK allows both hosts to receive
+    // opponent media without mutual friendship.
+    // Blocked accounts and mutual blocking
+    // are still rejected.
+
+    return (
+
+      canAccessLiveRoomById(
+        room,
+        uid,
+        users
+      ) &&
+
+      canAccessLiveRoomById(
+        peer,
+        uid,
+        users
+      )
+
+    );
+
+  }
+
+
+  /* VIEWER ACCESS - KEEP EXISTING POLICY */
+
+  return (
+
+    canAccessFriendLiveRoom(
+      room,
+      uid,
+      users
+    ) &&
+
+    canAccessFriendLiveRoom(
+      peer,
+      uid,
+      users
+    )
+
+  );
+
+}
+
 
 const pkUsers = loadUsers();
 
-if (
-  !canAccessFriendLiveRoom(
-    room,
-    uid,
-    pkUsers
-  ) ||
-
-  !canAccessFriendLiveRoom(
-    peer,
-    uid,
-    pkUsers
-  )
-) {
+if (!canAccessCurrentPkMedia(isHost, pkUsers)) {
 
   return res.status(403).json({
 
     ok: false,
 
-    error: "FRIENDS_ONLY_PK"
+    error: isHost
+      ? "PK_ACCESS_DENIED"
+      : "FRIENDS_ONLY_PK"
 
   });
 
@@ -30224,6 +30303,35 @@ const stillViewer =
     === socketId &&
 
   room.viewers?.has(socketId);
+
+/* ==========================================
+   SFU V1.0G - REVALIDATE PK MEDIA ACCESS
+========================================== */
+
+if (
+
+  (!stillHost && !stillViewer) ||
+
+  room.passwordHash ||
+
+  peer?.passwordHash ||
+
+  !canAccessCurrentPkMedia(
+    stillHost,
+    loadUsers()
+  )
+
+) {
+
+  return res.status(403).json({
+
+    ok: false,
+
+    error: "PK_ACCESS_DENIED"
+
+  });
+
+}
 
 
 if (
