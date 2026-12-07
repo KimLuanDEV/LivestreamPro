@@ -12365,6 +12365,48 @@ body.sfu-role-viewer #sfuPkPeerMedia {
 
 
 
+
+/* ==========================================
+   SFU V5.0D - MOBILE GPU OPTIMIZATION
+========================================== */
+
+@media (max-width: 768px),
+       (pointer: coarse) {
+
+  /* Host chat GPU optimization */
+
+  body.sfu-role-host .sfu-chat-panel,
+  body.sfu-role-host .sfu-chat-form {
+
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+
+  }
+
+
+  /* Lightweight floating hearts */
+
+  .sfu-floating-heart svg {
+
+    filter: none !important;
+
+  }
+
+
+  /* PK dual video optimization */
+
+  .studio.sfu-pk-active .sfu-pk-peer::before,
+  .studio.sfu-pk-active .sfu-pk-peer::after {
+
+    animation: none !important;
+
+    filter: none !important;
+
+  }
+
+}
+
+
 </style>
 
 
@@ -16888,11 +16930,17 @@ rocketVideo.loop = false;
 
   /* SELECT VIDEO EFFECT */
 
-  rocketVideo.src = phoenix
+rocketVideo.src = phoenix
 
-    ? "/assets/live-gifts/phoenix-effect.mp4"
+  ? (
+      rocketMobileMode
 
-    : "/assets/live-gifts/rocket-effect.webm";
+        ? "/assets/live-gifts/phoenix-effect-mobile.mp4"
+
+        : "/assets/live-gifts/phoenix-effect.mp4"
+    )
+
+  : "/assets/live-gifts/rocket-effect.webm";
 
 
   reveal();
@@ -17357,6 +17405,55 @@ const sfuHeartLayer =
 
 const SFU_HEART_MAX = 24;
 
+/* ==========================================
+   SFU V5.0D - SMART HEART BUDGET
+========================================== */
+
+function getSfuHeartBudget(
+  mobile,
+  lowPower,
+  heavy
+) {
+
+  if (!mobile) {
+
+    return {
+      max: SFU_HEART_MAX,
+      minMs: 1800,
+      maxMs: 2400
+    };
+
+  }
+
+  if (heavy) {
+
+    return {
+      max: 6,
+      minMs: 1200,
+      maxMs: 1700
+    };
+
+  }
+
+  if (lowPower) {
+
+    return {
+      max: 8,
+      minMs: 1400,
+      maxMs: 1900
+    };
+
+  }
+
+  return {
+    max: 12,
+    minMs: 1800,
+    maxMs: 2400
+  };
+
+}
+
+
 const SFU_HEART_COLORS = [
   "#FF416C",
   "#FF6B91",
@@ -17420,20 +17517,6 @@ function createSfuHeart(clientX, clientY) {
   }
 
 
-  /* LIMIT ACTIVE HEARTS */
-
-  while (
-    sfuHeartLayer.childElementCount >=
-    SFU_HEART_MAX
-  ) {
-
-    removeSfuHeart(
-      sfuHeartLayer.firstElementChild
-    );
-
-  }
-
-
   /* EXACT TOUCH POSITION */
 
   const rect =
@@ -17450,6 +17533,38 @@ function createSfuHeart(clientX, clientY) {
   ) {
     return;
   }
+
+/* ==========================================
+   SFU V5.0D - DYNAMIC EFFECT BUDGET
+========================================== */
+
+const heartBudget = getSfuHeartBudget(
+
+  rocketMobileMode,
+
+  SFU_LOW_POWER_DEVICE,
+
+  Boolean(
+    finishActiveGift ||
+    document.querySelector(
+      ".studio.sfu-pk-active"
+    )
+  )
+
+);
+
+while (
+
+  sfuHeartLayer.childElementCount >=
+    heartBudget.max
+
+) {
+
+  removeSfuHeart(
+    sfuHeartLayer.firstElementChild
+  );
+
+}
 
 
   /* RANDOM APPEARANCE */
@@ -17473,10 +17588,13 @@ function createSfuHeart(clientX, clientY) {
   const rotate =
     sfuHeartRandom(-25, 25);
 
-  const duration =
-    Math.round(
-      sfuHeartRandom(1800, 2400)
-    );
+const duration =
+  Math.round(
+    sfuHeartRandom(
+      heartBudget.minMs,
+      heartBudget.maxMs
+    )
+  );
 
 
   /* CREATE HEART ELEMENT */
@@ -21359,80 +21477,147 @@ function createSfuBeautyGL(canvas) {
 
   };
 
-  return {
 
-    draw(video, mode) {
+/* ==========================================
+   SFU V5.0D - WEBGL STATE CACHE
+========================================== */
 
-      if (gl.isContextLost()) {
+let appliedPreset = null;
 
-  throw new Error("WebGL context lost");
+let appliedWidth = 0;
 
-}
+let appliedHeight = 0;
 
-      const p =
-        presets[mode] || presets.natural;
+
+/* Texture sampler only needs initialization */
+
+gl.uniform1i(
+  uniforms.u_video,
+  0
+);
+
+
+return {
+
+  draw(video, mode) {
+
+    if (gl.isContextLost()) {
+
+      throw new Error(
+        "WebGL context lost"
+      );
+
+    }
+
+
+    /* UPDATE VIEWPORT ONLY WHEN SIZE CHANGES */
+
+    const width = canvas.width;
+    const height = canvas.height;
+
+    if (
+
+      width !== appliedWidth ||
+
+      height !== appliedHeight
+
+    ) {
 
       gl.viewport(
-        0, 0,
-        canvas.width,
-        canvas.height
-      );
-
-      gl.bindTexture(
-        gl.TEXTURE_2D,
-        texture
-      );
-
-      gl.texImage2D(
-
-        gl.TEXTURE_2D,
         0,
-        gl.RGB,
-        gl.RGB,
-        gl.UNSIGNED_BYTE,
-        video
-
+        0,
+        width,
+        height
       );
-
-      gl.uniform1i(uniforms.u_video, 0);
 
       gl.uniform2f(
-
         uniforms.u_pixel,
+        1 / width,
+        1 / height
+      );
 
-        1 / canvas.width,
+      appliedWidth = width;
 
-        1 / canvas.height
+      appliedHeight = height;
 
+    }
+
+
+    /* UPDATE BEAUTY PARAMETERS ONLY ON CHANGE */
+
+    const p =
+      presets[mode] || presets.natural;
+
+    if (p !== appliedPreset) {
+
+      gl.uniform1f(
+        uniforms.u_brightness,
+        p[0]
       );
 
       gl.uniform1f(
-        uniforms.u_brightness, p[0]
+        uniforms.u_contrast,
+        p[1]
       );
 
       gl.uniform1f(
-        uniforms.u_contrast, p[1]
+        uniforms.u_saturation,
+        p[2]
       );
 
       gl.uniform1f(
-        uniforms.u_saturation, p[2]
+        uniforms.u_soft,
+        p[3]
       );
 
       gl.uniform1f(
-        uniforms.u_soft, p[3]
+        uniforms.u_warm,
+        p[4]
       );
 
-      gl.uniform1f(
-        uniforms.u_warm, p[4]
-      );
+      appliedPreset = p;
 
-      gl.drawArrays(
-        gl.TRIANGLE_STRIP,
-        0,
-        4
-      );
+    }
 
-    },
+
+    /* UPLOAD ACTUAL CAMERA FRAME */
+
+    gl.bindTexture(
+      gl.TEXTURE_2D,
+      texture
+    );
+
+    gl.texImage2D(
+
+      gl.TEXTURE_2D,
+
+      0,
+
+      gl.RGB,
+
+      gl.RGB,
+
+      gl.UNSIGNED_BYTE,
+
+      video
+
+    );
+
+
+    /* RENDER FILTERED FRAME */
+
+    gl.drawArrays(
+
+      gl.TRIANGLE_STRIP,
+
+      0,
+
+      4
+
+    );
+
+  },
+
 
     destroy() {
 
