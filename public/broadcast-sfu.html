@@ -19261,38 +19261,417 @@ function showSfuLiveEndedModal() {
 
 
 
+/* ==========================================
+   SFU STABILITY V1.0C - SOCKET RECOVERY SAFETY
+========================================== */
+
+let sfuRecoveryTerminated = false;
+
+
+function assertSfuSessionActive() {
+
+  if (
+    sfuRecoveryTerminated ||
+    viewerLeaving ||
+    sfuEndStarted ||
+    hostSessionEnded ||
+    stopping
+  ) {
+
+    throw new Error("SFU_SESSION_ENDED");
+
+  }
+
+}
+
+
+function assertSfuSocketCurrent(expectedId) {
+
+  assertSfuSessionActive();
+
+  if (
+    !socket.connected ||
+    socket.id !== expectedId
+  ) {
+
+    throw new Error("SFU_SIGNALING_CHANGED");
+
+  }
+
+}
+
+
+/* TERMINAL SESSION CLEANUP */
+
+function terminateSfuRecovery(
+  code,
+  message,
+  loginRequired = false
+) {
+
+  if (
+    sfuRecoveryTerminated ||
+    viewerLeaving ||
+    sfuEndStarted ||
+    stopping
+  ) return;
+
+  // Set terminal flags before disconnect events.
+
+  sfuRecoveryTerminated = true;
+
+  viewerLeaving = true;
+  viewerConnected = false;
+
+  hostSessionEnded = true;
+  started = false;
+
+  console.warn("[SFU RECOVERY STOP]", code);
+
+
+  /* CANCEL ALL RECOVERY TIMERS */
+
+  clearTimeout(viewerRecoveryTimer);
+  viewerRecoveryTimer = null;
+
+  clearTimeout(hostRecoveryTimer);
+  hostRecoveryTimer = null;
+
+  resetSfuFreezeWatch();
+
+
+  /* INVALIDATE PENDING PK CONNECTIONS */
+
+  pkConnectEpoch++;
+
+  const primary = lkRoom;
+  const peer = pkPeerRoom;
+
+  lkRoom = null;
+  pkPeerRoom = null;
+
+
+  /* CLEAN BOTH LIVEKIT ROOMS */
+
+  for (const room of [primary, peer]) {
+
+    if (!room) continue;
+
+    clearSfuRemoteMedia(room);
+
+    void room.disconnect().catch(error => {
+
+      console.warn(
+        "[SFU TERMINAL MEDIA]",
+        error
+      );
+
+    });
+
+  }
+
+
+  /* STOP SOCKET.IO RECONNECTION */
+
+  socket.disconnect();
+
+  setSfuChatLive(false);
+  setStatus("ENDED");
+
+  if (!isViewer) {
+
+    setHostButtons(false);
+
+  }
+
+  $("sfuRecoveryRetry").disabled = true;
+
+  $("sfuRecoveryRetry").textContent =
+    "SESSION ENDED";
+
+  showMessage(message, "error");
+
+
+  /* RETURN TO SAFE PAGE */
+
+  setTimeout(() => {
+
+    window.location.replace(
+
+      loginRequired
+        ? "/login.html"
+        : "/lobby.html"
+
+    );
+
+  }, 1800);
+
+}
+
+
+/* MULTI-TAB PROTECTION */
+
+socket.on("force-disconnect", data => {
+
+  terminateSfuRecovery(
+
+    "FORCE_DISCONNECT",
+
+    data?.reason === "multi_tab"
+
+      ? "This livestream was opened on another device or tab."
+
+      : "Your livestream connection was closed."
+
+  );
+
+});
+
+
+/* ACCOUNT SESSION REVOKED */
+
+socket.on("force-logout", data => {
+
+  terminateSfuRecovery(
+
+    "FORCE_LOGOUT",
+
+    data?.message ||
+      "Your account was signed in elsewhere.",
+
+    true
+
+  );
+
+});
+
+
+/* AUTHENTICATION FAILURE */
+
+socket.on("auth-error", data => {
+
+  terminateSfuRecovery(
+
+    "AUTH_ERROR",
+
+    data?.message ||
+      "Please sign in again.",
+
+    true
+
+  );
+
+});
+
+
+/* SERVER DISCONNECT FALLBACK */
+
+socket.on("disconnect", reason => {
+
+  if (
+    reason !== "io server disconnect"
+  ) return;
+
+  terminateSfuRecovery(
+
+    "SERVER_DISCONNECT",
+
+    "Your session was disconnected by the server."
+
+  );
+
+});
+
+
+/* PERMANENT CONNECTION REJECTION */
+
+socket.on("connect_error", error => {
+
+  if (socket.active !== false) return;
+
+  terminateSfuRecovery(
+
+    "CONNECTION_REJECTED",
+
+    error?.message ||
+      "Connection was rejected."
+
+  );
+
+});
+
+
+/* SAFE SOCKET WAIT */
+
 function waitSocket() {
+
   return new Promise((resolve, reject) => {
-    if (socket.connected) return resolve();
+
+    try {
+
+      assertSfuSessionActive();
+
+      if (socket.connected) return resolve();
+
+      if (socket.active === false) {
+
+        terminateSfuRecovery(
+
+          "SOCKET_INACTIVE",
+
+          "Your connection is no longer active."
+
+        );
+
+        return reject(
+          new Error("SFU_SOCKET_INACTIVE")
+        );
+
+      }
+
+    } catch (error) {
+
+      return reject(error);
+
+    }
+
 
     const timeout = setTimeout(() => {
+
       cleanup();
-      reject(new Error("Socket connection timed out."));
+
+      reject(
+        new Error("Socket connection timed out.")
+      );
+
     }, 10000);
 
+
     function cleanup() {
+
       clearTimeout(timeout);
+
       socket.off("connect", onConnect);
+
       socket.off("connect_error", onError);
+
+      socket.off("disconnect", onDisconnect);
+
     }
+
 
     function onConnect() {
+
       cleanup();
-      resolve();
+
+      try {
+
+        assertSfuSessionActive();
+
+        resolve();
+
+      } catch (error) {
+
+        reject(error);
+
+      }
+
     }
 
-    function onError(err) {
+
+    function onError(error) {
+
       cleanup();
-      reject(err);
+
+      reject(error);
+
     }
+
+
+    function onDisconnect(reason) {
+
+      if (socket.active !== false) return;
+
+      cleanup();
+
+      reject(
+        new Error(reason || "Socket disconnected.")
+      );
+
+    }
+
 
     socket.once("connect", onConnect);
+
     socket.once("connect_error", onError);
+
+    socket.on("disconnect", onDisconnect);
+
   });
+
+}
+
+
+/* DEFINITIVE ACCESS DENIAL */
+
+function checkSfuAccessError(errorCode) {
+
+  const code = String(errorCode || "");
+
+  if (
+
+    [
+      "SESSION_EXPIRED",
+      "LOGIN_REQUIRED",
+      "NO_SESSION"
+    ].includes(code)
+
+  ) {
+
+    terminateSfuRecovery(
+
+      code,
+
+      "Please sign in again.",
+
+      true
+
+    );
+
+    return;
+
+  }
+
+
+  if (
+
+    [
+      "ACCESS_DENIED",
+      "ROOM_PASSWORD_REQUIRED",
+      "ROOM_NOT_FOUND",
+      "ACCOUNT_UNAVAILABLE",
+      "VIEWER_KICKED",
+      "NOT_ROOM_OWNER"
+    ].includes(code)
+
+  ) {
+
+    terminateSfuRecovery(
+
+      code,
+
+      "You cannot access this livestream."
+
+    );
+
+  }
+
 }
 
 async function joinSignalingRoom() {
   await waitSocket();
+  assertSfuSessionActive();
+  const signalingId = socket.id;
 
   if (isViewer) {
     socket.emit("viewer-join", {
@@ -19316,8 +19695,17 @@ async function joinSignalingRoom() {
     );
   });
 
+assertSfuSocketCurrent(signalingId);
+
 if (!response?.ok) {
-  throw new Error("Room access was not authorized.");
+
+  checkSfuAccessError(response?.error);
+
+  throw new Error(
+    response?.error ||
+    "Room access was not authorized."
+  );
+
 }
 
 
@@ -19353,6 +19741,12 @@ syncPK();
 }
 
 async function getToken() {
+  assertSfuSessionActive();
+
+  const signalingId = socket.id;
+
+  assertSfuSocketCurrent(signalingId);
+
   const response = await fetch("/api/sfu/token", {
     method: "POST",
     credentials: "same-origin",
@@ -19365,9 +19759,26 @@ async function getToken() {
     })
   });
 
+  assertSfuSocketCurrent(signalingId);
+
+  if (response.status === 401) {
+
+    terminateSfuRecovery(
+      "LOGIN_REQUIRED",
+      "Please sign in again.",
+      true
+    );
+
+    throw new Error("LOGIN_REQUIRED");
+
+  }
+
   const data = await response.json();
 
+  assertSfuSocketCurrent(signalingId);
+
   if (!response.ok || !data.ok) {
+    checkSfuAccessError(data.error);
     throw new Error(data.error || "Unable to obtain SFU token.");
   }
 
@@ -20888,6 +21299,7 @@ console.log(
 
 
 async function connectSFU() {
+  assertSfuSessionActive();
 
   if (lkRoom?.state === "connected") {
     return;
@@ -20913,6 +21325,7 @@ async function connectSFU() {
   try {
 
     const credentials = await getToken();
+    assertSfuSessionActive();
 
 clearSfuRemoteMedia(lkRoom);
     // Clear audio elements from an old room.
@@ -21206,7 +21619,7 @@ if (!isViewer) {
 });
 
 
-await lkRoom.connect(
+await monitoredRoom.connect(
   credentials.url,
   credentials.token,
   {
@@ -21214,6 +21627,21 @@ await lkRoom.connect(
     maxRetries: 3
   }
 );
+
+    if (
+      sfuRecoveryTerminated ||
+      lkRoom !== monitoredRoom
+    ) {
+
+      clearSfuRemoteMedia(monitoredRoom);
+
+      await monitoredRoom.disconnect().catch(() => {});
+
+      throw new Error("SFU_SESSION_ENDED");
+
+    }
+
+    assertSfuSessionActive();
 
     sfuNextConnectAt = 0;
 
@@ -21369,8 +21797,7 @@ async function recoverHostConnection() {
     !started ||
     stopping ||
     hostSessionEnded ||
-    hostRecoveryBusy
-  ) return;
+    hostRecoveryBusy || sfuStarting) return;
 
   hostRecoveryBusy = true;
   hostRecoveryAttempts++;
@@ -21382,6 +21809,8 @@ async function recoverHostConnection() {
   try {
 
     await waitSocket();
+    const signalingId = socket.id;
+    assertSfuSocketCurrent(signalingId);
 
     // Verify that this host still owns
     // an existing, active livestream.
@@ -21398,6 +21827,7 @@ async function recoverHostConnection() {
 
     });
 
+    assertSfuSocketCurrent(signalingId);
     if (!resume?.ok) {
 
       if (
@@ -21405,10 +21835,7 @@ async function recoverHostConnection() {
         resume?.code === "UNAUTHORIZED" ||
         resume?.code === "HOST_ACTIVE"
       ) {
-        showHostSessionEnded(
-          resume.error ||
-          "Your livestream cannot be restored."
-        );
+        terminateSfuRecovery(resume.code, resume.error || "Your livestream cannot be restored.");
         return;
       }
 
@@ -21431,7 +21858,9 @@ async function recoverHostConnection() {
 
     });
 
+    assertSfuSocketCurrent(signalingId);
     if (!signaling?.ok) {
+      checkSfuAccessError(signaling?.error);
       throw new Error(
         "Host signaling authorization failed."
       );
@@ -21463,14 +21892,18 @@ async function recoverHostConnection() {
       }
 
       // Create a fresh media connection.
+      assertSfuSessionActive();
       await connectSFU();
+      assertSfuSessionActive();
 
       // Restore previous camera / microphone state.
       await lkRoom.localParticipant
         .setCameraEnabled(cameraOn);
+      assertSfuSessionActive();
 
       await lkRoom.localParticipant
         .setMicrophoneEnabled(micOn);
+      assertSfuSessionActive();
 
  
 if (cameraOn) {
@@ -21485,6 +21918,7 @@ if (cameraOn) {
 
     }
 
+    assertSfuSocketCurrent(signalingId);
     if (!socket.connected || !hostLiveKitOK()) {
       throw new Error("Connection is not ready.");
     }
@@ -21504,6 +21938,7 @@ if (cameraOn) {
 
     });
 
+    assertSfuSocketCurrent(signalingId);
     if (!ready?.ok) {
       throw new Error(
         ready?.error || "Unable to confirm stream readiness."
@@ -21516,6 +21951,7 @@ await syncCameraFacingToServer();
     // Restore chat and PK state.
     loadSfuChatHistory();
     await syncPK();
+    assertSfuSocketCurrent(signalingId);
 
     hideHostRecovery();
 
@@ -21532,7 +21968,7 @@ await syncCameraFacingToServer();
     console.log("[HOST RECOVERY] Restored");
 
   } catch (error) {
-
+    if (sfuRecoveryTerminated) return;
     console.warn(
       "[HOST RECOVERY]",
       hostRecoveryAttempts,
@@ -21679,10 +22115,13 @@ async function startLive() {
 
     await joinSignalingRoom();
     await connectSFU();
+    assertSfuSessionActive();
 
 
 await lkRoom.localParticipant.setCameraEnabled(true);
+assertSfuSessionActive();
 await lkRoom.localParticipant.setMicrophoneEnabled(true);
+assertSfuSessionActive();
 
 started = true;
 cameraOn = true;
@@ -21690,6 +22129,7 @@ micOn = true;
 
 // Apply selected beauty preset
 await applySfuBeautyFilter();
+assertSfuSessionActive();
 
 // Show filtered local camera
 attachLocalCamera();
@@ -21744,6 +22184,7 @@ const ready = await new Promise((resolve, reject) => {
 
 });
 
+assertSfuSessionActive();
 if (!ready?.ok) {
   throw new Error(
     ready?.error || "Stream initialization failed."
@@ -21760,6 +22201,7 @@ if (!cameraSynced) {
   );
 }
 
+assertSfuSessionActive();
 socket.emit("live-start", { roomId });
 
 
@@ -21767,7 +22209,7 @@ socket.emit("live-start", { roomId });
 
 
 } catch (error) {
-
+  if (sfuRecoveryTerminated) return;
   console.error("[SFU HOST]", error);
 
   if (lkRoom) {
@@ -22277,7 +22719,7 @@ document.getElementById(
 
 
 async function joinAsViewer() {
-  if (!isViewer || viewerConnecting || viewerConnected) {
+  if (!isViewer || viewerLeaving || sfuEndStarted || viewerConnecting || viewerConnected) {
     return;
   }
 
@@ -22289,6 +22731,7 @@ async function joinAsViewer() {
   try {
     await joinSignalingRoom();
     await connectSFU();
+    assertSfuSessionActive();
 
   for (const participant of lkRoom.remoteParticipants.values()) {
 
@@ -22328,6 +22771,7 @@ if (socket.connected && viewerLiveKitConnected()) {
     showMessage("Connected to livestream.");
 
   } catch (error) {
+    if (sfuRecoveryTerminated) return;
     viewerConnected = false;
     console.error("[SFU VIEWER]", error);
 
@@ -22480,10 +22924,8 @@ async function recoverViewerConnection(
       throw new Error("No internet connection.");
     }
 
-    if (!socket.connected) {
-      socket.connect();
-      throw new Error("Connecting to server...");
-    }
+    await waitSocket();
+    assertSfuSessionActive();
 
     // If LiveKit is still connected, only
     // restore Socket.IO room membership.
@@ -22493,6 +22935,7 @@ if (
 ) {
 
   await joinSignalingRoom();
+      assertSfuSessionActive();
 
   viewerConnected = true;
 
@@ -22528,6 +22971,7 @@ if (
 ) return;
 
 await joinAsViewer();
+      assertSfuSessionActive();
 
       if (!viewerLiveKitConnected() || !viewerConnected) {
         throw new Error(
@@ -22562,7 +23006,7 @@ await joinAsViewer();
     );
 
   } catch (error) {
-
+    if (sfuRecoveryTerminated || viewerLeaving || sfuEndStarted) return;
     console.warn(
       "[SFU VIEWER RECOVERY]",
       viewerRecoveryAttempts,
@@ -22585,8 +23029,8 @@ await joinAsViewer();
     viewerRecoveryBusy = false;
 
     if (retryButton) {
-      retryButton.disabled = false;
-      retryButton.textContent = "RETRY NOW";
+      retryButton.disabled = sfuRecoveryTerminated;
+      retryButton.textContent = sfuRecoveryTerminated ? "SESSION ENDED" : "RETRY NOW";
     }
   }
 }
@@ -23808,15 +24252,42 @@ socket.on(
 
 
 socket.on("room-error", data => {
-  showMessage(data?.message || "Room error.");
+
+  terminateSfuRecovery(
+
+    data?.reason || "ROOM_ERROR",
+
+    data?.message ||
+      "You cannot access this livestream."
+
+  );
+
 });
 
 socket.on("need-login", () => {
-  showMessage("Please sign in to access this room.");
+
+  terminateSfuRecovery(
+
+    "LOGIN_REQUIRED",
+
+    "Please sign in to access this room.",
+
+    true
+
+  );
+
 });
 
 socket.on("room-full", () => {
-  showMessage("This room is full.");
+
+  terminateSfuRecovery(
+
+    "ROOM_FULL",
+
+    "This room is full."
+
+  );
+
 });
 
 
@@ -25935,23 +26406,13 @@ async function syncPK() {
 }
 
 
-socket.on("connect", () => {
-
-  // Rejoin the signaling room before checking PK.
-  if (pkMatch) {
-    joinSignalingRoom().catch(() => {
-      syncPK();
-    });
-  }
-});
+// PK is synchronized by Host/Viewer recovery.
 
 
 socket.on("disconnect", () => {
 
-  if (!pkMatch) return;
-
+  if (sfuRecoveryTerminated || !pkMatch) return;
   pkResetClock();
-
   $("sfuPkTimer").textContent = "RECONNECTING";
 
   // Invalidate any pending PK connection.
