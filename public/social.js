@@ -2943,63 +2943,261 @@ function editPost(postId){
 
 }
 
-socket.on("lp-edit-post", ({ postId, text, images })=>{
+
+/* ==========================================
+   SOCIAL - FULL MEDIA REALTIME SYNC V1.4.1
+========================================== */
+
+socket.on("lp-edit-post", ({
+  postId,
+  text,
+  images,
+  video,
+  edited
+}) => {
+
+  if (postId == null) return;
+
+  /* ===== UPDATE POST CACHE ===== */
 
   const cached = window.lpPostMap?.[postId];
 
   if (cached) {
 
-    cached.text = text;
+    if (typeof text === "string") {
+      cached.text = text;
+    }
 
     if (Array.isArray(images)) {
-
       cached.images = [...images];
+      delete cached.image;
+    }
+
+    if (typeof video === "string") {
+      cached.video = video;
+    }
+
+    if (Number.isFinite(edited)) {
+      cached.edited = edited;
+    }
+
+  }
+
+
+  /* ===== FIND POST ELEMENT ===== */
+
+  const postEl = Array.from(
+    document.querySelectorAll(".lp-post")
+  ).find(el =>
+    el.dataset.id === String(postId)
+  );
+
+  if (!postEl) return;
+
+
+  /* ===== SAFE MEDIA URL ===== */
+
+  function safePostMedia(value) {
+
+    if (
+      typeof value !== "string" ||
+      !value.trim()
+    ) {
+      return "";
+    }
+
+    try {
+
+      const media = fixMedia(value.trim());
+
+      if (!media) return "";
+
+      const url = new URL(
+        media,
+        location.origin
+      );
+
+      if (
+        url.protocol !== "https:" &&
+        url.protocol !== "http:"
+      ) {
+        return "";
+      }
+
+      return url.href;
+
+    } catch {
+
+      return "";
 
     }
 
   }
-  const postEl = document.querySelector(`.lp-post[data-id="${postId}"]`);
-  if(!postEl) return;
 
-  // update text
-  const textEl = postEl.querySelector(".lp-post-text");
-  if(textEl){
-    textEl.innerHTML = text.replace(/\n/g,"<br>");
+
+  /* ===== UPDATE TEXT SAFELY ===== */
+
+  const textEl = postEl.querySelector(
+    ".lp-post-text"
+  );
+
+  if (textEl && typeof text === "string") {
+
+    textEl.textContent = text;
+
+    textEl.style.whiteSpace = "pre-wrap";
+
+    textEl.style.overflowWrap = "anywhere";
+
   }
 
-  // update images
-if (images) {
-  // 🔥 xoá TẤT CẢ ảnh cũ (1 ảnh hoặc nhiều ảnh)
-  postEl.querySelector(".lp-post-images")?.remove();
-  postEl.querySelector(".lp-post-img")?.remove();
 
-  if (images.length) {
-    const html = `
-      <div class="lp-post-images fb-${Math.min(images.length, 5)}">
-        ${images.slice(0,5).map((url, index) => `
-          <div class="fb-img img-${index}"
-            onclick='openFeedLightbox(${JSON.stringify(images)}, ${index})'>
-           <img src="${fixMedia(url)}">
+  /* ===== UPDATE IMAGES ===== */
 
-            ${index === 4 && images.length > 5
-              ? `<div class="fb-more">+${images.length - 5}</div>`
-              : ``}
-          </div>
-        `).join("")}
-      </div>
-    `;
-    postEl.querySelector(".lp-post-text")
-      .insertAdjacentHTML("afterend", html);
+  if (Array.isArray(images)) {
+
+    postEl.querySelectorAll(
+      ".lp-post-images, .lp-post-img"
+    ).forEach(el => el.remove());
+
+    const validImages = images
+      .map(safePostMedia)
+      .filter(Boolean);
+
+    if (validImages.length && textEl) {
+
+      const grid = document.createElement("div");
+
+      grid.className =
+        "lp-post-images fb-" +
+        Math.min(validImages.length, 5);
+
+      validImages.slice(0, 5).forEach(
+        (url, index) => {
+
+          const wrap =
+            document.createElement("div");
+
+          wrap.className =
+            "fb-img img-" + index;
+
+          const img =
+            document.createElement("img");
+
+          img.src = url;
+
+          img.alt = "Post photo";
+
+          img.loading = "lazy";
+
+          wrap.appendChild(img);
+
+          wrap.addEventListener("click", () => {
+
+            openFeedLightbox(
+              validImages,
+              index
+            );
+
+          });
+
+          if (
+            index === 4 &&
+            validImages.length > 5
+          ) {
+
+            const more =
+              document.createElement("div");
+
+            more.className = "fb-more";
+
+            more.textContent =
+              "+" + (validImages.length - 5);
+
+            wrap.appendChild(more);
+
+          }
+
+          grid.appendChild(wrap);
+
+        }
+      );
+
+      textEl.insertAdjacentElement(
+        "afterend",
+        grid
+      );
+
+    }
+
   }
-}
 
 
-  
-  if(postEl.dataset.uid === auth.uid){
+  /* ===== UPDATE VIDEO ===== */
+
+  if (typeof video === "string") {
+
+    postEl.querySelectorAll(
+      ".lp-post-video"
+    ).forEach(el => {
+
+      el.pause();
+
+      el.removeAttribute("src");
+
+      el.querySelectorAll("source")
+        .forEach(source => source.remove());
+
+      el.load();
+
+      el.remove();
+
+    });
+
+    const videoUrl = safePostMedia(video);
+
+    if (videoUrl) {
+
+      const player =
+        document.createElement("video");
+
+      player.className = "lp-post-video";
+
+      player.src = videoUrl;
+
+      player.controls = true;
+
+      player.playsInline = true;
+
+      player.preload = "metadata";
+
+      const anchor = postEl.querySelector(
+        ".lp-post-images"
+      ) || textEl;
+
+      if (anchor) {
+
+        anchor.insertAdjacentElement(
+          "afterend",
+          player
+        );
+
+      }
+
+    }
+
+  }
+
+
+  /* ===== SUCCESS NOTIFICATION ===== */
+
+  if (postEl.dataset.uid === auth.uid) {
+
     showToast("Post updated successfully");
-  }
-});
 
+  }
+
+});
 
 
 // ===== HIDE TOPBAR + COMPOSE ON SCROLL =====
