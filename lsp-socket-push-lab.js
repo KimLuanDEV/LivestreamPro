@@ -250,12 +250,11 @@ function apiLab() {
 
   vm.runInNewContext(
 
-    section(
-      server,
-      "function lspPushBindingFingerprint(",
-      "// ♻️ RESTORE LIVE ROOMS"
-    ),
-
+section(
+  server,
+  "function lspPushBindingFingerprint(",
+  "lspRestoreLiveState();"
+),
     {
       pushSubs,
       crypto,
