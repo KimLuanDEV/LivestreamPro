@@ -21338,7 +21338,7 @@ clearSfuRemoteMedia(lkRoom);
     hideHostVoiceAudioUnlock();
 
   }
-  
+
 lkRoom = new Room({
 
   adaptiveStream: true,
@@ -21905,7 +21905,7 @@ async function recoverHostConnection() {
         .setMicrophoneEnabled(micOn);
       assertSfuSessionActive();
 
- 
+
 if (cameraOn) {
 
   await applySfuBeautyFilter();
@@ -22166,7 +22166,7 @@ updateCameraMirror();
 
     $("videoBadge").textContent = "LIVE · SFU";
 
- 
+
 // Confirm livestream readiness first
 const ready = await new Promise((resolve, reject) => {
 
