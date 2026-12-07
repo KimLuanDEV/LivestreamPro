@@ -16741,6 +16741,12 @@ function playNextSfuGiftEffect() {
 
     clearTimeout(timer);
 
+document.removeEventListener(
+  "click",
+  retryPhoenixAudio,
+  true
+);
+
     rocketVideo.removeEventListener(
       "ended",
       finishVideo
@@ -16851,10 +16857,13 @@ function playNextSfuGiftEffect() {
 
   rocketVideo.classList.remove("hidden");
 
-  rocketVideo.muted = true;
-  rocketVideo.defaultMuted = true;
-  rocketVideo.playsInline = true;
-  rocketVideo.loop = false;
+rocketVideo.defaultMuted = !phoenix;
+rocketVideo.muted = !phoenix;
+
+rocketVideo.volume = phoenix ? 0.65 : 1;
+
+rocketVideo.playsInline = true;
+rocketVideo.loop = false;
 
   rocketVideo.addEventListener(
     "ended",
@@ -16890,7 +16899,9 @@ function playNextSfuGiftEffect() {
 
   rocketVideo.load();
 
-  rocketVideo.play().catch(error => {
+function onGiftPlayError(error) {
+
+  if (done) return;
 
   console.error("[SFU GIFT EFFECT ERROR]", {
     giftId: gift.giftId,
@@ -16900,6 +16911,79 @@ function playNextSfuGiftEffect() {
   });
 
   finishVideo();
+
+}
+
+
+/* RESTORE PHOENIX AUDIO ON USER TAP */
+
+function retryPhoenixAudio(event) {
+
+  if (done || !event.isTrusted) return;
+
+  document.removeEventListener(
+    "click",
+    retryPhoenixAudio,
+    true
+  );
+
+  rocketVideo.muted = false;
+
+  rocketVideo.play().catch(() => {
+
+    if (done) return;
+
+    rocketVideo.muted = true;
+
+    rocketVideo.play().catch(onGiftPlayError);
+
+  });
+
+}
+
+
+/* PLAY VIDEO WITH SOUND */
+
+rocketVideo.play().catch(async error => {
+
+  if (done) return;
+
+  if (
+    phoenix &&
+    error.name === "NotAllowedError"
+  ) {
+
+    console.warn(
+      "[SFU PHOENIX] Autoplay audio blocked"
+    );
+
+    rocketVideo.muted = true;
+
+    try {
+
+      await rocketVideo.play();
+
+      if (!done) {
+
+        document.addEventListener(
+          "click",
+          retryPhoenixAudio,
+          true
+        );
+
+      }
+
+    } catch (fallbackError) {
+
+      onGiftPlayError(fallbackError);
+
+    }
+
+    return;
+
+  }
+
+  onGiftPlayError(error);
 
 });
 
