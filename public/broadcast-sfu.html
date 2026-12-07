@@ -12336,6 +12336,33 @@ body.sfu-role-viewer #sfuPkPeerMedia {
   }
 }
 
+
+
+
+/* ==========================================
+   SFU - PHOENIX FULLSCREEN GIFT V1.0
+========================================== */
+
+#sfuRocketEffect.phoenix-fullscreen {
+  position: absolute !important;
+  inset: 0 !important;
+
+  width: 100% !important;
+  height: 100% !important;
+
+  overflow: hidden;
+  pointer-events: none !important;
+}
+
+#sfuRocketEffect.phoenix-fullscreen
+#sfuRocketVideo {
+
+  object-fit: cover !important;
+
+}
+
+
+
 </style>
 
 
@@ -16638,15 +16665,14 @@ socket.on("coin-update", data => {
 });
 
 
+
+
 /* ==========================================
-   SFU ROCKET GIFT - VIDEO EFFECT
+   SFU - ROCKET & PHOENIX GIFT EFFECTS
 ========================================== */
 
 const rocketEffect = $("sfuRocketEffect");
 const rocketVideo = $("sfuRocketVideo");
-/* ==========================================
-   ROCKET - MOBILE DETECTION
-========================================== */
 
 const rocketMobileMode =
   /Android|iPhone|iPad|iPod|Mobile/i.test(
@@ -16659,150 +16685,53 @@ const rocketMobileMode =
 
 let rocketMobileImage = $("sfuRocketMobile");
 
-const rocketSender = $("sfuRocketSender");
-const rocketQuantity = $("sfuRocketQuantity");
+const giftEffectQueue = [];
 
-const rocketQueue = [];
-
-let rocketPlaying = false;
+let finishActiveGift = null;
 
 
-/* ==========================================
-   ROCKET GIFT - MOBILE & DESKTOP V2
-========================================== */
+/* CLEAR GIFT EFFECTS */
 
-function stopRocketEffect() {
+function clearSfuGiftEffects() {
 
-  rocketVideo.pause();
-  rocketVideo.removeAttribute("src");
-  rocketVideo.load();
+  giftEffectQueue.length = 0;
 
-  rocketVideo.classList.add("hidden");
-
-  if (rocketMobileImage) {
-
-    rocketMobileImage.classList.add("hidden");
-
-    rocketMobileImage.removeAttribute("src");
-
+  if (finishActiveGift) {
+    finishActiveGift(false);
   }
 
-  rocketEffect.classList.add("hidden");
-
-  rocketPlaying = false;
-
-  // Play the next gift in the queue
-  playNextRocket();
 }
 
 
-/* ==========================================
-   PLAY NEXT ROCKET
-========================================== */
+/* PLAY NEXT GIFT */
 
-function playNextRocket() {
-
+function playNextSfuGiftEffect() {
 
   if (document.hidden) {
 
-  rocketQueue.length = 0;
-
-  return;
-
-}
-
-  if (rocketPlaying) return;
-  if (!rocketQueue.length) return;
-
-  const gift = rocketQueue.shift();
-
-  rocketPlaying = true;
-
-  rocketSender.textContent = gift.donor;
-
-  rocketQuantity.textContent =
-    `🚀 ROCKET ×${gift.quantity}`;
-
-  rocketEffect.classList.remove("hidden");
-
-
-  /* ========================================
-     MOBILE: ANIMATED WEBP WITH ALPHA
-  ======================================== */
-
-  if (rocketMobileMode) {
-
-    rocketVideo.pause();
-    rocketVideo.classList.add("hidden");
-
-    const img = document.createElement("img");
-
-    img.id = "sfuRocketMobile";
-    img.className = "sfu-rocket-mobile";
-
-    img.alt = "";
-    img.setAttribute("aria-hidden", "true");
-
-    img.decoding = "async";
-
-    // Replace image to restart animation
-    if (rocketMobileImage) {
-      rocketMobileImage.replaceWith(img);
-    } else {
-      rocketEffect.insertBefore(
-        img,
-        rocketSender.parentElement || null
-      );
-    }
-
-    rocketMobileImage = img;
-
-    let done = false;
-    let timer = null;
-
-    function finish() {
-
-      if (done) return;
-
-      done = true;
-
-      clearTimeout(timer);
-
-      img.onerror = null;
-
-      stopRocketEffect();
-    }
-
-    img.onerror = finish;
-
-    timer = setTimeout(finish, 4200);
-
-    img.src =
-      "/assets/live-gifts/rocket-effect-mobile.webp";
-
+    giftEffectQueue.length = 0;
     return;
+
   }
 
+  if (
+    finishActiveGift ||
+    !giftEffectQueue.length
+  ) return;
 
-  /* ========================================
-     DESKTOP: WEBM ALPHA VIDEO
-  ======================================== */
+  const gift = giftEffectQueue.shift();
 
-  if (rocketMobileImage) {
-    rocketMobileImage.classList.add("hidden");
-  }
+  const phoenix =
+    gift.giftId === "phoenix";
 
-  rocketVideo.classList.remove("hidden");
-
-  rocketVideo.muted = true;
-  rocketVideo.defaultMuted = true;
-  rocketVideo.playsInline = true;
-  rocketVideo.loop = false;
-
+  let timer;
+  let img = null;
   let done = false;
-  let timer = null;
 
-  function finish() {
+
+  /* CLEANUP */
+
+  function finish(continueQueue = true) {
 
     if (done) return;
 
@@ -16812,113 +16741,297 @@ function playNextRocket() {
 
     rocketVideo.removeEventListener(
       "ended",
-      finish
+      finishVideo
     );
 
     rocketVideo.removeEventListener(
       "error",
-      finish
+      finishVideo
     );
 
-    stopRocketEffect();
+    if (img) {
+      img.onerror = null;
+    }
+
+    rocketEffect.classList.add("hidden");
+
+    rocketEffect.classList.remove(
+      "phoenix-fullscreen"
+    );
+
+    rocketVideo.pause();
+    rocketVideo.removeAttribute("src");
+    rocketVideo.load();
+
+    rocketVideo.classList.add("hidden");
+
+    if (rocketMobileImage) {
+
+      rocketMobileImage.classList.add("hidden");
+
+      rocketMobileImage.removeAttribute("src");
+
+    }
+
+    finishActiveGift = null;
+
+    if (continueQueue) {
+      playNextSfuGiftEffect();
+    }
+
   }
 
-  rocketVideo.addEventListener(
-    "ended",
-    finish,
-    { once: true }
+
+  function finishVideo() {
+    finish();
+  }
+
+
+  function reveal() {
+
+    if (!done) {
+
+      rocketEffect.classList.remove("hidden");
+
+    }
+
+  }
+
+
+  finishActiveGift = finish;
+
+  rocketEffect.classList.toggle(
+    "phoenix-fullscreen",
+    phoenix
   );
 
-  rocketVideo.addEventListener(
-    "error",
-    finish,
-    { once: true }
-  );
 
-  timer = setTimeout(finish, 8000);
+  /* ROCKET - MOBILE WEBP */
 
-  rocketVideo.src =
-    "/assets/live-gifts/rocket-effect.webm";
+  if (!phoenix && rocketMobileMode) {
 
-  rocketVideo.load();
+    rocketVideo.classList.add("hidden");
 
-  rocketVideo.play().catch(finish);
-}
+    img = document.createElement("img");
 
-/* ==========================================
-   SFU - SMART GIFT EFFECT QUEUE
-========================================== */
+    img.id = "sfuRocketMobile";
+    img.className = "sfu-rocket-mobile";
+    img.alt = "";
 
-function enqueueRocketGift(data) {
+    img.setAttribute("aria-hidden", "true");
 
-  if (data?.giftId !== "rocket") return;
+    img.decoding = "async";
 
-  // Do not play heavy effects in background
-  if (document.hidden) return;
+    rocketMobileImage.replaceWith(img);
 
-  const lowPower =
+    rocketMobileImage = img;
 
-    SFU_LOW_POWER_DEVICE ||
+    img.onerror = finishVideo;
 
-    navigator.connection?.saveData === true ||
-
-    window.matchMedia(
-      "(prefers-reduced-motion: reduce)"
-    ).matches;
-
-  // Keep gift notifications, skip heavy animation
-  if (lowPower) return;
-
-  const donor = String(
-    data.donor || "Viewer"
-  ).slice(0, 50);
-
-  const quantity = Number.isSafeInteger(
-    data.quantity
-  )
-
-    ? Math.max(
-        1,
-        Math.min(data.quantity, 50)
-      )
-
-    : 1;
-
-  const maxQueue =
-    rocketMobileMode ? 1 : 2;
-
-  const last =
-    rocketQueue[rocketQueue.length - 1];
-
-  // Merge queued animations from the same donor
-  if (last && last.donor === donor) {
-
-    last.quantity = Math.min(
-      last.quantity + quantity,
-      999
+    timer = setTimeout(
+      finishVideo,
+      4200
     );
+
+    img.src =
+      "/assets/live-gifts/rocket-effect-mobile.webp";
+
+    reveal();
 
     return;
 
   }
 
-  while (rocketQueue.length >= maxQueue) {
 
-    rocketQueue.shift();
+  /* PHOENIX MP4 / DESKTOP ROCKET */
+
+  rocketMobileImage.classList.add("hidden");
+
+  rocketVideo.classList.remove("hidden");
+
+  rocketVideo.muted = true;
+  rocketVideo.defaultMuted = true;
+  rocketVideo.playsInline = true;
+  rocketVideo.loop = false;
+
+  rocketVideo.addEventListener(
+    "ended",
+    finishVideo,
+    { once: true }
+  );
+
+  rocketVideo.addEventListener(
+    "error",
+    finishVideo,
+    { once: true }
+  );
+
+
+  /* SAFETY TIMEOUT */
+
+  timer = setTimeout(
+    finishVideo,
+    phoenix ? 15000 : 8000
+  );
+
+
+  /* SELECT VIDEO EFFECT */
+
+  rocketVideo.src = phoenix
+
+    ? "/assets/live-gifts/phoenix-effect.mp4"
+
+    : "/assets/live-gifts/rocket-effect.webm";
+
+
+  reveal();
+
+  rocketVideo.load();
+
+  rocketVideo.play().catch(finishVideo);
+
+}
+
+
+/* ==========================================
+   SMART GIFT EFFECT QUEUE
+========================================== */
+
+function enqueueSfuGiftEffect(data) {
+
+  if (
+    !["rocket", "phoenix"].includes(
+      data?.giftId
+    )
+  ) return;
+
+  if (document.hidden) return;
+
+  if (
+    window.matchMedia(
+      "(prefers-reduced-motion: reduce)"
+    ).matches
+  ) return;
+
+
+  /* KEEP ROCKET OPTIMIZATION */
+
+  if (
+    data.giftId === "rocket" &&
+    (
+      SFU_LOW_POWER_DEVICE ||
+      navigator.connection?.saveData === true
+    )
+  ) return;
+
+
+  const donor = String(
+    data.donor || "Viewer"
+  ).slice(0, 50);
+
+  const last =
+    giftEffectQueue[giftEffectQueue.length - 1];
+
+
+  /* MERGE REPEATED ROCKET EFFECTS */
+
+  if (
+    data.giftId === "rocket" &&
+    last?.giftId === "rocket" &&
+    last.donor === donor
+  ) return;
+
+
+  /* LIMIT ROCKET QUEUE */
+
+  if (data.giftId === "rocket") {
+
+    const rocketLimit =
+      rocketMobileMode ? 1 : 2;
+
+    const rockets = giftEffectQueue.filter(
+      g => g.giftId === "rocket"
+    );
+
+    if (rockets.length >= rocketLimit) {
+
+      giftEffectQueue.splice(
+        giftEffectQueue.indexOf(rockets[0]),
+        1
+      );
+
+    }
 
   }
 
-  rocketQueue.push({
 
-    donor,
+  /* PRIORITIZE PREMIUM PHOENIX GIFTS */
 
-    quantity
+  const maxQueue =
+    rocketMobileMode ? 3 : 5;
+
+  if (giftEffectQueue.length >= maxQueue) {
+
+    const rocketIndex =
+      giftEffectQueue.findIndex(
+        g => g.giftId === "rocket"
+      );
+
+    if (rocketIndex !== -1) {
+
+      giftEffectQueue.splice(rocketIndex, 1);
+
+    } else if (data.giftId === "rocket") {
+
+      return;
+
+    } else {
+
+      giftEffectQueue.shift();
+
+    }
+
+  }
+
+  giftEffectQueue.push({
+
+    giftId: data.giftId,
+    donor
 
   });
 
-  playNextRocket();
+  playNextSfuGiftEffect();
 
 }
+
+
+/* ==========================================
+   GIFT EFFECT CLEANUP
+========================================== */
+
+document.addEventListener(
+  "visibilitychange",
+  () => {
+
+    if (document.hidden) {
+
+      clearSfuGiftEffects();
+
+    }
+
+  }
+);
+
+window.addEventListener(
+  "pagehide",
+  clearSfuGiftEffects
+);
+
+socket.on(
+  "disconnect",
+  clearSfuGiftEffects
+);
+
 
 /* ==========================================
    SFU - GIFT BANNER V2.0
@@ -17114,14 +17227,9 @@ socket.on("sfu:gift:new", data => {
   updateSfuLiveEarnings(data.totalCoins);
 
 
-  /* KEEP ROCKET SPECIAL EFFECT */
+/* PLAY SPECIAL GIFT EFFECT */
 
-  if (data.giftId === "rocket") {
-
-    enqueueRocketGift(data);
-
-  }
-
+enqueueSfuGiftEffect(data);
 
   /* DISPLAY COMPACT GIFT BANNER */
 
@@ -18103,6 +18211,8 @@ if (!sfuChatLive) {
   giftOverlay.classList.add("hidden");
 
   clearSfuGiftBanners();
+
+  clearSfuGiftEffects();
 
 }
 
