@@ -1329,9 +1329,7 @@ socket.on("lp-comment", ({
 
       </div>
 
-      <div class="lp-cm-text">
-        ${lspSocialEscapeHTML(comment.text)}
-      </div>
+ <div class="lp-cm-text">${lspSocialEscapeHTML(comment.text)}</div>
 
       <div class="lp-cm-actions">
 
@@ -1607,7 +1605,7 @@ socket.on("lp-reply-child", ({
 
   div.dataset.uid = String(child.uid || "");
 
-  div.style.marginLeft = "16px";
+  div.style.marginLeft = "0px";
 
   div.innerHTML = `
 
@@ -2633,7 +2631,7 @@ if(Array.isArray(r.replies)){
   c2.dataset.id = child.id;   // 🔥 bắt buộc
   c2.dataset.uid = child.uid;
 
-  c2.style.marginLeft="16px";
+  c2.style.marginLeft = "0px";
 
   c2.innerHTML = `
 <img src="${lspSocialAvatarHTML(child.avatar)}"

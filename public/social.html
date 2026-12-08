@@ -9027,12 +9027,477 @@ body.social-page #lpNotificationBtn {
 
 }
 
+
+
+/* ==========================================
+   LIVESTREAM PRO
+   COMMENT & REPLY - PREMIUM V2.0
+========================================== */
+
+body.social-page .lp-comments {
+  width: 100%;
+  min-width: 0;
+  margin-top: 10px;
+  padding-top: 12px;
+  border-top: 1px solid #EAE3D5;
+  box-sizing: border-box;
+}
+
+/* ===== COMMENT LIST ===== */
+
+body.social-page .lp-comment-list {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  width: 100%;
+  min-width: 0;
+}
+
+/* ===== COMMENT ROW ===== */
+
+body.social-page .lp-comment {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+
+  width: 100%;
+  min-width: 0;
+
+  margin: 0;
+  padding: 0;
+
+  opacity: 1;
+  box-sizing: border-box;
+}
+
+/* ===== AVATAR ===== */
+
+body.social-page .lp-cm-ava {
+  width: 34px;
+  height: 34px;
+  flex: 0 0 34px;
+
+  margin-top: 2px;
+
+  border-radius: 50%;
+  border: 1px solid #E7DDC8;
+
+  background: #F3EEE3;
+  object-fit: cover;
+  box-sizing: border-box;
+}
+
+/* ===== COMMENT CONTENT ===== */
+
+body.social-page .lp-cm-body {
+  flex: 1;
+  width: auto;
+  min-width: 0;
+  max-width: 100%;
+
+  margin: 0;
+  padding: 0;
+
+  background: transparent !important;
+  border: none;
+  border-radius: 0;
+  box-shadow: none;
+
+  box-sizing: border-box;
+}
+
+/* ===== USER NAME ===== */
+
+body.social-page .lp-cm-name {
+  display: block;
+
+  width: fit-content;
+  max-width: 100%;
+
+  margin: 0;
+  padding: 8px 12px 2px;
+
+  color: #30271B !important;
+  background: #F7F4EC;
+
+  border-radius: 13px 13px 0 0;
+
+  font-size: 12px;
+  font-weight: 800;
+  line-height: 1.4;
+
+  overflow-wrap: anywhere;
+  box-sizing: border-box;
+}
+
+/* ===== COMMENT TEXT ===== */
+
+body.social-page .lp-cm-text {
+  display: block;
+
+  width: fit-content;
+  max-width: 100%;
+
+  margin: 0;
+  padding: 5px 12px 10px;
+
+  background: #F7F4EC;
+  color: #3D372D !important;
+
+  border-radius: 0 13px 13px 13px;
+
+  font-size: 14px;
+  font-weight: 400;
+  line-height: 1.5;
+
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+
+  box-sizing: border-box;
+}
+
+/* ===== COMMENT ACTIONS ===== */
+
+body.social-page .lp-cm-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+
+  gap: 16px;
+
+  min-width: 0;
+  margin: 3px 0 0;
+  padding: 0 4px;
+
+  color: #948773;
+
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.3;
+
+  opacity: 1;
+}
+
+body.social-page .lp-cm-actions > span {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+
+  min-height: 26px;
+  padding: 0;
+
+  cursor: pointer;
+  user-select: none;
+
+  white-space: nowrap;
+}
+
+body.social-page .lp-cm-actions .cm-like {
+  color: #B18B42;
+  opacity: 1;
+}
+
+body.social-page .lp-cm-actions .cm-del {
+  margin-left: 0;
+  color: #A69B89;
+  opacity: .8;
+}
+
+body.social-page .lp-cm-actions .cm-del:hover {
+  color: #D94B4B;
+}
+
+body.social-page .lp-cm-actions .cm-like:hover {
+  color: #D94B4B;
+  filter: none;
+}
+
+/* ===== REPLY CONTAINER ===== */
+
+body.social-page .lp-replies {
+  width: 100%;
+  min-width: 0;
+
+  margin-top: 7px;
+  padding-left: 9px;
+
+  border-left: 1px solid #E4D9C2;
+
+  box-sizing: border-box;
+}
+
+/* Không chiếm diện tích khi chưa có reply */
+
+body.social-page .lp-replies:empty {
+  display: none;
+}
+
+/* ===== REPLY ROW ===== */
+
+body.social-page .lp-reply {
+  display: flex;
+  align-items: flex-start;
+
+  gap: 7px;
+
+  width: 100%;
+  min-width: 0;
+
+  margin: 7px 0 0;
+  padding: 0;
+
+  color: #3D372D;
+  font-size: 13px;
+  line-height: 1.5;
+
+  box-sizing: border-box;
+}
+
+body.social-page .lp-reply:first-child {
+  margin-top: 0;
+}
+
+/* ===== REPLY AVATAR ===== */
+
+body.social-page .lp-reply > img {
+  width: 27px;
+  height: 27px;
+  flex: 0 0 27px;
+
+  margin-top: 2px;
+
+  border-radius: 50%;
+  border: 1px solid #E7DDC8;
+
+  object-fit: cover;
+  background: #F3EEE3;
+
+  box-sizing: border-box;
+}
+
+/* ===== REPLY CONTENT ===== */
+
+body.social-page .lp-reply > div {
+  flex: 1;
+  min-width: 0;
+  max-width: 100%;
+
+  padding: 8px 10px;
+
+  background: #F7F4EC;
+  border: none;
+  border-radius: 12px;
+
+  overflow-wrap: anywhere;
+  word-break: break-word;
+
+  box-sizing: border-box;
+}
+
+body.social-page .lp-reply > div > b {
+  display: block;
+
+  margin-bottom: 3px;
+
+  color: #30271B;
+  font-size: 12px;
+  font-weight: 800;
+  line-height: 1.4;
+}
+
+/* ===== REPLY LEVEL 2 ===== */
+
+body.social-page .lp-reply .lp-replies {
+  margin-top: 6px;
+  padding-left: 5px;
+
+  border-left: 1px solid #E4D9C2;
+}
+
+body.social-page .lp-reply .lp-reply {
+  margin-left: 0 !important;
+  gap: 6px;
+}
+
+body.social-page .lp-reply .lp-reply > img {
+  width: 23px;
+  height: 23px;
+  flex: 0 0 23px;
+}
+
+body.social-page .lp-reply .lp-reply > div {
+  padding: 6px 8px;
+
+  background: #FFFDFA;
+  border-radius: 10px;
+}
+
+/* ===== COMMENT & REPLY INPUT ===== */
+
+body.social-page .lp-comment-box,
+body.social-page .lp-reply-box {
+  display: flex;
+  align-items: center;
+
+  width: 100%;
+  min-width: 0;
+
+  gap: 7px;
+  margin-top: 10px;
+  padding: 0;
+
+  box-sizing: border-box;
+}
+
+body.social-page .lp-comment-box {
+  margin-top: 14px;
+  padding-top: 12px;
+
+  border-top: 1px solid #EEE8DC;
+}
+
+body.social-page .lp-comment-input,
+body.social-page .lp-reply-box input {
+  flex: 1;
+  width: 0;
+  min-width: 0;
+
+  height: 42px;
+
+  margin: 0;
+  padding: 0 14px;
+
+  background: #FAF8F2 !important;
+  color: #30271B !important;
+
+  border: 1px solid #E8DFCC;
+  border-radius: 24px;
+
+  font-size: 16px;
+  font-weight: 400;
+
+  outline: none;
+  box-shadow: none;
+
+  box-sizing: border-box;
+
+  transition:
+    border-color .2s ease,
+    background .2s ease;
+}
+
+body.social-page .lp-comment-input::placeholder,
+body.social-page .lp-reply-box input::placeholder {
+  color: #A69B89;
+  opacity: 1;
+}
+
+body.social-page .lp-comment-input:focus,
+body.social-page .lp-reply-box input:focus {
+  border-color: #C9A254;
+  background: #FFFFFF !important;
+}
+
+/* ===== SEND BUTTON ===== */
+
+body.social-page .lp-comment-send,
+body.social-page .lp-reply-box button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+
+  width: 42px;
+  height: 42px;
+  flex: 0 0 42px;
+
+  margin: 0;
+  padding: 0;
+
+  background: linear-gradient(
+    145deg,
+    #EBD39B,
+    #C49A48
+  ) !important;
+
+  color: #FFFFFF !important;
+
+  border: none;
+  border-radius: 50%;
+
+  font-size: 17px;
+  font-weight: 700;
+
+  box-shadow: none;
+
+  cursor: pointer;
+
+  transition:
+    transform .15s ease,
+    filter .15s ease;
+}
+
+body.social-page .lp-comment-send:active,
+body.social-page .lp-reply-box button:active {
+  transform: scale(.92);
+}
+
+/* ===== SMALL REPLY INPUT ===== */
+
+body.social-page .lp-reply-box input {
+  height: 36px;
+  padding: 0 10px;
+}
+
+body.social-page .lp-reply-box button {
+  width: 36px;
+  height: 36px;
+  flex: 0 0 36px;
+
+  font-size: 14px;
+}
+
+/* ===== MOBILE OPTIMIZATION ===== */
+
+@media (max-width: 380px) {
+
+  body.social-page .lp-comment {
+    gap: 7px;
+  }
+
+  body.social-page .lp-cm-ava {
+    width: 30px;
+    height: 30px;
+    flex-basis: 30px;
+  }
+
+  body.social-page .lp-cm-text {
+    font-size: 13px;
+  }
+
+  body.social-page .lp-replies {
+    padding-left: 5px;
+  }
+
+  body.social-page .lp-cm-actions {
+    gap: 12px;
+  }
+
+  body.social-page .lp-reply > div {
+    padding: 7px 8px;
+  }
+
+}
+
+
+
 </style>
 
 
 <script src="/socket.io/socket.io.js"></script>
 <script src="/chat-global.js?v=20261207-v12f2"></script>
-<script src="/social.js?v=20261208-notification-v1.0"></script>
+<script src="/social.js?v=20261208-comment-v2.0"></script>
 <script src="/push-init.js?v=20261207-v12f3"></script>
 
 </body>
