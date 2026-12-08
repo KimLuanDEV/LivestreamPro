@@ -3223,8 +3223,10 @@ body.page-messages #chatModal
 }
 
 #lspChatReplyText {
-  color: #c6baaa;
+  color: #f0e6d8;
   font-size: 12px;
+  font-weight: 600;
+  opacity: 1;
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
@@ -3270,12 +3272,15 @@ body.page-messages .lsp-quote-name {
 body.page-messages .lsp-quote-text {
   display: -webkit-box;
   -webkit-line-clamp: 2;
+  line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow: hidden;
   overflow-wrap: anywhere;
-  color: #c6baaa;
+  color: #64513b;
   font-size: 12px;
+  font-weight: 600;
   line-height: 1.45;
+  opacity: 1;
 }
 
 /* SWIPE REPLY INDICATOR */
@@ -3314,6 +3319,47 @@ body.page-messages .lsp-message-highlight {
   100% {
     background: transparent;
   }
+}
+
+
+
+/* ==========================================
+   PRIVATE CHAT V2.1F
+   MEDIA MESSAGE ALIGNMENT FIX
+========================================== */
+
+/* Ảnh và video của bản thân - căn phải */
+
+body.page-messages #chatModal .chat-line.me > .chat-media,
+body.page-messages #chatModal .chat-line.me > .chat-album {
+  align-self: flex-end !important;
+  margin-left: auto !important;
+  margin-right: 0 !important;
+}
+
+/* Ảnh và video của đối phương - căn trái */
+
+body.page-messages #chatModal .chat-line.other > .chat-media,
+body.page-messages #chatModal .chat-line.other > .chat-album {
+  align-self: flex-start !important;
+  margin-left: 0 !important;
+  margin-right: auto !important;
+}
+
+/* Căn ảnh và video bên trong khung gửi */
+
+body.page-messages #chatModal .chat-line.me .chat-img,
+body.page-messages #chatModal .chat-line.me .chat-video {
+  margin-left: auto !important;
+  margin-right: 0 !important;
+}
+
+/* Căn ảnh và video bên trong khung nhận */
+
+body.page-messages #chatModal .chat-line.other .chat-img,
+body.page-messages #chatModal .chat-line.other .chat-video {
+  margin-left: 0 !important;
+  margin-right: auto !important;
 }
 
 
