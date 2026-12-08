@@ -12999,6 +12999,18 @@ function lspSocialPayloadError(
     return "INVALID_SOCIAL_PAYLOAD";
   }
 
+
+  /* ===== OPTIONAL COMMENT ID V1.7 ===== */
+
+  if (
+    body.commentId !== undefined &&
+    !lspSocialId(body.commentId)
+  ) {
+
+    return "INVALID_COMMENT_ID";
+
+  }
+
   const actor = socket.data.uid;
 
   if (
@@ -32893,52 +32905,139 @@ emitPrivateSocialEvent(
 
 });
 
-lspSocialOn(socket, "lp-like-comment", async ({ postId, index, uid }) => {
+
+
+/* ==========================================
+   SOCIAL - COMMENT LIKE V1.7
+========================================== */
+
+lspSocialOn(socket, "lp-like-comment", async (
+  { postId, index, uid, commentId },
+  ack
+) => {
+
   lspDeletionAsyncInFlight++;
+
   try {
 
-  const post = getPost(postId);
-  if (!post || !post.comments || !post.comments[index]) return;
+    const reject = error =>
+      lspSocialReject(
+        socket,
+        "lp-like-comment",
+        error,
+        ack
+      );
 
-  
-if (!socket.data.uid) return;
-if (String(uid) !== String(socket.data.uid)) return;
-if (!canInteractSocialPost(socket, post)) return;
+    const post = getPost(postId);
 
+    if (
+      !post ||
+      !socket.data.uid ||
+      String(uid) !== String(socket.data.uid) ||
+      !canInteractSocialPost(socket, post)
+    ) {
 
-  const c = post.comments[index];
-  c.likes = c.likes || [];
+      return reject("POST_ACCESS_DENIED");
 
-  const i = c.likes.indexOf(uid);
-  const liked = i === -1;
+    }
 
-  if (liked) c.likes.push(uid);
-  else c.likes.splice(i, 1);
+    const c = post.comments?.[index];
 
-  if (!saveSocial()) { throw new Error("SOCIAL_SAVE_FAILED"); }
+    if (
+      !c ||
+      (
+        commentId !== undefined &&
+        String(c.id) !== String(commentId)
+      )
+    ) {
 
+      return reject("COMMENT_CHANGED");
 
-emitPrivateSocialEvent(
-  "lp-like-comment",
-  post,
-  {
-    postId,
-    index,
-    likes: c.likes.length
+    }
+
+    if (!Array.isArray(c.likes)) {
+
+      c.likes = [];
+
+    }
+
+    const i = c.likes.findIndex(
+      id => String(id) === String(uid)
+    );
+
+    const liked = i === -1;
+
+    if (liked) {
+
+      c.likes.push(uid);
+
+    } else {
+
+      c.likes.splice(i, 1);
+
+    }
+
+    if (!saveSocial()) {
+
+      throw new Error("SOCIAL_SAVE_FAILED");
+
+    }
+
+    emitPrivateSocialEvent(
+      "lp-like-comment",
+      post,
+      {
+        postId,
+        index,
+        commentId: c.id,
+        likes: c.likes.length,
+        actorUid: uid,
+        liked
+      }
+    );
+
+    if (typeof ack === "function") {
+
+      ack({
+        ok: true,
+        postId,
+        commentId: c.id,
+        liked,
+        likeCount: c.likes.length
+      });
+
+    }
+
+    /* ===== PUSH NOTIFICATION ===== */
+
+    if (liked && c.uid && c.uid !== uid) {
+
+      try {
+
+        await sendPushToUser(c.uid, {
+          title: "❤️ Comment liked",
+          body:
+            `${socket.data.profile?.name || "Someone"} liked your comment`,
+          url: `/social.html#post-${postId}`
+        });
+
+      } catch (error) {
+
+        console.warn(
+          "[COMMENT LIKE PUSH]",
+          error.message
+        );
+
+      }
+
+    }
+
+  } finally {
+
+    lspDeletionAsyncInFlight--;
+
   }
-);
 
-
-  // 🔔 PUSH cho chủ comment
-  if (liked && c.uid && c.uid !== uid) {
-    await sendPushToUser(c.uid, {
-      	title: "❤️ Comment liked",
-     body: `${socket.data.profile?.name || "Someone"} liked your comment`,
-      url: `/social.html#post-${postId}`
-    });
-  }
-
-  } finally { lspDeletionAsyncInFlight--; }
 });
 
 
@@ -33055,6 +33154,8 @@ lspSocialOn(socket, "lp-request-my-posts", () => {
         ? post.comments.length
         : 0,
 
+      /* ===== COMMENTS V1.7 ===== */
+
       comments: Array.isArray(post.comments)
         ? post.comments.map(c => ({
 
@@ -33074,7 +33175,39 @@ lspSocialOn(socket, "lp-request-my-posts", () => {
 
             text: String(c.text || ""),
 
-            time: c.time
+            time: c.time,
+
+            likeCount: Array.isArray(c.likes)
+              ? c.likes.length
+              : 0,
+
+            likedByMe: Array.isArray(c.likes)
+              ? c.likes.some(id => String(id) === uid)
+              : false,
+
+            replies: Array.isArray(c.replies)
+              ? c.replies.map(r => ({
+
+                  id: r.id,
+
+                  uid: r.uid,
+
+                  name:
+                    db[r.uid]?.profile?.name ||
+                    r.name ||
+                    "User",
+
+                  avatar: normalizeAvatar(
+                    db[r.uid]?.profile?.avatar ||
+                    r.avatar
+                  ),
+
+                  text: String(r.text || ""),
+
+                  time: r.time
+
+                }))
+              : []
 
           }))
         : [],
@@ -33607,92 +33740,251 @@ if (typeof ack === "function") {
 });
 
 
+/* ==========================================
+   SOCIAL - COMMENT REPLY V1.7
+========================================== */
 
-lspSocialOn(socket, "lp-reply", async ({ postId, commentIndex, uid, name, avatar, text }) => {
+lspSocialOn(socket, "lp-reply", async (
+  { postId, commentIndex, uid, commentId, text },
+  ack
+) => {
+
   lspDeletionAsyncInFlight++;
+
   try {
 
+    const reject = error =>
+      lspSocialReject(
+        socket,
+        "lp-reply",
+        error,
+        ack
+      );
 
-const post = getPost(postId);
-const actorUid = socket.data.uid;
+    const post = getPost(postId);
 
-if (!post || !actorUid || !text) return;
-if (String(uid) !== String(actorUid)) return;
-if (!canInteractSocialPost(socket, post)) return;
+    const actorUid = socket.data.uid;
 
+    if (
+      !post ||
+      !actorUid ||
+      String(uid) !== String(actorUid) ||
+      !canInteractSocialPost(socket, post)
+    ) {
 
-  const c = post.comments?.[commentIndex];
-  if (!c) return;
+      return reject("POST_ACCESS_DENIED");
 
-  c.replies = c.replies || [];
+    }
 
-  const r = {
-    id: Date.now()+"_"+Math.random().toString(36).slice(2),
-    uid, name, avatar,
-    text: text.slice(0,200),
-    time: Date.now(),
-    likes:[]
-  };
+    text = String(text || "").trim();
 
-  c.replies.push(r);
-  if (!saveSocial()) { throw new Error("SOCIAL_SAVE_FAILED"); }
+    if (!text || text.length > 200) {
 
+      return reject("INVALID_COMMENT");
 
-emitPrivateSocialEvent(
-  "lp-reply",
-  post,
-  {
-    postId,
-    commentIndex,
-    reply: r,
-    count: c.replies.length
+    }
+
+    const c = post.comments?.[commentIndex];
+
+    if (
+      !c ||
+      (
+        commentId !== undefined &&
+        String(c.id) !== String(commentId)
+      )
+    ) {
+
+      return reject("COMMENT_CHANGED");
+
+    }
+
+    /* ===== TRUST SERVER PROFILE ===== */
+
+    const user = loadUsersReadOnly()[actorUid];
+
+    const name = String(
+      user?.profile?.name || "User"
+    ).slice(0, 256);
+
+    const avatar = normalizeAvatar(
+      user?.profile?.avatar
+    );
+
+    if (!Array.isArray(c.replies)) {
+
+      c.replies = [];
+
+    }
+
+    const r = {
+
+      id: crypto.randomUUID(),
+
+      uid: actorUid,
+
+      name,
+
+      avatar,
+
+      text,
+
+      time: Date.now(),
+
+      likes: []
+
+    };
+
+    c.replies.push(r);
+
+    if (!saveSocial()) {
+
+      throw new Error("SOCIAL_SAVE_FAILED");
+
+    }
+
+    emitPrivateSocialEvent(
+      "lp-reply",
+      post,
+      {
+        postId,
+        commentIndex,
+        commentId: c.id,
+        reply: r,
+        count: c.replies.length
+      }
+    );
+
+    if (typeof ack === "function") {
+
+      ack({
+        ok: true,
+        postId,
+        commentId: c.id,
+        reply: r
+      });
+
+    }
+
+    if (c.uid && c.uid !== actorUid) {
+
+      try {
+
+        await sendPushToUser(c.uid, {
+
+          title: "💬 Comment reply",
+
+          body: `${name}: ${text.slice(0, 60)}`,
+
+          url: `/social.html#post-${postId}`
+
+        });
+
+      } catch (error) {
+
+        console.warn(
+          "[COMMENT REPLY PUSH]",
+          error.message
+        );
+
+      }
+
+    }
+
+  } finally {
+
+    lspDeletionAsyncInFlight--;
+
   }
-);
 
-
-  // 🔔 PUSH cho người bị reply
-  if (c.uid && c.uid !== uid) {
-    await sendPushToUser(c.uid, {
-      title: "💬 Comment reply",
-      body: `${name}: ${text.slice(0,60)}`,
-      url: `/social.html#post-${postId}`
-    });
-  }
-
-  } finally { lspDeletionAsyncInFlight--; }
 });
 
 
+/* ==========================================
+   SOCIAL - DELETE COMMENT V1.7
+========================================== */
 
-lspSocialOn(socket, "lp-delete-comment", ({ postId, index, uid })=>{
+lspSocialOn(socket, "lp-delete-comment", (
+  { postId, index, uid, commentId },
+  ack
+) => {
+
+  const reject = error =>
+    lspSocialReject(
+      socket,
+      "lp-delete-comment",
+      error,
+      ack
+    );
+
   const post = getPost(postId);
-  if(!post || !post.comments || !post.comments[index]) return;
 
-  if (!socket.data.uid) return;
-if (String(uid) !== String(socket.data.uid)) return;
-if (!canInteractSocialPost(socket, post)) return;
+  if (
+    !post ||
+    !socket.data.uid ||
+    String(uid) !== String(socket.data.uid) ||
+    !canInteractSocialPost(socket, post)
+  ) {
 
-  const c = post.comments[index];
+    return reject("POST_ACCESS_DENIED");
 
-  // 🔐 chỉ cho chủ comment hoặc chủ bài
-  if(c.uid !== uid && post.uid !== uid) return;
-
-  post.comments.splice(index,1);
-  if (!saveSocial()) { throw new Error("SOCIAL_SAVE_FAILED"); }
-
-  
-emitPrivateSocialEvent(
-  "lp-delete-comment",
-  post,
-  {
-    postId,
-    index
   }
-);
+
+  const c = post.comments?.[index];
+
+  if (
+    !c ||
+    (
+      commentId !== undefined &&
+      String(c.id) !== String(commentId)
+    )
+  ) {
+
+    return reject("COMMENT_CHANGED");
+
+  }
+
+  /* ===== OWNER PERMISSION ===== */
+
+  if (
+    String(c.uid) !== String(uid) &&
+    String(post.uid) !== String(uid)
+  ) {
+
+    return reject("COMMENT_ACCESS_DENIED");
+
+  }
+
+  post.comments.splice(index, 1);
+
+  if (!saveSocial()) {
+
+    throw new Error("SOCIAL_SAVE_FAILED");
+
+  }
+
+  emitPrivateSocialEvent(
+    "lp-delete-comment",
+    post,
+    {
+      postId,
+      index,
+      commentId: c.id,
+      count: post.comments.length
+    }
+  );
+
+  if (typeof ack === "function") {
+
+    ack({
+      ok: true,
+      postId,
+      commentId: c.id,
+      count: post.comments.length
+    });
+
+  }
 
 });
-
-
 
 lspSocialOn(socket, "lp-delete-reply", ({ postId, commentIndex, replyId, uid })=>{
   const post = getPost(postId);

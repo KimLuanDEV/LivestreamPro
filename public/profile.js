@@ -6648,6 +6648,571 @@ async function toggleMyPostLike(postId) {
 
 /* ===== RENDER COMMENTS ===== */
 
+
+/* ==========================================
+   MY POSTS - COMMENT INTERACTION ENGINE V1.7
+========================================== */
+
+const pfReplyTargets = new Map();
+
+const pfPendingCommentActions = new Set();
+
+
+function findMyPostComment(postId, commentId) {
+
+  const post = findInteractionPost(postId);
+
+  if (!post || !Array.isArray(post.comments)) {
+
+    return null;
+
+  }
+
+  const index = post.comments.findIndex(
+
+    c => c.id != null &&
+      String(c.id) === String(commentId)
+
+  );
+
+  if (index < 0) return null;
+
+  return {
+
+    post,
+
+    index,
+
+    comment: post.comments[index]
+
+  };
+
+}
+
+
+/* ===== SERVER COMMIT ACK ===== */
+
+function emitMyCommentAction(event, payload) {
+
+  return new Promise((resolve, reject) => {
+
+    if (!socket.connected) {
+
+      reject(new Error("CONNECTION_LOST"));
+
+      return;
+
+    }
+
+    socket.timeout(10000).emit(
+
+      event,
+
+      payload,
+
+      (error, response) => {
+
+        if (error || !response?.ok) {
+
+          reject(
+            new Error(
+              response?.error ||
+              "ACTION_UNCONFIRMED"
+            )
+          );
+
+          return;
+
+        }
+
+        resolve(response);
+
+      }
+
+    );
+
+  });
+
+}
+
+
+/* ===== LIKE / UNLIKE ===== */
+
+async function toggleMyCommentLike(
+  postId,
+  commentId
+) {
+
+  const key = JSON.stringify([
+    postId, commentId, "like"
+  ]);
+
+  if (pfPendingCommentActions.has(key)) return;
+
+  const found = findMyPostComment(
+    postId,
+    commentId
+  );
+
+  if (!found) return;
+
+  pfPendingCommentActions.add(key);
+
+  setPostInteractionError(postId, "");
+
+  try {
+
+    const result = await emitMyCommentAction(
+
+      "lp-like-comment",
+
+      {
+
+        postId: found.post.id,
+
+        index: found.index,
+
+        commentId: String(commentId),
+
+        uid: myUid
+
+      }
+
+    );
+
+    const current = findMyPostComment(
+      postId,
+      commentId
+    );
+
+    if (current) {
+
+      current.comment.likedByMe =
+        result.liked === true;
+
+      current.comment.likeCount =
+        Number(result.likeCount) || 0;
+
+    }
+
+    renderPosts();
+
+  } catch {
+
+    setPostInteractionError(
+
+      postId,
+
+      "Like could not be confirmed. Please check again."
+
+    );
+
+  } finally {
+
+    pfPendingCommentActions.delete(key);
+
+    scheduleRefresh();
+
+  }
+
+}
+
+
+/* ===== REPLY TARGET ===== */
+
+function startMyCommentReply(
+  postId,
+  commentId
+) {
+
+  const found = findMyPostComment(
+    postId,
+    commentId
+  );
+
+  if (!found) return;
+
+  const id = String(postId);
+
+  if (pendingPostComments.has(id)) return;
+
+  pfReplyTargets.set(id, {
+
+    commentId: String(commentId),
+
+    name: String(
+      found.comment.name || "User"
+    )
+
+  });
+
+  refreshMyReplyContext(id);
+
+  findInteractionCard(id)
+    ?.querySelector(".pf-comment-input")
+    ?.focus();
+
+}
+
+
+function refreshMyReplyContext(postId) {
+
+  const id = String(postId);
+
+  const target = pfReplyTargets.get(id);
+
+  const card = findInteractionCard(id);
+
+  const context = card?.querySelector(
+    ".pf-reply-context"
+  );
+
+  const label = card?.querySelector(
+    ".pf-reply-label"
+  );
+
+  const input = card?.querySelector(
+    ".pf-comment-input"
+  );
+
+  if (context) {
+
+    context.hidden = !target;
+
+  }
+
+  if (label) {
+
+    label.textContent = target
+
+      ? `Replying to ${target.name}`
+
+      : "";
+
+  }
+
+  if (input) {
+
+    input.placeholder = target
+
+      ? "Write a reply..."
+
+      : "Write a comment...";
+
+  }
+
+}
+
+
+/* ===== SEND REPLY ===== */
+
+async function sendMyCommentReply(postId) {
+
+  const id = String(postId);
+
+  const target = pfReplyTargets.get(id);
+
+  if (
+    !target ||
+    pendingPostComments.has(id)
+  ) return;
+
+  const found = findMyPostComment(
+
+    id,
+
+    target.commentId
+
+  );
+
+  if (!found) {
+
+    pfReplyTargets.delete(id);
+
+    refreshMyReplyContext(id);
+
+    setPostInteractionError(
+
+      id,
+
+      "This comment is no longer available."
+
+    );
+
+    scheduleRefresh();
+
+    return;
+
+  }
+
+  const text = String(
+
+    postCommentDrafts.get(id) || ""
+
+  ).trim();
+
+  if (!text || text.length > 200) return;
+
+  pendingPostComments.add(id);
+
+  setPostInteractionError(id, "");
+
+  renderPosts();
+
+  try {
+
+    const result = await emitMyCommentAction(
+
+      "lp-reply",
+
+      {
+
+        postId: found.post.id,
+
+        commentIndex: found.index,
+
+        commentId: target.commentId,
+
+        uid: myUid,
+
+        text
+
+      }
+
+    );
+
+    const current = findMyPostComment(
+
+      id,
+
+      target.commentId
+
+    );
+
+    if (current && result.reply) {
+
+      if (!Array.isArray(current.comment.replies)) {
+
+        current.comment.replies = [];
+
+      }
+
+      const exists =
+        current.comment.replies.some(
+
+          r => String(r.id) ===
+            String(result.reply.id)
+
+        );
+
+      if (!exists) {
+
+        current.comment.replies.push(
+          result.reply
+        );
+
+      }
+
+    }
+
+    postCommentDrafts.delete(id);
+
+    pfReplyTargets.delete(id);
+
+  } catch {
+
+    setPostInteractionError(
+
+      id,
+
+      "Reply could not be confirmed. Check before sending again."
+
+    );
+
+  } finally {
+
+    pendingPostComments.delete(id);
+
+    renderPosts();
+
+    scheduleRefresh();
+
+  }
+
+}
+
+
+/* ===== DELETE CONFIRMATION ===== */
+
+function confirmMyCommentDelete() {
+
+  return new Promise(resolve => {
+
+    const dialog = document.getElementById(
+      "pfDeleteCommentDialog"
+    );
+
+    if (
+      !dialog ||
+      dialog.open ||
+      typeof dialog.showModal !== "function"
+    ) {
+
+      resolve(false);
+
+      return;
+
+    }
+
+    dialog.returnValue = "cancel";
+
+    const handleClose = () => {
+
+      resolve(dialog.returnValue === "delete");
+
+    };
+
+    dialog.addEventListener(
+
+      "close",
+
+      handleClose,
+
+      { once: true }
+
+    );
+
+    try {
+
+      dialog.showModal();
+
+    } catch {
+
+      dialog.removeEventListener(
+        "close",
+        handleClose
+      );
+
+      resolve(false);
+
+    }
+
+  });
+
+}
+
+
+/* ===== DELETE COMMENT ===== */
+
+async function deleteMyPostComment(
+  postId,
+  commentId
+) {
+
+  const key = JSON.stringify([
+    postId, commentId, "delete"
+  ]);
+
+  if (pfPendingCommentActions.has(key)) return;
+
+  const confirmed =
+    await confirmMyCommentDelete();
+
+  if (!confirmed) return;
+
+  if (pfPendingCommentActions.has(key)) return;
+
+  const found = findMyPostComment(
+    postId,
+    commentId
+  );
+
+  if (!found) return;
+
+  if (
+    String(found.post.uid) !== myUid &&
+    String(found.comment.uid) !== myUid
+  ) return;
+
+  pfPendingCommentActions.add(key);
+
+  try {
+
+    const result = await emitMyCommentAction(
+
+      "lp-delete-comment",
+
+      {
+
+        postId: found.post.id,
+
+        index: found.index,
+
+        commentId: String(commentId),
+
+        uid: myUid
+
+      }
+
+    );
+
+    const current = findInteractionPost(postId);
+
+    if (current) {
+
+      current.comments =
+
+        (current.comments || []).filter(
+
+          c => String(c.id) !==
+            String(commentId)
+
+        );
+
+      current.commentCount =
+        Number(result.count) || 0;
+
+    }
+
+    const target = pfReplyTargets.get(
+      String(postId)
+    );
+
+    if (
+      target?.commentId === String(commentId)
+    ) {
+
+      pfReplyTargets.delete(String(postId));
+
+    }
+
+    renderPosts();
+
+  } catch {
+
+    setPostInteractionError(
+
+      postId,
+
+      "Unable to confirm deletion."
+
+    );
+
+  } finally {
+
+    pfPendingCommentActions.delete(key);
+
+    scheduleRefresh();
+
+  }
+
+}
+
+
+/* ==========================================
+   MY POSTS - PREMIUM COMMENT RENDER V1.7
+========================================== */
+
 function renderMyPostComments(container, post) {
 
   container.replaceChildren();
@@ -6672,11 +7237,10 @@ function renderMyPostComments(container, post) {
 
   }
 
-  const fragment = document.createDocumentFragment();
 
-  comments.forEach(comment => {
+  /* ===== BUILD COMMENT BUBBLE ===== */
 
-    if (!comment) return;
+  function buildCommentItem(comment) {
 
     const item = createElement(
       "div",
@@ -6689,7 +7253,9 @@ function renderMyPostComments(container, post) {
     );
 
     avatar.src =
+
       safeMediaUrl(comment.avatar) ||
+
       "/icons/icon-192.png";
 
     avatar.alt = "";
@@ -6736,17 +7302,32 @@ function renderMyPostComments(container, post) {
 
     content.appendChild(bubble);
 
-    const time = new Date(Number(comment.time));
+    item.appendChild(avatar);
 
-    if (Number.isFinite(time.getTime())) {
+    item.appendChild(content);
 
-      content.appendChild(
+    return { item, content };
 
-        createElement(
-          "div",
-          "pf-comment-time",
+  }
 
-          time.toLocaleString("en-GB", {
+
+  /* ===== COMMENT TIME ===== */
+
+  function makeTime(comment) {
+
+    const time = new Date(
+      Number(comment.time)
+    );
+
+    return createElement(
+
+      "span",
+
+      "pf-comment-time",
+
+      Number.isFinite(time.getTime())
+
+        ? time.toLocaleString("en-GB", {
 
             day: "2-digit",
 
@@ -6758,15 +7339,266 @@ function renderMyPostComments(container, post) {
 
           })
 
+        : ""
+
+    );
+
+  }
+
+
+  /* ===== ACTION BUTTON ===== */
+
+  function makeAction(label, callback) {
+
+    const button = createElement(
+
+      "button",
+
+      "pf-comment-action",
+
+      label
+
+    );
+
+    button.type = "button";
+
+    button.addEventListener(
+      "click",
+      callback
+    );
+
+    return button;
+
+  }
+
+
+  const fragment =
+    document.createDocumentFragment();
+
+  comments.forEach(comment => {
+
+    if (!comment) return;
+
+    const { item, content } =
+      buildCommentItem(comment);
+
+    const actions = createElement(
+
+      "div",
+
+      "pf-comment-actions"
+
+    );
+
+    actions.appendChild(makeTime(comment));
+
+
+    /* ===== LIKE ===== */
+
+    const liked =
+
+      comment.likedByMe === true ||
+
+      (
+        Array.isArray(comment.likes) &&
+
+        comment.likes.some(
+          uid => String(uid) === myUid
+        )
+      );
+
+    const like = makeAction(
+
+      liked ? "Liked" : "Like",
+
+      () => toggleMyCommentLike(
+
+        post.id,
+
+        comment.id
+
+      )
+
+    );
+
+    like.classList.toggle(
+      "is-liked",
+      liked
+    );
+
+    like.setAttribute(
+      "aria-pressed",
+      String(liked)
+    );
+
+
+    /* ===== REPLY ===== */
+
+    const reply = makeAction(
+
+      "Reply",
+
+      () => startMyCommentReply(
+
+        post.id,
+
+        comment.id
+
+      )
+
+    );
+
+
+    if (comment.id != null) {
+
+      actions.appendChild(like);
+
+      actions.appendChild(reply);
+
+    }
+
+
+    /* ===== DELETE ===== */
+
+    if (
+
+      comment.id != null &&
+
+      (
+        String(post.uid) === myUid ||
+
+        String(comment.uid) === myUid
+      )
+
+    ) {
+
+      const remove = makeAction(
+
+        "",
+
+        () => deleteMyPostComment(
+
+          post.id,
+
+          comment.id
+
+        )
+
+      );
+
+      remove.classList.add("is-delete");
+
+      remove.title = "Delete comment";
+
+      remove.setAttribute(
+
+        "aria-label",
+
+        "Delete comment"
+
+      );
+
+      remove.innerHTML = `
+
+        <svg
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.8"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+        >
+
+          <path d="M3 6h18"/>
+
+          <path d="M8 6V4h8v2"/>
+
+          <path d="M19 6l-1 14H6L5 6"/>
+
+          <path d="M10 10v6"/>
+
+          <path d="M14 10v6"/>
+
+        </svg>
+
+      `;
+
+      actions.appendChild(remove);
+
+    }
+
+
+    /* ===== LIKE COUNT ===== */
+
+    const likes = Number(
+
+      comment.likeCount ??
+
+      (
+        Array.isArray(comment.likes)
+
+          ? comment.likes.length
+
+          : 0
+      )
+
+    ) || 0;
+
+    if (likes > 0) {
+
+      actions.appendChild(
+
+        createElement(
+
+          "span",
+
+          "pf-comment-like-count",
+
+          "♥ " + likes.toLocaleString("en-US")
+
         )
 
       );
 
     }
 
-    item.appendChild(avatar);
+    content.appendChild(actions);
 
-    item.appendChild(content);
+
+    /* ===== REPLIES ===== */
+
+    if (
+      Array.isArray(comment.replies) &&
+      comment.replies.length
+    ) {
+
+      const replies = createElement(
+
+        "div",
+
+        "pf-comment-replies"
+
+      );
+
+      comment.replies.forEach(r => {
+
+        if (!r) return;
+
+        const replyItem = buildCommentItem(r);
+
+        replyItem.content.appendChild(
+          makeTime(r)
+        );
+
+        replies.appendChild(
+          replyItem.item
+        );
+
+      });
+
+      content.appendChild(replies);
+
+    }
 
     fragment.appendChild(item);
 
@@ -6775,8 +7607,6 @@ function renderMyPostComments(container, post) {
   container.appendChild(fragment);
 
 }
-
-
 /* ===== SEND COMMENT ===== */
 
 async function sendMyPostComment(postId) {
@@ -7169,6 +7999,75 @@ function createPostCommentPanel(post) {
 
   panel.appendChild(commentList);
 
+
+    /* ===== REPLY CONTEXT V1.7 ===== */
+
+  const replyTarget = pfReplyTargets.get(id);
+
+  const replyContext = createElement(
+
+    "div",
+
+    "pf-reply-context"
+
+  );
+
+  replyContext.hidden = !replyTarget;
+
+  const replyLabel = createElement(
+
+    "span",
+
+    "pf-reply-label",
+
+    replyTarget
+
+      ? `Replying to ${replyTarget.name}`
+
+      : ""
+
+  );
+
+  const cancelReply = createElement(
+
+    "button",
+
+    "",
+
+    "×"
+
+  );
+
+  cancelReply.type = "button";
+
+  cancelReply.disabled =
+    pendingPostComments.has(id);
+
+  cancelReply.setAttribute(
+
+    "aria-label",
+
+    "Cancel reply"
+
+  );
+
+  cancelReply.addEventListener("click", () => {
+
+    if (pendingPostComments.has(id)) return;
+
+    pfReplyTargets.delete(id);
+
+    refreshMyReplyContext(id);
+
+  });
+
+  replyContext.appendChild(replyLabel);
+
+  replyContext.appendChild(cancelReply);
+
+  panel.appendChild(replyContext);
+
+
   const form = createElement(
     "form",
     "pf-comment-form"
@@ -7183,7 +8082,11 @@ function createPostCommentPanel(post) {
 
   input.maxLength = 200;
 
-  input.placeholder = "Write a comment...";
+   input.placeholder = pfReplyTargets.has(id)
+
+    ? "Write a reply..."
+
+    : "Write a comment...";
 
   input.autocomplete = "off";
 
@@ -7226,7 +8129,15 @@ function createPostCommentPanel(post) {
 
     event.preventDefault();
 
-    sendMyPostComment(id);
+    if (pfReplyTargets.has(id)) {
+
+      sendMyCommentReply(id);
+
+    } else {
+
+      sendMyPostComment(id);
+
+    }
 
   });
 
@@ -8585,6 +9496,200 @@ socket.on("lp-comment", data => {
 });
 
 
+
+/* ==========================================
+   MY POSTS - COMMENT REALTIME SYNC V1.7
+========================================== */
+
+
+/* ===== LIKE COMMENT ===== */
+
+socket.on("lp-like-comment", data => {
+
+  if (data?.postId == null) return;
+
+  const post = findInteractionPost(
+    data.postId
+  );
+
+  if (!post) return;
+
+  const comment = data.commentId != null
+
+    ? post.comments?.find(
+
+        c => String(c.id) ===
+          String(data.commentId)
+
+      )
+
+    : post.comments?.[data.index];
+
+  if (comment) {
+
+    if (Number.isFinite(data.likes)) {
+
+      comment.likeCount = data.likes;
+
+    }
+
+    if (
+      String(data.actorUid) === myUid
+    ) {
+
+      comment.likedByMe =
+        data.liked === true;
+
+      delete comment.likes;
+
+    }
+
+    renderPosts();
+
+  }
+
+  scheduleRefresh();
+
+});
+
+
+/* ===== REPLY COMMENT ===== */
+
+socket.on("lp-reply", data => {
+
+  if (data?.postId == null) return;
+
+  const post = findInteractionPost(
+    data.postId
+  );
+
+  if (!post) return;
+
+  const comment = data.commentId != null
+
+    ? post.comments?.find(
+
+        c => String(c.id) ===
+          String(data.commentId)
+
+      )
+
+    : post.comments?.[data.commentIndex];
+
+  if (comment && data.reply) {
+
+    if (!Array.isArray(comment.replies)) {
+
+      comment.replies = [];
+
+    }
+
+    const exists = comment.replies.some(
+
+      r => String(r.id) ===
+        String(data.reply.id)
+
+    );
+
+    if (!exists) {
+
+      comment.replies.push(data.reply);
+
+    }
+
+    renderPosts();
+
+  }
+
+  scheduleRefresh();
+
+});
+
+
+/* ===== DELETE COMMENT ===== */
+
+socket.on("lp-delete-comment", data => {
+
+  if (data?.postId == null) return;
+
+  const post = findInteractionPost(
+    data.postId
+  );
+
+  if (!post) return;
+
+  if (
+    data.commentId != null &&
+    Array.isArray(post.comments)
+  ) {
+
+    post.comments = post.comments.filter(
+
+      c => String(c.id) !==
+        String(data.commentId)
+
+    );
+
+    const target = pfReplyTargets.get(
+      String(data.postId)
+    );
+
+    if (
+      target?.commentId ===
+        String(data.commentId)
+    ) {
+
+      pfReplyTargets.delete(
+        String(data.postId)
+      );
+
+    }
+
+  }
+
+  if (Number.isFinite(data.count)) {
+
+    post.commentCount = data.count;
+
+  }
+
+  renderPosts();
+
+  scheduleRefresh();
+
+});
+
+
+/* ===== OTHER REPLY CHANGES ===== */
+
+[
+
+  "lp-delete-reply",
+
+  "lp-reply-child",
+
+  "lp-delete-reply-child"
+
+].forEach(event => {
+
+  socket.on(event, scheduleRefresh);
+
+});
+
+
+/* ===== CLEAR REPLY TARGET ===== */
+
+socket.on("lp-delete", data => {
+
+  if (data?.postId == null) return;
+
+  pfReplyTargets.delete(
+    String(data.postId)
+  );
+
+});
+
+
 /* ===== GIFT UPDATE ===== */
 
 socket.on("lp-gift-post", data => {
@@ -8650,9 +9755,7 @@ socket.on("lp-delete", data => {
 
 [
 
-  "lp-post",
-
-  "lp-delete-comment"
+  "lp-post"
 
 ].forEach(event => {
 
