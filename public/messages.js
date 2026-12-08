@@ -1882,6 +1882,11 @@ function lspRenderMessageQuote(
 
 /* RENDER HEART BADGE */
 
+/* ==========================================
+   PRIVATE CHAT V2.1E
+   FLOATING HEART RENDER ENGINE
+========================================== */
+
 function lspRenderMessageHeart(
   row,
   peer,
@@ -1889,17 +1894,71 @@ function lspRenderMessageHeart(
   likes
 ) {
 
+  /* REMOVE PREVIOUS BADGE */
+
   row.querySelector(
     ".lsp-message-heart"
   )?.remove();
+
+  row.querySelectorAll(
+    ".lsp-heart-anchor"
+  ).forEach(element => {
+
+    element.classList.remove(
+      "lsp-heart-anchor"
+    );
+
+  });
+
+  row.classList.remove(
+    "lsp-has-heart"
+  );
+
+  /* NO REACTION OR REVOKED MESSAGE */
 
   if (
     !Array.isArray(likes) ||
     !likes.length ||
     row.querySelector(".msg-revoked")
   ) {
+
     return;
+
   }
+
+  /* FIND ORIGINAL MESSAGE CONTENT */
+
+  const bubble = row.querySelector(
+    ".bubble-text"
+  );
+
+  const anchor = bubble
+
+    ? bubble.parentElement
+
+    : row.querySelector(
+        ".chat-media, " +
+        ".chat-album, " +
+        ".chat-location"
+      );
+
+  if (!anchor) {
+
+    return;
+
+  }
+
+  /* ENABLE FLOATING POSITION */
+
+  anchor.classList.add(
+    "lsp-heart-anchor"
+  );
+
+  row.classList.add(
+    "lsp-has-heart"
+  );
+
+  /* CREATE COMPACT HEART */
 
   const badge = document.createElement(
     "button"
@@ -1907,56 +1966,104 @@ function lspRenderMessageHeart(
 
   badge.type = "button";
 
-  badge.className = "lsp-message-heart";
+  badge.className =
+    "lsp-message-heart";
+
+  const isLiked =
+    likes.includes(auth.uid);
 
   badge.classList.toggle(
     "is-liked",
-    likes.includes(auth.uid)
+    isLiked
   );
 
-  badge.textContent =
+  /* PREMIUM HEART ICON */
 
-    likes.length > 1
+  badge.innerHTML = `
+    <svg
+      viewBox="0 0 24 24"
+      aria-hidden="true"
+    >
+      <path d="
+        M12 21
+        L10.55 19.68
+        C5.4 15
+        2 11.92
+        2 8.15
+        C2 5.07
+        4.42 2.65
+        7.5 2.65
+        C9.24 2.65
+        10.91 3.46
+        12 4.74
+        C13.09 3.46
+        14.76 2.65
+        16.5 2.65
+        C19.58 2.65
+        22 5.07
+        22 8.15
+        C22 11.92
+        18.6 15
+        13.45 19.69
+        Z
+      "/>
+    </svg>
+  `;
 
-      ? "❤️ " + likes.length
+  /* SHOW COUNT ONLY WHEN BOTH USERS LIKE */
 
-      : "❤️";
+  if (likes.length > 1) {
+
+    const count = document.createElement(
+      "span"
+    );
+
+    count.className =
+      "lsp-heart-count";
+
+    count.textContent =
+      String(likes.length);
+
+    badge.appendChild(count);
+
+  }
+
+  /* ACCESSIBILITY */
 
   badge.setAttribute(
     "aria-label",
-    likes.includes(auth.uid)
+
+    isLiked
       ? "Remove like"
       : "Like message"
   );
 
-  badge.addEventListener("click", e => {
-
-    e.stopPropagation();
-
-    lspToggleMessageLike(
-      peer,
-      msgId
-    );
-
-  });
-
-  const time = row.querySelector(
-    ".chat-time"
+  badge.setAttribute(
+    "aria-pressed",
+    String(isLiked)
   );
 
-  if (time) {
+  /* KEEP EXISTING REACTION ENGINE */
 
-    row.insertBefore(badge, time);
+  badge.addEventListener(
+    "click",
+    e => {
 
-  } else {
+      e.stopPropagation();
 
-    row.appendChild(badge);
+      lspToggleMessageLike(
+        peer,
+        msgId
+      );
 
-  }
+    }
+  );
+
+  /* ATTACH HEART TO MESSAGE */
+
+  anchor.appendChild(badge);
 
 }
-
-
 /* APPLY SERVER LIKE UPDATE */
 
 function lspApplyMessageLike(data) {

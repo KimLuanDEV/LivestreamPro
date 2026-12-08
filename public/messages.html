@@ -3084,26 +3084,115 @@ body.page-messages .chat-line {
 
 /* HEART REACTION BADGE */
 
-body.page-messages .lsp-message-heart {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 4px;
-  min-height: 23px;
-  padding: 3px 8px;
-  margin-top: -5px;
-  margin-inline: 7px;
-  border: 1px solid rgba(218,185,121,.23);
-  border-radius: 20px;
-  background: #29221e;
-  color: #e9d5ba;
-  font-size: 11px;
-  cursor: pointer;
+/* ==========================================
+   PRIVATE CHAT V2.1E
+   COMPACT FLOATING HEART REACTION
+========================================== */
+
+/* Khung định vị trái tim */
+
+body.page-messages #chatModal .lsp-heart-anchor {
+  position: relative !important;
+  overflow: visible !important;
 }
 
-body.page-messages .lsp-message-heart.is-liked {
-  border-color: rgba(241,107,124,.55);
-  background: #42252c;
+/* Tạo khoảng trống vừa đủ khi có Like */
+
+body.page-messages #chatModal .chat-line.lsp-has-heart {
+  padding-bottom: 9px !important;
+}
+
+/* Trái tim nổi ở góc dưới bên phải */
+
+body.page-messages #chatModal .lsp-message-heart {
+  position: absolute !important;
+
+  right: 3px !important;
+  bottom: -7px !important;
+
+  left: auto !important;
+  top: auto !important;
+
+  z-index: 3;
+
+  display: inline-flex !important;
+  align-items: center;
+  justify-content: center;
+
+  gap: 2px;
+
+  width: auto !important;
+  min-width: 20px !important;
+
+  height: 18px !important;
+  min-height: 18px !important;
+
+  margin: 0 !important;
+  padding: 0 4px !important;
+
+  border: 1px solid rgba(218,185,121,.25);
+  border-radius: 999px;
+
+  background: #242126;
+  color: #f7e9dc;
+
+  box-shadow: 0 2px 5px rgba(0,0,0,.22);
+
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 1;
+
+  white-space: nowrap;
+
+  cursor: pointer;
+
+  -webkit-tap-highlight-color: transparent;
+
+  transition:
+    transform .15s ease,
+    background .15s ease;
+}
+
+/* Icon trái tim */
+
+body.page-messages #chatModal .lsp-message-heart svg {
+  display: block;
+
+  width: 11px;
+  height: 11px;
+
+  flex-shrink: 0;
+
+  fill: #ff526d;
+  stroke: none;
+}
+
+/* Số lượng Like */
+
+body.page-messages #chatModal .lsp-heart-count {
+  font-size: 9px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+/* Bản thân đã Like */
+
+body.page-messages #chatModal .lsp-message-heart.is-liked {
+  border-color: rgba(255,82,109,.48);
+  background: #35232a;
+}
+
+/* Hiệu ứng khi bấm */
+
+body.page-messages #chatModal .lsp-message-heart:active {
+  transform: scale(.88);
+}
+
+/* Khoảng cách giữa Like và thời gian */
+
+body.page-messages #chatModal
+.chat-line.lsp-has-heart > .chat-time {
+  padding-top: 9px !important;
 }
 
 /* REPLY COMPOSER */
@@ -3762,7 +3851,7 @@ body.page-messages .lsp-message-highlight {
 
 <script src="/socket.io/socket.io.js"></script>
 <script src="/chat-global.js?v=20261207-v12f2"></script>
-<script src="/messages.js?v=20261208-chat-v21-final"></script>
+<script src="/messages.js?v=20261208-chat-v21e"></script>
 <script src="/push-init.js?v=20261207-v12f3"></script>
 <script src="/app-entry-guard.js"></script>
 
