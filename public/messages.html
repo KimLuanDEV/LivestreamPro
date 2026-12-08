@@ -3404,6 +3404,160 @@ body.page-messages #chatModal #chatBox
 }
 
 
+
+
+/* ==========================================
+   PRIVATE CHAT V2.1F.3
+   COMPACT ALBUM & HEART ALIGNMENT
+========================================== */
+
+/* Khung album không chiếm toàn bộ chiều ngang */
+
+body.page-messages #chatModal #chatBox
+.chat-line > .chat-album {
+  position: relative !important;
+
+  width: fit-content !important;
+  min-width: 0 !important;
+  max-width: min(80vw, 350px) !important;
+
+  padding: 0 !important;
+
+  overflow: visible !important;
+  box-sizing: border-box !important;
+}
+
+/* Album của bản thân */
+
+body.page-messages #chatModal #chatBox
+.chat-line.me > .chat-album {
+  align-self: flex-end !important;
+
+  margin-left: auto !important;
+  margin-right: 0 !important;
+}
+
+/* Album của đối phương */
+
+body.page-messages #chatModal #chatBox
+.chat-line.other > .chat-album {
+  align-self: flex-start !important;
+
+  margin-left: 0 !important;
+  margin-right: auto !important;
+}
+
+/* ==========================================
+   SINGLE IMAGE ALBUM
+========================================== */
+
+body.page-messages #chatModal #chatBox
+.chat-album.lsp-album-single {
+  display: flex !important;
+
+  flex-direction: column !important;
+
+  grid-template-columns: none !important;
+
+  width: fit-content !important;
+
+  gap: 0 !important;
+}
+
+/* Khung ảnh đơn */
+
+body.page-messages #chatModal #chatBox
+.lsp-album-single > .album-item {
+  display: block !important;
+
+  width: fit-content !important;
+  max-width: 100% !important;
+
+  margin: 0 !important;
+  padding: 0 !important;
+
+  border-radius: 14px !important;
+
+  overflow: hidden !important;
+}
+
+/* Ảnh đơn giữ nguyên tỷ lệ */
+
+body.page-messages #chatModal #chatBox
+.lsp-album-single .album-img {
+  display: block !important;
+
+  width: auto !important;
+  max-width: min(65vw, 260px) !important;
+
+  height: auto !important;
+  max-height: 340px !important;
+
+  margin: 0 !important;
+  padding: 0 !important;
+
+  object-fit: contain !important;
+
+  border-radius: 14px !important;
+}
+
+/* ==========================================
+   MULTIPLE IMAGE ALBUM
+========================================== */
+
+body.page-messages #chatModal #chatBox
+.chat-album.lsp-album-multiple {
+  display: grid !important;
+
+  grid-template-columns:
+    repeat(2, minmax(0, 1fr)) !important;
+
+  width: min(70vw, 300px) !important;
+
+  gap: 5px !important;
+}
+
+body.page-messages #chatModal #chatBox
+.lsp-album-multiple .album-item {
+  width: 100% !important;
+  min-width: 0 !important;
+
+  margin: 0 !important;
+}
+
+body.page-messages #chatModal #chatBox
+.lsp-album-multiple .album-img {
+  display: block !important;
+
+  width: 100% !important;
+  height: 135px !important;
+
+  margin: 0 !important;
+
+  object-fit: cover !important;
+}
+
+/* ==========================================
+   ALBUM FLOATING HEART
+========================================== */
+
+body.page-messages #chatModal #chatBox
+.chat-album.lsp-heart-anchor {
+  position: relative !important;
+
+  overflow: visible !important;
+}
+
+body.page-messages #chatModal #chatBox
+.chat-album > .lsp-message-heart {
+  right: 3px !important;
+  bottom: -7px !important;
+
+  left: auto !important;
+  top: auto !important;
+}
+
+
 </style>
 
 
@@ -3937,7 +4091,7 @@ body.page-messages #chatModal #chatBox
 
 <script src="/socket.io/socket.io.js"></script>
 <script src="/chat-global.js?v=20261207-v12f2"></script>
-<script src="/messages.js?v=20261208-chat-v21e"></script>
+<script src="/messages.js?v=20261208-chat-v21f3"></script>
 <script src="/push-init.js?v=20261207-v12f3"></script>
 <script src="/app-entry-guard.js"></script>
 

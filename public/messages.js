@@ -2970,7 +2970,7 @@ else if (text?.startsWith("/album ")) {
   const showUrls = urls.slice(0, 4);
 
   html = `
-    <div class="chat-album ${isMe ? "me" : "other"}">
+   <div class="chat-album ${isMe ? "me" : "other"} ${total === 1 ? "lsp-album-single" : "lsp-album-multiple"}">
 
       ${showUrls.map((url, index) => {
 
