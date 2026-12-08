@@ -712,6 +712,69 @@ function lspMergeChatLikes(message, incoming) {
 
 
 
+/* ==========================================
+   PRIVATE CHAT V2.1H
+   CHRONOLOGICAL MESSAGE ORDER ENGINE
+========================================== */
+
+function lspChatMessageTimestamp(message) {
+
+  const time = Number(message?.time);
+
+  if (
+    Number.isFinite(time) &&
+    time > 0
+  ) {
+
+    return time;
+
+  }
+
+  /* FALLBACK TO MESSAGE ID TIMESTAMP */
+
+  const idTime = Number(
+    String(message?.id || "").split("_")[0]
+  );
+
+  if (
+    Number.isFinite(idTime) &&
+    idTime > 0
+  ) {
+
+    return idTime;
+
+  }
+
+  return 0;
+
+}
+
+
+function lspSortChatMessages(messages) {
+
+  if (!Array.isArray(messages)) {
+
+    return [];
+
+  }
+
+  return messages.sort((a, b) => {
+
+    const timeA =
+      lspChatMessageTimestamp(a);
+
+    const timeB =
+      lspChatMessageTimestamp(b);
+
+    return timeA - timeB;
+
+  });
+
+}
+
+
+
+
 function saveChat(msg) {
 
   if (!msg?.id || !msg.peer) return;
@@ -875,6 +938,10 @@ changed = true;
 
   arr.push(msg);
 
+  /* PRIVATE CHAT V2.1H - ORDER PROTECTION */
+
+  lspSortChatMessages(arr);
+
   localStorage.setItem(
     key,
     JSON.stringify(arr)
@@ -983,8 +1050,19 @@ arr.forEach(m => {
 
 arr = [...map.values()];
 
-// 🔥 ghi ngược lại localStorage (dọn rác)
-localStorage.setItem(key, JSON.stringify(arr));
+/* ==========================================
+   PRIVATE CHAT V2.1H
+   REPAIR EXISTING MESSAGE ORDER
+========================================== */
+
+arr = lspSortChatMessages(arr);
+
+/* SAVE DEDUPLICATED AND SORTED HISTORY */
+
+localStorage.setItem(
+  key,
+  JSON.stringify(arr)
+);
 
 chatBox.innerHTML = "";
 
