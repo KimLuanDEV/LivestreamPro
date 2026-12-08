@@ -1318,18 +1318,17 @@ socket.on("lp-comment", ({
          data-lsp-rt="profile"
          style="cursor:pointer">
 
-    <div class="lp-cm-body">
+<div class="lp-cm-body">
 
-      <div class="lp-cm-name"
-           data-lsp-rt="profile"
-           style="cursor:pointer">
+  <div class="lp-cm-bubble">
 
-        ${lspSocialEscapeHTML(comment.name)}
-        ${verifiedBadge(comment.uid)}
+    <div class="lp-cm-name"
+         data-lsp-rt="profile"
+         style="cursor:pointer">${lspSocialEscapeHTML(comment.name)} ${verifiedBadge(comment.uid)}</div>
 
-      </div>
+    <div class="lp-cm-text">${lspSocialEscapeHTML(comment.text)}</div>
 
- <div class="lp-cm-text">${lspSocialEscapeHTML(comment.text)}</div>
+  </div>
 
       <div class="lp-cm-actions">
 
@@ -2459,17 +2458,17 @@ c.dataset.id = String(comment.id || "");
      data-lsp-initial="profile"
      style="cursor:pointer">
 
-      <div class="lp-cm-body">
+<div class="lp-cm-body">
 
-     <div class="lp-cm-name"
-     data-lsp-initial="profile"
-     style="cursor:pointer">
-  ${lspSocialEscapeHTML(comment.name)}
-  ${verifiedBadge(comment.uid)}
-</div>
+  <div class="lp-cm-bubble">
 
+    <div class="lp-cm-name"
+         data-lsp-initial="profile"
+         style="cursor:pointer">${lspSocialEscapeHTML(comment.name)} ${verifiedBadge(comment.uid)}</div>
 
-        <div class="lp-cm-text">${lspSocialEscapeHTML(comment.text)}</div>
+    <div class="lp-cm-text">${lspSocialEscapeHTML(comment.text)}</div>
+
+  </div>
 
 <div class="lp-cm-actions">
   <span class="cm-like" data-lsp-initial="like">

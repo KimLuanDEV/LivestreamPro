@@ -9492,12 +9492,219 @@ body.social-page .lp-reply-box button {
 
 
 
+/* ==========================================
+   LIVESTREAM PRO
+   COMMENT PREMIUM V2.1
+   MAIN COMMENT ONLY
+========================================== */
+
+/* ===== COMMENT ROW ===== */
+
+body.social-page .lp-comment-list {
+  gap: 12px;
+}
+
+body.social-page .lp-comment {
+  align-items: flex-start;
+  gap: 9px;
+
+  margin: 0;
+  padding: 0;
+
+  width: 100%;
+  min-width: 0;
+}
+
+/* ===== MAIN AVATAR ===== */
+
+body.social-page .lp-comment > .lp-cm-ava {
+  width: 36px;
+  height: 36px;
+  flex: 0 0 36px;
+
+  margin-top: 1px;
+
+  border-radius: 50%;
+  border: 1px solid #E7DDC8;
+
+  object-fit: cover;
+}
+
+/* ===== MAIN CONTENT ===== */
+
+body.social-page .lp-comment > .lp-cm-body {
+  flex: 1;
+  min-width: 0;
+
+  display: block;
+
+  margin: 0;
+  padding: 0;
+
+  background: transparent !important;
+  border: none;
+  box-shadow: none;
+}
+
+/* ===== UNIFIED COMMENT BUBBLE ===== */
+
+body.social-page .lp-cm-bubble {
+  display: block;
+
+  width: fit-content;
+  min-width: 0;
+  max-width: 100%;
+
+  margin: 0;
+  padding: 9px 13px 10px;
+
+  background: #F7F4EC;
+
+  border: 1px solid #EEE7D9;
+  border-radius: 5px 16px 16px 16px;
+
+  box-sizing: border-box;
+
+  overflow-wrap: anywhere;
+}
+
+/* ===== USER NAME ===== */
+
+body.social-page .lp-cm-bubble > .lp-cm-name {
+  display: block;
+
+  width: auto;
+  max-width: 100%;
+
+  margin: 0 0 4px;
+  padding: 0;
+
+  background: transparent !important;
+  border: none;
+  border-radius: 0;
+
+  color: #352C20 !important;
+
+  font-size: 13px;
+  font-weight: 750;
+  line-height: 1.35;
+
+  overflow-wrap: anywhere;
+}
+
+/* ===== COMMENT TEXT ===== */
+
+body.social-page .lp-cm-bubble > .lp-cm-text {
+  display: block;
+
+  width: auto;
+  max-width: 100%;
+
+  margin: 0;
+  padding: 0;
+
+  background: transparent !important;
+  border: none;
+  border-radius: 0;
+
+  color: #403A30 !important;
+
+  font-size: 14px;
+  font-weight: 400;
+  line-height: 1.5;
+
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+/* ===== MAIN COMMENT ACTIONS ===== */
+
+body.social-page
+.lp-comment > .lp-cm-body > .lp-cm-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+
+  gap: 15px;
+
+  margin: 2px 0 0;
+  padding: 0 5px;
+
+  color: #958671;
+
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.2;
+
+  opacity: 1;
+}
+
+body.social-page
+.lp-comment > .lp-cm-body > .lp-cm-actions > span {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+
+  gap: 4px;
+
+  min-height: 28px;
+  margin: 0;
+  padding: 0;
+
+  background: transparent;
+  border: none;
+
+  cursor: pointer;
+}
+
+/* ===== LIKE COUNT ===== */
+
+body.social-page
+.lp-comment > .lp-cm-body > .lp-cm-actions .cm-like b {
+  font-size: 11px;
+  font-weight: 700;
+  color: #9A783C;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ===== SMALL MOBILE ===== */
+
+@media (max-width: 380px) {
+
+  body.social-page .lp-comment {
+    gap: 7px;
+  }
+
+  body.social-page .lp-comment > .lp-cm-ava {
+    width: 32px;
+    height: 32px;
+    flex-basis: 32px;
+  }
+
+  body.social-page .lp-cm-bubble {
+    padding: 8px 11px;
+  }
+
+  body.social-page .lp-cm-bubble > .lp-cm-text {
+    font-size: 13px;
+  }
+
+  body.social-page
+  .lp-comment > .lp-cm-body > .lp-cm-actions {
+    gap: 12px;
+  }
+
+}
+
+
+
 </style>
 
 
 <script src="/socket.io/socket.io.js"></script>
 <script src="/chat-global.js?v=20261207-v12f2"></script>
-<script src="/social.js?v=20261208-comment-v2.0"></script>
+<script src="/social.js?v=20261208-comment-v2.1"></script>
 <script src="/push-init.js?v=20261207-v12f3"></script>
 
 </body>
