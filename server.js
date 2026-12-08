@@ -32806,105 +32806,368 @@ refreshSocialFeedForUser(uid);
   socket.emit("friend-removed", { uid });
 });
 
-lspSocialOn(socket, "lp-like-reply", async ({ postId, commentIndex, replyId, uid }) => {
-  lspDeletionAsyncInFlight++;
-  try {
 
-  const post = getPost(postId);
-  if (!post) return;
+/* ==========================================
+   SOCIAL - ADVANCED REPLY ENGINE V1.8
+========================================== */
 
+function lspAdvancedReplyAction(
+  socket,
+  event,
+  payload,
+  ack
+) {
 
-if (!socket.data.uid) return;
-if (String(uid) !== String(socket.data.uid)) return;
-if (!canInteractSocialPost(socket, post)) return;
+  const reject = error =>
+    lspSocialReject(
+      socket,
+      event,
+      error,
+      ack
+    );
 
-
-
-  const c = post.comments?.[commentIndex];
-  if (!c || !c.replies) return;
-
-  const r = c.replies.find(x => x.id === replyId);
-  if (!r) return;
-
-  r.likes = r.likes || [];
-
-  const i = r.likes.indexOf(uid);
-  const liked = i === -1;
-
-  if (liked) r.likes.push(uid);
-  else r.likes.splice(i, 1);
-
-  if (!saveSocial()) { throw new Error("SOCIAL_SAVE_FAILED"); }
-
-
-emitPrivateSocialEvent(
-  "lp-like-reply",
-  post,
-  {
+  const {
     postId,
     commentIndex,
+    commentId,
     replyId,
-    likes: r.likes.length
-  }
-);
+    childId,
+    uid
+  } = payload;
 
+  const actorUid = socket.data.uid;
 
-  // 🔔 PUSH cho chủ reply
-  if (liked && r.uid && r.uid !== uid) {
-    await sendPushToUser(r.uid, {
-      	title: "❤️ Reply liked",
-      body: `${socket.data.profile?.name || "Someone"} liked your reply`,
-      url: `/social.html#post-${postId}`
-    });
-  }
-
-  } finally { lspDeletionAsyncInFlight--; }
-});
-
-lspSocialOn(socket, "lp-reply-child", ({ postId, commentIndex, replyId, uid, name, avatar, text })=>{
   const post = getPost(postId);
-  if(!post) return;
 
+  if (
+    !post ||
+    !actorUid ||
+    String(uid) !== String(actorUid) ||
+    !canInteractSocialPost(socket, post)
+  ) {
 
-if (!socket.data.uid) return;
-if (String(uid) !== String(socket.data.uid)) return;
-if (!canInteractSocialPost(socket, post)) return;
+    return reject("POST_ACCESS_DENIED");
 
+  }
 
   const c = post.comments?.[commentIndex];
-  if(!c || !c.replies) return;
 
-  const parent = c.replies.find(r => r.id === replyId);
-  if(!parent) return;
+  if (
+    !c ||
+    !Array.isArray(c.replies) ||
+    (
+      commentId !== undefined &&
+      String(c.id) !== String(commentId)
+    )
+  ) {
 
-  parent.replies = parent.replies || [];
+    return reject("COMMENT_CHANGED");
 
-  const child = {
-    id: Date.now() + "_" + Math.random().toString(36).slice(2),
-    uid, name, avatar,
-    text: String(text).slice(0,200),
-    time: Date.now(),
-    likes: [],
-    replies:[]
+  }
+
+  const replyIndex = c.replies.findIndex(
+    r => String(r.id) === String(replyId)
+  );
+
+  if (replyIndex < 0) {
+
+    return reject("REPLY_NOT_FOUND");
+
+  }
+
+  const parent = c.replies[replyIndex];
+
+  const isChildAction =
+    event === "lp-like-reply-child" ||
+    event === "lp-delete-reply-child";
+
+  let target = parent;
+
+  let targetList = c.replies;
+
+  let targetIndex = replyIndex;
+
+  if (isChildAction) {
+
+    if (!Array.isArray(parent.replies)) {
+
+      return reject("REPLY_NOT_FOUND");
+
+    }
+
+    targetIndex = parent.replies.findIndex(
+      r => String(r.id) === String(childId)
+    );
+
+    if (targetIndex < 0) {
+
+      return reject("REPLY_NOT_FOUND");
+
+    }
+
+    targetList = parent.replies;
+
+    target = targetList[targetIndex];
+
+  }
+
+  const data = {
+
+    postId: post.id,
+
+    commentIndex,
+
+    commentId: c.id,
+
+    replyId: parent.id
+
   };
 
-  parent.replies.push(child);
-  if (!saveSocial()) { throw new Error("SOCIAL_SAVE_FAILED"); }
+  if (isChildAction) {
 
+    data.childId = target.id;
 
-emitPrivateSocialEvent(
-  "lp-reply-child",
-  post,
-  {
-    postId,
-    commentIndex,
-    replyId,
-    child
   }
-);
+
+
+  /* ===== LIKE / UNLIKE ===== */
+
+  if (
+    event === "lp-like-reply" ||
+    event === "lp-like-reply-child"
+  ) {
+
+    if (!Array.isArray(target.likes)) {
+
+      target.likes = [];
+
+    }
+
+    const index = target.likes.findIndex(
+      id => String(id) === String(actorUid)
+    );
+
+    const liked = index < 0;
+
+    if (liked) {
+
+      target.likes.push(actorUid);
+
+    } else {
+
+      target.likes.splice(index, 1);
+
+    }
+
+    data.likes = target.likes.length;
+
+    data.liked = liked;
+
+    data.actorUid = actorUid;
+
+  }
+
+
+  /* ===== DELETE REPLY ===== */
+
+  else if (
+    event === "lp-delete-reply" ||
+    event === "lp-delete-reply-child"
+  ) {
+
+    if (
+      String(target.uid) !== String(actorUid) &&
+      String(post.uid) !== String(actorUid)
+    ) {
+
+      return reject("REPLY_ACCESS_DENIED");
+
+    }
+
+    targetList.splice(targetIndex, 1);
+
+  }
+
+
+  /* ===== REPLY TO REPLY ===== */
+
+  else if (event === "lp-reply-child") {
+
+    const text = String(
+      payload.text || ""
+    ).trim();
+
+    if (!text || text.length > 200) {
+
+      return reject("INVALID_COMMENT");
+
+    }
+
+    const user = loadUsersReadOnly()[actorUid];
+
+    if (!user?.profile) {
+
+      return reject("ACCOUNT_NOT_FOUND");
+
+    }
+
+    if (!Array.isArray(parent.replies)) {
+
+      parent.replies = [];
+
+    }
+
+    const child = {
+
+      id: crypto.randomUUID(),
+
+      uid: actorUid,
+
+      name: String(
+        user.profile.name || "User"
+      ).slice(0, 256),
+
+      avatar: normalizeAvatar(
+        user.profile.avatar
+      ),
+
+      text,
+
+      time: Date.now(),
+
+      likes: [],
+
+      replies: []
+
+    };
+
+    parent.replies.push(child);
+
+    data.child = child;
+
+  }
+
+  else {
+
+    return reject("INVALID_SOCIAL_EVENT");
+
+  }
+
+
+  /* ===== PERSIST BEFORE CONFIRM ===== */
+
+  if (!saveSocial()) {
+
+    throw new Error("SOCIAL_SAVE_FAILED");
+
+  }
+
+  emitPrivateSocialEvent(
+    event,
+    post,
+    data
+  );
+
+  if (typeof ack === "function") {
+
+    ack({
+
+      ok: true,
+
+      ...data
+
+    });
+
+  }
+
+
+  /* ===== PUSH NOTIFICATION ===== */
+
+  const notifyLike =
+
+    (
+      event === "lp-like-reply" ||
+      event === "lp-like-reply-child"
+    ) && data.liked;
+
+  const notifyReply =
+    event === "lp-reply-child";
+
+  if (
+    (notifyLike || notifyReply) &&
+    target.uid &&
+    String(target.uid) !== String(actorUid)
+  ) {
+
+    lspDeletionAsyncInFlight++;
+
+    Promise.resolve()
+      .then(() => sendPushToUser(target.uid, {
+
+        title: notifyLike
+          ? "❤️ Reply liked"
+          : "💬 New reply",
+
+        body: notifyLike
+
+          ? `${
+              socket.data.profile?.name ||
+              "Someone"
+            } liked your reply`
+
+          : `${
+              data.child.name
+            }: ${
+              data.child.text.slice(0, 60)
+            }`,
+
+        url: `/social.html#post-${postId}`
+
+      }))
+      .catch(error => {
+
+        console.warn(
+          "[ADVANCED REPLY PUSH]",
+          error.message
+        );
+
+      })
+      .finally(() => {
+
+        lspDeletionAsyncInFlight--;
+
+      });
+
+  }
+
+}
+
+
+
+lspSocialOn(socket, "lp-like-reply", (payload, ack) => {
+
+  return lspAdvancedReplyAction(
+    socket,
+    "lp-like-reply",
+    payload,
+    ack
+  );
 
 });
 
+
+
+
+lspSocialOn(socket, "lp-reply-child", (payload, ack) => {
+
+  return lspAdvancedReplyAction(
+    socket,
+    "lp-reply-child",
+    payload,
+    ack
+  );
+
+});
 
 
 /* ==========================================
@@ -33185,29 +33448,71 @@ lspSocialOn(socket, "lp-request-my-posts", () => {
               ? c.likes.some(id => String(id) === uid)
               : false,
 
-            replies: Array.isArray(c.replies)
-              ? c.replies.map(r => ({
+/* ===== ADVANCED REPLIES V1.8 ===== */
 
-                  id: r.id,
+replies: Array.isArray(c.replies)
+  ? c.replies.map(r => ({
 
-                  uid: r.uid,
+      id: r.id,
 
-                  name:
-                    db[r.uid]?.profile?.name ||
-                    r.name ||
-                    "User",
+      uid: r.uid,
 
-                  avatar: normalizeAvatar(
-                    db[r.uid]?.profile?.avatar ||
-                    r.avatar
-                  ),
+      name:
+        db[r.uid]?.profile?.name ||
+        r.name ||
+        "User",
 
-                  text: String(r.text || ""),
+      avatar: normalizeAvatar(
+        db[r.uid]?.profile?.avatar ||
+        r.avatar
+      ),
 
-                  time: r.time
+      text: String(r.text || ""),
 
-                }))
-              : []
+      time: r.time,
+
+      likeCount: Array.isArray(r.likes)
+        ? r.likes.length
+        : 0,
+
+      likedByMe: Array.isArray(r.likes)
+        ? r.likes.some(id => String(id) === uid)
+        : false,
+
+      replies: Array.isArray(r.replies)
+        ? r.replies.map(child => ({
+
+            id: child.id,
+
+            uid: child.uid,
+
+            name:
+              db[child.uid]?.profile?.name ||
+              child.name ||
+              "User",
+
+            avatar: normalizeAvatar(
+              db[child.uid]?.profile?.avatar ||
+              child.avatar
+            ),
+
+            text: String(child.text || ""),
+
+            time: child.time,
+
+            likeCount: Array.isArray(child.likes)
+              ? child.likes.length
+              : 0,
+
+            likedByMe: Array.isArray(child.likes)
+              ? child.likes.some(id => String(id) === uid)
+              : false
+
+          }))
+        : []
+
+    }))
+  : []
 
           }))
         : [],
@@ -33986,141 +34291,43 @@ lspSocialOn(socket, "lp-delete-comment", (
 
 });
 
-lspSocialOn(socket, "lp-delete-reply", ({ postId, commentIndex, replyId, uid })=>{
-  const post = getPost(postId);
-  if(!post) return;
-
-  if (!socket.data.uid) return;
-if (String(uid) !== String(socket.data.uid)) return;
-if (!canInteractSocialPost(socket, post)) return;
-
-  const c = post.comments?.[commentIndex];
-  if(!c || !c.replies) return;
-
-  const idx = c.replies.findIndex(r=>r.id===replyId);
-  if(idx < 0) return;
-
-  const r = c.replies[idx];
-
-  // 🔐 chỉ chủ reply hoặc chủ bài
-  if(r.uid !== uid && post.uid !== uid) return;
-
-  c.replies.splice(idx,1);
-  if (!saveSocial()) { throw new Error("SOCIAL_SAVE_FAILED"); }
 
 
-emitPrivateSocialEvent(
-  "lp-delete-reply",
-  post,
-  {
-    postId,
-    commentIndex,
-    replyId
-  }
-);
+lspSocialOn(socket, "lp-delete-reply", (payload, ack) => {
+
+  return lspAdvancedReplyAction(
+    socket,
+    "lp-delete-reply",
+    payload,
+    ack
+  );
 
 });
 
 
 
-lspSocialOn(socket, "lp-delete-reply-child", ({ postId, commentIndex, replyId, childId, uid })=>{
-  const post = getPost(postId);
-  if(!post) return;
+lspSocialOn(socket, "lp-delete-reply-child", (payload, ack) => {
 
-  if (!socket.data.uid) return;
-if (String(uid) !== String(socket.data.uid)) return;
-if (!canInteractSocialPost(socket, post)) return;
-
-  const c = post.comments?.[commentIndex];
-  if(!c || !c.replies) return;
-
-  const parent = c.replies.find(r=>r.id===replyId);
-  if(!parent || !parent.replies) return;
-
-  const idx = parent.replies.findIndex(x=>x.id===childId);
-  if(idx < 0) return;
-
-  const child = parent.replies[idx];
-
-  // 🔐 chỉ chủ reply-of-reply hoặc chủ bài
-  if(child.uid !== uid && post.uid !== uid) return;
-
-  parent.replies.splice(idx,1);
-  if (!saveSocial()) { throw new Error("SOCIAL_SAVE_FAILED"); }
-
-
-emitPrivateSocialEvent(
-  "lp-delete-reply-child",
-  post,
-  {
-    postId,
-    commentIndex,
-    replyId,
-    childId
-  }
-);
+  return lspAdvancedReplyAction(
+    socket,
+    "lp-delete-reply-child",
+    payload,
+    ack
+  );
 
 });
 
 
-lspSocialOn(socket, "lp-like-reply-child", async ({ postId, commentIndex, replyId, childId, uid }) => {
-  lspDeletionAsyncInFlight++;
-  try {
+lspSocialOn(socket, "lp-like-reply-child", (payload, ack) => {
 
-  const post = getPost(postId);
-  if (!post) return;
+  return lspAdvancedReplyAction(
+    socket,
+    "lp-like-reply-child",
+    payload,
+    ack
+  );
 
-
-if (!socket.data.uid) return;
-if (String(uid) !== String(socket.data.uid)) return;
-if (!canInteractSocialPost(socket, post)) return;
-
-
-  const c = post.comments?.[commentIndex];
-  if (!c || !c.replies) return;
-
-  const parent = c.replies.find(r => r.id === replyId);
-  if (!parent || !parent.replies) return;
-
-  const child = parent.replies.find(x => x.id === childId);
-  if (!child) return;
-
-  child.likes = child.likes || [];
-
-  const i = child.likes.indexOf(uid);
-  const liked = i === -1;
-
-  if (liked) child.likes.push(uid);
-  else child.likes.splice(i, 1);
-
-  if (!saveSocial()) { throw new Error("SOCIAL_SAVE_FAILED"); }
-
-
-emitPrivateSocialEvent(
-  "lp-like-reply-child",
-  post,
-  {
-    postId,
-    commentIndex,
-    replyId,
-    childId,
-    likes: child.likes.length
-  }
-);
-
-
-  // 🔔 PUSH cho chủ reply-child
-  if (liked && child.uid && child.uid !== uid) {
-    await sendPushToUser(child.uid, {
-      title: "❤️ Reply liked",
-      body: `${socket.data.profile?.name || "Someone"} liked your reply`,
-      url: `/social.html#post-${postId}`
-    });
-  }
-
-  } finally { lspDeletionAsyncInFlight--; }
 });
-
 
 
 /* ==========================================

@@ -23547,6 +23547,7 @@ body.page-profile .pf-post-edit + .pf-post-delete {
   box-shadow: none;
 
   -webkit-appearance: none;
+  appearance: none;
 
 }
 
@@ -24847,6 +24848,135 @@ body.page-profile #pfPhotoViewer button {
   color: #FFFFFF;
 
 }
+
+
+
+/* ==========================================
+   MY POSTS - ADVANCED REPLY UI V1.8
+========================================== */
+
+#pfMyPosts .pf-reply-level-1 {
+
+  margin: 6px 0 3px 2px;
+
+  padding-left: 9px;
+
+  border-left: 2px solid #E7D9BA;
+
+  gap: 9px;
+
+}
+
+#pfMyPosts .pf-reply-level-2 {
+
+  margin: 5px 0 2px;
+
+  padding-left: 7px;
+
+  border-left: 2px solid #EDE2C9;
+
+  gap: 7px;
+
+}
+
+#pfMyPosts .pf-reply-level-1
+.pf-comment-avatar {
+
+  width: 27px;
+
+  height: 27px;
+
+  flex-shrink: 0;
+
+}
+
+#pfMyPosts .pf-reply-level-2
+.pf-comment-avatar {
+
+  width: 23px;
+
+  height: 23px;
+
+}
+
+#pfMyPosts .pf-reply-level-1
+.pf-comment-bubble {
+
+  background: #F8F2E6;
+
+}
+
+#pfMyPosts .pf-reply-level-2
+.pf-comment-bubble {
+
+  background: #FAF6ED;
+
+}
+
+#pfMyPosts .pf-reply-actions {
+
+  gap: 9px;
+
+  padding: 3px 2px;
+
+  flex-wrap: wrap;
+
+}
+
+#pfMyPosts .pf-reply-actions
+.pf-comment-action {
+
+  font-size: 11px;
+
+  min-height: 30px;
+
+}
+
+#pfMyPosts .pf-reply-level-2
+.pf-comment-content {
+
+  min-width: 0;
+
+  flex: 1;
+
+}
+
+#pfMyPosts .pf-reply-level-2
+.pf-comment-text {
+
+  font-size: 12px;
+
+  line-height: 1.5;
+
+  overflow-wrap: anywhere;
+
+}
+
+#pfMyPosts .pf-reply-actions
+.pf-comment-time {
+
+  font-size: 10px;
+
+}
+
+@media (max-width: 380px) {
+
+  #pfMyPosts .pf-reply-level-1,
+
+  #pfMyPosts .pf-reply-level-2 {
+
+    padding-left: 5px;
+
+  }
+
+  #pfMyPosts .pf-reply-actions {
+
+    gap: 7px;
+
+  }
+
+}
+
 
 
 
@@ -27191,7 +27321,7 @@ body.page-profile #pfPhotoViewer button {
 
 
 
-<script src="/profile.js?v=20261208-09"></script>
+<script src="/profile.js?v=20261208-10"></script>
 <script src="/push-init.js?v=20261207-v12f3"></script>
 <script src="/app-entry-guard.js"></script>
 

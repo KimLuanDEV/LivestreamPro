@@ -7044,7 +7044,7 @@ async function sendMyCommentReply(postId) {
 
 /* ===== DELETE CONFIRMATION ===== */
 
-function confirmMyCommentDelete() {
+function confirmMyCommentDelete(type = "comment") {
 
   return new Promise(resolve => {
 
@@ -7063,6 +7063,38 @@ function confirmMyCommentDelete() {
       return;
 
     }
+
+
+    /* ===== DYNAMIC DELETE CONTENT V1.8 ===== */
+
+const title = dialog.querySelector(
+  ".pf-delete-title"
+);
+
+const description = dialog.querySelector(
+  ".pf-delete-desc"
+);
+
+if (title) {
+
+  title.textContent = type === "reply"
+
+    ? "Delete reply?"
+
+    : "Delete comment?";
+
+}
+
+if (description) {
+
+  description.textContent = type === "reply"
+
+    ? "This reply and any replies beneath it will be permanently removed."
+
+    : "This comment and its replies will be permanently removed.";
+
+}
+
 
     dialog.returnValue = "cancel";
 
@@ -7212,6 +7244,514 @@ async function deleteMyPostComment(
 /* ==========================================
    MY POSTS - PREMIUM COMMENT RENDER V1.7
 ========================================== */
+
+
+/* ==========================================
+   MY POSTS - ADVANCED REPLY CLIENT V1.8
+========================================== */
+
+function findMyPostReply(
+  postId,
+  commentId,
+  replyId,
+  childId = null
+) {
+
+  const found = findMyPostComment(
+    postId,
+    commentId
+  );
+
+  if (!found) return null;
+
+  const parent = found.comment.replies?.find(
+
+    r => String(r.id) === String(replyId)
+
+  );
+
+  if (!parent) return null;
+
+  const target = childId === null
+
+    ? parent
+
+    : parent.replies?.find(
+
+        r => String(r.id) === String(childId)
+
+      );
+
+  if (!target) return null;
+
+  return {
+
+    ...found,
+
+    parent,
+
+    target
+
+  };
+
+}
+
+
+/* ===== REPLY ACTION ===== */
+
+async function performMyReplyAction(
+  action,
+  postId,
+  commentId,
+  replyId,
+  childId = null
+) {
+
+  const key = JSON.stringify([
+
+    String(postId),
+
+    String(commentId),
+
+    String(replyId),
+
+    childId,
+
+    action
+
+  ]);
+
+  if (pfPendingCommentActions.has(key)) return;
+
+  let found = findMyPostReply(
+
+    postId,
+
+    commentId,
+
+    replyId,
+
+    childId
+
+  );
+
+  if (!found) return;
+
+  if (action === "delete") {
+
+    if (
+      String(found.post.uid) !== myUid &&
+      String(found.target.uid) !== myUid
+    ) return;
+
+    const confirmed =
+      await confirmMyCommentDelete("reply");
+
+    if (!confirmed) return;
+
+  }
+
+  if (pfPendingCommentActions.has(key)) return;
+
+  found = findMyPostReply(
+
+    postId,
+
+    commentId,
+
+    replyId,
+
+    childId
+
+  );
+
+  if (!found) return;
+
+  const event = childId === null
+
+    ? `lp-${action}-reply`
+
+    : `lp-${action}-reply-child`;
+
+  const payload = {
+
+    postId: found.post.id,
+
+    commentIndex: found.index,
+
+    commentId: String(commentId),
+
+    replyId: found.parent.id,
+
+    uid: myUid
+
+  };
+
+  if (childId !== null) {
+
+    payload.childId = found.target.id;
+
+  }
+
+  pfPendingCommentActions.add(key);
+
+  setPostInteractionError(postId, "");
+
+  try {
+
+    const result = await emitMyCommentAction(
+      event,
+      payload
+    );
+
+    applyMyReplyRealtime(
+      event,
+      result
+    );
+
+  } catch {
+
+    setPostInteractionError(
+
+      postId,
+
+      "Action could not be confirmed. Please check again."
+
+    );
+
+  } finally {
+
+    pfPendingCommentActions.delete(key);
+
+    scheduleRefresh();
+
+  }
+
+}
+
+
+/* ===== START REPLY LEVEL 2 ===== */
+
+function startMyReplyChild(
+  postId,
+  commentId,
+  replyId
+) {
+
+  const id = String(postId);
+
+  if (pendingPostComments.has(id)) return;
+
+  const found = findMyPostReply(
+
+    id,
+
+    commentId,
+
+    replyId
+
+  );
+
+  if (!found) return;
+
+  pfReplyTargets.set(id, {
+
+    commentId: String(commentId),
+
+    replyId: String(replyId),
+
+    name: String(
+      found.parent.name || "User"
+    )
+
+  });
+
+  refreshMyReplyContext(id);
+
+  findInteractionCard(id)
+    ?.querySelector(".pf-comment-input")
+    ?.focus();
+
+}
+
+
+/* ===== SEND REPLY LEVEL 2 ===== */
+
+async function sendMyReplyChild(postId) {
+
+  const id = String(postId);
+
+  const target = pfReplyTargets.get(id);
+
+  if (
+    !target?.replyId ||
+    pendingPostComments.has(id)
+  ) return;
+
+  const found = findMyPostReply(
+
+    id,
+
+    target.commentId,
+
+    target.replyId
+
+  );
+
+  if (!found) {
+
+    pfReplyTargets.delete(id);
+
+    refreshMyReplyContext(id);
+
+    setPostInteractionError(
+
+      id,
+
+      "This reply is no longer available."
+
+    );
+
+    scheduleRefresh();
+
+    return;
+
+  }
+
+  const text = String(
+
+    postCommentDrafts.get(id) || ""
+
+  ).trim();
+
+  if (!text || text.length > 200) return;
+
+  pendingPostComments.add(id);
+
+  setPostInteractionError(id, "");
+
+  renderPosts();
+
+  try {
+
+    const result = await emitMyCommentAction(
+
+      "lp-reply-child",
+
+      {
+
+        postId: found.post.id,
+
+        commentIndex: found.index,
+
+        commentId: target.commentId,
+
+        replyId: found.parent.id,
+
+        uid: myUid,
+
+        text
+
+      }
+
+    );
+
+    postCommentDrafts.delete(id);
+
+    pfReplyTargets.delete(id);
+
+    applyMyReplyRealtime(
+
+      "lp-reply-child",
+
+      result
+
+    );
+
+  } catch {
+
+    setPostInteractionError(
+
+      id,
+
+      "Reply could not be confirmed. Check before sending again."
+
+    );
+
+  } finally {
+
+    pendingPostComments.delete(id);
+
+    renderPosts();
+
+    scheduleRefresh();
+
+  }
+
+}
+
+
+/* ===== REALTIME DATA ENGINE ===== */
+
+function applyMyReplyRealtime(event, data) {
+
+  if (data?.postId == null) return;
+
+  const post = findInteractionPost(
+    data.postId
+  );
+
+  if (!post) return;
+
+  const comment = data.commentId != null
+
+    ? post.comments?.find(
+
+        c => String(c.id) ===
+          String(data.commentId)
+
+      )
+
+    : post.comments?.[data.commentIndex];
+
+  if (!comment) return;
+
+  const parent = comment.replies?.find(
+
+    r => String(r.id) ===
+      String(data.replyId)
+
+  );
+
+
+  /* ===== NEW CHILD REPLY ===== */
+
+  if (
+    event === "lp-reply-child" &&
+    parent &&
+    data.child
+  ) {
+
+    if (!Array.isArray(parent.replies)) {
+
+      parent.replies = [];
+
+    }
+
+    const exists = parent.replies.some(
+
+      r => String(r.id) ===
+        String(data.child.id)
+
+    );
+
+    if (!exists) {
+
+      parent.replies.push(data.child);
+
+    }
+
+  }
+
+
+  /* ===== DELETE LEVEL 1 ===== */
+
+  else if (event === "lp-delete-reply") {
+
+    comment.replies =
+
+      (comment.replies || []).filter(
+
+        r => String(r.id) !==
+          String(data.replyId)
+
+      );
+
+    const target = pfReplyTargets.get(
+      String(data.postId)
+    );
+
+    if (
+      target?.commentId === String(comment.id) &&
+      target?.replyId === String(data.replyId)
+    ) {
+
+      pfReplyTargets.delete(
+        String(data.postId)
+      );
+
+    }
+
+  }
+
+
+  /* ===== DELETE LEVEL 2 ===== */
+
+  else if (
+    event === "lp-delete-reply-child" &&
+    parent
+  ) {
+
+    parent.replies =
+
+      (parent.replies || []).filter(
+
+        r => String(r.id) !==
+          String(data.childId)
+
+      );
+
+  }
+
+
+  /* ===== LIKE LEVEL 1 / LEVEL 2 ===== */
+
+  else if (
+
+    event === "lp-like-reply" ||
+
+    event === "lp-like-reply-child"
+
+  ) {
+
+    const target =
+
+      event === "lp-like-reply"
+
+        ? parent
+
+        : parent?.replies?.find(
+
+            r => String(r.id) ===
+              String(data.childId)
+
+          );
+
+    if (target) {
+
+      if (Number.isFinite(data.likes)) {
+
+        target.likeCount = data.likes;
+
+      }
+
+      if (String(data.actorUid) === myUid) {
+
+        target.likedByMe =
+          data.liked === true;
+
+        delete target.likes;
+
+      }
+
+    }
+
+  }
+
+  renderPosts();
+
+}
+
 
 function renderMyPostComments(container, post) {
 
@@ -7564,41 +8104,318 @@ function renderMyPostComments(container, post) {
 
     content.appendChild(actions);
 
+/* ==========================================
+   ADVANCED REPLY RENDER V1.8
+========================================== */
 
-    /* ===== REPLIES ===== */
+function buildAdvancedReply(
+  reply,
+  parentId,
+  level
+) {
 
-    if (
-      Array.isArray(comment.replies) &&
-      comment.replies.length
-    ) {
+  const result = buildCommentItem(reply);
 
-      const replies = createElement(
+  const actions = createElement(
 
-        "div",
+    "div",
 
-        "pf-comment-replies"
+    "pf-comment-actions pf-reply-actions"
+
+  );
+
+  actions.appendChild(
+    makeTime(reply)
+  );
+
+  const childId = level === 2
+
+    ? reply.id
+
+    : null;
+
+
+  /* ===== LIKE BUTTON ===== */
+
+  const liked =
+
+    reply.likedByMe === true ||
+
+    (
+      Array.isArray(reply.likes) &&
+
+      reply.likes.some(
+        uid => String(uid) === myUid
+      )
+    );
+
+  const like = makeAction(
+
+    liked ? "Liked" : "Like",
+
+    () => performMyReplyAction(
+
+      "like",
+
+      post.id,
+
+      comment.id,
+
+      parentId,
+
+      childId
+
+    )
+
+  );
+
+  like.classList.toggle(
+    "is-liked",
+    liked
+  );
+
+  like.setAttribute(
+    "aria-pressed",
+    String(liked)
+  );
+
+  if (
+    comment.id != null &&
+    reply.id != null
+  ) {
+
+    actions.appendChild(like);
+
+  }
+
+
+  /* ===== REPLY LEVEL 1 ===== */
+
+  if (
+    level === 1 &&
+    comment.id != null &&
+    reply.id != null
+  ) {
+
+    actions.appendChild(
+
+      makeAction(
+
+        "Reply",
+
+        () => startMyReplyChild(
+
+          post.id,
+
+          comment.id,
+
+          reply.id
+
+        )
+
+      )
+
+    );
+
+  }
+
+
+  /* ===== DELETE BUTTON ===== */
+
+  if (
+
+    comment.id != null &&
+
+    reply.id != null &&
+
+    (
+      String(post.uid) === myUid ||
+
+      String(reply.uid) === myUid
+    )
+
+  ) {
+
+    const remove = makeAction(
+
+      "",
+
+      () => performMyReplyAction(
+
+        "delete",
+
+        post.id,
+
+        comment.id,
+
+        parentId,
+
+        childId
+
+      )
+
+    );
+
+    remove.classList.add("is-delete");
+
+    remove.title = "Delete reply";
+
+    remove.setAttribute(
+      "aria-label",
+      "Delete reply"
+    );
+
+    remove.innerHTML = `
+
+      <svg
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="1.8"
+        stroke-linecap="round"
+        stroke-linejoin="round"
+      >
+        <path d="M3 6h18"/>
+        <path d="M8 6V4h8v2"/>
+        <path d="M19 6l-1 14H6L5 6"/>
+        <path d="M10 10v6"/>
+        <path d="M14 10v6"/>
+      </svg>
+
+    `;
+
+    actions.appendChild(remove);
+
+  }
+
+
+  /* ===== LIKE COUNT ===== */
+
+  const likes = Number(
+
+    reply.likeCount ??
+
+    (
+      Array.isArray(reply.likes)
+
+        ? reply.likes.length
+
+        : 0
+    )
+
+  ) || 0;
+
+  if (likes > 0) {
+
+    actions.appendChild(
+
+      createElement(
+
+        "span",
+
+        "pf-comment-like-count",
+
+        "♥ " + likes.toLocaleString("en-US")
+
+      )
+
+    );
+
+  }
+
+  result.content.appendChild(actions);
+
+
+  /* ===== RENDER LEVEL 2 ===== */
+
+  if (
+
+    level === 1 &&
+
+    Array.isArray(reply.replies) &&
+
+    reply.replies.length
+
+  ) {
+
+    const children = createElement(
+
+      "div",
+
+      "pf-comment-replies pf-reply-level-2"
+
+    );
+
+    reply.replies.forEach(child => {
+
+      if (!child) return;
+
+      children.appendChild(
+
+        buildAdvancedReply(
+
+          child,
+
+          reply.id,
+
+          2
+
+        )
 
       );
 
-      comment.replies.forEach(r => {
+    });
 
-        if (!r) return;
+    result.content.appendChild(children);
 
-        const replyItem = buildCommentItem(r);
+  }
 
-        replyItem.content.appendChild(
-          makeTime(r)
-        );
+  return result.item;
 
-        replies.appendChild(
-          replyItem.item
-        );
+}
 
-      });
 
-      content.appendChild(replies);
+/* ===== RENDER LEVEL 1 ===== */
 
-    }
+if (
+
+  Array.isArray(comment.replies) &&
+
+  comment.replies.length
+
+) {
+
+  const replies = createElement(
+
+    "div",
+
+    "pf-comment-replies pf-reply-level-1"
+
+  );
+
+  comment.replies.forEach(reply => {
+
+    if (!reply) return;
+
+    replies.appendChild(
+
+      buildAdvancedReply(
+
+        reply,
+
+        reply.id,
+
+        1
+
+      )
+
+    );
+
+  });
+
+  content.appendChild(replies);
+
+}
 
     fragment.appendChild(item);
 
@@ -8125,22 +8942,33 @@ function createPostCommentPanel(post) {
 
   send.disabled = pendingPostComments.has(id);
 
-  form.addEventListener("submit", event => {
+/* ===== COMMENT / REPLY DISPATCH V1.8 ===== */
 
-    event.preventDefault();
+form.addEventListener("submit", event => {
 
-    if (pfReplyTargets.has(id)) {
+  event.preventDefault();
 
-      sendMyCommentReply(id);
+  const target = pfReplyTargets.get(id);
 
-    } else {
+  if (target?.replyId) {
 
-      sendMyPostComment(id);
+    sendMyReplyChild(id);
 
-    }
+  }
 
-  });
+  else if (target?.commentId) {
 
+    sendMyCommentReply(id);
+
+  }
+
+  else {
+
+    sendMyPostComment(id);
+
+  }
+
+});
   form.appendChild(input);
 
   form.appendChild(send);
@@ -9660,19 +10488,37 @@ socket.on("lp-delete-comment", data => {
 });
 
 
-/* ===== OTHER REPLY CHANGES ===== */
+/* ==========================================
+   ADVANCED REPLY REALTIME SYNC V1.8
+========================================== */
 
 [
+
+  "lp-like-reply",
 
   "lp-delete-reply",
 
   "lp-reply-child",
 
+  "lp-like-reply-child",
+
   "lp-delete-reply-child"
 
 ].forEach(event => {
 
-  socket.on(event, scheduleRefresh);
+  socket.on(event, data => {
+
+    applyMyReplyRealtime(
+
+      event,
+
+      data
+
+    );
+
+    scheduleRefresh();
+
+  });
 
 });
 
