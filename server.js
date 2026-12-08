@@ -1466,6 +1466,114 @@ let userInbox = new Map(Object.entries(loadInbox()));
 
 
 /* ==========================================
+   LIVESTREAM PRO PRIVATE CHAT V2.1C.1
+   GLOBAL UID REACTION RATE LIMIT
+========================================== */
+
+const LSP_CHAT_LIKE_RATE_WINDOW = 60000;
+
+const LSP_CHAT_LIKE_RATE_MAX = 60;
+
+const LSP_CHAT_LIKE_RATE_MAX_ACTORS = 50000;
+
+const lspChatLikeRateActors = new Map();
+
+let lspChatLikeRateLastCleanup = 0;
+
+
+/* CLEAN EXPIRED RATE LIMIT RECORDS */
+
+function lspChatLikeRateCleanup(now = Date.now()) {
+
+  for (const [uid, state] of lspChatLikeRateActors) {
+
+    if (
+      !state ||
+      now >= state.expiresAt
+    ) {
+
+      lspChatLikeRateActors.delete(uid);
+
+    }
+
+  }
+
+  lspChatLikeRateLastCleanup = now;
+
+}
+
+
+/* GLOBAL UID RATE LIMIT */
+
+function lspChatLikeRateAllow(uid) {
+
+  if (
+    typeof uid !== "string" ||
+    !uid ||
+    uid.length > 128
+  ) {
+    return false;
+  }
+
+  const now = Date.now();
+
+  if (
+    now - lspChatLikeRateLastCleanup >=
+    LSP_CHAT_LIKE_RATE_WINDOW
+  ) {
+
+    lspChatLikeRateCleanup(now);
+
+  }
+
+  let state = lspChatLikeRateActors.get(uid);
+
+  if (
+    !state ||
+    now >= state.expiresAt
+  ) {
+
+    if (
+      !state &&
+      lspChatLikeRateActors.size >=
+      LSP_CHAT_LIKE_RATE_MAX_ACTORS
+    ) {
+
+      lspChatLikeRateCleanup(now);
+
+      if (
+        lspChatLikeRateActors.size >=
+        LSP_CHAT_LIKE_RATE_MAX_ACTORS
+      ) {
+        return false;
+      }
+
+    }
+
+    state = {
+      count: 0,
+      expiresAt:
+        now + LSP_CHAT_LIKE_RATE_WINDOW
+    };
+
+    lspChatLikeRateActors.set(uid, state);
+
+  }
+
+  if (
+    state.count >= LSP_CHAT_LIKE_RATE_MAX
+  ) {
+    return false;
+  }
+
+  state.count++;
+
+  return true;
+
+}
+
+
+/* ==========================================
    LIVESTREAM PRO SERVER HARDENING V1.0C
    INBOX STATE SYNCHRONIZATION CORE
 ========================================== */
@@ -1618,6 +1726,141 @@ function lspInboxCommitState(updates) {
 
 
 /* PERSIST NEW MESSAGE */
+
+
+
+/* ==========================================
+   PRIVATE CHAT V2.1C.3A
+   REPLY TARGET SECURITY ENGINE
+========================================== */
+
+function lspValidatePrivateChatReply(
+  fromUid,
+  to,
+  replyTo,
+  newMessageId
+) {
+
+  if (replyTo == null) {
+
+    return {
+      ok: true,
+      replyTo: null
+    };
+
+  }
+
+  if (
+
+    typeof replyTo !== "string" ||
+
+    !replyTo ||
+
+    replyTo.length > 128 ||
+
+    replyTo === newMessageId
+
+  ) {
+
+    return {
+      ok: false,
+      error: "INVALID_REPLY"
+    };
+
+  }
+
+
+  /* VALIDATE CONVERSATION OWNERSHIP */
+
+  const matches = lspInboxList(fromUid)
+    .filter(m =>
+
+      lspInboxIsMessage(m) &&
+
+      m.id === replyTo &&
+
+      (
+        (m.from === fromUid && m.to === to) ||
+
+        (m.from === to && m.to === fromUid)
+      )
+
+    );
+
+
+  if (matches.length !== 1) {
+
+    return {
+      ok: false,
+      error: "REPLY_UNAVAILABLE"
+    };
+
+  }
+
+
+  const original = matches[0];
+
+
+  /* VERIFY ALL EXISTING INBOX COPIES */
+
+  for (const participant of new Set([
+    original.from,
+    original.to
+  ])) {
+
+    const copies = lspInboxList(participant)
+      .filter(item =>
+
+        item?.id === original.id &&
+
+        item.from === original.from &&
+
+        item.to === original.to
+
+      );
+
+
+    if (copies.length > 1) {
+
+      return {
+        ok: false,
+        error: "REPLY_UNAVAILABLE"
+      };
+
+    }
+
+
+    /* REVOKED COPY ALWAYS WINS */
+
+    if (copies.some(item =>
+
+      item.revoked ||
+
+      item.text === "__REVOKED__"
+
+    )) {
+
+      return {
+        ok: false,
+        error: "REPLY_UNAVAILABLE"
+      };
+
+    }
+
+  }
+
+
+  return {
+
+    ok: true,
+
+    replyTo: original.id
+
+  };
+
+}
+
+
 
 function lspInboxStoreMessage(message) {
 
@@ -12885,7 +13128,8 @@ const LSP_SOCKET_OBJECT_EVENTS = new Set([
   "lp-delete-reply-child",
   "lp-like-reply-child",
 
-  "private-message",
+   "private-message",
+  "chat-message-like",
   "msg-seen",
   "auth-ping",
   "host-profile-update",
@@ -34801,90 +35045,670 @@ socket.on("clear-my-messages", ({ peer }) => {
    SECURE MESSAGE REVOCATION
 ========================================== */
 
-socket.on("revoke-message", ({ msgId, to }) => {
+/* ==========================================
+   LIVESTREAM PRO PRIVATE CHAT V2.1
+   MESSAGE HEART REACTION ENGINE
+========================================== */
 
-  const fromUid = socket.data.uid;
+socket.on("chat-message-like", (payload, ack) => {
 
-
-  /* VERIFY AUTHENTICATION */
-
-  if (
-
-    socket.data.authenticated !== true ||
-
-    !fromUid ||
-
-    !msgId ||
-
-    blockIfLocked(socket)
-
-  ) {
-    return;
-  }
-
-
-  /* VERIFY MESSAGE OWNERSHIP */
-
-  const matches = lspInboxList(fromUid).filter(m =>
-
-    lspInboxIsMessage(m) &&
-
-m.id === msgId &&
-
-m.from === fromUid &&
-
-(
-  to === undefined ||
-  m.to === to
-)
-
-  );
-
-
-  if (!matches.length) return;
-
-
-  /* REJECT AMBIGUOUS MESSAGE ID */
-
-  const peers = new Set(
-
-    matches.map(m => m.to)
-
-  );
-
-
-  if (peers.size !== 1) return;
-
-
-  const message = matches[0];
-
+  const respond = result => {
+    if (typeof ack === "function") {
+      ack(result);
+    }
+  };
 
   try {
 
+    const uid = socket.data.uid;
 
-    /* PERSIST REVOCATION FIRST */
+    if (
+      socket.data.authenticated !== true ||
+      !uid ||
+      blockIfLocked(socket)
+    ) {
+      return respond({
+        ok: false,
+        error: "UNAUTHORIZED"
+      });
+    }
 
-    const updates = new Map();
+    const { peer, msgId, liked } = payload || {};
+
+    if (
+      !lspIsSocketObjectPayload(payload) ||
+      typeof peer !== "string" ||
+      !peer ||
+      peer.length > 128 ||
+      peer === uid ||
+      typeof msgId !== "string" ||
+      !msgId ||
+      msgId.length > 128 ||
+      typeof liked !== "boolean"
+    ) {
+      return respond({
+        ok: false,
+        error: "INVALID_PAYLOAD"
+      });
+    }
+
+    /* ==========================================
+       PRIVATE CHAT V2.1C.1
+       GLOBAL UID RATE LIMIT
+    ========================================== */
+
+    if (!lspChatLikeRateAllow(uid)) {
+
+      return respond({
+
+        ok: false,
+
+        error: "RATE_LIMIT"
+
+      });
+
+    }
+
+    /* ACCOUNT SECURITY */
+
+    const users = loadUsersReadOnly();
+
+    const me = Object.hasOwn(users, uid)
+      ? users[uid]
+      : null;
+
+    const you = Object.hasOwn(users, peer)
+      ? users[peer]
+      : null;
+
+    if (
+      !me?.profile ||
+      !you?.profile ||
+      me.profile.accountBlocked ||
+      you.profile.accountBlocked ||
+      lspDeletionTombstones.has(uid) ||
+      lspDeletionTombstones.has(peer)
+    ) {
+      return respond({
+        ok: false,
+        error: "ACCOUNT_UNAVAILABLE"
+      });
+    }
+
+    const blocked = (profile, target) =>
+      Array.isArray(profile.blockedUsers) &&
+      profile.blockedUsers.includes(target);
+
+    if (
+      blocked(me.profile, peer) ||
+      blocked(you.profile, uid)
+    ) {
+      return respond({
+        ok: false,
+        error: "BLOCKED"
+      });
+    }
+
+    const admin =
+      me.role === "admin" ||
+      me.profile.role === "admin" ||
+      you.role === "admin" ||
+      you.profile.role === "admin";
+
+    if (
+      !admin &&
+      (
+        !Array.isArray(me.profile.friends) ||
+        !me.profile.friends.includes(peer) ||
+        !Array.isArray(you.profile.friends) ||
+        !you.profile.friends.includes(uid)
+      )
+    ) {
+      return respond({
+        ok: false,
+        error: "FRIENDS_ONLY"
+      });
+    }
+
+    /* FIND EXACT CONVERSATION MESSAGE */
+
+    const matches = lspInboxList(uid).filter(m =>
+
+      lspInboxIsMessage(m) &&
+
+      m.id === msgId &&
+
+      (
+        (m.from === uid && m.to === peer) ||
+        (m.from === peer && m.to === uid)
+      )
+
+    );
+
+    if (matches.length !== 1) {
+      return respond({
+        ok: false,
+        error: "MESSAGE_NOT_FOUND"
+      });
+    }
 
 
-    lspInboxQueueCopies(
 
-      updates,
+       const message = matches[0];
 
-      message,
+    /* ==========================================
+       PRIVATE CHAT V2.1C.2
+       REACTION REVISION ENGINE
+    ========================================== */
 
-      {
-        text: "__REVOKED__",
-        revoked: true
+    const copies = [];
+
+    for (const participant of new Set([
+      message.from,
+      message.to
+    ])) {
+
+      const records = lspInboxList(participant)
+        .filter(item =>
+
+          item?.id === message.id &&
+
+          item.from === message.from &&
+
+          item.to === message.to
+
+        );
+
+      if (records.length > 1) {
+
+        return respond({
+          ok: false,
+          error: "MESSAGE_NOT_FOUND"
+        });
+
       }
+
+      copies.push(...records);
+
+    }
+
+
+    /* REVOCATION ALWAYS WINS */
+
+    if (copies.some(item =>
+
+      item.revoked ||
+      item.text === "__REVOKED__"
+
+    )) {
+
+      return respond({
+        ok: false,
+        error: "MESSAGE_REVOKED"
+      });
+
+    }
+
+
+    /* NORMALIZE LEGACY REVISION */
+
+    const getVersion = item =>
+
+      Number.isSafeInteger(item.likesVersion) &&
+      item.likesVersion >= 0
+
+        ? item.likesVersion
+
+        : 0;
+
+
+    /* FIND MOST RECENT STORED COPY */
+
+    let latest = message;
+
+    for (const item of copies) {
+
+      if (
+        getVersion(item) >
+        getVersion(latest)
+      ) {
+
+        latest = item;
+
+      }
+
+    }
+
+    const currentVersion = getVersion(latest);
+
+
+    /* NORMALIZE REACTION PARTICIPANTS */
+
+    const normalizeLikes = item =>
+
+      [...new Set(
+
+        Array.isArray(item.likes)
+
+          ? item.likes.filter(id =>
+
+              id === message.from ||
+              id === message.to
+
+            )
+
+          : []
+
+      )].sort();
+
+
+    const previousLikes = normalizeLikes(latest);
+
+    const likes = new Set(previousLikes);
+
+
+    /* APPLY DESIRED REACTION STATE */
+
+    if (liked) {
+
+      likes.add(uid);
+
+    } else {
+
+      likes.delete(uid);
+
+    }
+
+    const nextLikes = [...likes].sort();
+
+
+    /* COMPARE REACTION STATES */
+
+    const sameLikes = (a, b) =>
+
+      a.length === b.length &&
+
+      a.every((value, index) =>
+
+        value === b[index]
+
+      );
+
+
+    const reactionChanged =
+
+      !sameLikes(previousLikes, nextLikes);
+
+
+    const conflictingRevision = copies.some(item =>
+
+      getVersion(item) === currentVersion &&
+
+      !sameLikes(
+        normalizeLikes(item),
+        previousLikes
+      )
 
     );
 
 
-    lspInboxCommitState(updates);
+    let nextVersion = currentVersion;
+
+    if (
+      reactionChanged ||
+      conflictingRevision
+    ) {
+
+      if (
+        currentVersion >=
+        Number.MAX_SAFE_INTEGER
+      ) {
+
+        return respond({
+          ok: false,
+          error: "LIKE_VERSION_EXHAUSTED"
+        });
+
+      }
+
+      nextVersion++;
+
+    }
 
 
-    /* NOTIFY CONVERSATION PARTICIPANTS ONLY */
+    /* ATOMIC REACTION STORAGE */
+
+    const updates = new Map();
+
+    for (const item of copies) {
+
+      const unchanged =
+
+        Array.isArray(item.likes) &&
+
+        sameLikes(item.likes, nextLikes) &&
+
+        getVersion(item) === nextVersion;
+
+      if (unchanged) {
+
+        continue;
+
+      }
+
+      lspInboxQueueState(
+
+        updates,
+
+        item,
+
+        {
+
+          likes: [...nextLikes],
+
+          likesVersion: nextVersion
+
+        }
+
+      );
+
+    }
+
+    if (updates.size > 0) {
+
+      lspInboxCommitState(updates);
+
+    }
+
+    /* REALTIME DELIVERY */
+
+    const result = {
+      ok: true,
+      msgId,
+      fromUid: message.from,
+      toUid: message.to,
+      likes: nextLikes,
+      likesVersion: nextVersion
+    };
+
+    for (const participant of [uid, peer]) {
+
+      for (const target of lspInboxSockets(participant)) {
+
+        target.emit(
+          "chat-message-like-update",
+          result
+        );
+
+      }
+
+    }
+
+    respond(result);
+
+  } catch (error) {
+
+    console.error(
+      "[CHAT MESSAGE LIKE]",
+      error.message
+    );
+
+    respond({
+      ok: false,
+      error: "LIKE_FAILED"
+    });
+
+  }
+
+});
+
+
+
+/* ==========================================
+   PRIVATE CHAT V2.1C.3B
+   SECURE MESSAGE REVOCATION ENGINE
+========================================== */
+
+socket.on("revoke-message", (payload, ack) => {
+
+  const respond = result => {
+
+    if (typeof ack === "function") {
+
+      ack(result);
+
+    }
+
+  };
+
+  try {
+
+    const fromUid = socket.data.uid;
+
+
+    /* AUTHENTICATION */
+
+    if (
+
+      socket.data.authenticated !== true ||
+
+      !fromUid ||
+
+      blockIfLocked(socket)
+
+    ) {
+
+      return respond({
+        ok: false,
+        error: "UNAUTHORIZED"
+      });
+
+    }
+
+
+    /* PAYLOAD VALIDATION */
+
+    if (!lspIsSocketObjectPayload(payload)) {
+
+      return respond({
+        ok: false,
+        error: "INVALID_PAYLOAD"
+      });
+
+    }
+
+    const { msgId, to } = payload;
+
+    const validMessageId =
+
+      (
+        typeof msgId === "string" &&
+        msgId.length > 0 &&
+        msgId.length <= 128
+      ) ||
+
+      (
+        Number.isSafeInteger(msgId) &&
+        msgId > 0
+      );
+
+
+    if (
+
+      !validMessageId ||
+
+      (
+        to !== undefined &&
+
+        (
+          typeof to !== "string" ||
+          !to ||
+          to.length > 128 ||
+          to === fromUid
+        )
+      )
+
+    ) {
+
+      return respond({
+        ok: false,
+        error: "INVALID_PAYLOAD"
+      });
+
+    }
+
+
+    /* ACCOUNT DELETION GUARD */
+
+    if (lspDeletionTombstones.has(fromUid)) {
+
+      return respond({
+        ok: false,
+        error: "ACCOUNT_UNAVAILABLE"
+      });
+
+    }
+
+
+    /* VERIFY MESSAGE OWNERSHIP */
+
+    const matches = lspInboxList(fromUid)
+      .filter(m =>
+
+        lspInboxIsMessage(m) &&
+
+        m.id === msgId &&
+
+        m.from === fromUid &&
+
+        (
+          to === undefined ||
+          m.to === to
+        )
+
+      );
+
+
+    if (matches.length !== 1) {
+
+      return respond({
+        ok: false,
+        error: "MESSAGE_NOT_FOUND"
+      });
+
+    }
+
+
+    const message = matches[0];
+
+
+    /* VERIFY ALL EXISTING COPIES */
+
+    const copies = [];
+
+    for (const participant of new Set([
+
+      message.from,
+
+      message.to
+
+    ])) {
+
+      const records = lspInboxList(participant)
+        .filter(item =>
+
+          item?.id === message.id &&
+
+          item.from === message.from &&
+
+          item.to === message.to
+
+        );
+
+      if (records.length > 1) {
+
+        return respond({
+          ok: false,
+          error: "MESSAGE_NOT_FOUND"
+        });
+
+      }
+
+      copies.push(...records);
+
+    }
+
+
+    /* IDEMPOTENT REVOCATION */
+
+    const updates = new Map();
+
+    for (const item of copies) {
+
+      const unchanged =
+
+        item.revoked === true &&
+
+        item.text === "__REVOKED__" &&
+
+        Array.isArray(item.likes) &&
+
+        item.likes.length === 0 &&
+
+        item.replyTo === null;
+
+      if (unchanged) {
+
+        continue;
+
+      }
+
+      lspInboxQueueState(
+
+        updates,
+
+        item,
+
+        {
+
+          text: "__REVOKED__",
+
+          revoked: true,
+
+          likes: [],
+
+          replyTo: null
+
+        }
+
+      );
+
+    }
+
+
+    /* PERSIST BEFORE REALTIME DELIVERY */
+
+    if (updates.size > 0) {
+
+      lspInboxCommitState(updates);
+
+    }
+
+
+    /* PARTICIPANT-ONLY DELIVERY */
+
+    const result = {
+
+      ok: true,
+
+      msgId,
+
+      fromUid,
+
+      toUid: message.to
+
+    };
+
 
     for (const uid of new Set([
 
@@ -34894,25 +35718,21 @@ m.from === fromUid &&
 
     ])) {
 
-
       for (const target of lspInboxSockets(uid)) {
 
+        target.emit(
 
+          "revoke-message",
 
+          result
 
-        target.emit("revoke-message", {
-
-          msgId,
-
-          fromUid,
-
-          toUid: message.to
-
-        });
+        );
 
       }
 
     }
+
+    respond(result);
 
 
   } catch (error) {
@@ -34925,11 +35745,17 @@ m.from === fromUid &&
 
     );
 
+    respond({
+
+      ok: false,
+
+      error: "REVOKE_FAILED"
+
+    });
+
   }
 
 });
-
-
 
 socket.on("user-block", ({ uid }) => {
   const me = socket.data.uid;
@@ -37048,8 +37874,9 @@ socket.on("private-message", async ({
   text,
   type,
   media,
-  msgId
-}) => {
+  msgId,
+  replyTo
+} = {}) => {
 
   lspDeletionAsyncInFlight++;
 
@@ -37221,27 +38048,82 @@ socket.on("private-message", async ({
     }
 
 
+
+
+
+
+    /* ==========================================
+   PRIVATE CHAT V2.1
+   VALIDATE REPLY TARGET
+========================================== */
+
+/* ==========================================
+   PRIVATE CHAT V2.1C.3A
+   VALIDATE REPLY TARGET
+========================================== */
+
+const replyValidation =
+
+  lspValidatePrivateChatReply(
+
+    fromUid,
+
+    to,
+
+    replyTo,
+
+    id
+
+  );
+
+
+if (!replyValidation.ok) {
+
+  socket.emit("chat-reply-error", {
+
+    msgId: id,
+
+    error: replyValidation.error
+
+  });
+
+  return;
+
+}
+
+
+const safeReplyTo =
+
+  replyValidation.replyTo;
+
+
     /* CREATE MESSAGE */
 
-    const msg = {
+const msg = {
 
-      id,
+  id,
 
-      from: fromUid,
+  from: fromUid,
 
-      to,
+  to,
 
-      text: payloadText,
+  text: payloadText,
 
-      peer: fromUid,
+  peer: fromUid,
 
-      time: Date.now(),
+  time: Date.now(),
 
-      seen: false,
+  seen: false,
 
-      delivered: false
+  delivered: false,
 
-    };
+  likes: [],
+
+  likesVersion: 0,
+
+  replyTo: safeReplyTo
+
+};
 
 
     /* PERSIST BEFORE REALTIME DELIVERY */
@@ -37287,17 +38169,23 @@ socket.on("private-message", async ({
 
       for (const recipient of sockets) {
 
-        recipient.emit("private-message", {
+recipient.emit("private-message", {
 
-          from: fromProfile,
+  from: fromProfile,
 
-          text: payloadText,
+  text: payloadText,
 
-          msgId: id,
+  msgId: id,
 
-          time: msg.time
+  time: msg.time,
 
-        });
+  likes: msg.likes,
+
+  likesVersion: msg.likesVersion,
+
+  replyTo: msg.replyTo
+
+});
 
         lspInboxEmitBadge(recipient, to);
 
