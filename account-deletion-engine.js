@@ -34,6 +34,198 @@ module.exports = function runDeletionEngine(dir, financialCheck, options) {
     }
   }
   const now = () => new Date().toISOString();
+
+/* ==========================================
+   SOCIAL NOTIFICATION CENTER V1.0F.2B
+   ACCOUNT DELETION PURGE
+========================================== */
+
+function purgeSocialNotifications(
+  uid,
+  posts,
+  remainingPosts
+) {
+
+  const filename =
+    file("social_notifications.json");
+
+  let db;
+
+  try {
+
+    db = JSON.parse(
+      fs.readFileSync(filename, "utf8")
+    );
+
+  } catch (error) {
+
+    if (error.code === "ENOENT") {
+
+      return null;
+
+    }
+
+    throw error;
+
+  }
+
+  /* ===== STRICT DATABASE VALIDATION ===== */
+
+  if (
+
+    !object(db) ||
+
+    db.version !== 1 ||
+
+    !object(db.users)
+
+  ) {
+
+    throw new Error(
+      "INVALID_SOCIAL_NOTIFICATION_DATABASE"
+    );
+
+  }
+
+  if (
+    typeof options.validateNotifications !== "function"
+  ) {
+
+    throw new Error(
+      "NOTIFICATION_VALIDATOR_REQUIRED"
+    );
+
+  }
+
+  options.validateNotifications(db);
+
+  const removedPostIds = new Set();
+
+  const remainingPostIds = new Set(
+
+    remainingPosts.map(
+      post => String(post.id)
+    )
+
+  );
+
+  for (const post of posts) {
+
+    if (
+
+      post?.uid === uid ||
+
+      !remainingPostIds.has(
+        String(post.id)
+      )
+
+    ) {
+
+      removedPostIds.add(
+        String(post.id)
+      );
+
+    }
+
+  }
+
+  const nextDb = {
+
+    version: 1,
+
+    users: Object.create(null)
+
+  };
+
+  const changedUids = [];
+
+  let removed = 0;
+
+  let changed = false;
+
+  /* ===== REMOVE ACCOUNT REFERENCES ===== */
+
+  for (
+    const [owner, items]
+    of Object.entries(db.users)
+  ) {
+
+    if (owner === uid) {
+
+      removed += items.length;
+
+      changed = true;
+
+      continue;
+
+    }
+
+    const remaining = items.filter(item => {
+
+      if (item.actorUid === uid) {
+
+        return false;
+
+      }
+
+      if (
+
+        removedPostIds.has(
+          String(item.postId)
+        )
+
+      ) {
+
+        return false;
+
+      }
+
+      return true;
+
+    });
+
+    if (remaining.length !== items.length) {
+
+      removed +=
+
+        items.length - remaining.length;
+
+      changedUids.push(owner);
+
+      changed = true;
+
+    }
+
+    if (remaining.length > 0) {
+
+      nextDb.users[owner] = remaining;
+
+    } else {
+
+      changed = true;
+
+    }
+
+  }
+
+  options.validateNotifications(nextDb);
+
+  return {
+
+    filename,
+
+    nextDb,
+
+    removed,
+
+    changed,
+
+    changedUids
+
+  };
+
+}
+
   function purge(record, requestFile) {
     const uid = record.uid;
     const users =
@@ -103,7 +295,28 @@ if (!object(users)) {
       if (object(node.gifts?.byUser)) delete node.gifts.byUser[uid];
       return node;
     }
-    const remainingPosts = posts.filter(p => p?.uid !== uid).map(cleanSocial);
+
+    const remainingPosts =
+  posts.filter(
+    p => p?.uid !== uid
+  ).map(cleanSocial);
+
+
+/* ===== PREPARE NOTIFICATION PURGE ===== */
+
+const notificationPurge =
+
+  purgeSocialNotifications(
+
+    uid,
+
+    posts,
+
+    remainingPosts
+
+  );
+
+
     delete inbox[uid];
     for (const [owner, entries] of Object.entries(inbox)) {
       inbox[owner] = entries.filter(m => !m || ![m.from, m.to, m.peer, m.uid, m.fromUid, m.toUid].includes(uid));
@@ -113,8 +326,79 @@ if (!object(users)) {
       if (Array.isArray(u?.profile?.[key])) u.profile[key] = u.profile[key].filter(x => x !== uid);
     }
     delete users[uid];
-    write(file("social_posts.json"), remainingPosts);
-    options.onCacheWritten?.("social", remainingPosts);
+
+  /* ==========================================
+   SOCIAL NOTIFICATION PURGE COMMIT
+   MUST COMPLETE BEFORE CORE USER REMOVAL
+========================================== */
+
+if (notificationPurge?.changed) {
+
+  try {
+
+    write(
+
+      notificationPurge.filename,
+
+      notificationPurge.nextDb
+
+    );
+
+  } catch (error) {
+
+    options.onCacheWritten?.(
+
+      "socialNotifications",
+
+      null
+
+    );
+
+    throw error;
+
+  }
+
+  options.onCacheWritten?.(
+
+    "socialNotifications",
+
+    notificationPurge.nextDb
+
+  );
+
+  console.log(
+
+    "[ACCOUNT DELETION NOTIFICATION PURGE]",
+
+    {
+
+      removed: notificationPurge.removed
+
+    }
+
+  );
+
+}
+
+
+/* ===== ORIGINAL SOCIAL COMMIT ===== */
+
+write(
+
+  file("social_posts.json"),
+
+  remainingPosts
+
+);
+
+options.onCacheWritten?.(
+
+  "social",
+
+  remainingPosts
+
+);
+
     write(file("inbox.json"), inbox);
     options.onCacheWritten?.("inbox", inbox);
     write(file("wheel8_user_history.json"), wheel);

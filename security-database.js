@@ -49,6 +49,11 @@ const BACKUP_FILES = [
   "market_booths.json",
   "inbox.json",
   "social_posts.json",
+
+  /* SOCIAL NOTIFICATION CENTER V1.0F.2C */
+
+  "social_notifications.json",
+
   "live_state.json",
   "wheel8_user_history.json",
   "wheel8_round_count.json",
@@ -141,30 +146,252 @@ function getVietnamDay() {
    VALIDATE DATABASE
 ========================================== */
 
+/* ==========================================
+   SOCIAL NOTIFICATION CENTER V1.0F.2C
+   BACKUP DATABASE VALIDATION
+========================================== */
+
+const BACKUP_NOTIFICATION_MAX = 200;
+
+const BACKUP_NOTIFICATION_TYPES = new Set([
+
+  "new-post",
+  "post-like",
+  "post-comment",
+  "comment-like",
+  "comment-reply",
+  "reply-like",
+  "reply-child",
+  "reply-child-like",
+  "post-gift"
+
+]);
+
+
+function backupNotificationValidId(value) {
+
+  return (
+
+    typeof value === "string" &&
+
+    value.length > 0 &&
+
+    value.length <= 256 &&
+
+    value === value.trim() &&
+
+    !/[\u0000-\u001F\u007F]/.test(value)
+
+  );
+
+}
+
+
+/* ===== VALIDATE NOTIFICATION RECORD ===== */
+
+function validateBackupNotificationRecord(item) {
+
+  return Boolean(
+
+    item &&
+
+    typeof item === "object" &&
+
+    !Array.isArray(item) &&
+
+    backupNotificationValidId(item.id) &&
+
+    backupNotificationValidId(item.actorUid) &&
+
+    backupNotificationValidId(item.postId) &&
+
+    BACKUP_NOTIFICATION_TYPES.has(item.type) &&
+
+    typeof item.key === "string" &&
+
+    item.key.length > 0 &&
+
+    item.key.length <= 4096 &&
+
+    Number.isSafeInteger(item.time) &&
+
+    item.time > 0 &&
+
+    Number.isSafeInteger(item.readAt) &&
+
+    item.readAt >= 0 &&
+
+    (
+
+      item.readAt === 0 ||
+
+      item.readAt >= item.time
+
+    ) &&
+
+    (
+
+      item.targetId === "" ||
+
+      backupNotificationValidId(item.targetId)
+
+    ) &&
+
+    Number.isSafeInteger(item.amount) &&
+
+    item.amount >= 0
+
+  );
+
+}
+
+
+/* ===== VALIDATE COMPLETE DATABASE ===== */
+
+function validateBackupNotificationDatabase(db) {
+
+  if (
+
+    !db ||
+
+    typeof db !== "object" ||
+
+    Array.isArray(db) ||
+
+    db.version !== 1 ||
+
+    !db.users ||
+
+    typeof db.users !== "object" ||
+
+    Array.isArray(db.users)
+
+  ) {
+
+    throw new Error(
+
+      "BACKUP_NOTIFICATION_SCHEMA_INVALID"
+
+    );
+
+  }
+
+
+  for (
+
+    const [uid, items]
+
+    of Object.entries(db.users)
+
+  ) {
+
+    if (
+
+      !backupNotificationValidId(uid) ||
+
+      !Array.isArray(items) ||
+
+      items.length > BACKUP_NOTIFICATION_MAX ||
+
+      !items.every(validateBackupNotificationRecord)
+
+    ) {
+
+      throw new Error(
+
+        "BACKUP_NOTIFICATION_RECORD_INVALID"
+
+      );
+
+    }
+
+
+    const ids = new Set();
+
+    const keys = new Set();
+
+
+    for (const item of items) {
+
+      if (
+
+        ids.has(item.id) ||
+
+        keys.has(item.key)
+
+      ) {
+
+        throw new Error(
+
+          "BACKUP_NOTIFICATION_DUPLICATE"
+
+        );
+
+      }
+
+      ids.add(item.id);
+
+      keys.add(item.key);
+
+    }
+
+  }
+
+  return true;
+
+}
+
+
 function validateJSON(filename, raw) {
 
   const data = JSON.parse(
     raw.toString("utf8")
   );
 
+
+  /* ==========================================
+     SOCIAL NOTIFICATION STRICT VALIDATION
+  ========================================== */
+
+  if (filename === "social_notifications.json") {
+
+    validateBackupNotificationDatabase(data);
+
+    return data;
+
+  }
+
+
+  /* ===== EXISTING DATABASE VALIDATION ===== */
+
   if (ARRAY_FILES.has(filename)) {
 
     if (!Array.isArray(data)) {
+
       throw new Error(
+
         `Invalid array database: ${filename}`
+
       );
+
     }
 
   } else {
 
     if (
+
       !data ||
+
       typeof data !== "object" ||
+
       Array.isArray(data)
+
     ) {
 
       throw new Error(
+
         `Invalid object database: ${filename}`
+
       );
 
     }

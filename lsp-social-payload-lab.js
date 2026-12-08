@@ -172,9 +172,12 @@ function harness(
 
         await socket.receive(
 
-          event === "lp-request-feed"
-            ? undefined
-            : valid
+(
+  event === "lp-request-feed" ||
+  event === "lp-request-my-posts"
+)
+  ? undefined
+  : valid
 
         );
 
@@ -198,7 +201,17 @@ function harness(
 
   /* INVALID PAYLOAD TESTS */
 
-  const invalid = [
+const invalid = [
+
+  [
+    "lp-request-feed",
+    { ...valid }
+  ],
+
+  [
+    "lp-request-my-posts",
+    { ...valid }
+  ],
 
     [
       "lp-reply",

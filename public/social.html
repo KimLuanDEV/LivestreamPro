@@ -7719,13 +7719,33 @@ body.social-page.lp-compose-open > :is(
 
   </div>
 
-  <div class="lp-head-symbol" aria-hidden="true">
+<button
+  type="button"
+  class="lp-head-symbol"
+  id="lpNotificationBtn"
+  aria-label="Notifications"
+  aria-haspopup="dialog"
+>
 
-    <svg class="lp-i">
-      <use href="#ls-globe"></use>
-    </svg>
+  <svg
+    class="lp-i"
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    stroke-width="1.8"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+  >
+    <path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9"/>
+    <path d="M10 21h4"/>
+  </svg>
 
-  </div>
+  <span
+    id="lpNotificationBadge"
+    hidden
+  >0</span>
+
+</button>
 
 </header>
 
@@ -8329,10 +8349,690 @@ body.social-page.lp-compose-open > :is(
 </button>
 
 
+<style>
+
+/* ==========================================
+   SOCIAL NOTIFICATION CENTER V1.0
+========================================== */
+
+body.social-page #lpNotificationBtn {
+
+  position: relative;
+
+  display: flex;
+  align-items: center;
+  justify-content: center;
+
+  cursor: pointer;
+
+  -webkit-appearance: none;
+  appearance: none;
+
+  padding: 0;
+
+  transition:
+    transform .18s ease,
+    background .18s ease;
+
+}
+
+#lpNotificationBtn:active {
+  transform: scale(.92);
+}
+
+#lpNotificationBtn .lp-i {
+  width: 23px;
+  height: 23px;
+}
+
+#lpNotificationBadge {
+
+  position: absolute;
+
+  top: -4px;
+  right: -4px;
+
+  min-width: 19px;
+  height: 19px;
+
+  padding: 0 4px;
+
+  display: flex;
+  align-items: center;
+  justify-content: center;
+
+  border: 2px solid #FFFDF8;
+  border-radius: 999px;
+
+  background: #D65353;
+  color: #FFFFFF;
+
+  font-size: 10px;
+  font-weight: 800;
+
+  box-shadow: 0 2px 6px rgba(180,50,50,.18);
+
+}
+
+#lpNotificationBadge[hidden] {
+  display: none !important;
+}
+
+
+/* ===== NOTIFICATION DIALOG ===== */
+
+#lpNotificationDialog {
+
+  position: fixed;
+
+  inset: 0;
+
+  width: min(430px, 100%);
+  max-width: 430px;
+
+  height: min(760px, 88dvh);
+  max-height: 88dvh;
+
+  margin: auto auto 0;
+
+  padding: 0;
+
+  border: 1px solid #EDE1C9;
+  border-radius: 26px 26px 0 0;
+
+  background: #FFFDF8;
+  color: #514332;
+
+  box-shadow: 0 -12px 60px rgba(50,35,10,.18);
+
+  color-scheme: light;
+
+  overflow: hidden;
+
+}
+
+#lpNotificationDialog[open] {
+
+  display: flex;
+  flex-direction: column;
+
+  animation: lpNotificationIn .24s ease both;
+
+}
+
+#lpNotificationDialog::backdrop {
+
+  background: rgba(36,28,16,.38);
+  backdrop-filter: blur(5px);
+
+}
+
+@keyframes lpNotificationIn {
+
+  from {
+    transform: translateY(30px);
+    opacity: 0;
+  }
+
+  to {
+    transform: translateY(0);
+    opacity: 1;
+  }
+
+}
+
+
+/* ===== HEADER ===== */
+
+.lp-notification-header {
+
+  display: flex;
+  align-items: center;
+
+  gap: 10px;
+
+  padding: 20px 18px 15px;
+
+  border-bottom: 1px solid #EFE6D6;
+
+}
+
+.lp-notification-heading {
+
+  flex: 1;
+
+  min-width: 0;
+
+}
+
+.lp-notification-heading h2 {
+
+  margin: 0;
+
+  color: #59452C;
+
+  font-size: 21px;
+  font-weight: 800;
+
+}
+
+.lp-notification-heading small {
+
+  display: block;
+
+  margin-top: 4px;
+
+  color: #A39580;
+
+  font-size: 11px;
+
+}
+
+#lpNotificationClose {
+
+  flex: 0 0 34px;
+
+  width: 34px;
+  height: 34px;
+
+  padding: 0;
+
+  border: none;
+  border-radius: 50%;
+
+  background: #F2EBDD;
+  color: #96743E;
+
+  font-size: 22px;
+
+}
+
+
+/* ===== FILTERS ===== */
+
+.lp-notification-filters {
+
+  display: flex;
+  align-items: center;
+
+  gap: 8px;
+
+  padding: 12px 16px;
+
+}
+
+.lp-notification-filter {
+
+  width: auto;
+
+  min-width: 65px;
+
+  padding: 8px 14px;
+
+  border: none;
+  border-radius: 999px;
+
+  background: #F2EBDD;
+  color: #9B8155;
+
+  font-size: 12px;
+  font-weight: 700;
+
+}
+
+.lp-notification-filter.active {
+
+  background: #B18A43;
+  color: #FFFFFF;
+
+}
+
+#lpNotificationReadAll {
+
+  width: auto;
+
+  margin-left: auto;
+  padding: 8px 0;
+
+  border: none;
+
+  background: transparent;
+  color: #A37B36;
+
+  font-size: 11px;
+  font-weight: 700;
+
+}
+
+
+/* ===== NOTIFICATION LIST ===== */
+
+#lpNotificationList {
+
+  flex: 1;
+  min-height: 0;
+
+  overflow-y: auto;
+  overscroll-behavior: contain;
+
+  padding-bottom:
+    calc(16px + env(safe-area-inset-bottom));
+
+}
+
+.lp-notification-item {
+
+  display: flex;
+  align-items: center;
+
+  gap: 11px;
+
+  width: 100%;
+
+  padding: 14px 16px;
+
+  border: none;
+  border-bottom: 1px solid #F0E9DC;
+  border-radius: 0;
+
+  background: #FFFDF8;
+
+  text-align: left;
+
+  cursor: pointer;
+
+}
+
+.lp-notification-item.is-unread {
+  background: #FAF2E3;
+}
+
+.lp-notification-avatar {
+
+  position: relative;
+
+  flex: 0 0 45px;
+
+  width: 45px;
+  height: 45px;
+
+}
+
+.lp-notification-avatar img {
+
+  width: 100%;
+  height: 100%;
+
+  border-radius: 50%;
+
+  object-fit: cover;
+
+  border: 1px solid #E9DABF;
+
+}
+
+.lp-notification-type {
+
+  position: absolute;
+
+  right: -3px;
+  bottom: -3px;
+
+  display: flex;
+  align-items: center;
+  justify-content: center;
+
+  width: 21px;
+  height: 21px;
+
+  border: 2px solid #FFFDF8;
+  border-radius: 50%;
+
+  background: #B18A43;
+  color: #FFFFFF;
+
+  font-size: 11px;
+
+}
+
+.lp-notification-content {
+
+  flex: 1;
+  min-width: 0;
+
+}
+
+.lp-notification-text {
+
+  color: #574936;
+
+  font-size: 13px;
+  line-height: 1.5;
+
+  overflow-wrap: anywhere;
+
+}
+
+.lp-notification-text strong {
+
+  color: #493B29;
+  font-weight: 800;
+
+}
+
+.lp-notification-time {
+
+  margin-top: 5px;
+
+  color: #A89B87;
+
+  font-size: 11px;
+
+}
+
+.lp-notification-dot {
+
+  flex: 0 0 7px;
+
+  width: 7px;
+  height: 7px;
+
+  border-radius: 50%;
+
+  background: #B18A43;
+
+}
+
+.lp-notification-empty {
+
+  padding: 65px 20px;
+
+  text-align: center;
+
+  color: #AA9A80;
+
+  font-size: 13px;
+
+}
+
+@media (prefers-reduced-motion: reduce) {
+
+  #lpNotificationDialog[open] {
+    animation: none;
+  }
+
+}
+
+</style>
+
+
+
+<!-- ==========================================
+     SOCIAL NOTIFICATION CENTER V1.0
+========================================== -->
+
+<dialog
+  id="lpNotificationDialog"
+  aria-labelledby="lpNotificationTitle"
+>
+
+  <div class="lp-notification-header">
+
+    <div class="lp-notification-heading">
+
+      <h2 id="lpNotificationTitle">
+        Notifications
+      </h2>
+
+      <small>
+        Your social activity
+      </small>
+
+    </div>
+
+    <button
+      type="button"
+      id="lpNotificationClose"
+      aria-label="Close notifications"
+    >×</button>
+
+  </div>
+
+
+  <div class="lp-notification-filters">
+
+    <button
+      type="button"
+      class="lp-notification-filter active"
+      id="lpNotificationAll"
+    >All</button>
+
+    <button
+      type="button"
+      class="lp-notification-filter"
+      id="lpNotificationUnread"
+    >Unread</button>
+
+    <button
+      type="button"
+      id="lpNotificationReadAll"
+    >Mark all as read</button>
+
+  </div>
+
+
+  <div
+    id="lpNotificationList"
+    aria-live="polite"
+  >
+
+    <div class="lp-notification-empty">
+      No notifications yet
+    </div>
+
+  </div>
+
+</dialog>
+
+
+
+<style>
+
+/* ==========================================
+   SOCIAL NOTIFICATION CENTER V1.0E.3
+   CLIENT STATE POLISH
+========================================== */
+
+#lpNotificationBadge {
+
+  min-width: 19px;
+
+  width: auto;
+
+  padding: 0 4px;
+
+  box-sizing: border-box;
+
+  white-space: nowrap;
+
+  font-variant-numeric: tabular-nums;
+
+}
+
+
+#lpNotificationList {
+
+  overscroll-behavior: contain;
+
+  -webkit-overflow-scrolling: touch;
+
+}
+
+
+#lpNotificationList .lp-notification-item {
+
+  font-family: inherit;
+
+  text-align: left;
+
+  appearance: none;
+
+  -webkit-appearance: none;
+
+  -webkit-tap-highlight-color: transparent;
+
+  cursor: pointer;
+
+  transition: background .18s ease;
+
+}
+
+
+#lpNotificationList .lp-notification-item:active {
+
+  background: #F1E8D3;
+
+}
+
+
+#lpNotificationList .lp-notification-content {
+
+  display: flex;
+
+  flex-direction: column;
+
+  gap: 5px;
+
+  min-width: 0;
+
+}
+
+
+#lpNotificationList .lp-notification-text {
+
+  overflow-wrap: anywhere;
+
+  line-height: 1.5;
+
+}
+
+
+#lpNotificationList .lp-notification-time {
+
+  display: block;
+
+}
+
+
+#lpNotificationReadAll:disabled {
+
+  opacity: .38;
+
+  cursor: default;
+
+}
+
+
+#lpNotificationList .lp-notification-empty {
+
+  color: #A49A87;
+
+  font-size: 13px;
+
+  line-height: 1.6;
+
+}
+
+
+@media (hover: hover) {
+
+  #lpNotificationList .lp-notification-item:hover {
+
+    background: #F7F0DF;
+
+  }
+
+}
+
+</style>
+
+
+<style>
+
+/* ==========================================
+   SOCIAL NOTIFICATION CENTER V1.0F.1
+   PREMIUM NAVIGATION HIGHLIGHT
+========================================== */
+
+.lp-post.lp-notification-highlight,
+
+.lp-comment.lp-notification-highlight,
+
+.lp-reply.lp-notification-highlight {
+
+  animation:
+    lpNotificationHighlight 2.6s ease-out;
+
+  scroll-margin-top:
+    calc(85px + env(safe-area-inset-top));
+
+}
+
+
+@keyframes lpNotificationHighlight {
+
+  0% {
+
+    background-color:
+      rgba(214, 177, 86, .32);
+
+    box-shadow:
+      inset 0 0 0 2px rgba(198, 153, 58, .8);
+
+  }
+
+  35% {
+
+    background-color:
+      rgba(214, 177, 86, .18);
+
+    box-shadow:
+      inset 0 0 0 1px rgba(198, 153, 58, .5);
+
+  }
+
+  100% {
+
+    background-color: transparent;
+
+    box-shadow:
+      inset 0 0 0 0 transparent;
+
+  }
+
+}
+
+
+@media (prefers-reduced-motion: reduce) {
+
+  .lp-notification-highlight {
+
+    animation: none !important;
+
+    outline: 2px solid #C69A43;
+
+    outline-offset: -2px;
+
+  }
+
+}
+
+</style>
+
 
 <script src="/socket.io/socket.io.js"></script>
 <script src="/chat-global.js?v=20261207-v12f2"></script>
-<script src="/social.js?v=20261208-media-v6.4"></script>
+<script src="/social.js?v=20261208-notification-v1.0"></script>
 <script src="/push-init.js?v=20261207-v12f3"></script>
 
 </body>

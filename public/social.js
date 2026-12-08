@@ -206,7 +206,7 @@ document.querySelectorAll(".lp-post").forEach(p=>{
       🎁
       ${Object.entries(data.gifts.byUser)
         .slice(0,3)
-        .map(([uid,amt]) => `<span class="gift-user">${amt}💎</span>`)
+        .map(([uid,amt]) => `<span class="gift-user">${lspSocialEscapeHTML(amt)}💎</span>`)
         .join(" ")}
       ${Object.keys(data.gifts.byUser).length > 3 ? "…" : ""}
     `;
@@ -231,10 +231,16 @@ if (isAdminUser(auth.uid)) {
 
     const tools = document.createElement("div");
     tools.className = "lp-post-tools";
-    tools.innerHTML = `
-      <span class="lp-del"
-        onclick="adminDeletePost('${postId}')">🗑</span>
-    `;
+    const deleteBtn = document.createElement("span");
+
+    deleteBtn.className = "lp-del";
+    deleteBtn.textContent = "🗑";
+
+    deleteBtn.addEventListener("click", () => {
+      adminDeletePost(postId);
+    });
+
+    tools.appendChild(deleteBtn);
 
     head.appendChild(tools);
   });
@@ -317,9 +323,146 @@ function fixAvatar(url) {
 }
 
 
+/* ==========================================
+   SOCIAL SECURITY V1.0F.2A
+   SAFE HTML TEXT ENCODING
+========================================== */
+
+function lspSocialEscapeHTML(value) {
+
+  return String(value ?? "")
+
+    .replace(/&/g, "&amp;")
+
+    .replace(/</g, "&lt;")
+
+    .replace(/>/g, "&gt;")
+
+    .replace(/"/g, "&quot;")
+
+    .replace(/'/g, "&#39;");
+
+}
+
+/* ==========================================
+   SOCIAL SECURITY V1.0F.2A
+   SAFE MEDIA URL
+========================================== */
+
+function lspSocialSafeMediaURL(
+  value,
+  fallback = ""
+) {
+
+  if (
+
+    typeof value !== "string" ||
+
+    !value.trim()
+
+  ) {
+
+    return fallback;
+
+  }
+
+  try {
+
+    const url = new URL(
+
+      value.trim(),
+
+      location.origin
+
+    );
+
+    if (
+
+      url.protocol !== "https:" &&
+
+      url.protocol !== "http:"
+
+    ) {
+
+      return fallback;
+
+    }
+
+    if (url.username || url.password) {
+
+      return fallback;
+
+    }
+
+    return url.href;
+
+  } catch {
+
+    return fallback;
+
+  }
+
+}
 
 
-document.getElementById("meAvatar").src = fixAvatar(auth.avatar);
+
+
+
+function lspSocialAvatarHTML(value) {
+
+  return lspSocialEscapeHTML(
+
+    lspSocialSafeMediaURL(
+
+      fixAvatar(value),
+
+      DEFAULT_AVATAR
+
+    )
+
+  );
+
+}
+
+
+
+/* ==========================================
+   SOCIAL SECURITY V1.0G.3A
+   SAFE MEDIA HTML ENCODING
+========================================== */
+
+function lspSocialMediaHTML(value) {
+
+  return lspSocialEscapeHTML(
+
+    lspSocialSafeMediaURL(
+
+      fixMedia(value),
+
+      ""
+
+    )
+
+  );
+
+}
+
+
+function lspSocialSafeAvatarURL(value) {
+
+  return lspSocialSafeMediaURL(
+
+    fixAvatar(value),
+
+    DEFAULT_AVATAR
+
+  );
+
+}
+
+
+
+document.getElementById("meAvatar").src = lspSocialSafeAvatarURL(auth.avatar);
 
 
 
@@ -335,7 +478,7 @@ socket.on("profile-update", data => {
     // update avatar góc đăng bài
     const me = document.getElementById("meAvatar");
 
- if (me) me.src = fixAvatar(data.avatar);
+ if (me) me.src = lspSocialSafeAvatarURL(data.avatar);
 
 
     // 🔥 UPDATE TOÀN BỘ FEED CŨ
@@ -343,20 +486,20 @@ socket.on("profile-update", data => {
 
       if (post.dataset.uid === auth.uid) {
     const ava = post.querySelector(".lp-ava");
-    if (ava) ava.src = fixAvatar(data.avatar);
+    if (ava) ava.src = lspSocialSafeAvatarURL(data.avatar);
   }
 
   post.querySelectorAll(".lp-comment").forEach(c => {
     if (c.dataset.uid === auth.uid) {
       const img = c.querySelector(".lp-cm-ava");
-      if (img) img.src = fixAvatar(data.avatar);
+      if (img) img.src = lspSocialSafeAvatarURL(data.avatar);
     }
   });
 
   post.querySelectorAll(".lp-reply").forEach(r => {
     if (r.dataset.uid === auth.uid) {
       const img = r.querySelector("img");
-      if (img) img.src = fixAvatar(data.avatar);
+      if (img) img.src = lspSocialSafeAvatarURL(data.avatar);
     }
   });
 
@@ -372,34 +515,73 @@ socket.on("profile-update", data => {
 });
 
 
-function openReplyChild(postId, cIndex, replyId){
-  const box = document.getElementById(`rp2_${replyId}`);
-  if(!box) return;
+/* ==========================================
+   SOCIAL SECURITY V1.0G.3B.1
+   SAFE CHILD REPLY INPUT
+========================================== */
 
-  // nếu đã có input → chỉ toggle input, KHÔNG xoá reply cũ
-  const exist = box.querySelector(".lp-reply-box");
-  if(exist){
+function openReplyChild(postId, cIndex, replyId){
+
+  const box = document.getElementById(
+    `rp2_${replyId}`
+  );
+
+  if (!box) return;
+
+  const exist = box.querySelector(
+    ".lp-reply-box"
+  );
+
+  if (exist) {
     exist.remove();
     return;
   }
 
   const div = document.createElement("div");
+
   div.className = "lp-reply-box";
-  div.innerHTML = `
-    <input id="ri2_${replyId}" placeholder="Write a reply...">
-    <button onclick="sendReplyChild('${postId}',${cIndex},'${replyId}')">➤</button>
-  `;
+
+  const input = document.createElement("input");
+
+  input.id = `ri2_${replyId}`;
+
+  input.placeholder = "Write a reply...";
+
+  const button = document.createElement("button");
+
+  button.type = "button";
+
+  button.textContent = "➤";
+
+  button.addEventListener("click", () => {
+    sendReplyChild(postId, cIndex, replyId);
+  });
+
+  div.appendChild(input);
+  div.appendChild(button);
 
   box.appendChild(div);
 }
 
 
 
+
+
 function sendReplyChild(postId, cIndex, replyId){
+
+  const commentId =
+    lspSocialResolveCommentId(postId, cIndex);
+
+  if (!commentId) {
+    requestSocialFeed();
+    return;
+  }
+
   const input = document.getElementById(`ri2_${replyId}`);
   if(!input || !input.value.trim()) return;
 
   socket.emit("lp-reply-child",{
+    commentId,
     postId,
     commentIndex: cIndex,
     replyId,
@@ -423,7 +605,17 @@ function sendReplyChild(postId, cIndex, replyId){
 
 
 function likeReply(postId, cIndex, replyId){
+
+  const commentId =
+    lspSocialResolveCommentId(postId, cIndex);
+
+  if (!commentId) {
+    requestSocialFeed();
+    return;
+  }
+
   socket.emit("lp-like-reply",{
+    commentId,
     postId,
     commentIndex:cIndex,
     replyId,
@@ -438,9 +630,21 @@ socket.on("lp-like-reply", ({ postId, commentIndex, replyId, likes })=>{
 });
 
 
-function isPostOwner(postId){
-  const el = document.querySelector(`.lp-post[data-id="${postId}"]`);
-  return el && el.querySelector(".lp-del"); // có nút xóa bài => là chủ bài
+/* ==========================================
+   SOCIAL CONSISTENCY V1.0G.5A.1
+   EXACT POST OWNERSHIP
+========================================== */
+
+function isPostOwner(postId) {
+
+  if (!auth?.uid) return false;
+
+  const post = lspSocialFindPost(postId);
+
+  if (!post) return false;
+
+  return post.dataset.uid === String(auth.uid);
+
 }
 
 
@@ -477,35 +681,73 @@ function sendComment(id){
 }
 
 
-function openReply(postId, index){
-  const box = document.getElementById(`rp_${postId}_${index}`);
-  if(!box) return;
+/* ==========================================
+   SOCIAL SECURITY V1.0G.3B.1
+   SAFE COMMENT REPLY INPUT
+========================================== */
 
-  // nếu đã có input thì toggle (đóng)
-  const exist = box.querySelector(".lp-reply-box");
-  if(exist){
+function openReply(postId, index){
+
+  const box = document.getElementById(
+    `rp_${postId}_${index}`
+  );
+
+  if (!box) return;
+
+  const exist = box.querySelector(
+    ".lp-reply-box"
+  );
+
+  if (exist) {
     exist.remove();
     return;
   }
 
-  // tạo input riêng, KHÔNG đụng reply cũ
   const div = document.createElement("div");
+
   div.className = "lp-reply-box";
-  div.innerHTML = `
-    <input id="ri_${postId}_${index}" placeholder="Write a reply...">
-    <button onclick="sendReply('${postId}',${index})">➤</button>
-  `;
+
+  const input = document.createElement("input");
+
+  input.id = `ri_${postId}_${index}`;
+
+  input.placeholder = "Write a reply...";
+
+  const button = document.createElement("button");
+
+  button.type = "button";
+
+  button.textContent = "➤";
+
+  button.addEventListener("click", () => {
+    sendReply(postId, index);
+  });
+
+  div.appendChild(input);
+  div.appendChild(button);
 
   box.appendChild(div);
 }
 
 
+
+
 function sendReply(postId, index){
+
+  const commentId =
+    lspSocialResolveCommentId(postId, index);
+
+  if (!commentId) {
+    requestSocialFeed();
+    return;
+  }
+
   const input = document.getElementById(`ri_${postId}_${index}`);
   const text = input.value.trim();
   if(!text) return;
 
   socket.emit("lp-reply",{
+    commentId,
     postId,
     commentIndex:index,
     uid:auth.uid,
@@ -529,13 +771,31 @@ if(box){
 
 
 async function deleteComment(postId, index){
+
+  const commentId =
+    lspSocialResolveCommentId(postId, index);
+
+  if (!commentId) {
+    requestSocialFeed();
+    return;
+  }
+
 const ok = await showConfirmModal({
   title: "Delete Comment",
   body: "Are you sure you want to delete this comment?"
 });
   if(!ok) return;
 
+  if (
+    lspSocialResolveCommentId(postId, index) !==
+    commentId
+  ) {
+    requestSocialFeed();
+    return;
+  }
+
   socket.emit("lp-delete-comment", {
+    commentId,
     postId,
     index,
     uid: auth.uid
@@ -543,8 +803,60 @@ const ok = await showConfirmModal({
 }
 
 
+
+/* ==========================================
+   SOCIAL CONSISTENCY V1.0G.5A.2
+   COMMENT ID INTEGRITY
+========================================== */
+
+function lspSocialResolveCommentId(postId, index) {
+
+  if (
+    !Number.isSafeInteger(index) ||
+    index < 0
+  ) {
+    return null;
+  }
+
+  const post = lspSocialFindPost(postId);
+
+  if (!post) return null;
+
+  const list = post.querySelector(".lp-comment-list");
+
+  if (!list) return null;
+
+  const node = Array.from(list.children).find(
+    item =>
+      item.classList.contains("lp-comment") &&
+      item.dataset.index === String(index)
+  );
+
+  const id = node?.dataset.id;
+
+  if (
+    typeof id !== "string" ||
+    !id.trim() ||
+    id.length > 256
+  ) {
+    return null;
+  }
+
+  return id;
+}
+
 function likeComment(postId, index){
+
+  const commentId =
+    lspSocialResolveCommentId(postId, index);
+
+  if (!commentId) {
+    requestSocialFeed();
+    return;
+  }
+
   socket.emit("lp-like-comment",{
+    commentId,
     postId,
     index,
     uid: auth.uid
@@ -553,13 +865,31 @@ function likeComment(postId, index){
 
 
 async function deleteReply(postId, cIndex, replyId){
+
+  const commentId =
+    lspSocialResolveCommentId(postId, cIndex);
+
+  if (!commentId) {
+    requestSocialFeed();
+    return;
+  }
+
 const ok = await showConfirmModal({
   title: "Delete Reply",
   body: "Are you sure you want to delete this reply?"
 });
   if(!ok) return;
 
+  if (
+    lspSocialResolveCommentId(postId, cIndex) !==
+    commentId
+  ) {
+    requestSocialFeed();
+    return;
+  }
+
   socket.emit("lp-delete-reply",{
+    commentId,
     postId,
     commentIndex:cIndex,
     replyId,
@@ -570,13 +900,31 @@ const ok = await showConfirmModal({
 
 
 async function deleteReplyChild(postId, cIndex, replyId, childId){
+
+  const commentId =
+    lspSocialResolveCommentId(postId, cIndex);
+
+  if (!commentId) {
+    requestSocialFeed();
+    return;
+  }
+
 const ok = await showConfirmModal({
   title: "Delete Reply",
   body: "Are you sure you want to delete this reply?"
 });
   if(!ok) return;
 
+  if (
+    lspSocialResolveCommentId(postId, cIndex) !==
+    commentId
+  ) {
+    requestSocialFeed();
+    return;
+  }
+
   socket.emit("lp-delete-reply-child",{
+    commentId,
     postId,
     commentIndex:cIndex,
     replyId,
@@ -588,7 +936,17 @@ const ok = await showConfirmModal({
 
 
 function likeReplyChild(postId, cIndex, replyId, childId){
+
+  const commentId =
+    lspSocialResolveCommentId(postId, cIndex);
+
+  if (!commentId) {
+    requestSocialFeed();
+    return;
+  }
+
   socket.emit("lp-like-reply-child",{
+    commentId,
     postId,
     commentIndex: cIndex,
     replyId,
@@ -626,20 +984,20 @@ socket.on("social-avatar-sync", ({ uid, avatar }) => {
   document.querySelectorAll(".lp-post").forEach(post => {
     if (post.dataset.uid === uid) {
       const img = post.querySelector(".lp-ava");
-      if (img) img.src = fixAvatar(avatar);
+      if (img) img.src = lspSocialSafeAvatarURL(avatar);
     }
 
     post.querySelectorAll(".lp-comment").forEach(c => {
       if (c.dataset.uid === uid) {
         const img = c.querySelector(".lp-cm-ava");
-        if (img) img.src = fixAvatar(avatar);
+        if (img) img.src = lspSocialSafeAvatarURL(avatar);
       }
     });
 
     post.querySelectorAll(".lp-reply").forEach(r => {
       if (r.dataset.uid === uid) {
         const img = r.querySelector("img");
-        if (img) img.src = fixAvatar(avatar);
+        if (img) img.src = lspSocialSafeAvatarURL(avatar);
       }
     });
   });
@@ -689,14 +1047,34 @@ socket.on("social-update", ({
 
 
 socket.on("lp-delete-reply-child", ({ replyId, childId })=>{
-  const el = document.querySelector(`#rp2_${replyId} .lp-reply[data-id="${childId}"]`);
+  const box = document.getElementById(
+    `rp2_${replyId}`
+  );
+
+  const el = box
+    ? Array.from(box.children).find(
+        item =>
+          item.classList.contains("lp-reply") &&
+          item.dataset.id === String(childId)
+      )
+    : null;
   if(el) el.remove();
 });
 
 
 
 socket.on("lp-delete-reply", ({ postId, commentIndex, replyId })=>{
-  const el = document.querySelector(`#rp_${postId}_${commentIndex} .lp-reply[data-id="${replyId}"]`);
+  const box = document.getElementById(
+    `rp_${postId}_${commentIndex}`
+  );
+
+  const el = box
+    ? Array.from(box.children).find(
+        item =>
+          item.classList.contains("lp-reply") &&
+          item.dataset.id === String(replyId)
+      )
+    : null;
   if(el) el.remove();
 });
 
@@ -717,142 +1095,338 @@ socket.on("lp-like-comment", ({ postId, index, likes })=>{
 });
 
 
-socket.on("lp-reply", ({ postId, commentIndex, reply })=>{
-  const box = document.getElementById(`rp_${postId}_${commentIndex}`);
-  if(!box) return;
+socket.on("lp-reply", ({ postId, commentIndex, reply }) => {
 
-  const div = document.createElement("div");
-  div.className="lp-reply";
-  div.dataset.id = reply.id;   // 🔥 bắt buộc
+  const box = document.getElementById(
+    `rp_${postId}_${commentIndex}`
+  );
 
-div.innerHTML=`
+  if (!box || !reply) return;
 
-
-<img src="${fixAvatar(reply.avatar)}"
-     onclick="openUserProfile('${reply.uid}')"
-     style="cursor:pointer">
-  <div>
-
- <b onclick="openUserProfile('${reply.uid}')"
-   style="cursor:pointer">
-  ${reply.name}
-  ${verifiedBadge(reply.uid)}
-</b>
-
-
-${reply.text}
-
-   <div class="lp-cm-actions">
-  <span class="cm-like" onclick="likeReply('${postId}',${commentIndex},'${reply.id}')">
-    ❤️ <b id="rl_${postId}_${commentIndex}_${reply.id}">${reply.likes?.length||0}</b>
-  </span>
-  <span onclick="openReplyChild('${postId}',${commentIndex},'${reply.id}')">💬</span>
- ${
-  reply.uid === auth.uid || isAdminUser(auth.uid)
-  ? `<span class="cm-del"
-      onclick="${
-        isAdminUser(auth.uid) && reply.uid !== auth.uid
-          ? `adminDeleteReply(
-  '${postId}',
-  '${window.lpPostMap?.[postId]?.comments?.[commentIndex]?.id || ""}',
-  '${reply.id}'
-)`
-          : `deleteReply('${postId}',${commentIndex},'${reply.id}')`
-      }"
-    >🗑</span>`
-  : ``
-}
-
-</div>
-
-
-
-    <div class="lp-replies" id="rp2_${reply.id}"></div>
-  </div>
-`;
-
-
-
-  box.appendChild(div);
-});
-
-
-socket.on("lp-comment", ({ postId, postOwnerUid, comment, count })=>{
-
-
-
-const cachedPost = window.lpPostMap?.[postId];
-
-if (cachedPost) {
-  cachedPost.comments ||= [];
-
-  if (!cachedPost.comments.some(
-    c => c.id && c.id === comment.id
-  )) {
-    cachedPost.comments.push(comment);
+  if (
+    lspSocialHasRealtimeNode(
+      box,
+      "lp-reply",
+      reply.id
+    )
+  ) {
+    return;
   }
-}
-
-
-  const countEl = document.getElementById("c_"+postId);
-  if(countEl) countEl.textContent = count;
-
-  const list = document.querySelector(`#cm_${postId} .lp-comment-list`);
-  if(!list) return;
-
-  const idx = list.children.length;   // 🔥 tạo index đúng
 
   const div = document.createElement("div");
-  div.className = "lp-comment";
-  div.dataset.index = idx;
+
+  div.className = "lp-reply";
+
+  div.dataset.id = String(reply.id || "");
+
+  div.dataset.uid = String(reply.uid || "");
 
   div.innerHTML = `
+    <img data-lsp-rt="profile"
+         src="${lspSocialAvatarHTML(reply.avatar)}"
+         style="cursor:pointer">
 
-<img class="lp-cm-ava" src="${fixAvatar(comment.avatar)}"
-     onclick="openUserProfile('${comment.uid}')"
-     style="cursor:pointer">
+    <div>
 
-    <div class="lp-cm-body">
+      <b data-lsp-rt="profile"
+         style="cursor:pointer">
 
-     <div class="lp-cm-name"
-     onclick="openUserProfile('${comment.uid}')"
-     style="cursor:pointer">
-  ${comment.name}
-  ${verifiedBadge(comment.uid)}
-</div>
+        ${lspSocialEscapeHTML(reply.name)}
+        ${verifiedBadge(reply.uid)}
 
+      </b>
 
-      <div class="lp-cm-text">${comment.text}</div>
+      ${lspSocialEscapeHTML(reply.text)}
 
-<div class="lp-cm-actions">
-  <span class="cm-like" onclick="likeComment('${postId}',${idx})">
-    ❤️ <b id="cl_${postId}_${idx}">${comment.likes?.length || 0}</b>
-  </span>
-  <span onclick="openReply('${postId}',${idx})">💬</span>
+      <div class="lp-cm-actions">
 
-  ${
-  comment.uid === auth.uid || isAdminUser(auth.uid)
-  ? `<span class="cm-del"
-      onclick="${
-        isAdminUser(auth.uid) && comment.uid !== auth.uid
-          ? `adminDeleteComment('${postId}','${comment.id}')`
-          : `deleteComment('${postId}',${idx})`
-      }"
-    >🗑</span>`
-  : ``
-}
+        <span class="cm-like"
+              data-lsp-rt="like">
 
-</div>
+          ❤️ <b data-lsp-rt-count></b>
 
+        </span>
 
+        <span data-lsp-rt="reply">💬</span>
 
+        ${
+          reply.uid === auth.uid ||
+          isAdminUser(auth.uid)
 
+          ? `<span class="cm-del"
+                   data-lsp-rt="delete">🗑</span>`
 
-      <div class="lp-replies" id="rp_${postId}_${idx}"></div>
+          : ""
+        }
+
+      </div>
+
+      <div class="lp-replies"
+           data-lsp-rt-replies></div>
+
     </div>
   `;
 
+  const count = div.querySelector(
+    "[data-lsp-rt-count]"
+  );
+
+  count.id =
+    `rl_${postId}_${commentIndex}_${reply.id}`;
+
+  count.textContent =
+    Array.isArray(reply.likes)
+      ? reply.likes.length
+      : 0;
+
+  div.querySelector(
+    "[data-lsp-rt-replies]"
+  ).id = `rp2_${reply.id}`;
+
+  div.querySelectorAll(
+    '[data-lsp-rt="profile"]'
+  ).forEach(el => {
+
+    el.addEventListener("click", () => {
+      openUserProfile(reply.uid);
+    });
+
+  });
+
+  div.querySelector(
+    '[data-lsp-rt="like"]'
+  ).addEventListener("click", () => {
+
+    likeReply(
+      postId,
+      commentIndex,
+      reply.id
+    );
+
+  });
+
+  div.querySelector(
+    '[data-lsp-rt="reply"]'
+  ).addEventListener("click", () => {
+
+    openReplyChild(
+      postId,
+      commentIndex,
+      reply.id
+    );
+
+  });
+
+  div.querySelector(
+    '[data-lsp-rt="delete"]'
+  )?.addEventListener("click", () => {
+
+    if (
+      isAdminUser(auth.uid) &&
+      reply.uid !== auth.uid
+    ) {
+
+      adminDeleteReply(
+        postId,
+        window.lpPostMap?.[postId]
+          ?.comments?.[commentIndex]?.id || "",
+        reply.id
+      );
+
+    } else {
+
+      deleteReply(
+        postId,
+        commentIndex,
+        reply.id
+      );
+
+    }
+
+  });
+
+  box.appendChild(div);
+
+});
+
+
+socket.on("lp-comment", ({
+  postId,
+  postOwnerUid,
+  comment,
+  count
+}) => {
+
+  if (!comment) return;
+
+  const cachedPost = window.lpPostMap?.[postId];
+
+  if (cachedPost) {
+
+    cachedPost.comments ||= [];
+
+    if (!cachedPost.comments.some(
+      c => c.id && c.id === comment.id
+    )) {
+
+      cachedPost.comments.push(comment);
+
+    }
+
+  }
+
+  const countEl = document.getElementById(
+    "c_" + postId
+  );
+
+  if (countEl) {
+    countEl.textContent = count;
+  }
+
+  const list = document.getElementById(
+    `cm_${postId}`
+  )?.querySelector(".lp-comment-list");
+
+  if (!list) return;
+
+  if (
+    lspSocialHasRealtimeNode(
+      list,
+      "lp-comment",
+      comment.id
+    )
+  ) {
+    return;
+  }
+
+  const idx = list.children.length;
+
+  const div = document.createElement("div");
+
+  div.className = "lp-comment";
+
+  div.dataset.index = idx;
+
+  div.dataset.id = String(comment.id || "");
+
+  div.dataset.uid = String(comment.uid || "");
+
+  div.innerHTML = `
+
+    <img class="lp-cm-ava"
+         src="${lspSocialAvatarHTML(comment.avatar)}"
+         data-lsp-rt="profile"
+         style="cursor:pointer">
+
+    <div class="lp-cm-body">
+
+      <div class="lp-cm-name"
+           data-lsp-rt="profile"
+           style="cursor:pointer">
+
+        ${lspSocialEscapeHTML(comment.name)}
+        ${verifiedBadge(comment.uid)}
+
+      </div>
+
+      <div class="lp-cm-text">
+        ${lspSocialEscapeHTML(comment.text)}
+      </div>
+
+      <div class="lp-cm-actions">
+
+        <span class="cm-like"
+              data-lsp-rt="like">
+
+          ❤️ <b data-lsp-rt-count></b>
+
+        </span>
+
+        <span data-lsp-rt="reply">💬</span>
+
+        ${
+          comment.uid === auth.uid ||
+          isAdminUser(auth.uid)
+
+          ? `<span class="cm-del"
+                   data-lsp-rt="delete">🗑</span>`
+
+          : ""
+        }
+
+      </div>
+
+      <div class="lp-replies"
+           data-lsp-rt-replies></div>
+
+    </div>
+  `;
+
+  const likeCount = div.querySelector(
+    "[data-lsp-rt-count]"
+  );
+
+  likeCount.id = `cl_${postId}_${idx}`;
+
+  likeCount.textContent =
+    Array.isArray(comment.likes)
+      ? comment.likes.length
+      : 0;
+
+  div.querySelector(
+    "[data-lsp-rt-replies]"
+  ).id = `rp_${postId}_${idx}`;
+
+  div.querySelectorAll(
+    '[data-lsp-rt="profile"]'
+  ).forEach(el => {
+
+    el.addEventListener("click", () => {
+      openUserProfile(comment.uid);
+    });
+
+  });
+
+  div.querySelector(
+    '[data-lsp-rt="like"]'
+  ).addEventListener("click", () => {
+
+    likeComment(postId, idx);
+
+  });
+
+  div.querySelector(
+    '[data-lsp-rt="reply"]'
+  ).addEventListener("click", () => {
+
+    openReply(postId, idx);
+
+  });
+
+  div.querySelector(
+    '[data-lsp-rt="delete"]'
+  )?.addEventListener("click", () => {
+
+    if (
+      isAdminUser(auth.uid) &&
+      comment.uid !== auth.uid
+    ) {
+
+      adminDeleteComment(
+        postId,
+        comment.id
+      );
+
+    } else {
+
+      deleteComment(postId, idx);
+
+    }
+
+  });
+
   list.appendChild(div);
+
 });
 
 
@@ -1002,52 +1576,131 @@ socket.on("lp-post", post=>{
 });
 
 
-socket.on("lp-reply-child", ({ postId, commentIndex, replyId, child })=>{
-  const box = document.getElementById(`rp2_${replyId}`);
-  if(!box) return;
+socket.on("lp-reply-child", ({
+  postId,
+  commentIndex,
+  replyId,
+  child
+}) => {
 
- const div = document.createElement("div");
-div.className="lp-reply";
-div.dataset.id = child.id;   // 🔥 bắt buộc
-div.style.marginLeft="16px";
+  const box = document.getElementById(
+    `rp2_${replyId}`
+  );
 
-div.innerHTML = `
-<img src="${fixAvatar(child.avatar)}"
-     onclick="openUserProfile('${child.uid}')"
-     style="cursor:pointer">
+  if (!box || !child) return;
 
+  if (
+    lspSocialHasRealtimeNode(
+      box,
+      "lp-reply",
+      child.id
+    )
+  ) {
+    return;
+  }
 
-  <div>
+  const div = document.createElement("div");
 
-   <b onclick="openUserProfile('${child.uid}')"
-   style="cursor:pointer">
-  ${child.name}
-  ${verifiedBadge(child.uid)}
-</b>
- 
+  div.className = "lp-reply";
 
-${child.text}
+  div.dataset.id = String(child.id || "");
 
-    <div class="lp-cm-actions">
-      <span class="cm-like"
-        onclick="likeReplyChild('${postId}',${commentIndex},'${replyId}','${child.id}')">
-        ❤️ <b id="rcl_${postId}_${commentIndex}_${replyId}_${child.id}">
-          ${child.likes?.length || 0}
-        </b>
-      </span>
+  div.dataset.uid = String(child.uid || "");
 
-      ${(child.uid === auth.uid || isPostOwner(postId)) ?
-        `<span class="cm-del"
-          onclick="deleteReplyChild('${postId}',${commentIndex},'${replyId}','${child.id}')">🗑</span>` : ``}
+  div.style.marginLeft = "16px";
+
+  div.innerHTML = `
+
+    <img src="${lspSocialAvatarHTML(child.avatar)}"
+         data-lsp-rt="profile"
+         style="cursor:pointer">
+
+    <div>
+
+      <b data-lsp-rt="profile"
+         style="cursor:pointer">
+
+        ${lspSocialEscapeHTML(child.name)}
+        ${verifiedBadge(child.uid)}
+
+      </b>
+
+      ${lspSocialEscapeHTML(child.text)}
+
+      <div class="lp-cm-actions">
+
+        <span class="cm-like"
+              data-lsp-rt="like">
+
+          ❤️ <b data-lsp-rt-count></b>
+
+        </span>
+
+        ${
+          child.uid === auth.uid ||
+          isPostOwner(postId)
+
+          ? `<span class="cm-del"
+                   data-lsp-rt="delete">🗑</span>`
+
+          : ""
+        }
+
+      </div>
+
     </div>
-  </div>
-`;
+  `;
 
+  const count = div.querySelector(
+    "[data-lsp-rt-count]"
+  );
 
-  
+  count.id =
+    `rcl_${postId}_${commentIndex}_${replyId}_${child.id}`;
 
+  count.textContent =
+    Array.isArray(child.likes)
+      ? child.likes.length
+      : 0;
+
+  div.querySelectorAll(
+    '[data-lsp-rt="profile"]'
+  ).forEach(el => {
+
+    el.addEventListener("click", () => {
+      openUserProfile(child.uid);
+    });
+
+  });
+
+  div.querySelector(
+    '[data-lsp-rt="like"]'
+  ).addEventListener("click", () => {
+
+    likeReplyChild(
+      postId,
+      commentIndex,
+      replyId,
+      child.id
+    );
+
+  });
+
+  div.querySelector(
+    '[data-lsp-rt="delete"]'
+  )?.addEventListener("click", () => {
+
+    deleteReplyChild(
+      postId,
+      commentIndex,
+      replyId,
+      child.id
+    );
+
+  });
 
   box.appendChild(div);
+
 });
 
 
@@ -1078,7 +1731,7 @@ function showConfirmModal({ title, body, input=false }) {
     const inputEl = modal.querySelector("#scmInput");
 
     titleEl.textContent = title || "Confirm";
-    bodyEl.innerHTML = body || "";
+    bodyEl.textContent = String(body ?? "");
     inputEl.classList.toggle("hidden", !input);
     inputEl.value = "";
 
@@ -1267,16 +1920,109 @@ const ok = await showConfirmModal({
 }
 
 
-socket.on("lp-delete", ({ postId })=>{
-  const el = document.querySelector(`.lp-post[data-id="${postId}"]`);
-  if(el) el.remove();
+/* ==========================================
+   SOCIAL CONSISTENCY V1.0G.5A.1
+   POST DELETE CACHE SYNCHRONIZATION
+========================================== */
+
+socket.on("lp-delete", ({ postId }) => {
+
+  if (
+    typeof postId !== "string" ||
+    !postId.trim()
+  ) {
+    return;
+  }
+
+  if (
+    window.lpPostMap &&
+    Object.hasOwn(window.lpPostMap, postId)
+  ) {
+    delete window.lpPostMap[postId];
+  }
+
+  const el = lspSocialFindPost(postId);
+
+  if (el) {
+    el.remove();
+  }
+
 });
 
+
+function lspSocialFindPost(postId) {
+
+  return Array.from(
+    document.querySelectorAll(".lp-post")
+  ).find(post =>
+    post.dataset.id === String(postId)
+  ) || null;
+
+}
+
+/* ==========================================
+   SOCIAL CONSISTENCY V1.0G.5A.1
+   REALTIME NODE DEDUPLICATION
+========================================== */
+
+function lspSocialHasRealtimeNode(
+  container,
+  className,
+  itemId
+) {
+
+  if (
+    !container ||
+    typeof itemId !== "string" ||
+    !itemId.trim()
+  ) {
+    return false;
+  }
+
+  return Array.from(container.children).some(
+    element =>
+      element.classList.contains(className) &&
+      element.dataset.id === itemId
+  );
+
+}
+
+/* ==========================================
+   SOCIAL SECURITY V1.0G.3B.4
+   SAFE INITIAL COMMENT EVENT BINDING
+========================================== */
+
+function lspSocialBindInitialActions(root, actions) {
+
+  root.querySelectorAll(
+    "[data-lsp-initial]"
+  ).forEach(element => {
+
+    const action = element.dataset.lspInitial;
+
+    if (
+      !Object.prototype.hasOwnProperty.call(
+        actions,
+        action
+      )
+    ) {
+      return;
+    }
+
+    const handler = actions[action];
+
+    if (typeof handler !== "function") return;
+
+    element.addEventListener("click", handler);
+
+  });
+
+}
 
 function renderPost(p, top=false){
 
     // ⛔⛔⛔ CHẶN RENDER TRÙNG BÀI VIẾT
-  if (document.querySelector(`.lp-post[data-id="${p.id}"]`)) {
+  if (lspSocialFindPost(p.id)) {
     return;
   }
 
@@ -1315,10 +2061,10 @@ const time = `
   <!-- AVATAR -->
   <img
     class="lp-ava"
-    src="${fixAvatar(p.avatar)}"
+    src="${lspSocialAvatarHTML(p.avatar)}"
     loading="eager"
     decoding="async"
-    onclick="openUserProfile('${p.uid}')"
+    data-lsp-post-action="profile"
     style="cursor:pointer"
   >
 
@@ -1327,10 +2073,10 @@ const time = `
 
     <div
       class="lp-post-name"
-      onclick="openUserProfile('${p.uid}')"
+      data-lsp-post-action="profile"
       style="cursor:pointer"
     >
-      ${p.name}
+      ${lspSocialEscapeHTML(p.name)}
 
       ${isAdmin
         ? `<span class="lp-verified"
@@ -1355,7 +2101,7 @@ const time = `
           ? `
             <span
               class="lp-edit"
-              onclick="editPost('${p.id}')"
+              data-lsp-post-action="edit"
             >✏️</span>
           `
           : ``
@@ -1363,12 +2109,7 @@ const time = `
 
         <span
           class="lp-del"
-          onclick="${
-            isAdminUser(auth.uid) &&
-            p.uid !== auth.uid
-              ? `adminDeletePost('${p.id}')`
-              : `deletePost('${p.id}')`
-          }"
+          data-lsp-post-action="delete"
         >🗑</span>
 
       </div>
@@ -1380,17 +2121,20 @@ const time = `
 
 
 
-<div class="lp-post-text">${p.text.replace(/\n/g, "<br>")}</div>
+<div class="lp-post-text">${lspSocialEscapeHTML(p.text).replace(/\n/g, "<br>")}</div>
 
 
-${(p.images && p.images.length) ? `
+${(Array.isArray(p.images) && p.images.length) ? `
 <div class="lp-post-images fb-${Math.min(p.images.length, 5)}">
 
   ${p.images.slice(0,5).map((url, index) => `
-    <div class="fb-img img-${index}"
-         onclick='openFeedLightbox(${JSON.stringify(p.images)}, ${index})'>
-      <img
-  src="${fixMedia(url)}"
+<div
+  class="fb-img img-${index}"
+  data-lsp-image-index="${index}"
+>
+
+<img
+  src="${lspSocialMediaHTML(url)}"
   loading="lazy"
   decoding="async"
   alt="Post image"
@@ -1412,7 +2156,10 @@ ${(p.images && p.images.length) ? `
 
 ${p.video ? `
 <video class="lp-post-video" controls playsinline>
-  <source src="${p.video}" type="video/mp4">
+  <source
+    src="${lspSocialMediaHTML(p.video)}"
+    type="video/mp4"
+  >
 </video>` : ""}
 
 
@@ -1426,7 +2173,7 @@ ${p.video ? `
   <button
     type="button"
     class="lp-action like"
-    onclick="likePost('${p.id}')"
+    data-lsp-post-action="like"
   >
     <svg class="lp-i">
       <use href="#ls-heart"></use>
@@ -1434,8 +2181,8 @@ ${p.video ? `
 
     <span>Like</span>
 
-    <b id="like_${p.id}">
-      ${p.likes?.length || 0}
+    <b id="like_${lspSocialEscapeHTML(p.id)}">
+      ${Array.isArray(p.likes) ? p.likes.length : 0}
     </b>
   </button>
 
@@ -1443,7 +2190,7 @@ ${p.video ? `
   <button
     type="button"
     class="lp-action"
-    onclick="toggleComments('${p.id}')"
+    data-lsp-post-action="comment"
   >
     <svg class="lp-i">
       <use href="#ls-chat"></use>
@@ -1451,8 +2198,8 @@ ${p.video ? `
 
     <span>Comment</span>
 
-    <b id="c_${p.id}">
-      ${p.comments?.length || 0}
+    <b id="c_${lspSocialEscapeHTML(p.id)}">
+      ${Array.isArray(p.comments) ? p.comments.length : 0}
     </b>
   </button>
 
@@ -1460,7 +2207,7 @@ ${p.video ? `
   <button
     type="button"
     class="lp-action gift"
-    onclick="openGift('${p.id}', '${p.uid}')"
+    data-lsp-post-action="gift"
   >
     <svg class="lp-i">
       <use href="#ls-gift"></use>
@@ -1468,8 +2215,8 @@ ${p.video ? `
 
     <span>Gift</span>
 
-    <b id="g_${p.id}">
-      ${p.gifts?.total || 0}
+    <b id="g_${lspSocialEscapeHTML(p.id)}">
+      ${Math.max(0, Number(p.gifts?.total) || 0)}
     </b>
   </button>
 
@@ -1479,7 +2226,7 @@ ${p.video ? `
 
 ${p.gifts?.byUser ? `
 <div class="lp-gift-users"
-     onclick="openGiftUsers('${p.id}')">
+     data-lsp-post-action="gift-users">
   🎁
   ${Object.entries(p.gifts.byUser)
     .slice(0,3)
@@ -1487,15 +2234,31 @@ ${p.gifts?.byUser ? `
 
       const u = window.allUsers?.[uid];
 
-      const name = u?.name || uid;
-      const avatar = fixAvatar(u?.avatar);
-      return `
-        <span class="gift-user">
-          <img src="${avatar}" />
-          <b>${name}</b>
-          <i>${amt}💎</i>
-        </span>
-      `;
+const name = lspSocialEscapeHTML(
+
+  u?.name || uid
+
+);
+
+const avatar = lspSocialAvatarHTML(
+
+  u?.avatar
+
+);
+
+const amount = lspSocialEscapeHTML(
+
+  amt
+
+);
+
+return `
+  <span class="gift-user">
+    <img src="${avatar}" />
+    <b>${name}</b>
+    <i>${amount}💎</i>
+  </span>
+`;
     }).join("")}
 
   ${Object.keys(p.gifts.byUser).length > 3
@@ -1509,16 +2272,16 @@ ${p.gifts?.byUser ? `
 
 
 
-<div class="lp-comments hidden" id="cm_${p.id}">
+<div class="lp-comments hidden" id="cm_${lspSocialEscapeHTML(p.id)}">
   <div class="lp-comment-list"></div>
 
   <div class="lp-comment-box">
   <input
-  id="ci_${p.id}"
+  id="ci_${lspSocialEscapeHTML(p.id)}"
   class="lp-comment-input"
   placeholder="Write a comment..."
 >
-  <button class="lp-comment-send" onclick="sendComment('${p.id}')">➤</button>
+  <button class="lp-comment-send" data-lsp-post-action="send-comment">➤</button>
 </div>
 </div>
 
@@ -1526,50 +2289,200 @@ ${p.gifts?.byUser ? `
 `;
 
 
+
+/* ==========================================
+   SOCIAL SECURITY V1.0G.3A
+   SAFE IMAGE LIGHTBOX EVENT BINDING
+========================================== */
+
+const safeLightboxImages = (
+
+  Array.isArray(p.images)
+
+    ? p.images
+
+    : []
+
+).map(url =>
+
+  lspSocialSafeMediaURL(
+
+    fixMedia(url),
+
+    ""
+
+  )
+
+);
+
+
+div.querySelectorAll(
+
+  "[data-lsp-image-index]"
+
+).forEach(element => {
+
+  element.addEventListener("click", () => {
+
+    const index = Number(
+
+      element.dataset.lspImageIndex
+
+    );
+
+    if (
+
+      !Number.isInteger(index) ||
+
+      index < 0 ||
+
+      index >= safeLightboxImages.length ||
+
+      !safeLightboxImages[index]
+
+    ) {
+
+      return;
+
+    }
+
+    openFeedLightbox(
+
+      safeLightboxImages,
+
+      index
+
+    );
+
+  });
+
+});
+
+
+/* ==========================================
+   SOCIAL SECURITY V1.0G.3B.3
+   SAFE POST EVENT BINDING
+========================================== */
+
+  div.querySelectorAll(
+    "[data-lsp-post-action]"
+  ).forEach(element => {
+
+    element.addEventListener("click", () => {
+
+      switch (element.dataset.lspPostAction) {
+
+        case "profile":
+
+          openUserProfile(p.uid);
+
+          break;
+
+        case "edit":
+
+          editPost(p.id);
+
+          break;
+
+        case "delete":
+
+          if (
+            isAdminUser(auth.uid) &&
+            p.uid !== auth.uid
+          ) {
+
+            adminDeletePost(p.id);
+
+          } else {
+
+            deletePost(p.id);
+
+          }
+
+          break;
+
+        case "like":
+
+          likePost(p.id);
+
+          break;
+
+        case "comment":
+
+          toggleComments(p.id);
+
+          break;
+
+        case "gift":
+
+          openGift(p.id, p.uid);
+
+          break;
+
+        case "gift-users":
+
+          openGiftUsers(p.id);
+
+          break;
+
+        case "send-comment":
+
+          sendComment(p.id);
+
+          break;
+
+      }
+
+    });
+
+  });
+
   if(top) feed.prepend(div);
   else feed.appendChild(div);
 
   // 🔥 Render lại comment đã có (khi reload)
-if(p.comments && p.comments.length){
+if(Array.isArray(p.comments) && p.comments.length){
   const list = div.querySelector(".lp-comment-list");
 
   p.comments.forEach((comment, idx)=>{
     const c = document.createElement("div");
-    c.className="lp-comment";
-    c.dataset.index = idx;
-    c.dataset.uid = comment.uid;
+
+
+c.className="lp-comment";
+
+c.dataset.index = idx;
+
+c.dataset.uid = comment.uid;
+
+c.dataset.id = String(comment.id || "");
 
     c.innerHTML = `
-<img class="lp-cm-ava" src="${fixAvatar(comment.avatar)}"
-     onclick="openUserProfile('${comment.uid}')"
+<img class="lp-cm-ava" src="${lspSocialAvatarHTML(comment.avatar)}"
+     data-lsp-initial="profile"
      style="cursor:pointer">
 
       <div class="lp-cm-body">
 
      <div class="lp-cm-name"
-     onclick="openUserProfile('${comment.uid}')"
+     data-lsp-initial="profile"
      style="cursor:pointer">
-  ${comment.name}
+  ${lspSocialEscapeHTML(comment.name)}
   ${verifiedBadge(comment.uid)}
 </div>
 
 
-        <div class="lp-cm-text">${comment.text}</div>
+        <div class="lp-cm-text">${lspSocialEscapeHTML(comment.text)}</div>
 
 <div class="lp-cm-actions">
-  <span class="cm-like" onclick="likeComment('${p.id}',${idx})">
-    ❤️ <b id="cl_${p.id}_${idx}">${comment.likes?.length || 0}</b>
+  <span class="cm-like" data-lsp-initial="like">
+    ❤️ <b id="cl_${lspSocialEscapeHTML(p.id)}_${idx}">${Array.isArray(comment.likes) ? comment.likes.length : 0}</b>
   </span>
-  <span onclick="openReply('${p.id}',${idx})">💬</span>
+  <span data-lsp-initial="reply">💬</span>
 
  ${
   comment.uid === auth.uid || isAdminUser(auth.uid)
   ? `<span class="cm-del"
-      onclick="${
-        isAdminUser(auth.uid) && comment.uid !== auth.uid
-          ? `adminDeleteComment('${p.id}','${comment.id}')`
-          : `deleteComment('${p.id}',${idx})`
-      }"
+      data-lsp-initial="delete"
     >🗑</span>`
   : ``
 }
@@ -1578,14 +2491,50 @@ if(p.comments && p.comments.length){
 
 
 
-        <div class="lp-replies" id="rp_${p.id}_${idx}"></div>
+        <div class="lp-replies" id="rp_${lspSocialEscapeHTML(p.id)}_${idx}"></div>
       </div>
     `;
+
+    lspSocialBindInitialActions(c, {
+
+      profile: () => {
+        openUserProfile(comment.uid);
+      },
+
+      like: () => {
+        likeComment(p.id, idx);
+      },
+
+      reply: () => {
+        openReply(p.id, idx);
+      },
+
+      delete: () => {
+
+        if (
+          isAdminUser(auth.uid) &&
+          comment.uid !== auth.uid
+        ) {
+
+          adminDeleteComment(
+            p.id,
+            comment.id
+          );
+
+        } else {
+
+          deleteComment(p.id, idx);
+
+        }
+
+      }
+
+    });
 
     list.appendChild(c);
 
     // 🔥 render replies nếu có
-    if(comment.replies){
+    if(Array.isArray(comment.replies)){
       const box = c.querySelector(".lp-replies");
       comment.replies.forEach(r=>{
         const rdiv = document.createElement("div");
@@ -1595,27 +2544,23 @@ if(p.comments && p.comments.length){
 
 
      rdiv.innerHTML=`
-<img src="${fixAvatar(r.avatar)}">
+<img src="${lspSocialAvatarHTML(r.avatar)}">
 
   <div>
-    <b>${r.name}</b> ${r.text}
+    <b>${lspSocialEscapeHTML(r.name)}</b> ${lspSocialEscapeHTML(r.text)}
 
 <div class="lp-cm-actions">
-  <span class="cm-like" onclick="likeReply('${p.id}',${idx},'${r.id}')">
-    ❤️ <b id="rl_${p.id}_${idx}_${r.id}">${r.likes?.length||0}</b>
+  <span class="cm-like" data-lsp-initial="like">
+    ❤️ <b id="rl_${lspSocialEscapeHTML(p.id)}_${idx}_${lspSocialEscapeHTML(r.id)}">${Array.isArray(r.likes) ? r.likes.length : 0}</b>
   </span>
-  <span onclick="openReplyChild('${p.id}',${idx},'${r.id}')">💬</span>
+  <span data-lsp-initial="reply">💬</span>
 
 ${
   r.uid === auth.uid ||
   p.uid === auth.uid ||
   isAdminUser(auth.uid)
     ? `<span class="cm-del"
-        onclick="${
-          isAdminUser(auth.uid) && r.uid !== auth.uid
-            ? `adminDeleteReply('${p.id}','${comment.id || ""}','${r.id}')`
-            : `deleteReply('${p.id}',${idx},'${r.id}')`
-        }">🗑</span>`
+        data-lsp-initial="delete">🗑</span>`
     : ``
 }
 
@@ -1623,15 +2568,64 @@ ${
 
 
 
-    <div class="lp-replies" id="rp2_${r.id}"></div>
+    <div class="lp-replies" id="rp2_${lspSocialEscapeHTML(r.id)}"></div>
   </div>
 `;
+
+        lspSocialBindInitialActions(rdiv, {
+
+          like: () => {
+
+            likeReply(
+              p.id,
+              idx,
+              r.id
+            );
+
+          },
+
+          reply: () => {
+
+            openReplyChild(
+              p.id,
+              idx,
+              r.id
+            );
+
+          },
+
+          delete: () => {
+
+            if (
+              isAdminUser(auth.uid) &&
+              r.uid !== auth.uid
+            ) {
+
+              adminDeleteReply(
+                p.id,
+                comment.id || "",
+                r.id
+              );
+
+            } else {
+
+              deleteReply(
+                p.id,
+                idx,
+                r.id
+              );
+
+            }
+
+          }
+
+        });
 
         box.appendChild(rdiv);
 
         // 🔥 render reply-of-reply (cấp 2)
-if(r.replies){
-  const box2 = rdiv.querySelector(`#rp2_${r.id}`);
+if(Array.isArray(r.replies)){
+  const box2 = rdiv.querySelector(".lp-replies");
 
  r.replies.forEach(child=>{
   const c2 = document.createElement("div");
@@ -1642,26 +2636,26 @@ if(r.replies){
   c2.style.marginLeft="16px";
 
   c2.innerHTML = `
-<img src="${fixAvatar(child.avatar)}"
-     onclick="openUserProfile('${child.uid}')"
+<img src="${lspSocialAvatarHTML(child.avatar)}"
+     data-lsp-initial="profile"
      style="cursor:pointer">
 
 
   <div>
 
-   <b onclick="openUserProfile('${child.uid}')"
+   <b data-lsp-initial="profile"
    style="cursor:pointer">
-  ${child.name}
+  ${lspSocialEscapeHTML(child.name)}
   ${verifiedBadge(child.uid)}
 </b>
 
-${child.text}
+${lspSocialEscapeHTML(child.text)}
 
     <div class="lp-cm-actions">
       <span class="cm-like"
-        onclick="likeReplyChild('${p.id}',${idx},'${r.id}','${child.id}')">
-        ❤️ <b id="rcl_${p.id}_${idx}_${r.id}_${child.id}">
-          ${child.likes?.length || 0}
+        data-lsp-initial="like">
+        ❤️ <b id="rcl_${lspSocialEscapeHTML(p.id)}_${idx}_${lspSocialEscapeHTML(r.id)}_${lspSocialEscapeHTML(child.id)}">
+          ${Array.isArray(child.likes) ? child.likes.length : 0}
         </b>
       </span>
 
@@ -1669,12 +2663,7 @@ ${child.text}
 ${
   child.uid === auth.uid
     ? `<span class="cm-del"
-         onclick="deleteReplyChild(
-           '${p.id}',
-           ${idx},
-           '${r.id}',
-           '${child.id}'
-         )">🗑</span>`
+         data-lsp-initial="delete">🗑</span>`
     : ``
 }
 
@@ -1682,6 +2671,38 @@ ${
   </div>
 `;
 
+
+  lspSocialBindInitialActions(c2, {
+
+    profile: () => {
+
+      openUserProfile(child.uid);
+
+    },
+
+    like: () => {
+
+      likeReplyChild(
+        p.id,
+        idx,
+        r.id,
+        child.id
+      );
+
+    },
+
+    delete: () => {
+
+      deleteReplyChild(
+        p.id,
+        idx,
+        r.id,
+        child.id
+      );
+
+    }
+
+  });
 
   box2.appendChild(c2);
 });
@@ -1855,7 +2876,7 @@ function openComposeModal(){
 
     };
 
-    composeAvatar.src = fixAvatar(
+    composeAvatar.src = lspSocialSafeAvatarURL(
       currentProfile.avatar
     );
 
@@ -4131,15 +5152,14 @@ socket.on("lp-gift-post", ({ postId, total, fromUid, amount }) => {
   }
 
   // 4️⃣ update UI danh sách người tặng nếu đang mở
-  const box = document.querySelector(
-    `.lp-post[data-id="${postId}"] .lp-gift-users`
-  );
+  const box = lspSocialFindPost(postId)
+    ?.querySelector(".lp-gift-users");
   if (box) {
     box.innerHTML = `
       🎁
       ${Object.entries(post.gifts.byUser)
         .slice(0,3)
-        .map(([uid,amt]) => `<span class="gift-user">${amt}💎</span>`)
+        .map(([uid,amt]) => `<span class="gift-user">${lspSocialEscapeHTML(amt)}💎</span>`)
         .join(" ")}
       ${Object.keys(post.gifts.byUser).length > 3 ? "…" : ""}
     `;
@@ -4231,10 +5251,28 @@ function showToast(text, type = "info", timeout = 3500){
 
   const div = document.createElement("div");
   div.className = `toast ${type}`;
-  div.innerHTML = `
-    <span class="icon">${icons[type] || "🔔"}</span>
-    <span class="msg">${text}</span>
-  `;
+
+const iconEl = document.createElement("span");
+
+iconEl.className = "icon";
+
+iconEl.textContent = icons[type] || "🔔";
+
+
+const messageEl = document.createElement("span");
+
+messageEl.className = "msg";
+
+messageEl.textContent = String(text ?? "");
+
+
+div.replaceChildren(
+
+  iconEl,
+
+  messageEl
+
+);
 
   box.appendChild(div);
 
@@ -4544,3 +5582,1212 @@ window.addEventListener(
 );
 
 lspGiftRefreshPending();
+
+
+
+/* ==========================================
+   SOCIAL NOTIFICATION CENTER V1.0E.3
+   CLIENT NOTIFICATION ENGINE
+========================================== */
+
+(() => {
+
+  const bell =
+    document.getElementById("lpNotificationBtn");
+
+  const badge =
+    document.getElementById("lpNotificationBadge");
+
+  const dialog =
+    document.getElementById("lpNotificationDialog");
+
+  const list =
+    document.getElementById("lpNotificationList");
+
+  const closeBtn =
+    document.getElementById("lpNotificationClose");
+
+  const allBtn =
+    document.getElementById("lpNotificationAll");
+
+  const unreadBtn =
+    document.getElementById("lpNotificationUnread");
+
+  const readAllBtn =
+    document.getElementById("lpNotificationReadAll");
+
+  if (
+    !bell ||
+    !badge ||
+    !dialog ||
+    !list ||
+    !closeBtn ||
+    !allBtn ||
+    !unreadBtn ||
+    !readAllBtn ||
+    !auth.uid
+  ) {
+    return;
+  }
+
+
+  /* ===== NOTIFICATION STATE ===== */
+
+  const state = {
+
+    items: [],
+
+    unread: 0,
+
+    filter: "all",
+
+    loaded: false,
+
+    busy: false,
+
+    pendingRefresh: false,
+
+    refreshTimer: null,
+
+    retryTimer: null,
+
+    retries: 0,
+
+    generation: 0,
+
+    error: ""
+
+  };
+
+
+  /* ===== NOTIFICATION TYPES ===== */
+
+  const types = {
+
+    "new-post": {
+      icon: "📝",
+      text: "shared a new post."
+    },
+
+    "post-like": {
+      icon: "❤️",
+      text: "liked your post."
+    },
+
+    "post-comment": {
+      icon: "💬",
+      text: "commented on your post."
+    },
+
+    "comment-like": {
+      icon: "❤️",
+      text: "liked your comment."
+    },
+
+    "comment-reply": {
+      icon: "💬",
+      text: "replied to your comment."
+    },
+
+    "reply-like": {
+      icon: "❤️",
+      text: "liked your reply."
+    },
+
+    "reply-child": {
+      icon: "💬",
+      text: "replied to your reply."
+    },
+
+    "reply-child-like": {
+      icon: "❤️",
+      text: "liked your reply."
+    },
+
+    "post-gift": {
+      icon: "🎁",
+      text: "sent a gift to your post."
+    }
+
+  };
+
+
+  /* ==========================================
+     ACCOUNT ISOLATION
+  ========================================== */
+
+  function sameAccount() {
+
+    try {
+
+      const current = JSON.parse(
+        localStorage.getItem("user_profile") || "{}"
+      );
+
+      return (
+        String(current.uid || "") ===
+        String(auth.uid || "")
+      );
+
+    } catch {
+
+      return false;
+
+    }
+
+  }
+
+
+  /* ==========================================
+     RELATIVE TIME
+  ========================================== */
+
+  function formatTime(value) {
+
+    const time = Number(value);
+
+    if (!Number.isFinite(time) || time <= 0) {
+      return "";
+    }
+
+    const seconds = Math.max(
+      0,
+      Math.floor((Date.now() - time) / 1000)
+    );
+
+    if (seconds < 60) {
+      return "Just now";
+    }
+
+    if (seconds < 3600) {
+      return Math.floor(seconds / 60) + "m ago";
+    }
+
+    if (seconds < 86400) {
+      return Math.floor(seconds / 3600) + "h ago";
+    }
+
+    if (seconds < 604800) {
+      return Math.floor(seconds / 86400) + "d ago";
+    }
+
+    return new Date(time).toLocaleDateString(
+      "en-GB",
+      {
+        day: "numeric",
+        month: "short"
+      }
+    );
+
+  }
+
+
+  /* ==========================================
+     SAFE AVATAR
+  ========================================== */
+
+  function safeAvatar(value) {
+
+    const fallback = "/icons/icon-192.png";
+
+    const safe = lspSocialSafeMediaURL(
+      fixAvatar(value),
+      fallback
+    );
+
+    try {
+
+      const url = new URL(
+        safe,
+        location.origin
+      );
+
+      if (url.username || url.password) {
+        return fallback;
+      }
+
+      if (
+        url.protocol === "https:" ||
+        (
+          url.protocol === "http:" &&
+          url.origin === location.origin
+        )
+      ) {
+
+        return url.href;
+
+      }
+
+    } catch {}
+
+    return fallback;
+
+  }
+
+
+  /* ==========================================
+     UNREAD BADGE
+  ========================================== */
+
+  function renderBadge() {
+
+    const count = state.unread;
+
+    badge.hidden = count === 0;
+
+    badge.textContent =
+      count > 99 ? "99+" : String(count);
+
+    bell.setAttribute(
+      "aria-label",
+      count > 0
+        ? `Notifications, ${count} unread`
+        : "Notifications"
+    );
+
+  }
+
+
+  /* ==========================================
+     EMPTY / LOADING / ERROR STATE
+  ========================================== */
+
+  function renderMessage(message) {
+
+    const el = document.createElement("div");
+
+    el.className = "lp-notification-empty";
+
+    el.textContent = message;
+
+    list.replaceChildren(el);
+
+  }
+
+
+  /* ==========================================
+     NOTIFICATION ITEM
+     SAFE DOM RENDERING
+  ========================================== */
+
+  function createItem(item) {
+
+    const config = types[item.type];
+
+    const row = document.createElement("button");
+
+    row.type = "button";
+
+    row.className = "lp-notification-item";
+
+    row.dataset.notificationId = item.id;
+
+    if (item.readAt === 0) {
+      row.classList.add("is-unread");
+    }
+
+
+    /* ===== AVATAR ===== */
+
+    const avatar = document.createElement("span");
+
+    avatar.className = "lp-notification-avatar";
+
+    const img = document.createElement("img");
+
+    img.src = safeAvatar(item.actorAvatar);
+
+    img.alt = "";
+
+    img.loading = "lazy";
+
+    img.referrerPolicy = "no-referrer";
+
+    img.addEventListener("error", () => {
+
+      img.src = "/icons/icon-192.png";
+
+    }, { once: true });
+
+    avatar.appendChild(img);
+
+
+    /* ===== TYPE ICON ===== */
+
+    const icon = document.createElement("span");
+
+    icon.className = "lp-notification-type";
+
+    icon.textContent = config.icon;
+
+    icon.setAttribute("aria-hidden", "true");
+
+    avatar.appendChild(icon);
+
+
+    /* ===== CONTENT ===== */
+
+    const content = document.createElement("span");
+
+    content.className = "lp-notification-content";
+
+    const text = document.createElement("span");
+
+    text.className = "lp-notification-text";
+
+    const name = document.createElement("strong");
+
+    name.textContent = item.actorName || "User";
+
+    text.appendChild(name);
+
+    text.appendChild(
+      document.createTextNode(" " + config.text)
+    );
+
+
+    /* ===== GIFT AMOUNT ===== */
+
+    if (
+      item.type === "post-gift" &&
+      Number.isSafeInteger(item.amount) &&
+      item.amount > 0
+    ) {
+
+      text.appendChild(
+        document.createTextNode(
+          " (" +
+          item.amount.toLocaleString("en-US") +
+          " 💎)"
+        )
+      );
+
+    }
+
+
+    /* ===== TIME ===== */
+
+    const time = document.createElement("span");
+
+    time.className = "lp-notification-time";
+
+    time.textContent = formatTime(item.time);
+
+    content.append(text, time);
+
+    row.append(avatar, content);
+
+
+    /* ===== UNREAD DOT ===== */
+
+    if (item.readAt === 0) {
+
+      const dot = document.createElement("span");
+
+      dot.className = "lp-notification-dot";
+
+      row.appendChild(dot);
+
+    }
+
+
+/* ===== OPEN NOTIFICATION ===== */
+
+row.addEventListener("click", () => {
+
+  if (state.busy) return;
+
+  sendRequest(
+
+    "lp-notification-open",
+
+    {
+
+      notificationId: item.id
+
+    }
+
+  );
+
+});
+
+    return row;
+
+  }
+
+
+  /* ==========================================
+     RENDER NOTIFICATION LIST
+  ========================================== */
+
+  function renderList() {
+
+    renderBadge();
+
+    allBtn.classList.toggle(
+      "active",
+      state.filter === "all"
+    );
+
+    unreadBtn.classList.toggle(
+      "active",
+      state.filter === "unread"
+    );
+
+    allBtn.setAttribute(
+      "aria-pressed",
+      String(state.filter === "all")
+    );
+
+    unreadBtn.setAttribute(
+      "aria-pressed",
+      String(state.filter === "unread")
+    );
+
+    readAllBtn.disabled =
+      state.busy ||
+      state.unread === 0 ||
+      !socket.connected;
+
+    if (state.error) {
+
+      renderMessage(state.error);
+
+      return;
+
+    }
+
+    if (!state.loaded) {
+
+      renderMessage(
+        socket.connected
+          ? "Loading notifications..."
+          : "Connecting..."
+      );
+
+      return;
+
+    }
+
+    const items = state.filter === "unread"
+
+      ? state.items.filter(item => item.readAt === 0)
+
+      : state.items;
+
+    if (!items.length) {
+
+      renderMessage(
+        state.filter === "unread"
+          ? "You're all caught up"
+          : "No notifications yet"
+      );
+
+      return;
+
+    }
+
+    const scrollTop = list.scrollTop;
+
+    const fragment = document.createDocumentFragment();
+
+    for (const item of items) {
+
+      fragment.appendChild(
+        createItem(item)
+      );
+
+    }
+
+    list.replaceChildren(fragment);
+
+    list.scrollTop = scrollTop;
+
+  }
+
+
+  /* ==========================================
+     APPLY SERVER SNAPSHOT
+  ========================================== */
+
+  function applySnapshot(data) {
+
+    if (
+      !data ||
+      data.ok !== true ||
+      !Array.isArray(data.items)
+    ) {
+
+      return false;
+
+    }
+
+    state.items = data.items
+
+      .filter(item =>
+
+        item &&
+        typeof item.id === "string" &&
+        typeof item.postId === "string" &&
+        Object.hasOwn(types, item.type) &&
+        Number.isSafeInteger(item.time) &&
+        Number.isSafeInteger(item.readAt)
+
+      )
+
+      .slice(0, 200)
+
+      .sort((a, b) => b.time - a.time);
+
+    state.unread = state.items.reduce(
+
+      (total, item) =>
+
+        total + (item.readAt === 0 ? 1 : 0),
+
+      0
+
+    );
+
+    state.loaded = true;
+
+    state.error = "";
+
+    state.retries = 0;
+
+    clearTimeout(state.retryTimer);
+
+    return true;
+
+  }
+
+
+  /* ==========================================
+     CONTROLLED RETRY
+  ========================================== */
+
+  function scheduleRetry() {
+
+    if (
+      !socket.connected ||
+      !sameAccount() ||
+      state.retries >= 4
+    ) {
+
+      return;
+
+    }
+
+    clearTimeout(state.retryTimer);
+
+    const delay = Math.min(
+      1000 * (2 ** state.retries),
+      8000
+    );
+
+    state.retries++;
+
+    state.retryTimer = setTimeout(() => {
+
+      requestNotifications();
+
+    }, delay);
+
+  }
+
+
+  /* ==========================================
+     AUTHENTICATED SOCKET REQUEST
+  ========================================== */
+
+/* ==========================================
+   SOCIAL NOTIFICATION CENTER V1.0F.1
+   CLIENT POST NAVIGATION
+========================================== */
+
+function navigateNotification(data) {
+
+  if (
+
+    !data ||
+
+    !data.post ||
+
+    !sameAccount() ||
+
+    !socket.connected
+
+  ) {
+
+    return false;
+
+  }
+
+  const postId = String(data.postId || "");
+
+  const targetId = String(data.targetId || "");
+
+  if (
+
+    !postId ||
+
+    String(data.post.id) !== postId
+
+  ) {
+
+    return false;
+
+  }
+
+
+  /* ===== FIND EXISTING POST ===== */
+
+  let postElement = Array.from(
+
+    feed.querySelectorAll(".lp-post")
+
+  ).find(el =>
+
+    el.dataset.id === postId
+
+  );
+
+
+  /* ===== REPLACE WITH SERVER SNAPSHOT ===== */
+
+  if (postElement) {
+
+    postElement.remove();
+
+  }
+
+  renderPost(data.post, true);
+
+
+  postElement = Array.from(
+
+    feed.querySelectorAll(".lp-post")
+
+  ).find(el =>
+
+    el.dataset.id === postId
+
+  );
+
+  if (!postElement) {
+
+    return false;
+
+  }
+
+
+  /* ===== RESOLVE TARGET ELEMENT ===== */
+
+  let target = postElement;
+
+  if (targetId) {
+
+    const comments =
+
+      postElement.querySelector(".lp-comments");
+
+    if (comments) {
+
+      comments.classList.remove("hidden");
+
+    }
+
+    const matched = Array.from(
+
+      postElement.querySelectorAll(
+        ".lp-comment, .lp-reply"
+      )
+
+    ).find(el =>
+
+      el.dataset.id === targetId
+
+    );
+
+    if (matched) {
+
+      target = matched;
+
+    }
+
+  }
+
+
+  /* ===== CLOSE NOTIFICATION CENTER ===== */
+
+  if (dialog.open) {
+
+    dialog.close();
+
+  }
+
+
+  /* ===== SCROLL AND HIGHLIGHT ===== */
+
+  requestAnimationFrame(() => {
+
+    requestAnimationFrame(() => {
+
+      if (
+
+        !sameAccount() ||
+
+        !target.isConnected
+
+      ) {
+
+        return;
+
+      }
+
+      const reduceMotion = window.matchMedia(
+
+        "(prefers-reduced-motion: reduce)"
+
+      ).matches;
+
+      target.scrollIntoView({
+
+        behavior: reduceMotion
+          ? "auto"
+          : "smooth",
+
+        block: "center"
+
+      });
+
+      target.classList.remove(
+        "lp-notification-highlight"
+      );
+
+      void target.offsetWidth;
+
+      target.classList.add(
+        "lp-notification-highlight"
+      );
+
+      setTimeout(() => {
+
+        target.classList.remove(
+          "lp-notification-highlight"
+        );
+
+      }, 2600);
+
+    });
+
+  });
+
+  return true;
+
+}
+
+
+  function sendRequest(event, payload = {}) {
+
+    if (
+      !socket.connected ||
+      !sameAccount()
+    ) {
+
+      return;
+
+    }
+
+    if (state.busy) {
+
+      if (event === "lp-notification-request") {
+        state.pendingRefresh = true;
+      }
+
+      return;
+
+    }
+
+    state.busy = true;
+
+    state.error = "";
+
+    const generation = state.generation;
+
+    readAllBtn.disabled = true;
+
+    socket.timeout(8000).emit(
+
+      event,
+
+      payload,
+
+      (error, response) => {
+
+        if (
+          generation !== state.generation ||
+          !sameAccount()
+        ) {
+
+          return;
+
+        }
+
+        state.busy = false;
+
+const success =
+  !error && applySnapshot(response);
+
+
+/* ===== NOTIFICATION NAVIGATION ===== */
+
+if (event === "lp-notification-open") {
+
+  if (success && response.navigation) {
+
+    try {
+
+      if (!navigateNotification(
+        response.navigation
+      )) {
+
+        state.error =
+          "Unable to open this post.";
+
+      }
+
+    } catch (navigationError) {
+
+      console.error(
+        "[NOTIFICATION NAVIGATION]",
+        navigationError
+      );
+
+      state.error =
+        "Unable to open this post.";
+
+    }
+
+  } else {
+
+    state.error =
+      "This post is no longer available.";
+
+    scheduleRefresh(2000);
+
+  }
+
+  renderList();
+
+  if (state.pendingRefresh) {
+
+    state.pendingRefresh = false;
+
+    scheduleRefresh(250);
+
+  }
+
+  return;
+
+}
+
+
+if (!success) {
+
+          if (dialog.open) {
+
+            state.error =
+              "Unable to sync. Reconnecting...";
+
+          }
+
+          // Chỉ retry thao tác đọc danh sách.
+          // Không tự động gửi lại mutation.
+
+          scheduleRetry();
+
+        }
+
+        renderList();
+
+        if (state.pendingRefresh) {
+
+          state.pendingRefresh = false;
+
+          scheduleRefresh(250);
+
+        }
+
+      }
+
+    );
+
+  }
+
+
+  /* ==========================================
+     REQUEST / REALTIME DEBOUNCE
+  ========================================== */
+
+  function requestNotifications() {
+
+    sendRequest(
+      "lp-notification-request",
+      {}
+    );
+
+  }
+
+
+  function scheduleRefresh(delay = 250) {
+
+    clearTimeout(state.refreshTimer);
+
+    state.refreshTimer = setTimeout(() => {
+
+      requestNotifications();
+
+    }, delay);
+
+  }
+
+
+  /* ==========================================
+     OPEN / CLOSE NOTIFICATION CENTER
+  ========================================== */
+
+  bell.addEventListener("click", () => {
+
+    if (!sameAccount()) return;
+
+    if (!dialog.open) {
+
+      dialog.showModal();
+
+    }
+
+    state.retries = 0;
+
+    state.error = "";
+
+    state.filter = "all";
+
+    renderList();
+
+    requestNotifications();
+
+  });
+
+
+  closeBtn.addEventListener("click", () => {
+
+    dialog.close();
+
+  });
+
+
+  dialog.addEventListener("click", event => {
+
+    if (event.target !== dialog) return;
+
+    const rect = dialog.getBoundingClientRect();
+
+    if (
+      event.clientX < rect.left ||
+      event.clientX > rect.right ||
+      event.clientY < rect.top ||
+      event.clientY > rect.bottom
+    ) {
+
+      dialog.close();
+
+    }
+
+  });
+
+
+  /* ==========================================
+     FILTER CONTROLS
+  ========================================== */
+
+  allBtn.addEventListener("click", () => {
+
+    state.filter = "all";
+
+    renderList();
+
+  });
+
+
+  unreadBtn.addEventListener("click", () => {
+
+    state.filter = "unread";
+
+    renderList();
+
+  });
+
+
+  /* ==========================================
+     MARK ALL AS READ
+  ========================================== */
+
+  readAllBtn.addEventListener("click", () => {
+
+    if (
+      state.busy ||
+      state.unread === 0
+    ) {
+
+      return;
+
+    }
+
+    sendRequest(
+      "lp-notification-read-all",
+      {}
+    );
+
+  });
+
+
+  /* ==========================================
+     RESET CLIENT STATE
+  ========================================== */
+
+  function resetState() {
+
+    state.generation++;
+
+    clearTimeout(state.refreshTimer);
+
+    clearTimeout(state.retryTimer);
+
+    state.items = [];
+
+    state.unread = 0;
+
+    state.loaded = false;
+
+    state.busy = false;
+
+    state.pendingRefresh = false;
+
+    state.retries = 0;
+
+    state.error = "";
+
+    renderList();
+
+  }
+
+
+  /* ==========================================
+     REALTIME NOTIFICATION SYNC
+  ========================================== */
+
+  socket.on("lp-notification-changed", () => {
+
+    scheduleRefresh(250);
+
+  });
+
+
+  socket.on("connect", () => {
+
+    state.retries = 0;
+
+    scheduleRefresh(500);
+
+  });
+
+
+  socket.on("disconnect", () => {
+
+    resetState();
+
+  });
+
+
+  /* ===== REFRESH AFTER SOCIAL FEED ===== */
+
+  socket.on("lp-init", () => {
+
+    scheduleRefresh(250);
+
+  });
+
+
+  /* ==========================================
+     PAGE LIFECYCLE
+  ========================================== */
+
+  window.addEventListener("pageshow", () => {
+
+    if (!sameAccount()) {
+
+      resetState();
+
+      return;
+
+    }
+
+    state.retries = 0;
+
+    scheduleRefresh(250);
+
+  });
+
+
+  document.addEventListener(
+    "visibilitychange",
+    () => {
+
+      if (document.visibilityState === "visible") {
+
+        state.retries = 0;
+
+        scheduleRefresh(250);
+
+      }
+
+    }
+  );
+
+
+  window.addEventListener("storage", event => {
+
+    if (
+      event.key === "user_profile" ||
+      event.key === null
+    ) {
+
+      if (!sameAccount()) {
+
+        resetState();
+
+        if (dialog.open) {
+          dialog.close();
+        }
+
+      }
+
+    }
+
+  });
+
+
+  /* ==========================================
+     INITIAL STARTUP
+  ========================================== */
+
+  renderList();
+
+  if (socket.connected) {
+
+    scheduleRefresh(500);
+
+  }
+
+})();

@@ -609,6 +609,36 @@ const postMediaUpload = multer({
 
 const LIVE_STATE_FILE = path.join("/opt/render/project/data", "live_state.json");
 const SOCIAL_FILE = path.join("/opt/render/project/data", "social_posts.json");
+
+/* ==========================================
+   SOCIAL NOTIFICATION CENTER V1.0B
+   PERSISTENT STORAGE CONFIG
+========================================== */
+
+const SOCIAL_NOTIFICATION_FILE = path.join(
+  "/opt/render/project/data",
+  "social_notifications.json"
+);
+
+const SOCIAL_NOTIFICATION_MAX = 200;
+
+const SOCIAL_NOTIFICATION_TTL =
+  30 * 24 * 60 * 60 * 1000;
+
+const SOCIAL_NOTIFICATION_TYPES = new Set([
+  "new-post",
+  "post-like",
+  "post-comment",
+  "comment-like",
+  "comment-reply",
+  "reply-like",
+  "reply-child",
+  "reply-child-like",
+  "post-gift"
+]);
+
+let lspSocialNotificationCache = null;
+
 const MEDIA_DIRS = [
   "/opt/render/project/data/post-images",
   "/opt/render/project/data/post-videos"
@@ -22693,6 +22723,2271 @@ function getPost(id){
 }
 
 
+/* ==========================================
+   SOCIAL NOTIFICATION CENTER V1.0B
+   PERSISTENT STORAGE ENGINE
+========================================== */
+
+function lspNotificationValidId(value) {
+
+  return (
+    typeof value === "string" &&
+    value.length > 0 &&
+    value.length <= 256 &&
+    value === value.trim() &&
+    !/[\u0000-\u001F\u007F]/.test(value)
+  );
+
+}
+
+
+/* ===== VALIDATE NOTIFICATION RECORD ===== */
+
+function lspValidateNotificationRecord(item) {
+
+  return Boolean(
+
+    item &&
+
+    typeof item === "object" &&
+
+    !Array.isArray(item) &&
+
+    lspNotificationValidId(item.id) &&
+
+    lspNotificationValidId(item.actorUid) &&
+
+    lspNotificationValidId(item.postId) &&
+
+    SOCIAL_NOTIFICATION_TYPES.has(item.type) &&
+
+    typeof item.key === "string" &&
+
+    item.key.length > 0 &&
+
+    item.key.length <= 4096 &&
+
+    Number.isSafeInteger(item.time) &&
+
+    item.time > 0 &&
+
+    Number.isSafeInteger(item.readAt) &&
+
+    item.readAt >= 0 &&
+
+    (
+      item.readAt === 0 ||
+      item.readAt >= item.time
+    ) &&
+
+    (
+      item.targetId === "" ||
+      lspNotificationValidId(item.targetId)
+    ) &&
+
+    Number.isSafeInteger(item.amount) &&
+
+    item.amount >= 0
+
+  );
+
+}
+
+
+/* ===== VALIDATE DATABASE ===== */
+
+function lspValidateNotificationDatabase(db) {
+
+  if (
+
+    !db ||
+
+    typeof db !== "object" ||
+
+    Array.isArray(db) ||
+
+    db.version !== 1 ||
+
+    !db.users ||
+
+    typeof db.users !== "object" ||
+
+    Array.isArray(db.users)
+
+  ) {
+
+    throw new Error(
+      "SOCIAL_NOTIFICATION_SCHEMA_INVALID"
+    );
+
+  }
+
+  for (const [uid, items] of Object.entries(db.users)) {
+
+    if (
+
+      !lspNotificationValidId(uid) ||
+
+      !Array.isArray(items) ||
+
+      items.length > SOCIAL_NOTIFICATION_MAX ||
+
+      !items.every(lspValidateNotificationRecord)
+
+    ) {
+
+      throw new Error(
+        "SOCIAL_NOTIFICATION_RECORD_INVALID"
+      );
+
+    }
+
+    const ids = new Set();
+    const keys = new Set();
+
+    for (const item of items) {
+
+      if (
+
+        ids.has(item.id) ||
+
+        keys.has(item.key)
+
+      ) {
+
+        throw new Error(
+          "SOCIAL_NOTIFICATION_DUPLICATE"
+        );
+
+      }
+
+      ids.add(item.id);
+      keys.add(item.key);
+
+    }
+
+  }
+
+  return true;
+
+}
+
+
+/* ===== LOAD DATABASE ===== */
+
+function lspLoadSocialNotifications() {
+
+  if (lspSocialNotificationCache !== null) {
+
+    return lspSocialNotificationCache;
+
+  }
+
+  let raw;
+
+  try {
+
+    raw = fs.readFileSync(
+      SOCIAL_NOTIFICATION_FILE,
+      "utf8"
+    );
+
+  } catch (error) {
+
+    if (error.code !== "ENOENT") {
+
+      throw error;
+
+    }
+
+    lspSocialNotificationCache = {
+
+      version: 1,
+
+      users: Object.create(null)
+
+    };
+
+    return lspSocialNotificationCache;
+
+  }
+
+  const db = JSON.parse(raw);
+
+  lspValidateNotificationDatabase(db);
+
+  db.users = Object.assign(
+    Object.create(null),
+    db.users
+  );
+
+  lspSocialNotificationCache = db;
+
+  return lspSocialNotificationCache;
+
+}
+
+
+/* ===== ATOMIC DATABASE COMMIT ===== */
+
+function lspSaveSocialNotifications(nextDb) {
+
+  lspValidateNotificationDatabase(nextDb);
+
+  try {
+
+    timeRaceSaveJsonAtomic(
+
+      SOCIAL_NOTIFICATION_FILE,
+
+      nextDb
+
+    );
+
+  } catch (error) {
+
+    // Không tiếp tục dùng RAM cache cũ
+    // nếu kết quả ghi ổ đĩa chưa xác định.
+
+    lspSocialNotificationCache = null;
+
+    throw error;
+
+  }
+
+  lspSocialNotificationCache = nextDb;
+
+  return true;
+
+}
+
+
+/* ===== COPY ON WRITE ===== */
+
+function lspCloneSocialNotifications() {
+
+  const current =
+    lspLoadSocialNotifications();
+
+  return {
+
+    version: 1,
+
+    users: Object.assign(
+      Object.create(null),
+      current.users
+    )
+
+  };
+
+}
+
+
+/* ===== RETENTION POLICY ===== */
+
+function lspTrimSocialNotifications(
+
+  items,
+
+  now = Date.now()
+
+) {
+
+  const cutoff =
+    now - SOCIAL_NOTIFICATION_TTL;
+
+  return items
+
+    .filter(item => item.time >= cutoff)
+
+    .sort((a, b) => b.time - a.time)
+
+    .slice(0, SOCIAL_NOTIFICATION_MAX);
+
+}
+
+
+/* ===== READ USER NOTIFICATIONS ===== */
+
+function lspGetSocialNotifications(uid) {
+
+  uid = String(uid || "");
+
+  if (!lspNotificationValidId(uid)) {
+
+    return [];
+
+  }
+
+  const db =
+    lspLoadSocialNotifications();
+
+  const items = Object.hasOwn(db.users, uid)
+
+    ? db.users[uid]
+
+    : [];
+
+  return lspTrimSocialNotifications(items)
+
+    .map(item => ({ ...item }));
+
+}
+
+
+/* ===== UNREAD COUNT ===== */
+
+function lspGetSocialNotificationUnread(uid) {
+
+  return lspGetSocialNotifications(uid)
+
+    .reduce((total, item) => {
+
+      return total + (
+
+        item.readAt === 0 ? 1 : 0
+
+      );
+
+    }, 0);
+
+}
+
+
+/* ===== STORAGE CLEANUP ===== */
+
+/* ==========================================
+   SOCIAL NOTIFICATION CENTER V1.0F.2B
+   AUTOMATIC STORAGE CLEANUP
+========================================== */
+
+function lspCleanupSocialNotifications() {
+
+  const nextDb =
+    lspCloneSocialNotifications();
+
+  const users =
+    loadUsersReadOnly();
+
+  const now = Date.now();
+
+  const changedUids = new Set();
+
+  let removed = 0;
+
+  let changed = false;
+
+  for (
+    const [uid, items]
+    of Object.entries(nextDb.users)
+  ) {
+
+    /* ===== REMOVE DELETED RECIPIENTS ===== */
+
+    if (
+
+      !Object.hasOwn(users, uid) ||
+
+      lspDeletionTombstones.has(uid)
+
+    ) {
+
+      removed += items.length;
+
+      delete nextDb.users[uid];
+
+      changedUids.add(uid);
+
+      changed = true;
+
+      continue;
+
+    }
+
+    /* ===== REMOVE EXPIRED NOTIFICATIONS ===== */
+
+    const nextItems =
+      lspTrimSocialNotifications(items, now)
+
+        .filter(item => {
+
+          if (
+
+            !Object.hasOwn(
+              users,
+              item.actorUid
+            ) ||
+
+            lspDeletionTombstones.has(
+              item.actorUid
+            )
+
+          ) {
+
+            return false;
+
+          }
+
+          return true;
+
+        });
+
+    const removedCount =
+      items.length - nextItems.length;
+
+    removed += removedCount;
+
+    if (removedCount > 0) {
+
+      changedUids.add(uid);
+
+      changed = true;
+
+    }
+
+    if (!nextItems.length) {
+
+      delete nextDb.users[uid];
+
+      changed = true;
+
+    } else {
+
+      nextDb.users[uid] = nextItems;
+
+    }
+
+  }
+
+  /* ===== ATOMIC COMMIT ===== */
+
+  if (changed) {
+
+    lspSaveSocialNotifications(nextDb);
+
+    for (const uid of changedUids) {
+
+      try {
+
+        lspEmitSocialNotificationChanged(uid);
+
+      } catch (error) {
+
+        console.error(
+
+          "[SOCIAL NOTIFICATION CLEANUP SYNC FAILED]",
+
+          error.name
+
+        );
+
+      }
+
+    }
+
+  }
+
+  return removed;
+
+}
+
+
+/* ==========================================
+   SOCIAL NOTIFICATION CENTER V1.0F.2B
+   CLEANUP SCHEDULER
+========================================== */
+
+const SOCIAL_NOTIFICATION_CLEANUP_INTERVAL =
+  60 * 60 * 1000;
+
+let lspSocialNotificationCleanupTimer = null;
+
+function lspRunSocialNotificationCleanup() {
+
+  if (
+
+    lspDeletionRunning ||
+
+    lspDeletionAsyncInFlight !== 0
+
+  ) {
+
+    return;
+
+  }
+
+  try {
+
+    const removed =
+      lspCleanupSocialNotifications();
+
+    if (removed > 0) {
+
+      console.log(
+
+        "[SOCIAL NOTIFICATION CLEANUP]",
+
+        {
+
+          removed,
+
+          time: new Date().toISOString()
+
+        }
+
+      );
+
+    }
+
+  } catch (error) {
+
+    console.error(
+
+      "[SOCIAL NOTIFICATION CLEANUP FAILED]",
+
+      error.code || error.name
+
+    );
+
+  }
+
+}
+
+
+function lspStartSocialNotificationCleanup() {
+
+  if (lspSocialNotificationCleanupTimer) {
+
+    return;
+
+  }
+
+  lspRunSocialNotificationCleanup();
+
+  lspSocialNotificationCleanupTimer =
+
+    setInterval(
+
+      lspRunSocialNotificationCleanup,
+
+      SOCIAL_NOTIFICATION_CLEANUP_INTERVAL
+
+    );
+
+  lspSocialNotificationCleanupTimer.unref();
+
+  console.log(
+
+    "[SOCIAL NOTIFICATION CLEANUP] ACTIVE",
+
+    {
+
+      intervalMinutes: 60,
+
+      retentionDays: 30,
+
+      maxPerUser: SOCIAL_NOTIFICATION_MAX
+
+    }
+
+  );
+
+}
+
+/* ==========================================
+   SOCIAL NOTIFICATION CENTER V1.0B
+   NOTIFICATION CREATION ENGINE
+========================================== */
+
+function lspCreateSocialNotifications(
+
+  recipients,
+
+  data
+
+) {
+
+  if (
+
+    !Array.isArray(recipients) ||
+
+    !data ||
+
+    !SOCIAL_NOTIFICATION_TYPES.has(data.type)
+
+  ) {
+
+    return [];
+
+  }
+
+  const actorUid =
+    String(data.actorUid || "");
+
+  const postId =
+    String(data.postId || "");
+
+  const targetId =
+    String(data.targetId || "");
+
+  const amount =
+    data.amount ?? 0;
+
+  if (
+
+    !lspNotificationValidId(actorUid) ||
+
+    !lspNotificationValidId(postId) ||
+
+    (
+      targetId &&
+      !lspNotificationValidId(targetId)
+    ) ||
+
+    !Number.isSafeInteger(amount) ||
+
+    amount < 0
+
+  ) {
+
+    return [];
+
+  }
+
+
+  /* ===== REQUIRE UNIQUE ACTION ID ===== */
+
+  const requiresActionId = new Set([
+
+    "post-comment",
+
+    "comment-reply",
+
+    "reply-child",
+
+    "post-gift"
+
+  ]);
+
+  const actionId =
+    String(data.actionId || "");
+
+  if (
+
+    requiresActionId.has(data.type) &&
+
+    !lspNotificationValidId(actionId)
+
+  ) {
+
+    return [];
+
+  }
+
+
+  /* ===== DEDUPLICATION KEY ===== */
+
+  const key = JSON.stringify([
+
+    data.type,
+
+    actorUid,
+
+    postId,
+
+    targetId,
+
+    actionId
+
+  ]);
+
+  if (key.length > 4096) {
+
+    return [];
+
+  }
+
+
+  /* ===== ACCOUNT VALIDATION ===== */
+
+  const users =
+    loadUsersReadOnly();
+
+if (
+
+  !Object.hasOwn(users, actorUid) ||
+
+  !users[actorUid]?.profile ||
+
+  users[actorUid].profile.accountBlocked ||
+
+  lspDeletionTombstones.has(actorUid)
+
+) {
+
+  return [];
+
+}
+
+  const post =
+    getPost(postId);
+
+  if (!post) {
+
+    return [];
+
+  }
+
+
+  /* ===== PREPARE BATCH ===== */
+
+  const nextDb =
+    lspCloneSocialNotifications();
+
+  const now = Date.now();
+
+  const created = [];
+
+  const uniqueRecipients = new Set(
+
+    recipients.map(uid => String(uid || ""))
+
+  );
+
+
+  for (const uid of uniqueRecipients) {
+
+    // Không gửi thông báo cho chính mình.
+
+if (
+
+  !lspNotificationValidId(uid) ||
+
+  uid === actorUid ||
+
+  !Object.hasOwn(users, uid) ||
+
+  !users[uid]?.profile ||
+
+  users[uid].profile.accountBlocked ||
+
+  lspDeletionTombstones.has(uid)
+
+) {
+
+  continue;
+
+}
+
+
+    /* ===== BLOCKED USER PROTECTION ===== */
+
+    const receiverBlocked =
+      users[uid]?.profile?.blockedUsers;
+
+    const actorBlocked =
+      users[actorUid]?.profile?.blockedUsers;
+
+    if (
+
+      (
+        Array.isArray(receiverBlocked) &&
+        receiverBlocked.map(String)
+          .includes(actorUid)
+      ) ||
+
+      (
+        Array.isArray(actorBlocked) &&
+        actorBlocked.map(String)
+          .includes(uid)
+      )
+
+    ) {
+
+      continue;
+
+    }
+
+
+    /* ===== POST VISIBILITY ===== */
+
+    if (
+
+      !canViewSocialPost(uid, post, users)
+
+    ) {
+
+      continue;
+
+    }
+
+
+    /* ===== USER NOTIFICATION LIST ===== */
+
+    const previous = Object.hasOwn(
+
+      nextDb.users,
+
+      uid
+
+    )
+
+      ? nextDb.users[uid]
+
+      : [];
+
+    const items =
+      lspTrimSocialNotifications(previous, now);
+
+
+    /* ===== DUPLICATE PROTECTION ===== */
+
+    if (
+
+      items.some(item => item.key === key)
+
+    ) {
+
+      continue;
+
+    }
+
+
+    /* ===== CREATE NOTIFICATION ===== */
+
+    const item = {
+
+      id: crypto.randomUUID(),
+
+      key,
+
+      type: data.type,
+
+      actorUid,
+
+      postId,
+
+      targetId,
+
+      amount,
+
+      time: now,
+
+      readAt: 0
+
+    };
+
+    nextDb.users[uid] =
+
+      lspTrimSocialNotifications(
+
+        [item, ...items],
+
+        now
+
+      );
+
+    created.push({
+
+      uid,
+
+      notification: { ...item }
+
+    });
+
+  }
+
+
+  /* ===== ONE ATOMIC WRITE PER BATCH ===== */
+
+  if (created.length > 0) {
+
+    lspSaveSocialNotifications(nextDb);
+
+  }
+
+  return created;
+
+}
+
+
+/* ===== SINGLE RECIPIENT HELPER ===== */
+
+function lspCreateSocialNotification(uid, data) {
+
+  const result =
+
+    lspCreateSocialNotifications(
+
+      [uid],
+
+      data
+
+    );
+
+  return result[0] || null;
+
+}
+
+
+/* ==========================================
+   SOCIAL NOTIFICATION CENTER V1.0E.1
+   AUTHENTICATED REALTIME DISPATCH
+========================================== */
+
+function lspEmitSocialNotificationChanged(uid) {
+
+  uid = String(uid || "");
+
+  if (!lspNotificationValidId(uid)) {
+    return 0;
+  }
+
+  try {
+
+    const users = loadUsersReadOnly();
+
+    if (
+      !Object.hasOwn(users, uid) ||
+      !users[uid]?.profile ||
+      users[uid].profile.accountBlocked ||
+      lspDeletionTombstones.has(uid)
+    ) {
+      return 0;
+    }
+
+    const sockets = lspInboxSockets(uid);
+
+    if (!sockets.length) {
+      return 0;
+    }
+
+    let delivered = 0;
+
+    for (const target of sockets) {
+
+      if (
+        !target.connected ||
+        target.data.authenticated !== true ||
+        String(target.data.uid) !== uid
+      ) {
+        continue;
+      }
+
+      target.emit(
+        "lp-notification-changed"
+      );
+
+      delivered++;
+
+    }
+
+    return delivered;
+
+  } catch (error) {
+
+    console.warn(
+      "[SOCIAL NOTIFICATION REALTIME FAILED]",
+      error.code || error.name
+    );
+
+    return 0;
+
+  }
+
+}
+
+
+/* ===== BATCH REALTIME DISPATCH ===== */
+
+function lspEmitCreatedSocialNotifications(created) {
+
+  if (!Array.isArray(created) || !created.length) {
+    return 0;
+  }
+
+  const recipients = new Set();
+
+  for (const entry of created) {
+
+    const uid = String(entry?.uid || "");
+
+    if (lspNotificationValidId(uid)) {
+
+      recipients.add(uid);
+
+    }
+
+  }
+
+  let delivered = 0;
+
+  for (const uid of recipients) {
+
+    delivered +=
+      lspEmitSocialNotificationChanged(uid);
+
+  }
+
+  return delivered;
+
+}
+
+
+
+/* ==========================================
+   SOCIAL NOTIFICATION CENTER V1.0C
+   SAFE NOTIFICATION DISPATCH
+========================================== */
+
+function lspDispatchSocialNotifications(
+  recipients,
+  data
+) {
+
+  let created;
+
+  try {
+
+    created = lspCreateSocialNotifications(
+      recipients,
+      data
+    );
+
+  } catch (error) {
+
+    console.error(
+      "[SOCIAL NOTIFICATION DISPATCH FAILED]",
+      {
+        type: data?.type || "unknown",
+        error: error.code || error.name
+      }
+    );
+
+    return [];
+
+  }
+
+
+  /* ==========================================
+     V1.0E.1 - REALTIME AFTER PERSISTENT COMMIT
+  ========================================== */
+
+  if (Array.isArray(created) && created.length) {
+
+    try {
+
+      lspEmitCreatedSocialNotifications(
+        created
+      );
+
+    } catch (error) {
+
+      console.warn(
+        "[SOCIAL NOTIFICATION REALTIME FAILED]",
+        error.code || error.name
+      );
+
+    }
+
+  }
+
+  return created;
+
+}
+
+
+/* ===== SINGLE RECIPIENT DISPATCH ===== */
+
+function lspDispatchSocialNotification(
+  uid,
+  data
+) {
+
+  return lspDispatchSocialNotifications(
+    [uid],
+    data
+  );
+
+}
+
+
+/* ===== NEW POST NOTIFICATION ===== */
+
+function lspNotifyNewSocialPost(post) {
+
+  try {
+
+    if (!post?.id || !post?.uid) {
+
+      return [];
+
+    }
+
+    const users = loadUsersReadOnly();
+
+    const recipients = Object.keys(users)
+      .filter(uid => {
+
+        if (uid === String(post.uid)) {
+
+          return false;
+
+        }
+
+        return canViewSocialPost(
+          uid,
+          post,
+          users
+        );
+
+      });
+
+    return lspDispatchSocialNotifications(
+      recipients,
+      {
+        type: "new-post",
+        actorUid: String(post.uid),
+        postId: String(post.id)
+      }
+    );
+
+  } catch (error) {
+
+    console.error(
+      "[SOCIAL NEW POST NOTIFICATION FAILED]",
+      error.code || error.name
+    );
+
+    return [];
+
+  }
+
+}
+
+
+
+/* ==========================================
+   SOCIAL NOTIFICATION CENTER V1.0B
+   READ STATE ENGINE
+========================================== */
+
+function lspMarkSocialNotificationRead(
+
+  uid,
+
+  notificationId
+
+) {
+
+  uid = String(uid || "");
+
+  notificationId =
+    String(notificationId || "");
+
+  if (
+
+    !lspNotificationValidId(uid) ||
+
+    !lspNotificationValidId(notificationId)
+
+  ) {
+
+    return false;
+
+  }
+
+  const nextDb =
+    lspCloneSocialNotifications();
+
+  if (
+
+    !Object.hasOwn(nextDb.users, uid)
+
+  ) {
+
+    return false;
+
+  }
+
+  const items =
+
+    lspTrimSocialNotifications(
+
+      nextDb.users[uid]
+
+    );
+
+  const index = items.findIndex(
+
+    item => item.id === notificationId
+
+  );
+
+  if (index < 0) {
+
+    return false;
+
+  }
+
+  if (items[index].readAt > 0) {
+
+    return true;
+
+  }
+
+  items[index] = {
+
+    ...items[index],
+
+    readAt: Math.max(
+
+      Date.now(),
+
+      items[index].time
+
+    )
+
+  };
+
+  nextDb.users[uid] = items;
+
+  lspSaveSocialNotifications(nextDb);
+
+  return true;
+
+}
+
+
+/* ===== MARK ALL AS READ ===== */
+
+function lspMarkAllSocialNotificationsRead(uid) {
+
+  uid = String(uid || "");
+
+  if (!lspNotificationValidId(uid)) {
+
+    return 0;
+
+  }
+
+  const nextDb =
+    lspCloneSocialNotifications();
+
+  if (
+
+    !Object.hasOwn(nextDb.users, uid)
+
+  ) {
+
+    return 0;
+
+  }
+
+  const now = Date.now();
+
+  let changed = 0;
+
+  nextDb.users[uid] =
+
+    lspTrimSocialNotifications(
+
+      nextDb.users[uid]
+
+    ).map(item => {
+
+      if (item.readAt > 0) {
+
+        return item;
+
+      }
+
+      changed++;
+
+      return {
+
+        ...item,
+
+        readAt: Math.max(now, item.time)
+
+      };
+
+    });
+
+  if (changed > 0) {
+
+    lspSaveSocialNotifications(nextDb);
+
+  }
+
+  return changed;
+
+}
+
+
+
+/* ==========================================
+   SOCIAL NOTIFICATION CENTER V1.0E.2
+   AUTHENTICATED READ ACCESS
+========================================== */
+
+function lspNotificationAccountAllowed(users, uid) {
+
+  return (
+
+    lspNotificationValidId(uid) &&
+
+    Object.hasOwn(users, uid) &&
+
+    Boolean(users[uid]?.profile) &&
+
+    !users[uid].profile.accountBlocked &&
+
+    !lspDeletionTombstones.has(uid)
+
+  );
+
+}
+
+
+/* ===== AUTHENTICATED SOCKET ACCOUNT ===== */
+
+function lspNotificationSocketUid(socket, users) {
+
+  if (
+
+    !socket.connected ||
+
+    socket.data.authenticated !== true
+
+  ) {
+
+    return "";
+
+  }
+
+  const uid = String(socket.data.uid || "");
+
+  return lspNotificationAccountAllowed(users, uid)
+
+    ? uid
+
+    : "";
+
+}
+
+
+/* ===== BLOCK RELATION CHECK ===== */
+
+function lspNotificationUsersBlocked(users, a, b) {
+
+  const blockedA =
+    users[a]?.profile?.blockedUsers;
+
+  const blockedB =
+    users[b]?.profile?.blockedUsers;
+
+  return (
+
+    (
+      Array.isArray(blockedA) &&
+      blockedA.map(String).includes(b)
+    ) ||
+
+    (
+      Array.isArray(blockedB) &&
+      blockedB.map(String).includes(a)
+    )
+
+  );
+
+}
+
+
+/* ===== NOTIFICATION VISIBILITY ===== */
+
+
+/* ==========================================
+   SOCIAL NOTIFICATION CENTER V1.0G.5A.3
+   NOTIFICATION REFERENCE INTEGRITY
+========================================== */
+
+function lspNotificationReferenceValid(
+  item,
+  post
+) {
+
+  if (!item || !post) return false;
+
+  if (String(post.id) !== item.postId) {
+    return false;
+  }
+
+  switch (item.type) {
+
+    case "new-post":
+    case "post-like":
+    case "post-gift":
+      return true;
+
+  }
+
+  if (
+    !lspNotificationValidId(item.targetId)
+  ) {
+    return false;
+  }
+
+  let actionId = "";
+
+  if (
+    item.type === "comment-reply" ||
+    item.type === "reply-child"
+  ) {
+
+    try {
+
+      const parts = JSON.parse(item.key);
+
+      if (
+        !Array.isArray(parts) ||
+        parts.length !== 5 ||
+        parts[0] !== item.type ||
+        parts[1] !== item.actorUid ||
+        parts[2] !== item.postId ||
+        parts[3] !== item.targetId ||
+        !lspNotificationValidId(parts[4])
+      ) {
+        return false;
+      }
+
+      actionId = parts[4];
+
+    } catch {
+      return false;
+    }
+
+  }
+
+  const comments = Array.isArray(post.comments)
+    ? post.comments
+    : [];
+
+  for (const comment of comments) {
+
+    if (!comment) continue;
+
+    const commentId = String(comment.id || "");
+
+    const replies = Array.isArray(comment.replies)
+      ? comment.replies
+      : [];
+
+    if (commentId === item.targetId) {
+
+      if (item.type === "post-comment") {
+
+        return comment.uid === item.actorUid;
+
+      }
+
+      if (item.type === "comment-like") {
+
+        return true;
+
+      }
+
+      if (item.type === "comment-reply") {
+
+        return replies.some(reply =>
+          reply &&
+          String(reply.id || "") === actionId &&
+          reply.uid === item.actorUid
+        );
+
+      }
+
+    }
+
+    for (const reply of replies) {
+
+      if (!reply) continue;
+
+      const replyId = String(reply.id || "");
+
+      const children = Array.isArray(reply.replies)
+        ? reply.replies
+        : [];
+
+      if (replyId === item.targetId) {
+
+        if (item.type === "reply-like") {
+
+          return true;
+
+        }
+
+        if (item.type === "reply-child") {
+
+          return children.some(child =>
+            child &&
+            String(child.id || "") === actionId &&
+            child.uid === item.actorUid
+          );
+
+        }
+
+      }
+
+      if (item.type === "reply-child-like") {
+
+        if (
+          children.some(child =>
+            child &&
+            String(child.id || "") === item.targetId
+          )
+        ) {
+          return true;
+        }
+
+      }
+
+    }
+
+  }
+
+  return false;
+
+}
+
+function lspCanReadSocialNotification(
+  uid,
+  item,
+  users
+) {
+
+  if (!lspValidateNotificationRecord(item)) {
+
+    return false;
+
+  }
+
+  const actorUid = item.actorUid;
+
+  if (
+
+    !lspNotificationAccountAllowed(users, uid) ||
+
+    !lspNotificationAccountAllowed(users, actorUid) ||
+
+    uid === actorUid ||
+
+    lspNotificationUsersBlocked(
+      users,
+      uid,
+      actorUid
+    )
+
+  ) {
+
+    return false;
+
+  }
+
+  const post = getPost(item.postId);
+
+  if (
+    !post ||
+    !lspNotificationReferenceValid(item, post)
+  ) {
+
+    return false;
+
+  }
+
+  const ownerUid = String(post.uid || "");
+
+  if (
+
+    !lspNotificationAccountAllowed(
+      users,
+      ownerUid
+    ) ||
+
+    lspNotificationUsersBlocked(
+      users,
+      uid,
+      ownerUid
+    )
+
+  ) {
+
+    return false;
+
+  }
+
+  return canViewSocialPost(
+    uid,
+    post,
+    users
+  );
+
+}
+
+
+/* ===== SAFE CLIENT SNAPSHOT ===== */
+
+function lspBuildSocialNotificationSnapshot(
+  uid,
+  users
+) {
+
+  if (!lspNotificationAccountAllowed(users, uid)) {
+
+    throw new Error(
+      "NOTIFICATION_ACCESS_DENIED"
+    );
+
+  }
+
+  const items = lspGetSocialNotifications(uid)
+
+    .filter(item =>
+
+      lspCanReadSocialNotification(
+        uid,
+        item,
+        users
+      )
+
+    )
+
+    .map(item => {
+
+      const actor =
+        users[item.actorUid].profile;
+
+      return {
+
+        id: item.id,
+
+        type: item.type,
+
+        actorUid: item.actorUid,
+
+        actorName: String(
+          actor.name || "User"
+        ).slice(0, 256),
+
+        actorAvatar: normalizeAvatar(
+          actor.avatar
+        ),
+
+        postId: item.postId,
+
+        targetId: item.targetId,
+
+        amount: item.amount,
+
+        time: item.time,
+
+        readAt: item.readAt
+
+      };
+
+    });
+
+  const unread = items.reduce(
+
+    (total, item) =>
+
+      total + (item.readAt === 0 ? 1 : 0),
+
+    0
+
+  );
+
+  return {
+
+    ok: true,
+
+    items,
+
+    unread,
+
+    total: items.length,
+
+    serverTime: Date.now()
+
+  };
+
+}
+
+
+/* ==========================================
+   SOCIAL NOTIFICATION CENTER V1.0E.2
+   PROTECTED SOCKET REQUEST ENGINE
+========================================== */
+
+function lspRegisterSocialNotificationSocket(socket) {
+
+const events = [
+
+  "lp-notification-request",
+
+  "lp-notification-read",
+
+  "lp-notification-read-all",
+
+  "lp-notification-open"
+
+];
+
+  const rate = new Map();
+
+  for (const event of events) {
+
+    socket.on(event, (payload, ack) => {
+
+      // Chỉ chấp nhận request có ACK.
+
+      if (typeof ack !== "function") {
+
+        return;
+
+      }
+
+      const reject = error =>
+
+        lspSocialReject(
+          socket,
+          event,
+          error,
+          ack
+        );
+
+      try {
+
+        /* ===== PAYLOAD VALIDATION ===== */
+
+        if (
+
+          !payload ||
+
+          typeof payload !== "object" ||
+
+          Array.isArray(payload)
+
+        ) {
+
+          return reject(
+            "INVALID_NOTIFICATION_PAYLOAD"
+          );
+
+        }
+
+        const keys = Object.keys(payload);
+
+        if (
+
+  event === "lp-notification-read" ||
+
+  event === "lp-notification-open"
+
+) {
+
+          if (
+
+            keys.length !== 1 ||
+
+            keys[0] !== "notificationId" ||
+
+            !lspNotificationValidId(
+              payload.notificationId
+            )
+
+          ) {
+
+            return reject(
+              "INVALID_NOTIFICATION_ID"
+            );
+
+          }
+
+        } else if (keys.length !== 0) {
+
+          return reject(
+            "INVALID_NOTIFICATION_PAYLOAD"
+          );
+
+        }
+
+
+        /* ===== AUTHENTICATION ===== */
+
+        if (
+
+          socket.data.authenticated !== true ||
+
+          !socket.connected
+
+        ) {
+
+          return reject("AUTH_REQUIRED");
+
+        }
+
+
+        /* ===== RATE LIMIT ===== */
+
+        const now = Date.now();
+
+        let bucket = rate.get(event);
+
+        if (
+
+          !bucket ||
+
+          now - bucket.start >= 10000
+
+        ) {
+
+          bucket = {
+
+            start: now,
+
+            count: 0
+
+          };
+
+          rate.set(event, bucket);
+
+        }
+
+        bucket.count++;
+
+        const limit =
+
+          event === "lp-notification-read-all"
+
+            ? 5
+
+            : 30;
+
+        if (bucket.count > limit) {
+
+          return reject(
+            "NOTIFICATION_RATE_LIMIT"
+          );
+
+        }
+
+
+        /* ===== VERIFIED ACCOUNT ===== */
+
+        const users = loadUsersReadOnly();
+
+        const uid = lspNotificationSocketUid(
+          socket,
+          users
+        );
+
+        if (!uid) {
+
+          return reject("AUTH_REQUIRED");
+
+        }
+
+
+        /* ==================================
+           REQUEST NOTIFICATIONS
+        ================================== */
+
+        if (
+
+          event === "lp-notification-request"
+
+        ) {
+
+          return ack(
+
+            lspBuildSocialNotificationSnapshot(
+              uid,
+              users
+            )
+
+          );
+
+        }
+
+
+
+        /* ==========================================
+   SOCIAL NOTIFICATION CENTER V1.0F.1
+   PROTECTED POST NAVIGATION
+========================================== */
+
+if (event === "lp-notification-open") {
+
+  const item = lspGetSocialNotifications(uid)
+
+    .find(row =>
+
+      row.id === payload.notificationId
+
+    );
+
+  if (
+
+    !item ||
+
+    !lspCanReadSocialNotification(
+      uid,
+      item,
+      users
+    )
+
+  ) {
+
+    return reject(
+      "NOTIFICATION_NOT_FOUND"
+    );
+
+  }
+
+
+  /* ===== RESOLVE POST FROM SERVER ===== */
+
+  const post = getPost(item.postId);
+
+  if (!post) {
+
+    return reject(
+      "NOTIFICATION_NOT_FOUND"
+    );
+
+  }
+
+
+  /* ===== RESOLVE COMMENT / REPLY ===== */
+
+  let targetId = "";
+
+/* ==========================================
+   SOCIAL NOTIFICATION CENTER V1.0F.2A
+   EXACT ACTION TARGET RESOLUTION
+========================================== */
+
+let requestedTarget = String(
+  item.targetId || ""
+);
+
+if (
+  item.type === "comment-reply" ||
+  item.type === "reply-child"
+) {
+
+  try {
+
+    const parts = JSON.parse(item.key);
+
+    if (
+
+      Array.isArray(parts) &&
+
+      parts.length === 5 &&
+
+      parts[0] === item.type &&
+
+      parts[1] === item.actorUid &&
+
+      parts[2] === item.postId &&
+
+      parts[3] === item.targetId &&
+
+      lspNotificationValidId(parts[4])
+
+    ) {
+
+      requestedTarget = parts[4];
+
+    }
+
+  } catch {
+
+    // Giữ targetId ban đầu nếu key không hợp lệ.
+
+  }
+
+}
+
+  if (requestedTarget) {
+
+    const comments = Array.isArray(post.comments)
+
+      ? post.comments
+
+      : [];
+
+    for (const comment of comments) {
+
+      if (
+        String(comment.id || "") === requestedTarget
+      ) {
+
+        targetId = requestedTarget;
+
+        break;
+
+      }
+
+      const replies = Array.isArray(comment.replies)
+
+        ? comment.replies
+
+        : [];
+
+      for (const reply of replies) {
+
+        if (
+          String(reply.id || "") === requestedTarget
+        ) {
+
+          targetId = requestedTarget;
+
+          break;
+
+        }
+
+const children = Array.isArray(reply.replies)
+
+  ? reply.replies
+
+  : [];
+
+        if (
+
+          children.some(child =>
+
+            String(child.id || "") === requestedTarget
+
+          )
+
+        ) {
+
+          targetId = requestedTarget;
+
+          break;
+
+        }
+
+      }
+
+      if (targetId) break;
+
+    }
+
+  }
+
+
+  /* ===== PERSIST READ STATE ===== */
+
+  const changed = item.readAt === 0;
+
+  const success = lspMarkSocialNotificationRead(
+
+    uid,
+
+    item.id
+
+  );
+
+  if (!success) {
+
+    return reject(
+      "NOTIFICATION_NOT_FOUND"
+    );
+
+  }
+
+  if (changed) {
+
+    lspEmitSocialNotificationChanged(uid);
+
+  }
+
+
+  /* ===== RETURN AUTHORIZED POST ===== */
+
+  return ack({
+
+    ...lspBuildSocialNotificationSnapshot(
+      uid,
+      users
+    ),
+
+    navigation: {
+
+      notificationId: item.id,
+
+      postId: String(post.id),
+
+      targetId,
+
+      post: JSON.parse(JSON.stringify(post))
+
+    }
+
+  });
+
+}
+
+
+        /* ==================================
+           MARK SINGLE NOTIFICATION AS READ
+        ================================== */
+
+        if (
+
+          event === "lp-notification-read"
+
+        ) {
+
+          const item =
+
+            lspGetSocialNotifications(uid)
+
+              .find(row =>
+
+                row.id === payload.notificationId
+
+              );
+
+          if (
+
+            !item ||
+
+            !lspCanReadSocialNotification(
+              uid,
+              item,
+              users
+            )
+
+          ) {
+
+            return reject(
+              "NOTIFICATION_NOT_FOUND"
+            );
+
+          }
+
+          const changed = item.readAt === 0;
+
+          const success =
+
+            lspMarkSocialNotificationRead(
+
+              uid,
+
+              item.id
+
+            );
+
+          if (!success) {
+
+            return reject(
+              "NOTIFICATION_NOT_FOUND"
+            );
+
+          }
+
+          if (changed) {
+
+            lspEmitSocialNotificationChanged(
+              uid
+            );
+
+          }
+
+          return ack(
+
+            lspBuildSocialNotificationSnapshot(
+              uid,
+              users
+            )
+
+          );
+
+        }
+
+
+        /* ==================================
+           MARK ALL NOTIFICATIONS AS READ
+        ================================== */
+
+        if (
+
+          event === "lp-notification-read-all"
+
+        ) {
+
+          const changed =
+
+            lspMarkAllSocialNotificationsRead(
+              uid
+            );
+
+          if (changed > 0) {
+
+            lspEmitSocialNotificationChanged(
+              uid
+            );
+
+          }
+
+          return ack({
+
+            ...lspBuildSocialNotificationSnapshot(
+              uid,
+              users
+            ),
+
+            changed
+
+          });
+
+        }
+
+      } catch (error) {
+
+        console.error(
+
+          "[SOCIAL NOTIFICATION REQUEST FAILED]",
+
+          {
+
+            event,
+
+            error: error.code || error.name
+
+          }
+
+        );
+
+        return reject(
+          "NOTIFICATION_ACTION_UNCONFIRMED"
+        );
+
+      }
+
+    });
+
+  }
+
+}
+
+
+
 
 /* ==========================================
    LIVESTREAM PRO
@@ -22844,7 +25139,7 @@ for (const [uid, sockets] of activeUsers.entries()) {
     if (!s) continue;
 
 
-    
+
     if(!s) continue;
 
     const profile = s.data.profile || {};
@@ -22856,9 +25151,9 @@ for (const [uid, sockets] of activeUsers.entries()) {
 
     list.push({
       socketId,
-      uid,   
-      name: displayName,  
-         
+      uid,
+      name: displayName,
+
 avatar: normalizeAvatar(profile.avatar),
 
 
@@ -28346,19 +30641,62 @@ function lspDeletionReadCaches() {
     wheel: lspDeletionReadJson(WHEEL8_USER_HISTORY_FILE, {}, lspDeletionObject)
   };
 }
+/* ==========================================
+   ACCOUNT DELETION CACHE SYNCHRONIZATION
+   SOCIAL NOTIFICATION CENTER V1.0F.2B
+========================================== */
+
+
 function lspDeletionApplyCache(name, value) {
-  // Refresh the corresponding RAM cache immediately after its atomic disk write.
-if (name === "social") {
 
-  lspSocialReplaceCommitted(value);
+  if (name === "social") {
 
-}
-  else if (name === "inbox") {
-    userInbox = new Map(Object.entries(value));
+    lspSocialReplaceCommitted(value);
+
+  } else if (name === "inbox") {
+
+    userInbox =
+      new Map(Object.entries(value));
+
   } else if (name === "wheel") {
+
     wheel8UserHistory = value;
+
+  } else if (name === "socialNotifications") {
+
+    /* ===== INVALIDATE UNCERTAIN COMMIT ===== */
+
+    if (value === null) {
+
+      lspSocialNotificationCache = null;
+
+      return;
+
+    }
+
+    /* ===== VALIDATE COMMITTED DATABASE ===== */
+
+    lspValidateNotificationDatabase(value);
+
+    lspSocialNotificationCache = {
+
+      version: 1,
+
+      users: Object.assign(
+
+        Object.create(null),
+
+        value.users
+
+      )
+
+    };
+
   }
+
 }
+
+
 function lspRunDeletionQueue() {
   if (lspDeletionRunning || lspDeletionAsyncInFlight !== 0 || !lspDeletionQueue.size) return;
   const uid = lspDeletionQueue.values().next().value;
@@ -28395,17 +30733,39 @@ function lspRunDeletionQueue() {
       securityAuth.invalidateCache();
     }
     try {
-      lspDeletionEngine(lspDeletionDataDir, deletionBlockers, {
-              uid,
 
-        readUsers: loadUsers,
+lspDeletionEngine(
 
-        commitUsers: db => saveUsers(db, true),
+  lspDeletionDataDir,
 
-        liveCaches,
-        onCacheWritten: lspDeletionApplyCache,
-        afterCommit
-      });
+  deletionBlockers,
+
+  {
+
+    uid,
+
+    readUsers: loadUsers,
+
+    commitUsers: db =>
+      saveUsers(db, true),
+
+    validateNotifications:
+
+      lspValidateNotificationDatabase,
+
+    liveCaches,
+
+    onCacheWritten:
+
+      lspDeletionApplyCache,
+
+    afterCommit
+
+  }
+
+);
+
+
     } catch (error) {
       // Recover after a partial file write without permitting a deleted UID to return.
       if (!Object.hasOwn(loadUsers(), uid)) afterCommit();
@@ -28416,6 +30776,33 @@ function lspRunDeletionQueue() {
     const result = readAccountDeleteRequest(uid);
     if (result.engineState !== "local_done") throw new Error("Local cleanup did not complete");
     console.log("[DELETION V3] Local cleanup completed:", result.requestId);
+/* ==========================================
+   NOTIFICATION PRIVACY REFRESH
+   AFTER ACCOUNT DELETION
+========================================== */
+
+for (const activeUid of activeUsers.keys()) {
+
+  try {
+
+    lspEmitSocialNotificationChanged(
+      activeUid
+    );
+
+  } catch (error) {
+
+    console.error(
+
+      "[ACCOUNT DELETION NOTIFICATION SYNC FAILED]",
+
+      error.name
+
+    );
+
+  }
+
+}
+
   } catch (e) {
     try {
       const latest = readAccountDeleteRequest(uid);
@@ -31772,17 +34159,58 @@ if (result.replayed) {
       fromUid
     } = body;
 
-    const {
-      db,
-      post,
-      receipt
-    } = result;
+const {
+  db,
+  post,
+  receipt
+} = result;
 
-    const cost = receipt.cost;
+const cost = receipt.cost;
 
-    try {
 
-      emitPrivateSocialEvent(
+/* ==========================================
+   SOCIAL NOTIFICATION V1.0D
+   COMMITTED POST GIFT
+========================================== */
+
+if (
+
+  body.requestId &&
+
+  Number.isSafeInteger(cost) &&
+
+  cost > 0 &&
+
+  String(toUid) !== String(fromUid)
+
+) {
+
+  lspDispatchSocialNotification(
+
+    String(toUid),
+
+    {
+
+      type: "post-gift",
+
+      actorUid: String(fromUid),
+
+      postId: String(post.id),
+
+      actionId: String(body.requestId),
+
+      amount: cost
+
+    }
+
+  );
+
+}
+
+
+try {
+
+  emitPrivateSocialEvent(
         "lp-gift-post",
         post,
         {
@@ -33054,21 +35482,138 @@ function lspAdvancedReplyAction(
   }
 
 
-  /* ===== PERSIST BEFORE CONFIRM ===== */
+/* ===== PERSIST BEFORE CONFIRM ===== */
 
-  if (!saveSocial()) {
+if (!saveSocial()) {
 
-    throw new Error("SOCIAL_SAVE_FAILED");
+  throw new Error("SOCIAL_SAVE_FAILED");
+
+}
+
+emitPrivateSocialEvent(
+  event,
+  post,
+  data
+);
+
+
+/* ==========================================
+   SOCIAL NOTIFICATION V1.0D
+   ADVANCED REPLY INTEGRATION
+========================================== */
+
+if (
+
+  target?.uid &&
+
+  String(target.uid) !== String(actorUid)
+
+) {
+
+  /* ===== LIKE REPLY LEVEL 1 ===== */
+
+  if (
+
+    event === "lp-like-reply" &&
+
+    data.liked === true &&
+
+    target.id
+
+  ) {
+
+    lspDispatchSocialNotification(
+
+      String(target.uid),
+
+      {
+
+        type: "reply-like",
+
+        actorUid: String(actorUid),
+
+        postId: String(post.id),
+
+        targetId: String(target.id)
+
+      }
+
+    );
 
   }
 
-  emitPrivateSocialEvent(
-    event,
-    post,
-    data
-  );
 
-  if (typeof ack === "function") {
+  /* ===== REPLY LEVEL 2 ===== */
+
+  else if (
+
+    event === "lp-reply-child" &&
+
+    parent.id &&
+
+    data.child?.id
+
+  ) {
+
+    lspDispatchSocialNotification(
+
+      String(target.uid),
+
+      {
+
+        type: "reply-child",
+
+        actorUid: String(actorUid),
+
+        postId: String(post.id),
+
+        targetId: String(parent.id),
+
+        actionId: String(data.child.id)
+
+      }
+
+    );
+
+  }
+
+
+  /* ===== LIKE REPLY LEVEL 2 ===== */
+
+  else if (
+
+    event === "lp-like-reply-child" &&
+
+    data.liked === true &&
+
+    target.id
+
+  ) {
+
+    lspDispatchSocialNotification(
+
+      String(target.uid),
+
+      {
+
+        type: "reply-child-like",
+
+        actorUid: String(actorUid),
+
+        postId: String(post.id),
+
+        targetId: String(target.id)
+
+      }
+
+    );
+
+  }
+
+}
+
+
+if (typeof ack === "function") {
 
     ack({
 
@@ -33246,20 +35791,59 @@ lspSocialOn(socket, "lp-like-comment", async (
 
     }
 
-    emitPrivateSocialEvent(
-      "lp-like-comment",
-      post,
-      {
-        postId,
-        index,
-        commentId: c.id,
-        likes: c.likes.length,
-        actorUid: uid,
-        liked
-      }
-    );
+emitPrivateSocialEvent(
+  "lp-like-comment",
+  post,
+  {
+    postId,
+    index,
+    commentId: c.id,
+    likes: c.likes.length,
+    actorUid: uid,
+    liked
+  }
+);
 
-    if (typeof ack === "function") {
+
+/* ==========================================
+   SOCIAL NOTIFICATION V1.0D
+   COMMENT LIKE
+========================================== */
+
+if (
+
+  liked &&
+
+  c.id &&
+
+  c.uid &&
+
+  String(c.uid) !== String(uid)
+
+) {
+
+  lspDispatchSocialNotification(
+
+    String(c.uid),
+
+    {
+
+      type: "comment-like",
+
+      actorUid: String(uid),
+
+      postId: String(post.id),
+
+      targetId: String(c.id)
+
+    }
+
+  );
+
+}
+
+
+if (typeof ack === "function") {
 
       ack({
         ok: true,
@@ -33355,6 +35939,14 @@ emitPrivateSocialEvent(
 /* ==========================================
    LOAD SOCIAL FEED - FRIENDS ONLY
 ========================================== */
+/* ==========================================
+   SOCIAL NOTIFICATION CENTER V1.0E.2
+   REGISTER NOTIFICATION SOCKET
+========================================== */
+
+lspRegisterSocialNotificationSocket(socket);
+
+
 /* ==========================================
    PROFILE - MY SOCIAL POSTS V1.0
 ========================================== */
@@ -33800,6 +36392,15 @@ emitSocialPostToAllowedUsers(
   clean
 );
 
+
+/* ==========================================
+   SOCIAL NOTIFICATION V1.0C
+   NEW POST
+========================================== */
+
+lspNotifyNewSocialPost(clean);
+
+
 /* =====================================
    DAILY SOCIAL POST REWARD
 ===================================== */
@@ -33898,6 +36499,38 @@ emitPrivateSocialEvent(
     likes: post.likes.length
   }
 );
+
+
+/* ==========================================
+   SOCIAL NOTIFICATION V1.0C
+   POST LIKE
+========================================== */
+
+if (
+
+  liked &&
+
+  String(post.uid) !== String(actorUid)
+
+) {
+
+  lspDispatchSocialNotification(
+
+    String(post.uid),
+
+    {
+
+      type: "post-like",
+
+      actorUid: String(actorUid),
+
+      postId: String(post.id)
+
+    }
+
+  );
+
+}
 
 
 /* ===== LIKE COMMIT ACK ===== */
@@ -34009,6 +36642,40 @@ emitPrivateSocialEvent(
     count: post.comments.length
   }
 );
+
+
+/* ==========================================
+   SOCIAL NOTIFICATION V1.0C
+   POST COMMENT
+========================================== */
+
+if (
+
+  String(post.uid) !== String(actorUid)
+
+) {
+
+  lspDispatchSocialNotification(
+
+    String(post.uid),
+
+    {
+
+      type: "post-comment",
+
+      actorUid: String(actorUid),
+
+      postId: String(post.id),
+
+      targetId: String(c.id),
+
+      actionId: String(c.id)
+
+    }
+
+  );
+
+}
 
 
 /* ===== COMMENT COMMIT ACK ===== */
@@ -34147,19 +36814,60 @@ lspSocialOn(socket, "lp-reply", async (
 
     }
 
-    emitPrivateSocialEvent(
-      "lp-reply",
-      post,
-      {
-        postId,
-        commentIndex,
-        commentId: c.id,
-        reply: r,
-        count: c.replies.length
-      }
-    );
+emitPrivateSocialEvent(
+  "lp-reply",
+  post,
+  {
+    postId,
+    commentIndex,
+    commentId: c.id,
+    reply: r,
+    count: c.replies.length
+  }
+);
 
-    if (typeof ack === "function") {
+
+/* ==========================================
+   SOCIAL NOTIFICATION V1.0D
+   COMMENT REPLY
+========================================== */
+
+if (
+
+  c.id &&
+
+  r.id &&
+
+  c.uid &&
+
+  String(c.uid) !== String(actorUid)
+
+) {
+
+  lspDispatchSocialNotification(
+
+    String(c.uid),
+
+    {
+
+      type: "comment-reply",
+
+      actorUid: String(actorUid),
+
+      postId: String(post.id),
+
+      targetId: String(c.id),
+
+      actionId: String(r.id)
+
+    }
+
+  );
+
+}
+
+
+if (typeof ack === "function") {
 
       ack({
         ok: true,
@@ -43904,7 +46612,14 @@ lspWriteVersion.start();
      DATABASE BACKUP SERVICE
   ======================================== */
 
-  securityDatabase.start();
+/* ==========================================
+   SOCIAL NOTIFICATION CLEANUP STARTUP
+========================================== */
+
+lspStartSocialNotificationCleanup();
+
+
+securityDatabase.start();
 
 
   /* ========================================
