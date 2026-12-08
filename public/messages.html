@@ -3324,44 +3324,84 @@ body.page-messages .lsp-message-highlight {
 
 
 /* ==========================================
-   PRIVATE CHAT V2.1F
-   MEDIA MESSAGE ALIGNMENT FIX
+   PRIVATE CHAT V2.1F.2
+   MEDIA CONTAINER ALIGNMENT FIX
 ========================================== */
 
-/* Ảnh và video của bản thân - căn phải */
+/* Khung chứa ảnh và video */
 
-body.page-messages #chatModal .chat-line.me > .chat-media,
-body.page-messages #chatModal .chat-line.me > .chat-album {
+body.page-messages #chatModal #chatBox
+.chat-line > .chat-media {
+  display: flex !important;
+  flex-direction: column !important;
+
+  width: fit-content !important;
+  max-width: min(80vw, 350px) !important;
+  min-width: 0 !important;
+
+  padding: 0 !important;
+  box-sizing: border-box !important;
+}
+
+/* Ảnh của bản thân - căn sát bên phải */
+
+body.page-messages #chatModal #chatBox
+.chat-line.me > .chat-media {
+  align-self: flex-end !important;
+  align-items: flex-end !important;
+
+  margin-left: auto !important;
+  margin-right: 0 !important;
+}
+
+/* Ảnh của đối phương - căn sát bên trái */
+
+body.page-messages #chatModal #chatBox
+.chat-line.other > .chat-media {
+  align-self: flex-start !important;
+  align-items: flex-start !important;
+
+  margin-left: 0 !important;
+  margin-right: auto !important;
+}
+
+/* Kích thước ảnh và video */
+
+body.page-messages #chatModal #chatBox
+.chat-media > .chat-img,
+body.page-messages #chatModal #chatBox
+.chat-media > .chat-video {
+  display: block !important;
+
+  width: auto !important;
+  max-width: 100% !important;
+
+  height: auto !important;
+  max-height: 340px !important;
+
+  margin: 0 !important;
+  padding: 0 !important;
+
+  object-fit: contain !important;
+}
+
+/* Album của bản thân */
+
+body.page-messages #chatModal #chatBox
+.chat-line.me > .chat-album {
   align-self: flex-end !important;
   margin-left: auto !important;
   margin-right: 0 !important;
 }
 
-/* Ảnh và video của đối phương - căn trái */
+/* Album của đối phương */
 
-body.page-messages #chatModal .chat-line.other > .chat-media,
-body.page-messages #chatModal .chat-line.other > .chat-album {
+body.page-messages #chatModal #chatBox
+.chat-line.other > .chat-album {
   align-self: flex-start !important;
   margin-left: 0 !important;
   margin-right: auto !important;
 }
-
-/* Căn ảnh và video bên trong khung gửi */
-
-body.page-messages #chatModal .chat-line.me .chat-img,
-body.page-messages #chatModal .chat-line.me .chat-video {
-  margin-left: auto !important;
-  margin-right: 0 !important;
-}
-
-/* Căn ảnh và video bên trong khung nhận */
-
-body.page-messages #chatModal .chat-line.other .chat-img,
-body.page-messages #chatModal .chat-line.other .chat-video {
-  margin-left: 0 !important;
-  margin-right: auto !important;
-}
-
 
 
 </style>
