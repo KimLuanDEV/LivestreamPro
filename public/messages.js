@@ -1914,11 +1914,10 @@ function lspRenderMessageHeart(
     "lsp-has-heart"
   );
 
-  /* NO REACTION OR REVOKED MESSAGE */
+  /* PRIVATE CHAT V2.1G - QUICK LIKE */
 
   if (
     !Array.isArray(likes) ||
-    !likes.length ||
     row.querySelector(".msg-revoked")
   ) {
 
@@ -1926,6 +1925,17 @@ function lspRenderMessageHeart(
 
   }
 
+  const isQuickLike =
+    likes.length === 0 &&
+    row.classList.contains(
+      "lsp-quick-like-target"
+    );
+
+  if (!likes.length && !isQuickLike) {
+
+    return;
+
+  }
   /* FIND ORIGINAL MESSAGE CONTENT */
 
   const bubble = row.querySelector(
@@ -1968,6 +1978,14 @@ function lspRenderMessageHeart(
 
   badge.className =
     "lsp-message-heart";
+
+      /* QUICK LIKE VISUAL STATE */
+
+  badge.classList.toggle(
+    "is-quick-like",
+    isQuickLike
+  );
+
 
   const isLiked =
     likes.includes(auth.uid);
@@ -2064,6 +2082,138 @@ function lspRenderMessageHeart(
   anchor.appendChild(badge);
 
 }
+
+
+/* ==========================================
+   PRIVATE CHAT V2.1G
+   LATEST MESSAGE QUICK LIKE ENGINE
+========================================== */
+
+function lspRefreshQuickLikeTargets() {
+
+  if (!currentTargetUID) return;
+
+  const peer = currentTargetUID;
+
+  const rows = Array.from(
+    chatBox.querySelectorAll(
+      ".chat-line[data-msg-id]"
+    )
+  );
+
+  const previousTargets = rows.filter(row =>
+
+    row.classList.contains(
+      "lsp-quick-like-target"
+    )
+
+  );
+
+  const nextTargets = new Set();
+
+  /* FIND LATEST VALID MESSAGE ON EACH SIDE */
+
+  for (const side of ["me", "other"]) {
+
+    for (let i = rows.length - 1; i >= 0; i--) {
+
+      const row = rows[i];
+
+      if (
+        !row.classList.contains(side) ||
+        !row.dataset.msgId ||
+        row.querySelector(".msg-revoked") ||
+        row.querySelector(".upload-ring")
+      ) {
+
+        continue;
+
+      }
+
+      const content = row.querySelector(
+        ".bubble-text, " +
+        ".chat-media, " +
+        ".chat-album, " +
+        ".chat-location"
+      );
+
+      if (!content) continue;
+
+      const message = lspFindChatMessage(
+        peer,
+        row.dataset.msgId
+      );
+
+      if (
+        !message ||
+        message.revoked ||
+        message.text === "__REVOKED__"
+      ) {
+
+        continue;
+
+      }
+
+      nextTargets.add(row);
+
+      break;
+
+    }
+
+  }
+
+  /* UPDATE ONLY AFFECTED MESSAGES */
+
+  const affectedRows = new Set([
+    ...previousTargets,
+    ...nextTargets
+  ]);
+
+  for (const row of affectedRows) {
+
+    const shouldShow =
+      nextTargets.has(row);
+
+    const wasTarget =
+      row.classList.contains(
+        "lsp-quick-like-target"
+      );
+
+    if (wasTarget === shouldShow) {
+
+      continue;
+
+    }
+
+    row.classList.toggle(
+      "lsp-quick-like-target",
+      shouldShow
+    );
+
+    const message = lspFindChatMessage(
+      peer,
+      row.dataset.msgId
+    );
+
+    lspRenderMessageHeart(
+
+      row,
+
+      peer,
+
+      row.dataset.msgId,
+
+      Array.isArray(message?.likes)
+        ? message.likes
+        : []
+
+    );
+
+  }
+
+}
+
+
 /* APPLY SERVER LIKE UPDATE */
 
 function lspApplyMessageLike(data) {
@@ -3170,9 +3320,13 @@ if (msgId && currentTargetUID) {
 
 
   chatBox.appendChild(div);
+
+  /* PRIVATE CHAT V2.1G - QUICK LIKE */
+
+  lspRefreshQuickLikeTargets();
+
   chatBox.scrollTop = chatBox.scrollHeight;
 }
-
 
 
 
@@ -3981,6 +4135,15 @@ if (el) {
   el.classList.remove(
     "lsp-swipe-active"
   );
+
+  /* PRIVATE CHAT V2.1G - REVOKED CLEANUP */
+
+  el.classList.remove(
+    "lsp-quick-like-target",
+    "lsp-has-heart"
+  );
+
+  lspRefreshQuickLikeTargets();
 
 }
 
