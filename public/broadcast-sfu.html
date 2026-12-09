@@ -1113,6 +1113,195 @@ width: min(
   }
 }
 
+
+/* ==========================================
+   SFU PREMIUM MODERATION DIALOG V1.2
+========================================== */
+
+#sfuPremiumConfirm {
+  position: fixed;
+  inset: 0;
+  z-index: 100200;
+
+  display: flex;
+  align-items: center;
+  justify-content: center;
+
+  padding: 24px;
+
+  background: rgba(0,0,0,.58);
+
+  backdrop-filter: blur(7px);
+  -webkit-backdrop-filter: blur(7px);
+
+  overscroll-behavior: contain;
+}
+
+#sfuPremiumConfirm.hidden {
+  display: none !important;
+}
+
+.sfu-pc-panel {
+  box-sizing: border-box;
+
+  width: min(100%, 340px);
+
+  padding: 26px 22px 22px;
+
+  border: 1px solid rgba(223,190,131,.28);
+  border-radius: 24px;
+
+  background:
+    radial-gradient(
+      ellipse at top,
+      rgba(223,190,131,.08),
+      transparent 65%
+    ),
+    #181b22;
+
+  box-shadow:
+    0 24px 80px rgba(0,0,0,.6),
+    inset 0 1px 0 rgba(255,255,255,.04);
+
+  text-align: center;
+
+  animation: sfuPremiumConfirmAppear
+    .22s cubic-bezier(.22,1,.36,1) both;
+}
+
+@keyframes sfuPremiumConfirmAppear {
+  from {
+    opacity: 0;
+    transform: translateY(12px) scale(.95);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.sfu-pc-icon {
+  display: grid;
+  place-items: center;
+
+  width: 60px;
+  height: 60px;
+
+  margin: 0 auto 18px;
+
+  border-radius: 20px;
+  border: 1px solid rgba(255,110,125,.2);
+
+  background: rgba(180,65,80,.13);
+  color: #ff929e;
+}
+
+.sfu-pc-icon svg {
+  width: 29px;
+  height: 29px;
+
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+#sfuPcTitle {
+  margin: 0 0 10px;
+
+  color: #f4dfb7;
+  font-size: 20px;
+  font-weight: 750;
+}
+
+#sfuPcDescription {
+  margin: 0;
+
+  color: #a5a6ac;
+  font-size: 13px;
+  line-height: 1.65;
+
+  overflow-wrap: anywhere;
+}
+
+.sfu-pc-buttons {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+
+  gap: 10px;
+  margin-top: 24px;
+}
+
+.sfu-pc-buttons button {
+  min-height: 45px;
+
+  padding: 10px 14px;
+
+  border-radius: 12px;
+
+  font-size: 13px;
+  font-weight: 750;
+
+  touch-action: manipulation;
+
+  transition:
+    transform .15s ease,
+    background .15s ease;
+}
+
+.sfu-pc-buttons button:active {
+  transform: scale(.96);
+}
+
+#sfuPcCancel {
+  border: 1px solid rgba(255,255,255,.1);
+  background: rgba(255,255,255,.06);
+  color: #d4d5da;
+}
+
+#sfuPcAccept {
+  border: 1px solid rgba(255,110,125,.25);
+
+  background: linear-gradient(
+    135deg,
+    #b74b5a,
+    #8f2c3c
+  );
+
+  color: #fff;
+}
+
+#sfuPremiumConfirm.is-positive .sfu-pc-icon {
+  color: #dfbe83;
+  background: rgba(223,190,131,.09);
+  border-color: rgba(223,190,131,.25);
+}
+
+#sfuPremiumConfirm.is-positive #sfuPcAccept {
+  background: linear-gradient(
+    135deg,
+    #f3dfb7,
+    #d0ab70
+  );
+
+  border-color: #dfbe83;
+  color: #302416;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sfu-pc-panel {
+    animation: none;
+  }
+
+  .sfu-pc-buttons button {
+    transition: none;
+  }
+}
+
+
+
 :root {
   color-scheme: dark;
   --gold: #dfbe83;
@@ -20019,8 +20208,8 @@ document.addEventListener("DOMContentLoaded", () => {
     });
 
 
-  sfuCpElement("sfuCpBlock")
-    .addEventListener("click", () => {
+sfuCpElement("sfuCpBlock")
+  .addEventListener("click", async () => {
 
       const profile = sfuCpProfile;
 
@@ -20031,17 +20220,38 @@ document.addEventListener("DOMContentLoaded", () => {
         !socket.connected
       ) return;
 
-      const confirmed = window.confirm(
+const confirmRevision = sfuCpRevision;
 
-        profile.blocked
+const confirmed = await openSfuPremiumConfirm({
 
-          ? "Unblock this user?"
+  title: profile.blocked
+    ? "Unblock User"
+    : "Block User",
 
-          : "Block this user? Existing friendship will be removed."
+  description: profile.blocked
 
-      );
+    ? `Unblock ${profile.name}?`
 
-      if (!confirmed) return;
+    : `Block ${profile.name}? Existing friendship will be removed.`,
+
+  acceptText: profile.blocked
+    ? "Unblock"
+    : "Block",
+
+  type: profile.blocked
+    ? "unblock"
+    : "block"
+
+});
+
+if (
+  !confirmed ||
+  confirmRevision !== sfuCpRevision ||
+  sfuCpSelected !== String(profile.uid) ||
+  sfuCpProfile !== profile ||
+  sfuCpBusy ||
+  !socket.connected
+) return;
 
       sfuCpBusy = true;
 
@@ -20068,10 +20278,193 @@ document.addEventListener("DOMContentLoaded", () => {
 
 
 /* ==========================================
+   SFU PREMIUM MODERATION ENGINE V1.2
+========================================== */
+
+let sfuPremiumConfirmPending = false;
+
+function openSfuPremiumConfirm({
+  title,
+  description,
+  acceptText = "Confirm",
+  type = "block"
+}) {
+
+  if (sfuPremiumConfirmPending) {
+    return Promise.resolve(false);
+  }
+
+  const overlay =
+    document.getElementById("sfuPremiumConfirm");
+
+  const cancel =
+    document.getElementById("sfuPcCancel");
+
+  const accept =
+    document.getElementById("sfuPcAccept");
+
+  const icon =
+    document.getElementById("sfuPcIcon");
+
+  const previousFocus =
+    document.activeElement;
+
+  const icons = {
+
+    block: `
+      <svg viewBox="0 0 24 24">
+        <circle cx="12" cy="12" r="9"/>
+        <path d="m5.7 5.7 12.6 12.6"/>
+      </svg>
+    `,
+
+    unblock: `
+      <svg viewBox="0 0 24 24">
+        <path d="M12 22s8-4 8-11V5l-8-3-8 3v6c0 7 8 11 8 11z"/>
+        <path d="m9 12 2 2 4-4"/>
+      </svg>
+    `,
+
+    kick: `
+      <svg viewBox="0 0 24 24">
+        <circle cx="9" cy="7" r="4"/>
+        <path d="M2 21v-2a6 6 0 0 1 6-6h2"/>
+        <path d="m16 15 6 6"/>
+        <path d="m22 15-6 6"/>
+      </svg>
+    `
+
+  };
+
+  sfuPremiumConfirmPending = true;
+
+  document.getElementById(
+    "sfuPcTitle"
+  ).textContent = title;
+
+  document.getElementById(
+    "sfuPcDescription"
+  ).textContent = description;
+
+  accept.textContent = acceptText;
+
+  icon.innerHTML =
+    icons[type] || icons.block;
+
+  overlay.classList.toggle(
+    "is-positive",
+    type === "unblock"
+  );
+
+  overlay.classList.remove("hidden");
+
+  return new Promise(resolve => {
+
+    function finish(result) {
+
+      if (!sfuPremiumConfirmPending) return;
+
+      sfuPremiumConfirmPending = false;
+
+      overlay.classList.add("hidden");
+
+      cancel.removeEventListener(
+        "click", onCancel
+      );
+
+      accept.removeEventListener(
+        "click", onAccept
+      );
+
+      overlay.removeEventListener(
+        "click", onBackdrop
+      );
+
+      window.removeEventListener(
+        "keydown", onKeyDown, true
+      );
+
+      if (previousFocus?.isConnected) {
+        previousFocus.focus({
+          preventScroll: true
+        });
+      }
+
+      resolve(result);
+
+    }
+
+    function onCancel() {
+      finish(false);
+    }
+
+    function onAccept() {
+      finish(true);
+    }
+
+    function onBackdrop(event) {
+
+      if (event.target === overlay) {
+        finish(false);
+      }
+
+    }
+
+    function onKeyDown(event) {
+
+      if (event.key === "Escape") {
+
+        event.preventDefault();
+        event.stopImmediatePropagation();
+
+        finish(false);
+
+      }
+
+      if (event.key === "Tab") {
+
+        event.preventDefault();
+
+        if (document.activeElement === cancel) {
+          accept.focus();
+        } else {
+          cancel.focus();
+        }
+
+      }
+
+    }
+
+    cancel.addEventListener(
+      "click", onCancel
+    );
+
+    accept.addEventListener(
+      "click", onAccept
+    );
+
+    overlay.addEventListener(
+      "click", onBackdrop
+    );
+
+    window.addEventListener(
+      "keydown", onKeyDown, true
+    );
+
+    cancel.focus({
+      preventScroll: true
+    });
+
+  });
+
+}
+
+
+/* ==========================================
    SFU UNIFIED HOST MODERATION V1.1
 ========================================== */
 
-function sendSfuProfileModeration(action) {
+async function sendSfuProfileModeration(action) {
 
   const profile = sfuCpProfile;
 
@@ -20097,17 +20490,35 @@ function sendSfuProfileModeration(action) {
     !["mute", "unmute", "kick"].includes(action)
   ) return;
 
-  if (action === "kick") {
+if (action === "kick") {
 
-    const confirmed = window.confirm(
+  const confirmRevision = sfuCpRevision;
 
-      `Remove ${profile.name} from this room?`
+  const confirmed = await openSfuPremiumConfirm({
 
-    );
+    title: "Kick from Room",
 
-    if (!confirmed) return;
+    description:
+      `Remove ${profile.name} from this live room? They will not be able to rejoin this room.`,
 
-  }
+    acceptText: "Remove",
+
+    type: "kick"
+
+  });
+
+  if (
+    !confirmed ||
+    confirmRevision !== sfuCpRevision ||
+    sfuCpSelected !== String(profile.uid) ||
+    sfuCpProfile !== profile ||
+    sfuCpBusy ||
+    !socket.connected ||
+    isViewer ||
+    !profile.canModerate
+  ) return;
+
+}
 
   const revision = sfuCpRevision;
 
@@ -35083,6 +35494,52 @@ if (watchPlayButton) {
   </p>
 
 </section>
+
+
+<!-- SFU PREMIUM MODERATION DIALOG V1.2 -->
+
+<div
+  id="sfuPremiumConfirm"
+  class="hidden"
+  role="dialog"
+  aria-modal="true"
+  aria-labelledby="sfuPcTitle"
+  aria-describedby="sfuPcDescription"
+>
+
+  <div class="sfu-pc-panel">
+
+    <div
+      class="sfu-pc-icon"
+      id="sfuPcIcon"
+      aria-hidden="true"
+    ></div>
+
+    <h3 id="sfuPcTitle"></h3>
+
+    <p id="sfuPcDescription"></p>
+
+    <div class="sfu-pc-buttons">
+
+      <button
+        id="sfuPcCancel"
+        type="button"
+      >
+        Cancel
+      </button>
+
+      <button
+        id="sfuPcAccept"
+        type="button"
+      >
+        Confirm
+      </button>
+
+    </div>
+
+  </div>
+
+</div>
 
 </body>
 </html>
