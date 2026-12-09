@@ -42985,6 +42985,136 @@ socket.on("sfu:pin:set", (data, ack) => {
 
 
 
+/* ==========================================
+   SFU COMMENT USER PROFILE V1.0
+========================================== */
+
+socket.on("sfu:comment:profile", (data, ack) => {
+
+  if (typeof ack !== "function") return;
+
+  const access = getAuthorizedSfuChatRoom(
+    data?.roomId
+  );
+
+  if (!access) {
+    return ack({
+      ok: false,
+      error: "Room access denied."
+    });
+  }
+
+  const now = Date.now();
+
+  if (
+    now - (socket.data.lastCommentProfileAt || 0)
+      < 400
+  ) {
+    return ack({
+      ok: false,
+      error: "Please try again."
+    });
+  }
+
+  socket.data.lastCommentProfileAt = now;
+
+  const targetUid = String(data?.uid || "");
+
+  const match = pkMatches.get(access.id);
+
+  const messages = match
+    ? match.sharedComments
+    : access.room.sfuComments;
+
+  const validCommenter =
+    Array.isArray(messages) &&
+    messages.some(message =>
+      message.system !== true &&
+      String(message.uid) === targetUid
+    );
+
+  if (!targetUid || !validCommenter) {
+    return ack({
+      ok: false,
+      error: "Profile unavailable."
+    });
+  }
+
+  const db = loadUsersReadOnly();
+
+  const me = db[String(access.uid)]?.profile;
+
+  const target = Object.hasOwn(db, targetUid)
+    ? db[targetUid]?.profile
+    : null;
+
+  if (!me || !target) {
+    return ack({
+      ok: false,
+      error: "Account unavailable."
+    });
+  }
+
+  const self = String(access.uid) === targetUid;
+
+  const blocked = (me.blockedUsers || [])
+    .map(String)
+    .includes(targetUid);
+
+  const blockedBy = (target.blockedUsers || [])
+    .map(String)
+    .includes(String(access.uid));
+
+  if (blockedBy && !self) {
+    return ack({
+      ok: false,
+      error: "Profile unavailable."
+    });
+  }
+
+  const isFriend = (me.friends || [])
+    .map(String)
+    .includes(targetUid);
+
+  const requested = (target.friendRequests || [])
+    .map(String)
+    .includes(String(access.uid));
+
+  return ack({
+
+    ok: true,
+
+    profile: {
+
+      uid: targetUid,
+
+      name: String(target.name || "Player"),
+
+      avatar: normalizeAvatar(target.avatar),
+
+      level: Math.max(
+        1,
+        Number(target.level) || 1
+      ),
+
+      verified: !!target.verified,
+
+      self,
+
+      blocked,
+
+      isFriend,
+
+      requested
+
+    }
+
+  });
+
+});
+
+
+
 socket.on("sfu:chat:history", (data, ack) => {
   if (typeof ack !== "function") return;
 
