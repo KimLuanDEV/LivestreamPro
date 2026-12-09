@@ -20456,6 +20456,313 @@ function attachSfuRemoteMedia(
 }
 
 
+
+/* ==========================================
+   LIVESTREAM PRO
+   SFU PICTURE-IN-PICTURE ENGINE V1.0
+========================================== */
+
+let sfuPiPBusy = false;
+
+function getSfuPiPVideo() {
+
+  if (!isViewer) return null;
+
+  if (!lkRoom || lkRoom.state !== "connected") {
+    return null;
+  }
+
+  const videos = document.querySelectorAll(
+    "#remoteMedia video"
+  );
+
+  return Array.from(videos).find(video =>
+
+    video.isConnected &&
+
+    video.srcObject &&
+
+    video.readyState >= 2 &&
+
+    video.videoWidth > 0 &&
+
+    !video.paused
+
+  ) || null;
+
+}
+
+
+async function enterSfuPiP() {
+
+  if (!isViewer || sfuPiPBusy) {
+    return false;
+  }
+
+  const video = getSfuPiPVideo();
+
+  if (!video) return false;
+
+  sfuPiPBusy = true;
+
+  try {
+
+    /* STANDARD PICTURE-IN-PICTURE */
+
+    if (
+      document.pictureInPictureEnabled &&
+      typeof video.requestPictureInPicture === "function"
+    ) {
+
+      if (
+        document.pictureInPictureElement === video
+      ) {
+        return true;
+      }
+
+      await video.requestPictureInPicture();
+
+      console.log("[SFU PIP] ENTERED");
+
+      return true;
+
+    }
+
+
+    /* SAFARI PICTURE-IN-PICTURE */
+
+    if (
+      typeof video.webkitSupportsPresentationMode
+        === "function" &&
+
+      video.webkitSupportsPresentationMode(
+        "picture-in-picture"
+      )
+    ) {
+
+      video.webkitSetPresentationMode(
+        "picture-in-picture"
+      );
+
+      return true;
+
+    }
+
+    return false;
+
+  } catch (error) {
+
+    console.warn(
+      "[SFU PIP] ENTRY BLOCKED",
+      error.name,
+      error.message
+    );
+
+    return false;
+
+  } finally {
+
+    sfuPiPBusy = false;
+
+  }
+
+}
+
+
+async function exitSfuPiP() {
+
+  try {
+
+    const active =
+      document.pictureInPictureElement;
+
+    if (
+      active &&
+      active.closest("#remoteMedia")
+    ) {
+
+      await document.exitPictureInPicture();
+
+    }
+
+    const video = getSfuPiPVideo();
+
+    if (
+      video?.webkitPresentationMode ===
+      "picture-in-picture"
+    ) {
+
+      video.webkitSetPresentationMode(
+        "inline"
+      );
+
+    }
+
+  } catch (error) {
+
+    console.warn(
+      "[SFU PIP] EXIT",
+      error.message
+    );
+
+  }
+
+}
+
+
+/* AUTOMATIC TAB SWITCH */
+
+document.addEventListener(
+  "visibilitychange",
+  () => {
+
+    if (!isViewer) return;
+
+    if (document.hidden) {
+
+      void enterSfuPiP();
+
+    } else {
+
+      void exitSfuPiP();
+
+    }
+
+  }
+);
+
+
+/* CLEANUP ON PAGE EXIT */
+
+window.addEventListener(
+  "pagehide",
+  () => {
+
+    if (!isViewer) return;
+
+    void exitSfuPiP();
+
+  }
+);
+
+
+/* ==========================================
+   SFU PIP - VIEWER FLOATING CONTROL
+========================================== */
+
+function initSfuPiPButton() {
+
+  if (!isViewer) return;
+
+  if (
+    document.getElementById("sfuPiPButton")
+  ) return;
+
+  const supported =
+
+    document.pictureInPictureEnabled ||
+
+    typeof HTMLVideoElement.prototype
+      .webkitSetPresentationMode === "function";
+
+  if (!supported) return;
+
+  const button = document.createElement("button");
+
+  button.id = "sfuPiPButton";
+
+  button.type = "button";
+
+  button.title = "Picture-in-Picture";
+
+  button.setAttribute(
+    "aria-label",
+    "Picture-in-Picture"
+  );
+
+  button.innerHTML = `
+    <svg
+      width="21"
+      height="21"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      stroke-width="1.6"
+      stroke-linecap="round"
+      stroke-linejoin="round"
+    >
+      <rect
+        x="2"
+        y="4"
+        width="20"
+        height="16"
+        rx="3"
+      />
+      <rect
+        x="12"
+        y="11"
+        width="7"
+        height="6"
+        rx="1"
+      />
+    </svg>
+  `;
+
+  button.style.cssText = `
+    position: fixed;
+    top: calc(65px + env(safe-area-inset-top, 0px));
+    right: calc(14px + env(safe-area-inset-right, 0px));
+    width: 40px;
+    height: 40px;
+    padding: 0;
+    display: grid;
+    place-items: center;
+    border-radius: 12px;
+    border: 1px solid rgba(223,190,131,.35);
+    background: rgba(0,0,0,.65);
+    color: #E9CA92;
+    z-index: 15;
+    cursor: pointer;
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+  `;
+
+  button.addEventListener(
+    "click",
+    async () => {
+
+      const video = getSfuPiPVideo();
+
+      if (!video) return;
+
+      if (
+
+        document.pictureInPictureElement === video ||
+
+        video.webkitPresentationMode ===
+          "picture-in-picture"
+
+      ) {
+
+        await exitSfuPiP();
+
+      } else {
+
+        await enterSfuPiP();
+
+      }
+
+    }
+  );
+
+  document.body.appendChild(button);
+
+}
+
+initSfuPiPButton();
+
+
+
 /* PRIMARY LIVESTREAM MEDIA */
 
 function addRemoteTrack(
@@ -20487,11 +20794,19 @@ function addRemoteTrack(
 
     el => {
 
-      if (video) {
+if (video) {
 
-        el.playsInline = true;
+  el.playsInline = true;
 
-        el.style.width = "100%";
+  /* SFU PICTURE-IN-PICTURE V1.0 */
+
+  el.disablePictureInPicture = false;
+
+  el.setAttribute("playsinline", "");
+  el.setAttribute("webkit-playsinline", "");
+  el.setAttribute("autoPictureInPicture", "");
+
+  el.style.width = "100%";
         el.style.height = "100%";
 
         el.style.objectFit = "cover";
@@ -23037,13 +23352,15 @@ function getSfuAdaptiveStreamOptions(
 
         : 1;
 
-  return {
+return {
 
-    pixelDensity,
+  pixelDensity,
 
-    pauseVideoInBackground: true
+  /* Keep viewer video available for PiP */
 
-  };
+  pauseVideoInBackground: !isViewer
+
+};
 
 }
 
