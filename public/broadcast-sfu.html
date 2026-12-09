@@ -1015,6 +1015,83 @@ width: min(
 
 
 /* ==========================================
+   SFU AUTO HIDE CONTROLS ENGINE V2.0C.4
+========================================== */
+
+#sfuHybridMiniPlayer .sfu-hybrid-mini-actions,
+#sfuHybridMiniPlayer .sfu-hybrid-mini-footer,
+#sfuHybridMiniPlayer #sfuHybridMiniAudio,
+#sfuHybridMiniPlayer #sfuHybridMiniResize {
+
+  opacity: 1;
+
+  visibility: visible;
+
+  transition:
+    opacity 180ms ease,
+    visibility 180ms ease;
+
+}
+
+/* ==========================================
+   HIDDEN CONTROLS
+========================================== */
+
+#sfuHybridMiniPlayer.is-controls-hidden
+.sfu-hybrid-mini-actions,
+
+#sfuHybridMiniPlayer.is-controls-hidden
+.sfu-hybrid-mini-footer,
+
+#sfuHybridMiniPlayer.is-controls-hidden
+#sfuHybridMiniAudio,
+
+#sfuHybridMiniPlayer.is-controls-hidden
+#sfuHybridMiniResize {
+
+  opacity: 0 !important;
+
+  visibility: hidden !important;
+
+  pointer-events: none !important;
+
+}
+
+/* PREVENT INVISIBLE BUTTON INTERACTION */
+
+#sfuHybridMiniPlayer.is-controls-hidden
+.sfu-hybrid-mini-actions button {
+
+  pointer-events: none !important;
+
+}
+
+/* KEEP LIVE BADGE VISIBLE */
+
+#sfuHybridMiniPlayer.is-controls-hidden
+.sfu-hybrid-live-badge {
+
+  opacity: .85;
+
+}
+
+/* ACCESSIBILITY */
+
+@media (prefers-reduced-motion: reduce) {
+
+  #sfuHybridMiniPlayer .sfu-hybrid-mini-actions,
+  #sfuHybridMiniPlayer .sfu-hybrid-mini-footer,
+  #sfuHybridMiniPlayer #sfuHybridMiniAudio,
+  #sfuHybridMiniPlayer #sfuHybridMiniResize {
+
+    transition: none !important;
+
+  }
+
+}
+
+
+/* ==========================================
    SFU COMMENT PROFILE BOTTOM SHEET V1.0
 ========================================== */
 
@@ -22904,19 +22981,447 @@ let sfuHybridMiniObserver = null;
 let sfuHybridMiniSource = null;
 let sfuHybridMiniSyncTimer = null;
 
-/* ==========================================
-   SFU SMART POSITION ENGINE V2.0B
-========================================== */
-
 
 /* ==========================================
-   SFU SMART RESIZE ENGINE V2.0C.1
+   SFU AUTO HIDE & RESOURCE ENGINE V2.0C.4
 ========================================== */
+
+const SFU_MINI_AUTO_HIDE_DELAY = 3000;
+
+let sfuMiniAutoHideTimer = null;
+
+let sfuMiniResourceGeneration = 0;
 
 
 /* ==========================================
-   SFU GESTURE CONFIGURATION V2.0C.2
+   CLEAR AUTO HIDE TIMER
 ========================================== */
+
+function clearSfuMiniAutoHideTimer() {
+
+  if (sfuMiniAutoHideTimer !== null) {
+
+    clearTimeout(sfuMiniAutoHideTimer);
+
+    sfuMiniAutoHideTimer = null;
+
+  }
+
+}
+
+
+/* ==========================================
+   SET CONTROL VISIBILITY
+========================================== */
+
+function setSfuMiniControlsVisible(
+  player,
+  visible
+) {
+
+  if (!player) return;
+
+  player.classList.toggle(
+    "is-controls-hidden",
+    !visible
+  );
+
+}
+
+
+/* ==========================================
+   AUTO HIDE SCHEDULER
+========================================== */
+
+function scheduleSfuMiniAutoHide() {
+
+  clearSfuMiniAutoHideTimer();
+
+  if (!sfuHybridMiniActive) return;
+
+  if (document.hidden) return;
+
+  const player = document.getElementById(
+    "sfuHybridMiniPlayer"
+  );
+
+  if (!player) return;
+
+  if (
+    player.classList.contains("is-dragging")
+  ) {
+
+    return;
+
+  }
+
+  if (
+    player.contains(document.activeElement)
+  ) {
+
+    return;
+
+  }
+
+  const generation =
+    sfuMiniResourceGeneration;
+
+  sfuMiniAutoHideTimer = setTimeout(() => {
+
+    sfuMiniAutoHideTimer = null;
+
+    if (!sfuHybridMiniActive) return;
+
+    if (
+      generation !==
+      sfuMiniResourceGeneration
+    ) {
+
+      return;
+
+    }
+
+    if (document.hidden) return;
+
+    if (
+      player.classList.contains("is-dragging")
+    ) {
+
+      return;
+
+    }
+
+    if (
+      player.contains(document.activeElement)
+    ) {
+
+      return;
+
+    }
+
+    setSfuMiniControlsVisible(
+      player,
+      false
+    );
+
+  }, SFU_MINI_AUTO_HIDE_DELAY);
+
+}
+
+
+/* ==========================================
+   REVEAL CONTROLS
+========================================== */
+
+function revealSfuMiniControls(
+  player,
+  restartTimer = true
+) {
+
+  if (!sfuHybridMiniActive) return;
+
+  if (!player) return;
+
+  setSfuMiniControlsVisible(
+    player,
+    true
+  );
+
+  clearSfuMiniAutoHideTimer();
+
+  if (restartTimer) {
+
+    scheduleSfuMiniAutoHide();
+
+  }
+
+}
+
+
+/* ==========================================
+   RELEASE VIDEO SYNC RESOURCES
+========================================== */
+
+function stopSfuMiniSyncResources() {
+
+  sfuMiniResourceGeneration++;
+
+  if (sfuHybridMiniObserver) {
+
+    sfuHybridMiniObserver.disconnect();
+
+    sfuHybridMiniObserver = null;
+
+  }
+
+  if (sfuHybridMiniSyncTimer !== null) {
+
+    clearInterval(
+      sfuHybridMiniSyncTimer
+    );
+
+    sfuHybridMiniSyncTimer = null;
+
+  }
+
+}
+
+
+/* ==========================================
+   START VIDEO SYNC RESOURCES
+========================================== */
+
+function startSfuMiniSyncResources() {
+
+  stopSfuMiniSyncResources();
+
+  if (!sfuHybridMiniActive) return;
+
+  const generation =
+    sfuMiniResourceGeneration;
+
+  const safeSync = () => {
+
+    if (!sfuHybridMiniActive) return;
+
+    if (
+      generation !==
+      sfuMiniResourceGeneration
+    ) {
+
+      return;
+
+    }
+
+    syncSfuHybridMiniVideo();
+
+  };
+
+  const root = document.getElementById(
+    "remoteMedia"
+  );
+
+  if (
+    root &&
+    typeof MutationObserver === "function"
+  ) {
+
+    sfuHybridMiniObserver =
+      new MutationObserver(safeSync);
+
+    sfuHybridMiniObserver.observe(root, {
+
+      childList: true,
+
+      subtree: true
+
+    });
+
+  }
+
+  sfuHybridMiniSyncTimer = setInterval(
+    safeSync,
+    1000
+  );
+
+  safeSync();
+
+}
+
+
+/* ==========================================
+   AUTO HIDE EVENT BINDINGS
+========================================== */
+
+function initSfuMiniAutoHide(player) {
+
+  if (!player) return;
+
+  if (
+    player.dataset.sfuAutoHideBound === "1"
+  ) {
+
+    return;
+
+  }
+
+  player.dataset.sfuAutoHideBound = "1";
+
+  /* CONTROL BUTTON INTERACTION */
+
+  player.addEventListener(
+
+    "click",
+
+    event => {
+
+      if (!sfuHybridMiniActive) return;
+
+      const target = event.target;
+
+      if (
+        !(target instanceof Element)
+      ) {
+
+        return;
+
+      }
+
+      const button =
+        target.closest("button");
+
+      if (!button) return;
+
+      /*
+        Pointer-generated clicks should not
+        keep controls permanently focused.
+        Keyboard-generated clicks retain focus.
+      */
+
+      if (
+        event.detail > 0 &&
+        document.activeElement === button
+      ) {
+
+        button.blur();
+
+      }
+
+      revealSfuMiniControls(player);
+
+    },
+
+    true
+
+  );
+
+  /* KEYBOARD ACCESSIBILITY */
+
+  player.addEventListener(
+    "focusin",
+    () => {
+
+      revealSfuMiniControls(
+        player,
+        false
+      );
+
+    }
+  );
+
+  player.addEventListener(
+    "focusout",
+    event => {
+
+      if (
+        event.relatedTarget &&
+        player.contains(event.relatedTarget)
+      ) {
+
+        return;
+
+      }
+
+      scheduleSfuMiniAutoHide();
+
+    }
+  );
+
+}
+
+
+/* ==========================================
+   SFU MINI RESOURCE DIAGNOSTICS V2.0C.4
+========================================== */
+
+window.sfuMiniResourceReport = function () {
+
+  const player = document.getElementById(
+    "sfuHybridMiniPlayer"
+  );
+
+  const mini = document.getElementById(
+    "sfuHybridMiniVideo"
+  );
+
+  return {
+
+    version: "2.0C.4",
+
+    miniActive: sfuHybridMiniActive,
+
+    controlsVisible: Boolean(
+
+      sfuHybridMiniActive &&
+
+      player &&
+
+      !player.classList.contains(
+        "is-controls-hidden"
+      )
+
+    ),
+
+    documentHidden: document.hidden,
+
+    dragging: Boolean(
+
+      player?.classList.contains(
+        "is-dragging"
+      )
+
+    ),
+
+    resourceGeneration:
+      sfuMiniResourceGeneration,
+
+    resources: {
+
+      autoHideTimer:
+        sfuMiniAutoHideTimer !== null ? 1 : 0,
+
+      videoSyncTimer:
+        sfuHybridMiniSyncTimer !== null ? 1 : 0,
+
+      mutationObserver:
+        sfuHybridMiniObserver !== null ? 1 : 0,
+
+      snapTimer:
+        sfuMiniSnapTimer !== null ? 1 : 0,
+
+      openingTimer:
+        sfuMiniOpeningTimer !== null ? 1 : 0,
+
+      resizeFrame:
+        sfuMiniResizeFrame !== null ? 1 : 0,
+
+      miniVideoAttached:
+        Boolean(mini?.srcObject),
+
+      miniSourceReferenced:
+        Boolean(sfuHybridMiniSource),
+
+      miniVideoMuted:
+        mini ? mini.muted : null,
+
+      miniVideoDefaultMuted:
+        mini ? mini.defaultMuted : null
+
+    },
+
+    bindings: {
+
+      gestureBound:
+        player?.dataset.sfuGestureBound === "1",
+
+      autoHideBound:
+        player?.dataset.sfuAutoHideBound === "1"
+
+    }
+
+  };
+
+};
 
 /* ==========================================
    SFU VIEWER AUDIO STATE ENGINE V2.0C.3
@@ -23374,6 +23879,12 @@ window.sfuMiniAudioReport = function () {
 
 };
 
+
+/* ==========================================
+   SFU GESTURE CONFIGURATION V2.0C.2
+========================================== */
+
+
 const SFU_MINI_GESTURE_CONFIG = Object.freeze({
 
   doubleTapInterval: 300,
@@ -23444,6 +23955,9 @@ function isSfuMiniDoubleTap(previous, current) {
 }
 
 
+/* ==========================================
+   SFU SMART RESIZE ENGINE V2.0C.1
+========================================== */
 
 const SFU_MINI_SIZE_KEY =
   "lsp_sfu_mini_size_v1";
@@ -23852,6 +24366,10 @@ function cycleSfuMiniSize() {
 
 loadSfuMiniSize();
 
+
+/* ==========================================
+   SFU SMART POSITION ENGINE V2.0B
+========================================== */
 
 const SFU_MINI_POSITION_KEY =
   "lsp_sfu_mini_position_v2";
@@ -24553,6 +25071,13 @@ if (audioButton) {
 updateSfuMiniAudioButton();
 
 
+/* ==========================================
+   AUTO HIDE INITIALIZATION V2.0C.4
+========================================== */
+
+initSfuMiniAutoHide(player);
+
+
 /* KEEP EXISTING DRAG ENGINE */
 
 initSfuHybridMiniDrag(player);
@@ -24729,34 +25254,22 @@ sfuMiniOpeningTimer = setTimeout(() => {
 }, 260);
 
 
-/* KEEP EXISTING SFU STREAM */
+/* ==========================================
+   SAFE RESOURCE START V2.0C.4
+========================================== */
 
-syncSfuHybridMiniVideo();
+startSfuMiniSyncResources();
 
-  const root = document.getElementById(
-    "remoteMedia"
-  );
 
-  if (root) {
+/* ==========================================
+   SHOW CONTROLS ON OPEN V2.0C.4
+========================================== */
 
-    sfuHybridMiniObserver =
-      new MutationObserver(() => {
+revealSfuMiniControls(
+  player,
+  true
+);
 
-        syncSfuHybridMiniVideo();
-
-      });
-
-    sfuHybridMiniObserver.observe(root, {
-      childList: true,
-      subtree: true
-    });
-
-  }
-
-  sfuHybridMiniSyncTimer = setInterval(
-    syncSfuHybridMiniVideo,
-    1000
-  );
 
   updateSfuPiPButton();
 
@@ -24771,55 +25284,57 @@ syncSfuHybridMiniVideo();
 
 /* CLOSE INTERNAL MINI PLAYER */
 
+/* CLOSE INTERNAL MINI PLAYER */
+
 function closeSfuHybridMiniPlayer() {
 
   sfuHybridMiniActive = false;
 
-  /* V2.0B ANIMATION CLEANUP */
 
-if (sfuMiniSnapTimer !== null) {
+  /* ==========================================
+     AUTO HIDE CLEANUP V2.0C.4
+  ========================================== */
 
-  clearTimeout(sfuMiniSnapTimer);
-
-  sfuMiniSnapTimer = null;
-
-}
-
-if (sfuMiniOpeningTimer !== null) {
-
-  clearTimeout(sfuMiniOpeningTimer);
-
-  sfuMiniOpeningTimer = null;
-
-}
-
-if (sfuMiniResizeFrame !== null) {
-
-  cancelAnimationFrame(
-    sfuMiniResizeFrame
-  );
-
-  sfuMiniResizeFrame = null;
-
-}
+  clearSfuMiniAutoHideTimer();
 
 
+  /* ==========================================
+     V2.0B ANIMATION CLEANUP
+  ========================================== */
 
-  if (sfuHybridMiniObserver) {
+  if (sfuMiniSnapTimer !== null) {
 
-    sfuHybridMiniObserver.disconnect();
+    clearTimeout(sfuMiniSnapTimer);
 
-    sfuHybridMiniObserver = null;
+    sfuMiniSnapTimer = null;
 
   }
 
-  if (sfuHybridMiniSyncTimer !== null) {
+  if (sfuMiniOpeningTimer !== null) {
 
-    clearInterval(sfuHybridMiniSyncTimer);
+    clearTimeout(sfuMiniOpeningTimer);
 
-    sfuHybridMiniSyncTimer = null;
+    sfuMiniOpeningTimer = null;
 
   }
+
+  if (sfuMiniResizeFrame !== null) {
+
+    cancelAnimationFrame(
+      sfuMiniResizeFrame
+    );
+
+    sfuMiniResizeFrame = null;
+
+  }
+
+
+  /* ==========================================
+     CENTRALIZED RESOURCE CLEANUP V2.0C.4
+  ========================================== */
+
+  stopSfuMiniSyncResources();
+
 
   const player = document.getElementById(
     "sfuHybridMiniPlayer"
@@ -24829,7 +25344,16 @@ if (sfuMiniResizeFrame !== null) {
     "sfuHybridMiniVideo"
   );
 
+
+  /* ==========================================
+     MINI VIDEO DETACH PROTECTION
+  ========================================== */
+
   if (mini) {
+
+    mini.muted = true;
+
+    mini.defaultMuted = true;
 
     mini.pause();
 
@@ -24837,27 +25361,46 @@ if (sfuMiniResizeFrame !== null) {
 
   }
 
-if (player) {
 
-  player.dispatchEvent(
-    new Event("sfu-mini-reset")
-  );
+  /* ==========================================
+     GESTURE & CONTROL RESET
+  ========================================== */
 
-  player.classList.remove(
+  if (player) {
 
-    "is-dragging",
+    if (
+      player.contains(document.activeElement)
+    ) {
 
-    "is-snapping",
+      document.activeElement.blur();
 
-    "is-opening"
+    }
 
-  );
+    player.dispatchEvent(
+      new Event("sfu-mini-reset")
+    );
 
-  player.classList.add("hidden");
+    player.classList.remove(
 
-}
+      "is-dragging",
+
+      "is-snapping",
+
+      "is-opening",
+
+      "is-controls-hidden"
+
+    );
+
+    player.classList.add("hidden");
+
+  }
+
 
   sfuHybridMiniSource = null;
+
+
+  /* KEEP EXISTING PIP BUTTON STATE */
 
   updateSfuPiPButton();
 
@@ -24865,9 +25408,11 @@ if (player) {
     "[SFU HYBRID V2.0A] INTERNAL_MINI_CLOSE"
   );
 
+  console.log(
+    "[SFU RESOURCE V2.0C.4] CLEANUP_COMPLETE"
+  );
+
 }
-
-
 
 /* ==========================================
    SFU PREMIUM DRAG ENGINE V2.0B
@@ -24919,12 +25464,27 @@ function initSfuHybridMiniDrag(player) {
     drag = null;
 
 
-    player.classList.remove(
-      "is-dragging"
-    );
+player.classList.remove(
+  "is-dragging"
+);
 
 
-    if (!current) return;
+/* ==========================================
+   AUTO HIDE GESTURE RESET V2.0C.4
+========================================== */
+
+if (sfuHybridMiniActive) {
+
+  scheduleSfuMiniAutoHide();
+
+} else {
+
+  clearSfuMiniAutoHideTimer();
+
+}
+
+
+if (!current) return;
 
 
     try {
@@ -25077,12 +25637,19 @@ function initSfuHybridMiniDrag(player) {
       );
 
 
-      player.classList.add(
-        "is-dragging"
-      );
+player.classList.add(
+  "is-dragging"
+);
 
 
-      setSfuMiniCoordinates(
+/* ==========================================
+   PAUSE AUTO HIDE DURING GESTURE V2.0C.4
+========================================== */
+
+clearSfuMiniAutoHideTimer();
+
+
+setSfuMiniCoordinates(
 
         player,
 
@@ -25311,16 +25878,23 @@ function initSfuHybridMiniDrag(player) {
     }
 
 
-    if (!sfuHybridMiniActive) {
+if (!sfuHybridMiniActive) {
 
-      resetTapState();
+  resetTapState();
 
-      return;
+  return;
 
-    }
+}
 
 
-    /* CANCELED POINTER MUST NEVER EXPAND */
+/* ==========================================
+   RESUME AUTO HIDE AFTER GESTURE V2.0C.4
+========================================== */
+
+scheduleSfuMiniAutoHide();
+
+
+/* CANCELED POINTER MUST NEVER EXPAND */
 
     if (event.type !== "pointerup") {
 
@@ -25450,9 +26024,19 @@ function initSfuHybridMiniDrag(player) {
     }
 
 
-    /* REMEMBER FIRST TAP */
+/* REMEMBER FIRST TAP */
 
-    lastTap = currentTap;
+lastTap = currentTap;
+
+
+/* ==========================================
+   SINGLE TAP REVEAL V2.0C.4
+========================================== */
+
+revealSfuMiniControls(
+  player,
+  true
+);
 
   }
 
@@ -25720,17 +26304,87 @@ if (window.visualViewport) {
 
 }
 
-/* CLEANUP */
+/* ==========================================
+   SFU MINI PAGE LIFECYCLE V2.0C.4
+========================================== */
 
-window.addEventListener("pagehide", () => {
+document.addEventListener(
 
-  if (sfuHybridMiniActive) {
+  "visibilitychange",
 
-    closeSfuHybridMiniPlayer();
+  () => {
+
+    if (document.hidden) {
+
+      clearSfuMiniAutoHideTimer();
+
+      return;
+
+    }
+
+    if (!sfuHybridMiniActive) return;
+
+    const player = document.getElementById(
+      "sfuHybridMiniPlayer"
+    );
+
+    if (!player) return;
+
+    player.dispatchEvent(
+      new Event("sfu-mini-reset")
+    );
+
+    syncSfuHybridMiniVideo();
+
+    scheduleSfuMiniPositionUpdate();
+
+    revealSfuMiniControls(
+      player,
+      true
+    );
 
   }
 
-});
+);
+
+
+/* ==========================================
+   FINAL PAGE HIDE CLEANUP V2.0C.4
+========================================== */
+
+window.addEventListener(
+
+  "pagehide",
+
+  () => {
+
+    if (
+
+      sfuHybridMiniActive ||
+
+      sfuHybridMiniObserver !== null ||
+
+      sfuHybridMiniSyncTimer !== null ||
+
+      sfuMiniAutoHideTimer !== null ||
+
+      sfuMiniSnapTimer !== null ||
+
+      sfuMiniOpeningTimer !== null ||
+
+      sfuMiniResizeFrame !== null ||
+
+      sfuHybridMiniSource !== null
+
+    ) {
+
+      closeSfuHybridMiniPlayer();
+
+    }
+
+  }
+
+);
 
 
 /* FIND PRIMARY VIDEO */
