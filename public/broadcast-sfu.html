@@ -812,6 +812,209 @@ width: min(
 
 
 /* ==========================================
+   SFU MINI AUDIO CONTROL V2.0C.3
+========================================== */
+
+#sfuHybridMiniAudio {
+
+  position: absolute;
+
+  left: 7px;
+
+  bottom: 25px;
+
+  z-index: 5;
+
+  display: flex;
+
+  flex-direction: column;
+
+  align-items: center;
+
+  justify-content: center;
+
+  gap: 2px;
+
+  width: 38px;
+
+  height: 42px;
+
+  padding: 3px;
+
+  border: 1px solid rgba(223,190,131,.55);
+
+  border-radius: 11px;
+
+  background: rgba(10,11,14,.78);
+
+  color: #f4dfb7;
+
+  backdrop-filter: blur(12px);
+
+  -webkit-backdrop-filter: blur(12px);
+
+  touch-action: manipulation;
+
+  cursor: pointer;
+
+  transition:
+
+    background .18s ease,
+
+    transform .18s ease,
+
+    border-color .18s ease;
+
+}
+
+
+#sfuHybridMiniAudio:active {
+
+  transform: scale(.9);
+
+}
+
+
+#sfuHybridMiniAudio svg {
+
+  width: 18px;
+
+  height: 18px;
+
+  fill: none;
+
+  stroke: currentColor;
+
+  stroke-width: 1.7;
+
+  stroke-linecap: round;
+
+  stroke-linejoin: round;
+
+}
+
+
+#sfuHybridMiniAudioLabel {
+
+  font-size: 7px;
+
+  font-weight: 800;
+
+  line-height: 1;
+
+  letter-spacing: .4px;
+
+}
+
+
+#sfuHybridMiniAudio .sfu-mini-audio-off {
+
+  display: none;
+
+}
+
+
+/* MUTED STATE */
+
+#sfuHybridMiniAudio.is-muted {
+
+  background: rgba(100,25,35,.85);
+
+  border-color: rgba(255,110,125,.65);
+
+  color: #ffb0b9;
+
+}
+
+
+#sfuHybridMiniAudio.is-muted
+.sfu-mini-audio-on {
+
+  display: none;
+
+}
+
+
+#sfuHybridMiniAudio.is-muted
+.sfu-mini-audio-off {
+
+  display: block;
+
+}
+
+
+/* SMART RESIZE COMPATIBILITY */
+
+#sfuHybridMiniPlayer.is-compact-size
+#sfuHybridMiniAudio {
+
+  width: 30px;
+
+  height: 34px;
+
+  left: 5px;
+
+  bottom: 20px;
+
+}
+
+
+#sfuHybridMiniPlayer.is-compact-size
+#sfuHybridMiniAudio svg {
+
+  width: 15px;
+
+  height: 15px;
+
+}
+
+
+#sfuHybridMiniPlayer.is-compact-size
+#sfuHybridMiniAudioLabel {
+
+  font-size: 6px;
+
+}
+
+
+/* TINY VIEWPORT PROTECTION */
+
+#sfuHybridMiniPlayer.is-tiny-size
+#sfuHybridMiniAudio {
+
+  width: 24px;
+
+  height: 28px;
+
+  left: 3px;
+
+}
+
+
+#sfuHybridMiniPlayer.is-tiny-size
+#sfuHybridMiniResize {
+
+  width: 24px;
+
+  height: 28px;
+
+  right: 3px;
+
+}
+
+
+@media (prefers-reduced-motion: reduce) {
+
+  #sfuHybridMiniAudio {
+
+    transition: none;
+
+  }
+
+}
+
+
+/* ==========================================
    SFU COMMENT PROFILE BOTTOM SHEET V1.0
 ========================================== */
 
@@ -22715,6 +22918,462 @@ let sfuHybridMiniSyncTimer = null;
    SFU GESTURE CONFIGURATION V2.0C.2
 ========================================== */
 
+/* ==========================================
+   SFU VIEWER AUDIO STATE ENGINE V2.0C.3
+========================================== */
+
+const SFU_VIEWER_AUDIO_KEY =
+
+  "lsp_sfu_viewer_audio_v1";
+
+
+let sfuViewerMasterMuted = false;
+
+
+/* ==========================================
+   LOAD AUDIO STATE
+========================================== */
+
+function loadSfuViewerAudioState() {
+
+  if (!isViewer) return;
+
+
+  try {
+
+    const saved = localStorage.getItem(
+
+      SFU_VIEWER_AUDIO_KEY
+
+    );
+
+
+    sfuViewerMasterMuted =
+
+      saved === "muted";
+
+  } catch (error) {
+
+    console.warn(
+
+      "[SFU AUDIO V2.0C.3] STATE_LOAD",
+
+      error.name
+
+    );
+
+  }
+
+}
+
+
+/* ==========================================
+   SAVE AUDIO STATE
+========================================== */
+
+function saveSfuViewerAudioState() {
+
+  if (!isViewer) return;
+
+
+  try {
+
+    localStorage.setItem(
+
+      SFU_VIEWER_AUDIO_KEY,
+
+      sfuViewerMasterMuted
+
+        ? "muted"
+
+        : "unmuted"
+
+    );
+
+  } catch (error) {
+
+    console.warn(
+
+      "[SFU AUDIO V2.0C.3] STATE_SAVE",
+
+      error.name
+
+    );
+
+  }
+
+}
+
+
+/* ==========================================
+   UPDATE MINI AUDIO BUTTON
+========================================== */
+
+function updateSfuMiniAudioButton() {
+
+  const button = document.getElementById(
+
+    "sfuHybridMiniAudio"
+
+  );
+
+
+  const label = document.getElementById(
+
+    "sfuHybridMiniAudioLabel"
+
+  );
+
+
+  if (!button) return;
+
+
+  button.classList.toggle(
+
+    "is-muted",
+
+    sfuViewerMasterMuted
+
+  );
+
+
+  button.setAttribute(
+
+    "aria-pressed",
+
+    String(sfuViewerMasterMuted)
+
+  );
+
+
+  const description = sfuViewerMasterMuted
+
+    ? "Unmute livestream audio"
+
+    : "Mute livestream audio";
+
+
+  button.setAttribute(
+
+    "aria-label",
+
+    description
+
+  );
+
+
+  button.title = description;
+
+
+  if (label) {
+
+    label.textContent =
+
+      sfuViewerMasterMuted
+
+        ? "OFF"
+
+        : "ON";
+
+  }
+
+}
+
+
+/* ==========================================
+   PRIMARY AUDIO MUTE POLICY
+========================================== */
+
+function isSfuViewerAudioMuted() {
+
+  return Boolean(
+
+    isViewer &&
+
+    sfuViewerMasterMuted
+
+  );
+
+}
+
+
+/* ==========================================
+   PK AUDIO MUTE POLICY
+========================================== */
+
+function isSfuPkAudioMuted() {
+
+  return Boolean(
+
+    !pkAudioEnabled ||
+
+    isSfuViewerAudioMuted()
+
+  );
+
+}
+
+
+/* ==========================================
+   APPLY VIEWER AUDIO STATE
+========================================== */
+
+function applySfuViewerAudioState() {
+
+  if (!isViewer) return;
+
+
+  /* PRIMARY LIVE AUDIO */
+
+  for (
+
+    const audio of document.querySelectorAll(
+
+      "#remoteMedia audio"
+
+    )
+
+  ) {
+
+    audio.muted =
+
+      isSfuViewerAudioMuted();
+
+  }
+
+
+  /* PK OPPONENT AUDIO */
+
+  for (
+
+    const audio of document.querySelectorAll(
+
+      "#sfuPkPeerMedia audio"
+
+    )
+
+  ) {
+
+    audio.muted =
+
+      isSfuPkAudioMuted();
+
+  }
+
+
+  /* DUPLICATE AUDIO PROTECTION */
+
+  const mini = document.getElementById(
+
+    "sfuHybridMiniVideo"
+
+  );
+
+
+  if (mini) {
+
+    mini.muted = true;
+
+    mini.defaultMuted = true;
+
+  }
+
+
+  updateSfuMiniAudioButton();
+
+}
+
+
+/* ==========================================
+   RESUME EXISTING AUDIO PLAYBACK
+========================================== */
+
+function resumeSfuViewerAudio() {
+
+  if (
+
+    !isViewer ||
+
+    sfuViewerMasterMuted
+
+  ) return;
+
+
+  /* KEEP EXISTING LIVEKIT AUDIO ENGINE */
+
+  void enableViewerAudioAutomatically();
+
+
+  /* RESUME PK AUDIO ONLY IF ENABLED */
+
+  if (!isSfuPkAudioMuted()) {
+
+    for (
+
+      const audio of document.querySelectorAll(
+
+        "#sfuPkPeerMedia audio"
+
+      )
+
+    ) {
+
+      audio.play().catch(error => {
+
+        console.warn(
+
+          "[SFU AUDIO V2.0C.3] PK_PLAY",
+
+          error.name
+
+        );
+
+      });
+
+    }
+
+  }
+
+}
+
+
+/* ==========================================
+   TOGGLE VIEWER MASTER MUTE
+========================================== */
+
+function toggleSfuViewerMasterMute() {
+
+  if (!isViewer) return;
+
+
+  sfuViewerMasterMuted =
+
+    !sfuViewerMasterMuted;
+
+
+  saveSfuViewerAudioState();
+
+
+  applySfuViewerAudioState();
+
+
+  if (!sfuViewerMasterMuted) {
+
+    resumeSfuViewerAudio();
+
+  }
+
+
+  console.log(
+
+    "[SFU AUDIO V2.0C.3] MASTER_MUTE_CHANGED",
+
+    {
+
+      muted: sfuViewerMasterMuted
+
+    }
+
+  );
+
+}
+
+
+/* RESTORE SAVED AUDIO PREFERENCE */
+
+loadSfuViewerAudioState();
+
+
+/* ==========================================
+   SFU AUDIO DIAGNOSTICS V2.0C.3
+========================================== */
+
+window.sfuMiniAudioReport = function () {
+
+  const mini = document.getElementById(
+
+    "sfuHybridMiniVideo"
+
+  );
+
+
+  function inspectAudio(selector) {
+
+    return Array.from(
+
+      document.querySelectorAll(selector)
+
+    ).map((audio, index) => ({
+
+      index: index + 1,
+
+      muted: audio.muted,
+
+      paused: audio.paused,
+
+      volume: audio.volume,
+
+      readyState: audio.readyState,
+
+      hasStream: Boolean(audio.srcObject)
+
+    }));
+
+  }
+
+
+  const report = {
+
+    version: "2.0C.3",
+
+    role: isViewer ? "VIEWER" : "HOST",
+
+    masterMuted: isSfuViewerAudioMuted(),
+
+    miniActive: sfuHybridMiniActive,
+
+    pkAudioEnabled: pkAudioEnabled,
+
+    primaryAudio: inspectAudio(
+
+      "#remoteMedia audio"
+
+    ),
+
+    pkAudio: inspectAudio(
+
+      "#sfuPkPeerMedia audio"
+
+    ),
+
+    miniVideo: mini ? {
+
+      muted: mini.muted,
+
+      defaultMuted: mini.defaultMuted,
+
+      paused: mini.paused,
+
+      hasStream: Boolean(mini.srcObject)
+
+    } : null
+
+  };
+
+
+  console.log(
+
+    "[SFU AUDIO REPORT V2.0C.3]",
+
+    report
+
+  );
+
+
+  return report;
+
+};
+
 const SFU_MINI_GESTURE_CONFIG = Object.freeze({
 
   doubleTapInterval: 300,
@@ -23702,6 +24361,66 @@ function initSfuHybridMiniPlayer() {
 
     </div>
 
+
+    <!-- SFU MINI AUDIO BUTTON V2.0C.3 -->
+
+<button
+
+  id="sfuHybridMiniAudio"
+
+  type="button"
+
+  aria-label="Mute livestream audio"
+
+  aria-pressed="false"
+
+  title="Mute livestream audio"
+
+>
+
+  <svg
+
+    class="sfu-mini-audio-on"
+
+    viewBox="0 0 24 24"
+
+  >
+
+    <path d="M11 5 6 9H3v6h3l5 4z"/>
+
+    <path d="M15.5 8.5a5 5 0 0 1 0 7"/>
+
+    <path d="M18.5 5.5a9 9 0 0 1 0 13"/>
+
+  </svg>
+
+
+  <svg
+
+    class="sfu-mini-audio-off"
+
+    viewBox="0 0 24 24"
+
+  >
+
+    <path d="M11 5 6 9H3v6h3l5 4z"/>
+
+    <path d="m16 9 6 6"/>
+
+    <path d="m22 9-6 6"/>
+
+  </svg>
+
+
+  <span id="sfuHybridMiniAudioLabel">
+
+    ON
+
+  </span>
+
+</button>
+
+
 <!-- SFU SMART RESIZE CONTROL V2.0C.1 -->
 
 <button
@@ -23790,6 +24509,49 @@ if (resizeButton) {
 
 updateSfuMiniSizeButton(player);
 
+/* ==========================================
+   MINI AUDIO BUTTON HANDLER V2.0C.3
+========================================== */
+
+const audioButton = player.querySelector(
+
+  "#sfuHybridMiniAudio"
+
+);
+
+
+if (audioButton) {
+
+  audioButton.addEventListener(
+
+    "click",
+
+    event => {
+
+      event.stopPropagation();
+
+
+      if (!sfuHybridMiniActive) return;
+
+
+      player.dispatchEvent(
+
+        new Event("sfu-mini-reset")
+
+      );
+
+
+      toggleSfuViewerMasterMute();
+
+    }
+
+  );
+
+}
+
+
+updateSfuMiniAudioButton();
+
 
 /* KEEP EXISTING DRAG ENGINE */
 
@@ -23811,6 +24573,19 @@ function syncSfuHybridMiniVideo() {
   );
 
 if (!mini) return;
+
+
+/* ==========================================
+   MINI DUPLICATE AUDIO GUARD V2.0C.3
+========================================== */
+
+mini.muted = true;
+
+mini.defaultMuted = true;
+
+
+updateSfuMiniAudioButton();
+
 
 /* V2.0C.0 - CAMERA MIRROR SYNC */
 
@@ -23891,6 +24666,16 @@ function openSfuHybridMiniPlayer() {
   if (!player) return false;
 
 sfuHybridMiniActive = true;
+
+/* ==========================================
+   RESTORE MINI AUDIO STATE V2.0C.3
+========================================== */
+
+applySfuViewerAudioState();
+
+updateSfuMiniAudioButton();
+
+
 
 player.classList.remove(
 
@@ -25561,9 +26346,16 @@ el.addEventListener(
 
       } else {
 
-        el.style.display = "none";
-        el.muted = false;
-        el.volume = 1;
+el.style.display = "none";
+
+
+/* ==========================================
+   PRIMARY AUDIO STATE PROTECTION V2.0C.3
+========================================== */
+
+el.muted = isSfuViewerAudioMuted();
+
+el.volume = 1;
 
         if (!isViewer) {
 
@@ -29619,9 +30411,25 @@ let sfuAudioUnlockBusy = false;
 
 async function enableViewerAudioAutomatically() {
 
-  if (!isViewer || !lkRoom) return false;
+if (!isViewer || !lkRoom) return false;
 
-  if (sfuAudioUnlockBusy) return false;
+
+/* ==========================================
+   AUTO AUDIO MUTE PROTECTION V2.0C.3
+========================================== */
+
+if (isSfuViewerAudioMuted()) {
+
+  applySfuViewerAudioState();
+
+  hideViewerAudioUnlock();
+
+  return false;
+
+}
+
+
+if (sfuAudioUnlockBusy) return false;
 
   sfuAudioUnlockBusy = true;
 
@@ -29630,26 +30438,79 @@ async function enableViewerAudioAutomatically() {
     // Enable LiveKit audio playback.
     await lkRoom.startAudio();
 
+    /* CHECK STATE AFTER ASYNC AUDIO UNLOCK */
+
+if (isSfuViewerAudioMuted()) {
+
+  applySfuViewerAudioState();
+
+  hideViewerAudioUnlock();
+
+  return false;
+
+}
+
+
+
     // Unmute and play received audio elements.
     const audioElements =
       document.querySelectorAll(
         "#remoteMedia audio"
       );
 
-    for (const audio of audioElements) {
+/* ==========================================
+   AUDIO PLAYBACK STATE GUARD V2.0C.3
+========================================== */
 
-      audio.muted = false;
-      audio.volume = 1;
-      audio.autoplay = true;
+for (const audio of audioElements) {
 
-      await audio.play().catch(error => {
-        console.warn(
-          "[SFU AUTO AUDIO] Element playback:",
-          error
-        );
-      });
+  audio.muted =
 
-    }
+    isSfuViewerAudioMuted();
+
+
+  if (audio.muted) continue;
+
+
+  audio.volume = 1;
+
+  audio.autoplay = true;
+
+
+  await audio.play().catch(error => {
+
+    console.warn(
+
+      "[SFU AUTO AUDIO] Element playback:",
+
+      error
+
+    );
+
+  });
+
+
+  /* PROTECT STATE AFTER PLAYBACK PROMISE */
+
+  audio.muted =
+
+    isSfuViewerAudioMuted();
+
+}
+
+
+/* REAPPLY LATEST MASTER AUDIO STATE */
+
+applySfuViewerAudioState();
+
+
+if (isSfuViewerAudioMuted()) {
+
+  hideViewerAudioUnlock();
+
+  return false;
+
+}
 
     const allowed =
       lkRoom.canPlaybackAudio !== false;
@@ -29689,6 +30550,17 @@ async function enableViewerAudioAutomatically() {
 function showViewerAudioUnlock() {
 
   if (!isViewer) return;
+
+
+  /* MASTER MUTE UI PROTECTION V2.0C.3 */
+
+  if (isSfuViewerAudioMuted()) {
+
+    hideViewerAudioUnlock();
+
+    return;
+
+  }
 
   const button =
     document.getElementById(
@@ -32748,32 +33620,85 @@ pkEndBtn.addEventListener("click", async () => {
 
 /* ==========================================
    PK - OPPONENT AUDIO CONTROL
+   MASTER MUTE PROTECTION V2.0C.3
 ========================================== */
 
 pkAudioBtn.addEventListener("click", async () => {
 
   pkAudioEnabled = !pkAudioEnabled;
 
-pkUpdateAudioIcon();
+
+  pkUpdateAudioIcon();
+
+
+  /* APPLY CURRENT PK AUDIO POLICY */
 
   for (
-    const audio of pkPeerMedia.querySelectorAll("audio")
+
+    const audio of pkPeerMedia.querySelectorAll(
+
+      "audio"
+
+    )
+
   ) {
-    audio.muted = !pkAudioEnabled;
 
-    if (pkAudioEnabled) {
-      try {
-        await audio.play();
-      } catch {
-        showMessage(
-          "Tap again to enable opponent audio."
-        );
-      }
-    }
+    audio.muted = isSfuPkAudioMuted();
+
   }
+
+
+  /* PLAY ONLY WHEN AUDIO IS PERMITTED */
+
+  for (
+
+    const audio of pkPeerMedia.querySelectorAll(
+
+      "audio"
+
+    )
+
+  ) {
+
+    audio.muted = isSfuPkAudioMuted();
+
+
+    if (audio.muted) continue;
+
+
+    try {
+
+      await audio.play();
+
+    } catch {
+
+      if (!isSfuPkAudioMuted()) {
+
+        showMessage(
+
+          "Tap again to enable opponent audio."
+
+        );
+
+      }
+
+    }
+
+
+    /* PROTECT AGAINST ASYNC STATE CHANGES */
+
+    audio.muted = isSfuPkAudioMuted();
+
+  }
+
+
+  if (isViewer) {
+
+    applySfuViewerAudioState();
+
+  }
+
 });
-
-
 
 pkStartBtn.addEventListener("click", () => {
   if (isViewer || !started || pkMatch) return;
@@ -33190,12 +34115,16 @@ async function pkConnectPeer(match) {
               element.playsInline = true;
               element.muted = true;
 
-            } else {
+} else {
 
-              element.style.display = "none";
-              element.muted = !pkAudioEnabled;
+  element.style.display = "none";
 
-            }
+
+  /* PK TRACK AUDIO PROTECTION V2.0C.3 */
+
+  element.muted = isSfuPkAudioMuted();
+
+}
 
           }
 
