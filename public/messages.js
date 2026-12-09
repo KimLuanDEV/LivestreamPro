@@ -3296,7 +3296,6 @@ const validTime =
 
 const formattedTime = validTime
   ? new Date(timestamp).toLocaleString("en-GB", {
-      timeZone: "Asia/Ho_Chi_Minh",
       day: "2-digit",
       month: "2-digit",
       year: "numeric",
@@ -3304,7 +3303,7 @@ const formattedTime = validTime
       minute: "2-digit",
       hour12: false
     })
-: "--";
+  : "--";
 
 /* Lưu thời gian gốc để phân nhóm tin nhắn */
 

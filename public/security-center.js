@@ -347,11 +347,12 @@ function renderFirewall(data) {
   $("uptime").textContent =
     formatUptime(firewall.uptime);
 
-  $("lastUpdated").textContent =
-    "Updated " +
-    new Date().toLocaleTimeString(
-      "en-GB"
-    );
+$("lastUpdated").textContent =
+  "Updated " +
+  new Date().toLocaleTimeString("en-GB", {
+    timeZone: "UTC",
+    timeZoneName: "short"
+  });
 
   /* TRAFFIC DISTRIBUTION */
 
@@ -578,10 +579,13 @@ function renderSecurityLogs() {
 
     const date = new Date(event.time);
 
-    time.textContent =
-      Number.isFinite(date.getTime())
-        ? date.toLocaleString("en-GB")
-        : "—";
+time.textContent =
+  Number.isFinite(date.getTime())
+    ? date.toLocaleString("en-GB", {
+        timeZone: "UTC",
+        timeZoneName: "short"
+      })
+    : "—";
 
     info.append(type, ip);
 
@@ -866,7 +870,7 @@ function socState(id,value) { setSOC(id,value || 'UNKNOWN'); const el=$(id); if(
 function renderSOC(data) {
  const valid=data.ok===true && !data.stale && data.status!=='STALE' && Number.isFinite(data.collectedAt) && Date.now()-data.collectedAt<=45000 && data.collectedAt<=Date.now()+10000;
  socState('socOverall',valid?data.status:(data.status==='INITIALIZING'?'INITIALIZING':'UNAVAILABLE'));
- setSOC('socSample',valid && data.collectedAt ? 'Server sample: '+new Date(data.collectedAt).toLocaleString('en-GB',{timeZone:'Asia/Ho_Chi_Minh'}):'No current verified sample');
+ setSOC('socSample',valid && data.collectedAt ? 'Server sample: '+new Date(data.collectedAt).toLocaleString('en-GB',{timeZone:'UTC',timeZoneName:'short'}):'No current verified sample');
  for(const key of ['edge','firewall','authentication','transaction','database','offsite','ids','server']) socState('socmod-'+key,valid?data.modules?.[key]:'UNKNOWN');
  for(const key of ['cpuPercent','memoryPercent','disk','rssMB','heapUsedMB','eventLoopP95Ms','eventLoopMaxMs','connectedSockets','uptimeSeconds']) setSOC('socres-'+key,valid?formatNumber(key==='disk'?data.storage?.usedPercent:data.system?.[key]):'—');
  socEvents=valid && Array.isArray(data.recentEvents)?data.recentEvents.slice(0,50):[];
@@ -874,7 +878,7 @@ function renderSOC(data) {
  $('socExport').disabled=!socEvents.length; renderSOCTimeline();
  setSOC('lastUpdated',valid?'SOC sample received':'SOC sample unavailable');
 }
-function renderSOCTimeline(){const q=$('socLogSearch').value.trim().toLowerCase(); const list=$('socTimeline');list.replaceChildren(); for(const item of socEvents){if(!item||![item.source,item.level,item.type,item.message].some(v=>String(v||'').toLowerCase().includes(q)))continue;const row=document.createElement('div');row.className='log-item';const info=document.createElement('div');info.className='log-info';const title=document.createElement('div');title.className='log-type';title.textContent=String(item.message||item.type||'Security event');const meta=document.createElement('div');meta.className='log-ip';meta.textContent=String(item.source||'SOC')+' · '+String(item.level||'INFO')+' · '+new Date(item.time).toLocaleString('en-GB',{timeZone:'Asia/Ho_Chi_Minh'});info.append(title,meta);row.append(info);list.append(row);}if(!list.childElementCount)list.textContent='No matching SOC events.';}
+function renderSOCTimeline(){const q=$('socLogSearch').value.trim().toLowerCase(); const list=$('socTimeline');list.replaceChildren(); for(const item of socEvents){if(!item||![item.source,item.level,item.type,item.message].some(v=>String(v||'').toLowerCase().includes(q)))continue;const row=document.createElement('div');row.className='log-item';const info=document.createElement('div');info.className='log-info';const title=document.createElement('div');title.className='log-type';title.textContent=String(item.message||item.type||'Security event');const meta=document.createElement('div');meta.className='log-ip';meta.textContent=String(item.source||'SOC')+' · '+String(item.level||'INFO')+' · '+new Date(item.time).toLocaleString('en-GB',{timeZone:'UTC',timeZoneName:'short'});info.append(title,meta);row.append(info);list.append(row);}if(!list.childElementCount)list.textContent='No matching SOC events.';}
 $('socLogSearch').addEventListener('input',renderSOCTimeline);
 $('socExport').addEventListener('click',()=>{if(!isAuthenticated||leaving||!socEvents.length)return;const url=URL.createObjectURL(new Blob([JSON.stringify({source:'SOC',exportedAt:new Date().toISOString(),events:socEvents},null,2)],{type:'application/json'}));const a=document.createElement('a');a.href=url;a.download='lsp-soc-events.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);});
 function showModal({title,body}){const d=$('socConfirm'); if(d.open||!isAuthenticated||leaving)return Promise.resolve(false);$('socConfirmTitle').textContent=title;$('socConfirmBody').textContent=body;d.returnValue='cancel';return new Promise(resolve=>{d.addEventListener('close',()=>resolve(d.returnValue==='confirm'),{once:true});d.showModal();});}
@@ -1091,11 +1095,14 @@ document.querySelectorAll('[data-soc-tab]').forEach(b=>b.addEventListener('click
         : "error"
     );
 
-    setText(
-      "authPerfUpdated",
-      "Updated: " +
-        new Date().toLocaleTimeString("en-GB")
-    );
+setText(
+  "authPerfUpdated",
+  "Updated: " +
+    new Date().toLocaleTimeString("en-GB", {
+      timeZone: "UTC",
+      timeZoneName: "short"
+    })
+);
 
   }
 
@@ -1510,12 +1517,13 @@ setText(
 
       const date = new Date(event.time);
 
-      time.textContent =
-        Number.isFinite(date.getTime())
-
-          ? date.toLocaleTimeString("en-GB")
-
-          : "--";
+time.textContent =
+  Number.isFinite(date.getTime())
+    ? date.toLocaleTimeString("en-GB", {
+        timeZone: "UTC",
+        timeZoneName: "short"
+      })
+    : "--";
 
       info.append(title, uid);
 
@@ -1640,17 +1648,15 @@ setText(
       Number(data.startedAt)
     );
 
-    setText(
-
-      "txSecStarted",
-
-      Number.isFinite(startedAt.getTime())
-
-        ? startedAt.toLocaleString("en-GB")
-
-        : "--"
-
-    );
+setText(
+  "txSecStarted",
+  Number.isFinite(startedAt.getTime())
+    ? startedAt.toLocaleString("en-GB", {
+        timeZone: "UTC",
+        timeZoneName: "short"
+      })
+    : "--"
+);
 
 
     /* RECENT EVENTS */
@@ -1671,14 +1677,14 @@ setText(
 
     );
 
-    setText(
-
-      "txSecUpdated",
-
-      "Updated: " +
-        new Date().toLocaleTimeString("en-GB")
-
-    );
+setText(
+  "txSecUpdated",
+  "Updated: " +
+    new Date().toLocaleTimeString("en-GB", {
+      timeZone: "UTC",
+      timeZoneName: "short"
+    })
+);
 
   }
 
@@ -1976,13 +1982,13 @@ setText(
       return "--";
     }
 
-    return date.toLocaleString(
-      "en-GB",
-      {
-        timeZone: "Asia/Ho_Chi_Minh"
-      }
-    );
-
+return date.toLocaleString(
+  "en-GB",
+  {
+    timeZone: "UTC",
+    timeZoneName: "short"
+  }
+);
   }
 
 
@@ -3071,19 +3077,14 @@ renderOffsiteSecurity(data);
 
     showError(data.lastError || "");
 
-    setText(
-
-      "dbSecUpdated",
-
-      "Updated: " +
-        new Date().toLocaleTimeString(
-          "en-GB",
-          {
-            timeZone: "Asia/Ho_Chi_Minh"
-          }
-        )
-
-    );
+setText(
+  "dbSecUpdated",
+  "Updated: " +
+    new Date().toLocaleTimeString("en-GB", {
+      timeZone: "UTC",
+      timeZoneName: "short"
+    })
+);
 
     updateBackupButton();
 
@@ -3740,16 +3741,13 @@ renderOffsiteSecurity(
     if (!Number.isFinite(date.getTime())) {
       return "--";
     }
-
-    return date.toLocaleString(
-
-      "en-GB",
-
-      {
-        timeZone: "Asia/Ho_Chi_Minh"
-      }
-
-    );
+return date.toLocaleString(
+  "en-GB",
+  {
+    timeZone: "UTC",
+    timeZoneName: "short"
+  }
+);
 
   }
 
