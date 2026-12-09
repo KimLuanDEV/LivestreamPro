@@ -21906,37 +21906,78 @@ function emitSfuVoiceState(roomId) {
   });
 }
 
+/* ==========================================
+   SFU VOICE STABILITY V1.1
+   IDEMPOTENT PERMISSION REVOCATION
+========================================== */
+
 async function setSfuVoicePermissionRaw(
   roomId,
   uid,
   enabled
 ) {
+
   lspDeletionAsyncInFlight++;
+
   try {
 
-  const service = pkRoomServiceClient();
+    const service = pkRoomServiceClient();
 
-  if (!service) {
-    throw new Error("LIVEKIT_NOT_CONFIGURED");
-  }
+    if (!service) {
+      throw new Error("LIVEKIT_NOT_CONFIGURED");
+    }
 
-  await service.updateParticipant(
-    `lsp_${normRoomId(roomId)}`,
-    `viewer_${uid}`,
-    undefined,
-    {
-      canPublish: Boolean(enabled),
-      canSubscribe: true,
-      canPublishData: false,
+    const id = normRoomId(roomId);
 
-canPublishSources: enabled
-  ? [TrackSource.MICROPHONE]
-  : []
+    try {
+
+      await service.updateParticipant(
+        `lsp_${id}`,
+        `viewer_${uid}`,
+        undefined,
+        {
+          canPublish: Boolean(enabled),
+          canSubscribe: true,
+          canPublishData: false,
+
+          canPublishSources: enabled
+            ? [TrackSource.MICROPHONE]
+            : []
+        }
+      );
+
+    } catch (error) {
+
+      /* PARTICIPANT ALREADY DISCONNECTED */
+
+      const participantMissing =
+        Number(error?.status) === 404 &&
+        error?.code === "not_found" &&
+        /participant does not exist/i.test(
+          String(error?.message || "")
+        );
+
+      /* ONLY IGNORE MISSING PARTICIPANT
+         WHEN REVOKING PERMISSION */
+
+      if (enabled === false && participantMissing) {
+
+        return;
+
+      }
+
+      /* PRESERVE ALL OTHER ERRORS */
+
+      throw error;
 
     }
-  );
 
-  } finally { lspDeletionAsyncInFlight--; }
+  } finally {
+
+    lspDeletionAsyncInFlight--;
+
+  }
+
 }
 
 function clearSfuVoiceRoom(roomId) {
