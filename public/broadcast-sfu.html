@@ -734,6 +734,83 @@ width: min(
 
 }
 
+
+/* ==========================================
+   SFU GESTURE PROTECTION ENGINE V2.0C.2
+========================================== */
+
+#sfuHybridMiniPlayer {
+
+  touch-action: none;
+
+  user-select: none;
+
+  -webkit-user-select: none;
+
+  -webkit-touch-callout: none;
+
+  -webkit-tap-highlight-color: transparent;
+
+  overscroll-behavior: contain;
+
+}
+
+
+/* PROTECT VIDEO GESTURES */
+
+#sfuHybridMiniVideo {
+
+  pointer-events: none;
+
+  user-select: none;
+
+  -webkit-user-select: none;
+
+  -webkit-touch-callout: none;
+
+  -webkit-user-drag: none;
+
+}
+
+
+/* KEEP CONTROL BUTTONS INTERACTIVE */
+
+#sfuHybridMiniPlayer button {
+
+  pointer-events: auto;
+
+  touch-action: manipulation;
+
+  -webkit-tap-highlight-color: transparent;
+
+}
+
+
+/* DESKTOP GESTURE CURSOR */
+
+@media (hover: hover) and (pointer: fine) {
+
+  #sfuHybridMiniPlayer {
+
+    cursor: grab;
+
+  }
+
+  #sfuHybridMiniPlayer.is-dragging {
+
+    cursor: grabbing;
+
+  }
+
+  #sfuHybridMiniPlayer button {
+
+    cursor: pointer;
+
+  }
+
+}
+
+
 /* ==========================================
    SFU COMMENT PROFILE BOTTOM SHEET V1.0
 ========================================== */
@@ -22222,6 +22299,82 @@ let sfuHybridMiniSyncTimer = null;
    SFU SMART RESIZE ENGINE V2.0C.1
 ========================================== */
 
+
+/* ==========================================
+   SFU GESTURE CONFIGURATION V2.0C.2
+========================================== */
+
+const SFU_MINI_GESTURE_CONFIG = Object.freeze({
+
+  doubleTapInterval: 300,
+
+  doubleTapDistance: 24,
+
+  maxTapDuration: 250,
+
+  dragThreshold: 4
+
+});
+
+
+/* ==========================================
+   SFU DOUBLE TAP VALIDATION V2.0C.2
+========================================== */
+
+function isSfuMiniDoubleTap(previous, current) {
+
+  if (!previous || !current) {
+
+    return false;
+
+  }
+
+
+  if (
+    previous.pointerType !== current.pointerType
+  ) {
+
+    return false;
+
+  }
+
+
+  const elapsed =
+
+    current.time - previous.time;
+
+
+  if (
+    elapsed < 0 ||
+    elapsed > SFU_MINI_GESTURE_CONFIG.doubleTapInterval
+  ) {
+
+    return false;
+
+  }
+
+
+  const distance = Math.hypot(
+
+    current.x - previous.x,
+
+    current.y - previous.y
+
+  );
+
+
+  return (
+
+    distance <=
+
+    SFU_MINI_GESTURE_CONFIG.doubleTapDistance
+
+  );
+
+}
+
+
+
 const SFU_MINI_SIZE_KEY =
   "lsp_sfu_mini_size_v1";
 
@@ -23522,65 +23675,216 @@ if (player) {
 
 /* ==========================================
    SFU PREMIUM DRAG ENGINE V2.0B
+   SFU DOUBLE TAP & GESTURE ENGINE V2.0C.2
 ========================================== */
 
 function initSfuHybridMiniDrag(player) {
 
+  if (!player) return;
+
+
+  /* PREVENT DUPLICATE INITIALIZATION */
+
+  if (player.dataset.sfuGestureBound === "1") {
+
+    return;
+
+  }
+
+  player.dataset.sfuGestureBound = "1";
+
+
   let drag = null;
 
+  let lastTap = null;
+
+
+  /* ==========================================
+     RESET DOUBLE TAP STATE
+  ========================================== */
+
+  function resetTapState() {
+
+    lastTap = null;
+
+  }
+
+
+  /* ==========================================
+     RESET ACTIVE GESTURE
+  ========================================== */
+
+  function resetGestureState() {
+
+    resetTapState();
+
+    const current = drag;
+
+    drag = null;
+
+
+    player.classList.remove(
+      "is-dragging"
+    );
+
+
+    if (!current) return;
+
+
+    try {
+
+      if (
+        player.hasPointerCapture(
+          current.pointerId
+        )
+      ) {
+
+        player.releasePointerCapture(
+          current.pointerId
+        );
+
+      }
+
+    } catch (error) {
+
+      console.warn(
+
+        "[SFU GESTURE V2.0C.2] CAPTURE_RESET",
+
+        error.name
+
+      );
+
+    }
+
+  }
+
+
+  /* ==========================================
+     CONTROL TARGET PROTECTION
+  ========================================== */
+
+  function isControlTarget(target) {
+
+    return Boolean(
+
+      target instanceof Element &&
+
+      target.closest(
+
+        "button, a, input, select, textarea, [role='button']"
+
+      )
+
+    );
+
+  }
+
+
+  /* ==========================================
+     POINTER DOWN
+  ========================================== */
+
   player.addEventListener(
+
     "pointerdown",
+
     event => {
 
-      if (
-        event.target.closest("button")
-      ) {
+      if (!sfuHybridMiniActive) {
+
+        resetGestureState();
+
         return;
+
       }
 
-      if (!sfuHybridMiniActive) return;
 
-      if (!event.isPrimary) return;
+      /* MULTI-TOUCH PROTECTION */
 
-      if (drag) return;
+      if (!event.isPrimary || drag) {
+
+        resetGestureState();
+
+        applySfuMiniPosition(
+          player,
+          false
+        );
+
+        return;
+
+      }
+
+
+      /* BUTTON PROTECTION */
+
+      if (isControlTarget(event.target)) {
+
+        resetTapState();
+
+        return;
+
+      }
+
+
+      /* LEFT MOUSE BUTTON ONLY */
 
       if (
-
         event.pointerType === "mouse" &&
-
         event.button !== 0
-
       ) {
+
+        resetTapState();
+
         return;
+
       }
+
 
       const rect =
+
         player.getBoundingClientRect();
+
+
+      /* STOP EXISTING SNAP ANIMATION */
 
       if (sfuMiniSnapTimer !== null) {
 
-        clearTimeout(sfuMiniSnapTimer);
+        clearTimeout(
+          sfuMiniSnapTimer
+        );
 
         sfuMiniSnapTimer = null;
 
       }
 
+
+      /* STOP OPEN ANIMATION */
+
       if (sfuMiniOpeningTimer !== null) {
 
-        clearTimeout(sfuMiniOpeningTimer);
+        clearTimeout(
+          sfuMiniOpeningTimer
+        );
 
         sfuMiniOpeningTimer = null;
 
       }
 
+
       player.classList.remove(
+
         "is-snapping",
+
         "is-opening"
+
       );
+
 
       player.classList.add(
         "is-dragging"
       );
+
 
       setSfuMiniCoordinates(
 
@@ -23592,38 +23896,67 @@ function initSfuHybridMiniDrag(player) {
 
       );
 
+
       drag = {
 
         pointerId: event.pointerId,
 
+        pointerType: event.pointerType,
+
         offsetX:
+
           event.clientX - rect.left,
 
         offsetY:
+
           event.clientY - rect.top,
 
         startX: event.clientX,
 
         startY: event.clientY,
 
+        startTime: performance.now(),
+
         moved: false
 
       };
 
-      player.setPointerCapture(
-        event.pointerId
-      );
+
+      try {
+
+        player.setPointerCapture(
+          event.pointerId
+        );
+
+      } catch (error) {
+
+        resetGestureState();
+
+        applySfuMiniPosition(
+          player,
+          false
+        );
+
+        return;
+
+      }
+
 
       event.preventDefault();
 
     }
+
   );
 
 
-  /* MOVE PLAYER */
+  /* ==========================================
+     POINTER MOVE
+  ========================================== */
 
   player.addEventListener(
+
     "pointermove",
+
     event => {
 
       if (
@@ -23633,10 +23966,20 @@ function initSfuHybridMiniDrag(player) {
         drag.pointerId !== event.pointerId
 
       ) {
+
         return;
+
       }
 
-      if (!sfuHybridMiniActive) return;
+
+      if (!sfuHybridMiniActive) {
+
+        resetGestureState();
+
+        return;
+
+      }
+
 
       const distance = Math.hypot(
 
@@ -23646,16 +23989,35 @@ function initSfuHybridMiniDrag(player) {
 
       );
 
-      if (distance > 4) {
+
+      /* DISTINGUISH TAP FROM DRAG */
+
+      if (!drag.moved) {
+
+        if (
+
+          distance <=
+
+          SFU_MINI_GESTURE_CONFIG.dragThreshold
+
+        ) {
+
+          return;
+
+        }
+
 
         drag.moved = true;
 
+        resetTapState();
+
       }
 
-      if (!drag.moved) return;
 
       const bounds =
+
         getSfuMiniBounds(player);
+
 
       const x = sfuMiniClamp(
 
@@ -23667,6 +24029,7 @@ function initSfuHybridMiniDrag(player) {
 
       );
 
+
       const y = sfuMiniClamp(
 
         event.clientY - drag.offsetY,
@@ -23677,19 +24040,30 @@ function initSfuHybridMiniDrag(player) {
 
       );
 
+
       setSfuMiniCoordinates(
+
         player,
+
         x,
+
         y
+
       );
 
+
+      event.preventDefault();
+
     }
+
   );
 
 
-  /* FINISH DRAG */
+  /* ==========================================
+     POINTER UP
+  ========================================== */
 
-  function finishDrag(event) {
+  function finishGesture(event) {
 
     if (
 
@@ -23698,102 +24072,355 @@ function initSfuHybridMiniDrag(player) {
       drag.pointerId !== event.pointerId
 
     ) {
+
       return;
+
     }
 
-    const moved = drag.moved;
+
+    const completed = drag;
 
     drag = null;
+
 
     player.classList.remove(
       "is-dragging"
     );
 
-    if (
 
-      player.hasPointerCapture(
-        event.pointerId
-      )
-
-    ) {
-
-      player.releasePointerCapture(
-        event.pointerId
-      );
-
-    }
-
-    if (!sfuHybridMiniActive) return;
-
-    if (moved) {
-
-      snapSfuMiniToEdge(player);
-
-    } else {
-
-      applySfuMiniPosition(
-        player,
-        false
-      );
-
-    }
-
-  }
-
-  player.addEventListener(
-    "pointerup",
-    finishDrag
-  );
-
-  player.addEventListener(
-    "pointercancel",
-    finishDrag
-  );
-
-  player.addEventListener(
-    "lostpointercapture",
-    finishDrag
-  );
-
-
-  /* CANCEL DRAG ON PLAYER CLOSE */
-
-  player.addEventListener(
-    "sfu-mini-reset",
-    () => {
-
-      const pointerId =
-        drag?.pointerId;
-
-      drag = null;
-
-      player.classList.remove(
-        "is-dragging"
-      );
+    try {
 
       if (
-
-        pointerId !== undefined &&
-
-        player.hasPointerCapture(pointerId)
-
+        player.hasPointerCapture(
+          event.pointerId
+        )
       ) {
 
         player.releasePointerCapture(
-          pointerId
+          event.pointerId
+        );
+
+      }
+
+    } catch (error) {
+
+      console.warn(
+
+        "[SFU GESTURE V2.0C.2] CAPTURE_RELEASE",
+
+        error.name
+
+      );
+
+    }
+
+
+    if (!sfuHybridMiniActive) {
+
+      resetTapState();
+
+      return;
+
+    }
+
+
+    /* CANCELED POINTER MUST NEVER EXPAND */
+
+    if (event.type !== "pointerup") {
+
+      resetTapState();
+
+      applySfuMiniPosition(
+
+        player,
+
+        false
+
+      );
+
+      return;
+
+    }
+
+
+    const finalDistance = Math.hypot(
+
+      event.clientX - completed.startX,
+
+      event.clientY - completed.startY
+
+    );
+
+
+    /* ==========================================
+       DRAG COMPLETED
+    ========================================== */
+
+    if (
+
+      completed.moved ||
+
+      finalDistance >
+
+        SFU_MINI_GESTURE_CONFIG.dragThreshold
+
+    ) {
+
+      resetTapState();
+
+      snapSfuMiniToEdge(player);
+
+      return;
+
+    }
+
+
+    /* RESTORE POSITION AFTER NORMAL TAP */
+
+    applySfuMiniPosition(
+
+      player,
+
+      false
+
+    );
+
+
+    const now = performance.now();
+
+
+    const duration =
+
+      now - completed.startTime;
+
+
+    /* LONG PRESS IS NOT A TAP */
+
+    if (
+
+      duration >
+
+      SFU_MINI_GESTURE_CONFIG.maxTapDuration
+
+    ) {
+
+      resetTapState();
+
+      return;
+
+    }
+
+
+    /* ==========================================
+       DOUBLE TAP DETECTION
+    ========================================== */
+
+    const currentTap = {
+
+      time: now,
+
+      x: event.clientX,
+
+      y: event.clientY,
+
+      pointerType: completed.pointerType
+
+    };
+
+
+    if (
+      isSfuMiniDoubleTap(
+        lastTap,
+        currentTap
+      )
+    ) {
+
+      resetTapState();
+
+
+      console.log(
+
+        "[SFU GESTURE V2.0C.2] DOUBLE_TAP_EXPAND"
+
+      );
+
+
+      /* USE EXISTING SAFE CLOSE ENGINE */
+
+      closeSfuHybridMiniPlayer();
+
+      return;
+
+    }
+
+
+    /* REMEMBER FIRST TAP */
+
+    lastTap = currentTap;
+
+  }
+
+
+  /* ==========================================
+     GESTURE EVENT BINDINGS
+  ========================================== */
+
+  player.addEventListener(
+
+    "pointerup",
+
+    finishGesture
+
+  );
+
+
+  player.addEventListener(
+
+    "pointercancel",
+
+    finishGesture
+
+  );
+
+
+  player.addEventListener(
+
+    "lostpointercapture",
+
+    finishGesture
+
+  );
+
+
+  /* ==========================================
+     EXISTING LIFECYCLE RESET COMPATIBILITY
+  ========================================== */
+
+  player.addEventListener(
+
+    "sfu-mini-reset",
+
+    resetGestureState
+
+  );
+
+
+  /* ==========================================
+     PREVENT NATIVE CONTEXT MENU
+  ========================================== */
+
+  player.addEventListener(
+
+    "contextmenu",
+
+    event => {
+
+      event.preventDefault();
+
+      resetGestureState();
+
+      if (sfuHybridMiniActive) {
+
+        applySfuMiniPosition(
+          player,
+          false
         );
 
       }
 
     }
+
+  );
+
+
+  /* ==========================================
+     PREVENT NATIVE IMAGE / VIDEO DRAG
+  ========================================== */
+
+  player.addEventListener(
+
+    "dragstart",
+
+    event => {
+
+      event.preventDefault();
+
+    }
+
   );
 
 }
 
-
 /* ==========================================
    SFU RESPONSIVE POSITION ENGINE V2.0B
 ========================================== */
+
+
+
+/* ==========================================
+   SFU GLOBAL MULTI-TOUCH PROTECTION V2.0C.2
+========================================== */
+
+document.addEventListener(
+
+  "pointerdown",
+
+  event => {
+
+    if (!sfuHybridMiniActive) return;
+
+
+    if (
+      event.pointerType !== "touch" &&
+      event.pointerType !== "pen"
+    ) {
+
+      return;
+
+    }
+
+
+    if (event.isPrimary) return;
+
+
+    const player = document.getElementById(
+
+      "sfuHybridMiniPlayer"
+
+    );
+
+
+    if (!player) return;
+
+
+    player.dispatchEvent(
+
+      new Event("sfu-mini-reset")
+
+    );
+
+
+    applySfuMiniPosition(
+
+      player,
+
+      false
+
+    );
+
+  },
+
+  {
+
+    capture: true,
+
+    passive: true
+
+  }
+
+);
+
+
 
 function scheduleSfuMiniPositionUpdate() {
 
