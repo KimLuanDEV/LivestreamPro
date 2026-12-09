@@ -247,6 +247,236 @@
 }
 
 
+
+/* ==========================================
+   SFU HYBRID FLOATING PLAYER V2.0B
+   PREMIUM UI & SMART POSITION
+========================================== */
+
+#sfuHybridMiniPlayer {
+
+  width: clamp(128px, 40vw, 210px);
+
+  max-width: calc(
+    100vw - 24px
+    - env(safe-area-inset-left, 0px)
+    - env(safe-area-inset-right, 0px)
+  );
+
+  max-height: min(48vh, 340px);
+
+  border: 1px solid rgba(223,190,131,.68);
+
+  border-radius: 18px;
+
+  background: #08090c;
+
+  box-shadow:
+    0 16px 42px rgba(0,0,0,.55),
+    0 0 0 3px rgba(223,190,131,.05);
+
+  transition:
+    border-color .2s ease,
+    box-shadow .2s ease;
+
+}
+
+#sfuHybridMiniPlayer.is-snapping {
+
+  transition:
+    left .26s cubic-bezier(.22,1,.36,1),
+    top .26s cubic-bezier(.22,1,.36,1),
+    box-shadow .2s ease;
+
+}
+
+#sfuHybridMiniPlayer.is-dragging {
+
+  transition: none;
+
+  border-color: #f4dfb7;
+
+  box-shadow:
+    0 22px 48px rgba(0,0,0,.65),
+    0 0 0 3px rgba(223,190,131,.1);
+
+}
+
+#sfuHybridMiniPlayer.is-opening {
+
+  animation:
+    sfuHybridMiniAppear .24s
+    cubic-bezier(.22,1,.36,1) both;
+
+}
+
+@keyframes sfuHybridMiniAppear {
+
+  from {
+    opacity: 0;
+    transform: scale(.88);
+  }
+
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+
+}
+
+#sfuHybridMiniVideo {
+
+  object-fit: contain;
+
+  background: #000;
+
+}
+
+.sfu-hybrid-mini-top {
+
+  padding: 6px;
+
+  background: linear-gradient(
+    to bottom,
+    rgba(0,0,0,.8),
+    transparent
+  );
+
+}
+
+.sfu-hybrid-live-badge {
+
+  gap: 4px;
+
+  padding: 4px 6px;
+
+  border-radius: 99px;
+
+  background: rgba(194,38,57,.94);
+
+  font-size: 8px;
+
+  letter-spacing: .5px;
+
+  box-shadow:
+    0 3px 10px rgba(0,0,0,.3);
+
+}
+
+.sfu-hybrid-live-badge::before {
+
+  width: 4px;
+  height: 4px;
+
+}
+
+.sfu-hybrid-mini-actions {
+
+  gap: 4px;
+
+}
+
+.sfu-hybrid-mini-button {
+
+  width: 34px;
+  height: 34px;
+
+  border-radius: 10px;
+
+  border:
+    1px solid rgba(223,190,131,.25);
+
+  background: rgba(10,11,14,.65);
+
+  color: #f4dfb7;
+
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+
+  transition:
+    transform .15s ease,
+    background .15s ease;
+
+}
+
+.sfu-hybrid-mini-button:active {
+
+  transform: scale(.9);
+
+  background: rgba(223,190,131,.2);
+
+}
+
+.sfu-hybrid-mini-button svg {
+
+  width: 15px;
+  height: 15px;
+
+}
+
+.sfu-hybrid-mini-footer {
+
+  padding: 16px 8px 7px;
+
+  font-size: 7px;
+
+  letter-spacing: 1px;
+
+}
+
+.sfu-hybrid-mini-footer::after {
+
+  content: "";
+
+  display: block;
+
+  width: 24px;
+  height: 3px;
+
+  margin: 6px auto 0;
+
+  border-radius: 99px;
+
+  background: rgba(244,223,183,.65);
+
+}
+
+@media (min-width: 768px) {
+
+  #sfuHybridMiniPlayer {
+    width: 210px;
+  }
+
+}
+
+@media (orientation: landscape)
+       and (max-height: 500px) {
+
+  #sfuHybridMiniPlayer {
+
+    width: 112px;
+
+    max-height: 58vh;
+
+  }
+
+}
+
+@media (prefers-reduced-motion: reduce) {
+
+  #sfuHybridMiniPlayer,
+  #sfuHybridMiniPlayer.is-snapping,
+  #sfuHybridMiniPlayer.is-opening,
+  .sfu-hybrid-mini-button {
+
+    animation: none;
+    transition: none;
+
+  }
+
+}
+
+
 /* ==========================================
    SFU COMMENT PROFILE BOTTOM SHEET V1.0
 ========================================== */
@@ -21698,6 +21928,398 @@ let sfuHybridMiniObserver = null;
 let sfuHybridMiniSource = null;
 let sfuHybridMiniSyncTimer = null;
 
+/* ==========================================
+   SFU SMART POSITION ENGINE V2.0B
+========================================== */
+
+const SFU_MINI_POSITION_KEY =
+  "lsp_sfu_mini_position_v2";
+
+let sfuMiniPosition = {
+  edge: "right",
+  ratio: 0.75
+};
+
+let sfuMiniSnapTimer = null;
+let sfuMiniOpeningTimer = null;
+let sfuMiniResizeFrame = null;
+
+
+/* CLAMP VALUE */
+
+function sfuMiniClamp(value, min, max) {
+
+  return Math.max(
+    min,
+    Math.min(max, value)
+  );
+
+}
+
+
+/* LOAD SAVED POSITION */
+
+function loadSfuMiniPosition() {
+
+  try {
+
+    const raw = localStorage.getItem(
+      SFU_MINI_POSITION_KEY
+    );
+
+    if (!raw) return;
+
+    const saved = JSON.parse(raw);
+
+    if (
+      !saved ||
+      !["left", "right"].includes(saved.edge) ||
+      !Number.isFinite(saved.ratio)
+    ) {
+      return;
+    }
+
+    sfuMiniPosition = {
+
+      edge: saved.edge,
+
+      ratio: sfuMiniClamp(
+        saved.ratio,
+        0,
+        1
+      )
+
+    };
+
+  } catch (error) {
+
+    console.warn(
+      "[SFU MINI V2.0B] POSITION_LOAD",
+      error.name
+    );
+
+  }
+
+}
+
+
+/* SAVE POSITION */
+
+function saveSfuMiniPosition() {
+
+  try {
+
+    localStorage.setItem(
+
+      SFU_MINI_POSITION_KEY,
+
+      JSON.stringify(sfuMiniPosition)
+
+    );
+
+  } catch (error) {
+
+    console.warn(
+      "[SFU MINI V2.0B] POSITION_SAVE",
+      error.name
+    );
+
+  }
+
+}
+
+
+/* READ IOS SAFE AREA */
+
+function getSfuMiniSafeArea() {
+
+  let probe = document.getElementById(
+    "sfuMiniSafeAreaProbe"
+  );
+
+  if (!probe) {
+
+    probe = document.createElement("div");
+
+    probe.id = "sfuMiniSafeAreaProbe";
+
+    probe.setAttribute(
+      "aria-hidden",
+      "true"
+    );
+
+    probe.style.cssText = `
+      position: fixed;
+      top: 0;
+      left: 0;
+      width: 0;
+      height: 0;
+      visibility: hidden;
+      pointer-events: none;
+      padding-top: env(safe-area-inset-top, 0px);
+      padding-right: env(safe-area-inset-right, 0px);
+      padding-bottom: env(safe-area-inset-bottom, 0px);
+      padding-left: env(safe-area-inset-left, 0px);
+    `;
+
+    document.body.appendChild(probe);
+
+  }
+
+  const style = getComputedStyle(probe);
+
+  return {
+
+    top:
+      parseFloat(style.paddingTop) || 0,
+
+    right:
+      parseFloat(style.paddingRight) || 0,
+
+    bottom:
+      parseFloat(style.paddingBottom) || 0,
+
+    left:
+      parseFloat(style.paddingLeft) || 0
+
+  };
+
+}
+
+
+/* CALCULATE SAFE MOVEMENT BOUNDS */
+
+function getSfuMiniBounds(player) {
+
+  const safe = getSfuMiniSafeArea();
+
+  const viewport = window.visualViewport;
+
+  const offsetX = viewport?.offsetLeft || 0;
+  const offsetY = viewport?.offsetTop || 0;
+
+  const width =
+    viewport?.width || window.innerWidth;
+
+  const height =
+    viewport?.height || window.innerHeight;
+
+  const margin = 12;
+
+  const minX =
+    offsetX + safe.left + margin;
+
+  const minY =
+    offsetY + safe.top + margin;
+
+  const maxX = Math.max(
+
+    minX,
+
+    offsetX + width -
+    safe.right -
+    player.offsetWidth -
+    margin
+
+  );
+
+  const maxY = Math.max(
+
+    minY,
+
+    offsetY + height -
+    safe.bottom -
+    player.offsetHeight -
+    margin
+
+  );
+
+  return {
+    minX,
+    maxX,
+    minY,
+    maxY
+  };
+
+}
+
+
+/* SET PLAYER COORDINATES */
+
+function setSfuMiniCoordinates(
+  player,
+  x,
+  y
+) {
+
+  player.style.right = "auto";
+  player.style.bottom = "auto";
+
+  player.style.left =
+    Math.round(x) + "px";
+
+  player.style.top =
+    Math.round(y) + "px";
+
+}
+
+
+/* APPLY SAVED POSITION */
+
+function applySfuMiniPosition(
+  player,
+  animate = false
+) {
+
+  if (
+    !player ||
+    player.classList.contains("hidden")
+  ) {
+    return;
+  }
+
+  const bounds = getSfuMiniBounds(player);
+
+  const x =
+
+    sfuMiniPosition.edge === "left"
+
+      ? bounds.minX
+
+      : bounds.maxX;
+
+  const y =
+
+    bounds.minY +
+
+    (
+      bounds.maxY - bounds.minY
+    ) *
+
+    sfuMiniPosition.ratio;
+
+  if (sfuMiniSnapTimer !== null) {
+
+    clearTimeout(sfuMiniSnapTimer);
+
+    sfuMiniSnapTimer = null;
+
+  }
+
+  player.classList.toggle(
+    "is-snapping",
+    animate
+  );
+
+  setSfuMiniCoordinates(
+    player,
+    x,
+    y
+  );
+
+  if (animate) {
+
+    sfuMiniSnapTimer = setTimeout(() => {
+
+      player.classList.remove(
+        "is-snapping"
+      );
+
+      sfuMiniSnapTimer = null;
+
+    }, 300);
+
+  }
+
+}
+
+
+/* SNAP TO NEAREST EDGE */
+
+function snapSfuMiniToEdge(player) {
+
+  if (
+    !player ||
+    player.classList.contains("hidden")
+  ) {
+    return;
+  }
+
+  const bounds = getSfuMiniBounds(player);
+
+  const rect = player.getBoundingClientRect();
+
+  const currentX = sfuMiniClamp(
+    rect.left,
+    bounds.minX,
+    bounds.maxX
+  );
+
+  const currentY = sfuMiniClamp(
+    rect.top,
+    bounds.minY,
+    bounds.maxY
+  );
+
+  const distanceLeft =
+    Math.abs(currentX - bounds.minX);
+
+  const distanceRight =
+    Math.abs(bounds.maxX - currentX);
+
+  const verticalRange =
+    bounds.maxY - bounds.minY;
+
+  sfuMiniPosition = {
+
+    edge:
+      distanceLeft <= distanceRight
+        ? "left"
+        : "right",
+
+    ratio:
+
+      verticalRange > 0
+
+        ? sfuMiniClamp(
+
+            (
+              currentY - bounds.minY
+            ) / verticalRange,
+
+            0,
+            1
+
+          )
+
+        : sfuMiniPosition.ratio
+
+  };
+
+  applySfuMiniPosition(
+    player,
+    true
+  );
+
+  saveSfuMiniPosition();
+
+  console.log(
+
+    "[SFU MINI V2.0B] EDGE_SNAP",
+
+    sfuMiniPosition.edge,
+
+    sfuMiniPosition.ratio.toFixed(3)
+
+  );
+
+}
+
+
+/* RESTORE POSITION MEMORY */
+
+loadSfuMiniPosition();
+
 
 /* DETECT IOS STANDALONE */
 
@@ -21913,11 +22535,53 @@ function openSfuHybridMiniPlayer() {
 
   if (!player) return false;
 
-  sfuHybridMiniActive = true;
+sfuHybridMiniActive = true;
 
-  player.classList.remove("hidden");
+player.classList.remove(
 
-  syncSfuHybridMiniVideo();
+  "hidden",
+
+  "is-dragging",
+
+  "is-snapping",
+
+  "is-opening"
+
+);
+
+
+/* RESTORE SAVED POSITION */
+
+applySfuMiniPosition(
+  player,
+  false
+);
+
+
+/* PREMIUM OPEN ANIMATION */
+
+if (sfuMiniOpeningTimer !== null) {
+
+  clearTimeout(sfuMiniOpeningTimer);
+
+  sfuMiniOpeningTimer = null;
+
+}
+
+player.classList.add("is-opening");
+
+sfuMiniOpeningTimer = setTimeout(() => {
+
+  player.classList.remove("is-opening");
+
+  sfuMiniOpeningTimer = null;
+
+}, 260);
+
+
+/* KEEP EXISTING SFU STREAM */
+
+syncSfuHybridMiniVideo();
 
   const root = document.getElementById(
     "remoteMedia"
@@ -21961,6 +22625,36 @@ function closeSfuHybridMiniPlayer() {
 
   sfuHybridMiniActive = false;
 
+  /* V2.0B ANIMATION CLEANUP */
+
+if (sfuMiniSnapTimer !== null) {
+
+  clearTimeout(sfuMiniSnapTimer);
+
+  sfuMiniSnapTimer = null;
+
+}
+
+if (sfuMiniOpeningTimer !== null) {
+
+  clearTimeout(sfuMiniOpeningTimer);
+
+  sfuMiniOpeningTimer = null;
+
+}
+
+if (sfuMiniResizeFrame !== null) {
+
+  cancelAnimationFrame(
+    sfuMiniResizeFrame
+  );
+
+  sfuMiniResizeFrame = null;
+
+}
+
+
+
   if (sfuHybridMiniObserver) {
 
     sfuHybridMiniObserver.disconnect();
@@ -21993,11 +22687,25 @@ function closeSfuHybridMiniPlayer() {
 
   }
 
-  if (player) {
+if (player) {
 
-    player.classList.add("hidden");
+  player.dispatchEvent(
+    new Event("sfu-mini-reset")
+  );
 
-  }
+  player.classList.remove(
+
+    "is-dragging",
+
+    "is-snapping",
+
+    "is-opening"
+
+  );
+
+  player.classList.add("hidden");
+
+}
 
   sfuHybridMiniSource = null;
 
@@ -22010,7 +22718,10 @@ function closeSfuHybridMiniPlayer() {
 }
 
 
-/* DRAG MINI PLAYER */
+
+/* ==========================================
+   SFU PREMIUM DRAG ENGINE V2.0B
+========================================== */
 
 function initSfuHybridMiniDrag(player) {
 
@@ -22020,102 +22731,208 @@ function initSfuHybridMiniDrag(player) {
     "pointerdown",
     event => {
 
-      if (event.target.closest("button")) {
+      if (
+        event.target.closest("button")
+      ) {
         return;
       }
 
+      if (!sfuHybridMiniActive) return;
+
       if (!event.isPrimary) return;
 
+      if (drag) return;
+
       if (
+
         event.pointerType === "mouse" &&
+
         event.button !== 0
-      ) return;
+
+      ) {
+        return;
+      }
 
       const rect =
         player.getBoundingClientRect();
 
+      if (sfuMiniSnapTimer !== null) {
+
+        clearTimeout(sfuMiniSnapTimer);
+
+        sfuMiniSnapTimer = null;
+
+      }
+
+      if (sfuMiniOpeningTimer !== null) {
+
+        clearTimeout(sfuMiniOpeningTimer);
+
+        sfuMiniOpeningTimer = null;
+
+      }
+
+      player.classList.remove(
+        "is-snapping",
+        "is-opening"
+      );
+
+      player.classList.add(
+        "is-dragging"
+      );
+
+      setSfuMiniCoordinates(
+
+        player,
+
+        rect.left,
+
+        rect.top
+
+      );
+
       drag = {
+
         pointerId: event.pointerId,
-        offsetX: event.clientX - rect.left,
-        offsetY: event.clientY - rect.top
+
+        offsetX:
+          event.clientX - rect.left,
+
+        offsetY:
+          event.clientY - rect.top,
+
+        startX: event.clientX,
+
+        startY: event.clientY,
+
+        moved: false
+
       };
 
       player.setPointerCapture(
         event.pointerId
       );
 
-      player.classList.add("is-dragging");
-
       event.preventDefault();
 
     }
   );
+
+
+  /* MOVE PLAYER */
 
   player.addEventListener(
     "pointermove",
     event => {
 
       if (
+
         !drag ||
+
         drag.pointerId !== event.pointerId
-      ) return;
 
-      const maxX = Math.max(
-        8,
-        window.innerWidth -
-        player.offsetWidth - 8
+      ) {
+        return;
+      }
+
+      if (!sfuHybridMiniActive) return;
+
+      const distance = Math.hypot(
+
+        event.clientX - drag.startX,
+
+        event.clientY - drag.startY
+
       );
 
-      const maxY = Math.max(
-        8,
-        window.innerHeight -
-        player.offsetHeight - 8
+      if (distance > 4) {
+
+        drag.moved = true;
+
+      }
+
+      if (!drag.moved) return;
+
+      const bounds =
+        getSfuMiniBounds(player);
+
+      const x = sfuMiniClamp(
+
+        event.clientX - drag.offsetX,
+
+        bounds.minX,
+
+        bounds.maxX
+
       );
 
-      const x = Math.max(
-        8,
-        Math.min(
-          maxX,
-          event.clientX - drag.offsetX
-        )
+      const y = sfuMiniClamp(
+
+        event.clientY - drag.offsetY,
+
+        bounds.minY,
+
+        bounds.maxY
+
       );
 
-      const y = Math.max(
-        8,
-        Math.min(
-          maxY,
-          event.clientY - drag.offsetY
-        )
+      setSfuMiniCoordinates(
+        player,
+        x,
+        y
       );
-
-      player.style.left = x + "px";
-      player.style.top = y + "px";
-
-      player.style.right = "auto";
-      player.style.bottom = "auto";
 
     }
   );
 
+
+  /* FINISH DRAG */
+
   function finishDrag(event) {
 
     if (
+
       !drag ||
+
       drag.pointerId !== event.pointerId
-    ) return;
+
+    ) {
+      return;
+    }
+
+    const moved = drag.moved;
 
     drag = null;
 
-    player.classList.remove("is-dragging");
+    player.classList.remove(
+      "is-dragging"
+    );
 
     if (
+
       player.hasPointerCapture(
         event.pointerId
       )
+
     ) {
 
       player.releasePointerCapture(
         event.pointerId
+      );
+
+    }
+
+    if (!sfuHybridMiniActive) return;
+
+    if (moved) {
+
+      snapSfuMiniToEdge(player);
+
+    } else {
+
+      applySfuMiniPosition(
+        player,
+        false
       );
 
     }
@@ -22137,26 +22954,128 @@ function initSfuHybridMiniDrag(player) {
     finishDrag
   );
 
+
+  /* CANCEL DRAG ON PLAYER CLOSE */
+
+  player.addEventListener(
+    "sfu-mini-reset",
+    () => {
+
+      const pointerId =
+        drag?.pointerId;
+
+      drag = null;
+
+      player.classList.remove(
+        "is-dragging"
+      );
+
+      if (
+
+        pointerId !== undefined &&
+
+        player.hasPointerCapture(pointerId)
+
+      ) {
+
+        player.releasePointerCapture(
+          pointerId
+        );
+
+      }
+
+    }
+  );
+
 }
 
 
-/* RESET POSITION ON SCREEN RESIZE */
+/* ==========================================
+   SFU RESPONSIVE POSITION ENGINE V2.0B
+========================================== */
 
-window.addEventListener("resize", () => {
+function scheduleSfuMiniPositionUpdate() {
 
-  const player = document.getElementById(
-    "sfuHybridMiniPlayer"
+  if (!sfuHybridMiniActive) return;
+
+  if (sfuMiniResizeFrame !== null) {
+
+    cancelAnimationFrame(
+      sfuMiniResizeFrame
+    );
+
+  }
+
+  sfuMiniResizeFrame =
+    requestAnimationFrame(() => {
+
+      sfuMiniResizeFrame = null;
+
+      if (!sfuHybridMiniActive) return;
+
+      const player =
+        document.getElementById(
+          "sfuHybridMiniPlayer"
+        );
+
+      if (!player) return;
+
+      player.dispatchEvent(
+        new Event("sfu-mini-reset")
+      );
+
+      applySfuMiniPosition(
+        player,
+        false
+      );
+
+    });
+
+}
+
+window.addEventListener(
+
+  "resize",
+
+  scheduleSfuMiniPositionUpdate,
+
+  { passive: true }
+
+);
+
+window.addEventListener(
+
+  "orientationchange",
+
+  scheduleSfuMiniPositionUpdate,
+
+  { passive: true }
+
+);
+
+if (window.visualViewport) {
+
+  window.visualViewport.addEventListener(
+
+    "resize",
+
+    scheduleSfuMiniPositionUpdate,
+
+    { passive: true }
+
   );
 
-  if (!player) return;
+  window.visualViewport.addEventListener(
 
-  player.style.removeProperty("left");
-  player.style.removeProperty("top");
-  player.style.removeProperty("right");
-  player.style.removeProperty("bottom");
+    "scroll",
 
-});
+    scheduleSfuMiniPositionUpdate,
 
+    { passive: true }
+
+  );
+
+}
 
 /* CLEANUP */
 
