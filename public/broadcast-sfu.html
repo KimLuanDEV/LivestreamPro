@@ -21717,6 +21717,85 @@ async function enterSfuPiP(
       error.message
     );
 
+
+    /* ==========================================
+   SFU MOBILE PIP DIAGNOSTIC V1.0
+========================================== */
+
+const pipDiagnostic = {
+
+  errorName: error.name,
+
+  errorMessage: error.message,
+
+  browser: navigator.userAgent,
+
+  secureContext: window.isSecureContext,
+
+  standalone:
+    window.matchMedia(
+      "(display-mode: standalone)"
+    ).matches ||
+    navigator.standalone === true,
+
+  standardPiP:
+    typeof video.requestPictureInPicture
+      === "function",
+
+  documentPiPEnabled:
+    document.pictureInPictureEnabled ?? null,
+
+  webkitPiP:
+    typeof video.webkitSetPresentationMode
+      === "function",
+
+  webkitPiPSupported:
+    typeof video.webkitSupportsPresentationMode
+      === "function"
+      ? video.webkitSupportsPresentationMode(
+          "picture-in-picture"
+        )
+      : null,
+
+  mediaStream:
+    video.srcObject instanceof MediaStream,
+
+  readyState: video.readyState,
+
+  paused: video.paused,
+
+  videoWidth: video.videoWidth,
+
+  videoHeight: video.videoHeight,
+
+  userActivation:
+    navigator.userActivation?.isActive ?? null,
+
+  videoTracks:
+    video.srcObject?.getVideoTracks?.()
+      .map(track => ({
+        enabled: track.enabled,
+        muted: track.muted,
+        readyState: track.readyState
+      })) || []
+
+};
+
+console.log(
+  "[SFU PIP DIAGNOSTIC]",
+  JSON.stringify(pipDiagnostic, null, 2)
+);
+
+if (manual) {
+
+  window.alert(
+    JSON.stringify(pipDiagnostic, null, 2)
+  );
+
+}
+
+
+
     if (manual) {
 
       showMessage(
