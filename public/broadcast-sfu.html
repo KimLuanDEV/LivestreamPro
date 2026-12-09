@@ -73,6 +73,180 @@
     0 0 16px rgba(223,190,131,.25);
 }
 
+
+
+/* ==========================================
+   SFU HYBRID FLOATING PLAYER V2.0A
+========================================== */
+
+#sfuHybridMiniPlayer {
+  position: fixed;
+
+  right: max(14px, env(safe-area-inset-right));
+  bottom: calc(110px + env(safe-area-inset-bottom, 0px));
+
+  width: min(42vw, 220px);
+  aspect-ratio: 9 / 16;
+
+  z-index: 100050;
+
+  overflow: hidden;
+  isolation: isolate;
+
+  border: 1px solid rgba(223,190,131,.65);
+  border-radius: 17px;
+
+  background: #08090c;
+
+  box-shadow:
+    0 12px 35px rgba(0,0,0,.55),
+    0 0 0 3px rgba(223,190,131,.06);
+
+  touch-action: none;
+
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+#sfuHybridMiniPlayer.hidden {
+  display: none !important;
+}
+
+#sfuHybridMiniVideo {
+  position: absolute;
+  inset: 0;
+
+  width: 100%;
+  height: 100%;
+
+  display: block;
+
+  object-fit: contain;
+  background: #000;
+
+  pointer-events: none;
+}
+
+.sfu-hybrid-mini-top {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+
+  z-index: 2;
+
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+
+  padding: 8px;
+
+  background: linear-gradient(
+    to bottom,
+    rgba(0,0,0,.85),
+    transparent
+  );
+}
+
+.sfu-hybrid-live-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+
+  padding: 5px 7px;
+
+  border-radius: 5px;
+
+  background: rgba(190,35,55,.9);
+  color: #fff;
+
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: .7px;
+}
+
+.sfu-hybrid-live-badge::before {
+  content: "";
+
+  width: 5px;
+  height: 5px;
+
+  border-radius: 50%;
+  background: #fff;
+}
+
+.sfu-hybrid-mini-actions {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.sfu-hybrid-mini-button {
+  display: grid;
+  place-items: center;
+
+  width: 29px;
+  height: 29px;
+  padding: 0;
+
+  border: 1px solid rgba(255,255,255,.16);
+  border-radius: 8px;
+
+  background: rgba(0,0,0,.55);
+  color: #f4dfb7;
+
+  touch-action: manipulation;
+}
+
+.sfu-hybrid-mini-button svg {
+  width: 15px;
+  height: 15px;
+
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.sfu-hybrid-mini-footer {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+
+  z-index: 2;
+
+  padding: 20px 8px 9px;
+
+  background: linear-gradient(
+    to top,
+    rgba(0,0,0,.85),
+    transparent
+  );
+
+  color: #f4dfb7;
+
+  text-align: center;
+  font-size: 8px;
+  font-weight: 800;
+  letter-spacing: 1.3px;
+
+  pointer-events: none;
+}
+
+#sfuHybridMiniPlayer.is-dragging {
+  border-color: #f4dfb7;
+  box-shadow: 0 18px 45px rgba(0,0,0,.7);
+}
+
+@media (min-width: 768px) {
+  #sfuHybridMiniPlayer {
+    width: 210px;
+  }
+}
+
+
 /* ==========================================
    SFU COMMENT PROFILE BOTTOM SHEET V1.0
 ========================================== */
@@ -21515,6 +21689,488 @@ function attachSfuRemoteMedia(
 let sfuPiPBusy = false;
 
 
+/* ==========================================
+   SFU HYBRID FLOATING PLAYER V2.0A
+========================================== */
+
+let sfuHybridMiniActive = false;
+let sfuHybridMiniObserver = null;
+let sfuHybridMiniSource = null;
+let sfuHybridMiniSyncTimer = null;
+
+
+/* DETECT IOS STANDALONE */
+
+function isSfuIOSStandalone() {
+
+  const ios =
+    /iPhone|iPad|iPod/i.test(
+      navigator.userAgent
+    ) ||
+    (
+      navigator.platform === "MacIntel" &&
+      navigator.maxTouchPoints > 1
+    );
+
+  const standalone =
+    navigator.standalone === true ||
+    window.matchMedia(
+      "(display-mode: standalone)"
+    ).matches;
+
+  return ios && standalone;
+
+}
+
+
+/* CREATE MINI PLAYER */
+
+function initSfuHybridMiniPlayer() {
+
+  if (!isViewer) return null;
+
+  let player = document.getElementById(
+    "sfuHybridMiniPlayer"
+  );
+
+  if (player) return player;
+
+  player = document.createElement("div");
+
+  player.id = "sfuHybridMiniPlayer";
+
+  player.className = "hidden";
+
+  player.setAttribute(
+    "aria-label",
+    "Livestream mini player"
+  );
+
+  player.innerHTML = `
+
+    <video
+      id="sfuHybridMiniVideo"
+      autoplay
+      muted
+      playsinline
+      webkit-playsinline
+      disablepictureinpicture
+    ></video>
+
+    <div class="sfu-hybrid-mini-top">
+
+      <span class="sfu-hybrid-live-badge">
+        LIVE
+      </span>
+
+      <div class="sfu-hybrid-mini-actions">
+
+        <button
+          id="sfuHybridMiniExpand"
+          class="sfu-hybrid-mini-button"
+          type="button"
+          aria-label="Expand livestream"
+        >
+          <svg viewBox="0 0 24 24">
+            <path d="M8 3H3v5"/>
+            <path d="M16 3h5v5"/>
+            <path d="M21 16v5h-5"/>
+            <path d="M3 16v5h5"/>
+          </svg>
+        </button>
+
+        <button
+          id="sfuHybridMiniClose"
+          class="sfu-hybrid-mini-button"
+          type="button"
+          aria-label="Close mini player"
+        >
+          <svg viewBox="0 0 24 24">
+            <path d="m6 6 12 12"/>
+            <path d="M18 6 6 18"/>
+          </svg>
+        </button>
+
+      </div>
+
+    </div>
+
+    <div class="sfu-hybrid-mini-footer">
+      LIVESTREAM PRO
+    </div>
+
+  `;
+
+  document.body.appendChild(player);
+
+  document.getElementById(
+    "sfuHybridMiniExpand"
+  ).addEventListener("click", event => {
+
+    event.stopPropagation();
+
+    closeSfuHybridMiniPlayer();
+
+  });
+
+  document.getElementById(
+    "sfuHybridMiniClose"
+  ).addEventListener("click", event => {
+
+    event.stopPropagation();
+
+    closeSfuHybridMiniPlayer();
+
+  });
+
+  initSfuHybridMiniDrag(player);
+
+  return player;
+
+}
+
+
+/* SYNC EXISTING SFU VIDEO */
+
+function syncSfuHybridMiniVideo() {
+
+  if (!sfuHybridMiniActive) return;
+
+  const mini = document.getElementById(
+    "sfuHybridMiniVideo"
+  );
+
+  if (!mini) return;
+
+  const source = getSfuPiPVideo();
+
+  if (!source || !source.srcObject) {
+
+    mini.srcObject = null;
+
+    sfuHybridMiniSource = null;
+
+    return;
+
+  }
+
+  const stream = source.srcObject;
+
+  if (
+    sfuHybridMiniSource !== stream ||
+    mini.srcObject !== stream
+  ) {
+
+    sfuHybridMiniSource = stream;
+
+    mini.muted = true;
+
+    mini.defaultMuted = true;
+
+    mini.playsInline = true;
+
+    mini.srcObject = stream;
+
+  }
+
+  if (mini.paused) {
+
+    mini.play().catch(error => {
+
+      console.warn(
+        "[SFU HYBRID] MINI_PLAY",
+        error.name
+      );
+
+    });
+
+  }
+
+}
+
+
+/* OPEN INTERNAL MINI PLAYER */
+
+function openSfuHybridMiniPlayer() {
+
+  if (!isViewer) return false;
+
+  if (sfuHybridMiniActive) return true;
+
+  const source = getSfuPiPVideo();
+
+  if (!source || !source.srcObject) {
+
+    showMessage(
+      "Video is not ready. Please try again."
+    );
+
+    return false;
+
+  }
+
+  const player = initSfuHybridMiniPlayer();
+
+  if (!player) return false;
+
+  sfuHybridMiniActive = true;
+
+  player.classList.remove("hidden");
+
+  syncSfuHybridMiniVideo();
+
+  const root = document.getElementById(
+    "remoteMedia"
+  );
+
+  if (root) {
+
+    sfuHybridMiniObserver =
+      new MutationObserver(() => {
+
+        syncSfuHybridMiniVideo();
+
+      });
+
+    sfuHybridMiniObserver.observe(root, {
+      childList: true,
+      subtree: true
+    });
+
+  }
+
+  sfuHybridMiniSyncTimer = setInterval(
+    syncSfuHybridMiniVideo,
+    1000
+  );
+
+  updateSfuPiPButton();
+
+  console.log(
+    "[SFU HYBRID V2.0A] INTERNAL_MINI_OPEN"
+  );
+
+  return true;
+
+}
+
+
+/* CLOSE INTERNAL MINI PLAYER */
+
+function closeSfuHybridMiniPlayer() {
+
+  sfuHybridMiniActive = false;
+
+  if (sfuHybridMiniObserver) {
+
+    sfuHybridMiniObserver.disconnect();
+
+    sfuHybridMiniObserver = null;
+
+  }
+
+  if (sfuHybridMiniSyncTimer !== null) {
+
+    clearInterval(sfuHybridMiniSyncTimer);
+
+    sfuHybridMiniSyncTimer = null;
+
+  }
+
+  const player = document.getElementById(
+    "sfuHybridMiniPlayer"
+  );
+
+  const mini = document.getElementById(
+    "sfuHybridMiniVideo"
+  );
+
+  if (mini) {
+
+    mini.pause();
+
+    mini.srcObject = null;
+
+  }
+
+  if (player) {
+
+    player.classList.add("hidden");
+
+  }
+
+  sfuHybridMiniSource = null;
+
+  updateSfuPiPButton();
+
+  console.log(
+    "[SFU HYBRID V2.0A] INTERNAL_MINI_CLOSE"
+  );
+
+}
+
+
+/* DRAG MINI PLAYER */
+
+function initSfuHybridMiniDrag(player) {
+
+  let drag = null;
+
+  player.addEventListener(
+    "pointerdown",
+    event => {
+
+      if (event.target.closest("button")) {
+        return;
+      }
+
+      if (!event.isPrimary) return;
+
+      if (
+        event.pointerType === "mouse" &&
+        event.button !== 0
+      ) return;
+
+      const rect =
+        player.getBoundingClientRect();
+
+      drag = {
+        pointerId: event.pointerId,
+        offsetX: event.clientX - rect.left,
+        offsetY: event.clientY - rect.top
+      };
+
+      player.setPointerCapture(
+        event.pointerId
+      );
+
+      player.classList.add("is-dragging");
+
+      event.preventDefault();
+
+    }
+  );
+
+  player.addEventListener(
+    "pointermove",
+    event => {
+
+      if (
+        !drag ||
+        drag.pointerId !== event.pointerId
+      ) return;
+
+      const maxX = Math.max(
+        8,
+        window.innerWidth -
+        player.offsetWidth - 8
+      );
+
+      const maxY = Math.max(
+        8,
+        window.innerHeight -
+        player.offsetHeight - 8
+      );
+
+      const x = Math.max(
+        8,
+        Math.min(
+          maxX,
+          event.clientX - drag.offsetX
+        )
+      );
+
+      const y = Math.max(
+        8,
+        Math.min(
+          maxY,
+          event.clientY - drag.offsetY
+        )
+      );
+
+      player.style.left = x + "px";
+      player.style.top = y + "px";
+
+      player.style.right = "auto";
+      player.style.bottom = "auto";
+
+    }
+  );
+
+  function finishDrag(event) {
+
+    if (
+      !drag ||
+      drag.pointerId !== event.pointerId
+    ) return;
+
+    drag = null;
+
+    player.classList.remove("is-dragging");
+
+    if (
+      player.hasPointerCapture(
+        event.pointerId
+      )
+    ) {
+
+      player.releasePointerCapture(
+        event.pointerId
+      );
+
+    }
+
+  }
+
+  player.addEventListener(
+    "pointerup",
+    finishDrag
+  );
+
+  player.addEventListener(
+    "pointercancel",
+    finishDrag
+  );
+
+  player.addEventListener(
+    "lostpointercapture",
+    finishDrag
+  );
+
+}
+
+
+/* RESET POSITION ON SCREEN RESIZE */
+
+window.addEventListener("resize", () => {
+
+  const player = document.getElementById(
+    "sfuHybridMiniPlayer"
+  );
+
+  if (!player) return;
+
+  player.style.removeProperty("left");
+  player.style.removeProperty("top");
+  player.style.removeProperty("right");
+  player.style.removeProperty("bottom");
+
+});
+
+
+/* CLEANUP */
+
+window.addEventListener("pagehide", () => {
+
+  if (sfuHybridMiniActive) {
+
+    closeSfuHybridMiniPlayer();
+
+  }
+
+});
+
+
 /* FIND PRIMARY VIDEO */
 
 function getSfuPiPVideo() {
@@ -21581,9 +22237,10 @@ function updateSfuPiPButton() {
 
   if (!button) return;
 
-  const active = Boolean(
-    getSfuActivePiPVideo()
-  );
+const active = Boolean(
+  getSfuActivePiPVideo() ||
+  sfuHybridMiniActive
+);
 
   button.classList.toggle(
     "is-active",
@@ -21595,23 +22252,34 @@ function updateSfuPiPButton() {
     String(active)
   );
 
-  button.title = active
-    ? "Restore video"
-    : "Picture-in-Picture";
+button.title = active
+  ? "Restore video"
+  : "Minimize livestream";
+
+button.setAttribute(
+  "aria-label",
+  button.title
+);
 
 }
 
-
-/* ENTER NATIVE PIP */
+/* ==========================================
+   SFU HYBRID PIP ENTRY V2.0A
+========================================== */
 
 async function enterSfuPiP(
   manual = false
 ) {
 
   if (!isViewer || sfuPiPBusy) {
-
     return false;
+  }
 
+  if (
+    getSfuActivePiPVideo() ||
+    sfuHybridMiniActive
+  ) {
+    return true;
   }
 
   const video = getSfuPiPVideo();
@@ -21630,21 +22298,13 @@ async function enterSfuPiP(
 
   }
 
-  if (getSfuActivePiPVideo()) {
-
-    return true;
-
-  }
-
   sfuPiPBusy = true;
 
   try {
 
     video.disablePictureInPicture = false;
 
-    /* SAFARI / IOS */
-
-    if (
+    const webkitSupported =
 
       typeof video.webkitSetPresentationMode
         === "function" &&
@@ -21654,16 +22314,37 @@ async function enterSfuPiP(
 
       video.webkitSupportsPresentationMode(
         "picture-in-picture"
-      )
+      );
 
+
+    /* IOS PWA COMPATIBILITY */
+
+    if (
+      isSfuIOSStandalone() &&
+      !webkitSupported
     ) {
+
+      console.log(
+        "[SFU HYBRID V2.0A] IOS_PWA_FALLBACK"
+      );
+
+      return manual
+        ? openSfuHybridMiniPlayer()
+        : false;
+
+    }
+
+
+    /* SAFARI NATIVE PIP */
+
+    if (webkitSupported) {
 
       video.webkitSetPresentationMode(
         "picture-in-picture"
       );
 
       console.log(
-        "[SFU PIP] SAFARI REQUESTED"
+        "[SFU HYBRID V2.0A] WEBKIT_REQUESTED"
       );
 
       return true;
@@ -21671,7 +22352,7 @@ async function enterSfuPiP(
     }
 
 
-    /* STANDARD PIP */
+    /* STANDARD NATIVE PIP */
 
     if (
 
@@ -21685,7 +22366,7 @@ async function enterSfuPiP(
       await video.requestPictureInPicture();
 
       console.log(
-        "[SFU PIP] STANDARD ENTERED"
+        "[SFU HYBRID V2.0A] NATIVE_PIP"
       );
 
       return true;
@@ -21693,115 +22374,27 @@ async function enterSfuPiP(
     }
 
 
-    /* UNSUPPORTED BROWSER */
+    /* BROWSER WITHOUT NATIVE PIP */
 
     if (manual) {
 
-      showMessage(
-        "Picture-in-Picture is not supported by this browser."
-      );
+      return openSfuHybridMiniPlayer();
 
     }
-
-    console.warn(
-      "[SFU PIP] UNSUPPORTED_BROWSER"
-    );
 
     return false;
 
   } catch (error) {
 
     console.warn(
-      "[SFU PIP] ENTRY BLOCKED",
+      "[SFU HYBRID V2.0A] NATIVE_FALLBACK",
       error.name,
       error.message
     );
 
-
-    /* ==========================================
-   SFU MOBILE PIP DIAGNOSTIC V1.0
-========================================== */
-
-const pipDiagnostic = {
-
-  errorName: error.name,
-
-  errorMessage: error.message,
-
-  browser: navigator.userAgent,
-
-  secureContext: window.isSecureContext,
-
-  standalone:
-    window.matchMedia(
-      "(display-mode: standalone)"
-    ).matches ||
-    navigator.standalone === true,
-
-  standardPiP:
-    typeof video.requestPictureInPicture
-      === "function",
-
-  documentPiPEnabled:
-    document.pictureInPictureEnabled ?? null,
-
-  webkitPiP:
-    typeof video.webkitSetPresentationMode
-      === "function",
-
-  webkitPiPSupported:
-    typeof video.webkitSupportsPresentationMode
-      === "function"
-      ? video.webkitSupportsPresentationMode(
-          "picture-in-picture"
-        )
-      : null,
-
-  mediaStream:
-    video.srcObject instanceof MediaStream,
-
-  readyState: video.readyState,
-
-  paused: video.paused,
-
-  videoWidth: video.videoWidth,
-
-  videoHeight: video.videoHeight,
-
-  userActivation:
-    navigator.userActivation?.isActive ?? null,
-
-  videoTracks:
-    video.srcObject?.getVideoTracks?.()
-      .map(track => ({
-        enabled: track.enabled,
-        muted: track.muted,
-        readyState: track.readyState
-      })) || []
-
-};
-
-console.log(
-  "[SFU PIP DIAGNOSTIC]",
-  JSON.stringify(pipDiagnostic, null, 2)
-);
-
-if (manual) {
-
-  window.alert(
-    JSON.stringify(pipDiagnostic, null, 2)
-  );
-
-}
-
-
-
     if (manual) {
 
-      showMessage(
-        "Picture-in-Picture unavailable: " +
-        error.name
-      );
+      return openSfuHybridMiniPlayer();
 
     }
 
@@ -21816,7 +22409,6 @@ if (manual) {
   }
 
 }
-
 
 /* EXIT NATIVE PIP */
 
@@ -21895,15 +22487,17 @@ document.addEventListener(
 
     if (!isViewer) return;
 
-    if (
+if (
 
-      document.hidden &&
+  document.hidden &&
 
-      !getSfuActivePiPVideo() &&
+  !sfuHybridMiniActive &&
 
-      navigator.userActivation?.isActive
+  !getSfuActivePiPVideo() &&
 
-    ) {
+  navigator.userActivation?.isActive
+
+) {
 
       void enterSfuPiP(false);
 
@@ -22039,15 +22633,21 @@ function initSfuPiPButton() {
 
       event.stopPropagation();
 
-      if (getSfuActivePiPVideo()) {
+if (sfuPiPBusy) return;
 
-        void exitSfuPiP();
+if (sfuHybridMiniActive) {
 
-      } else {
+  closeSfuHybridMiniPlayer();
 
-        void enterSfuPiP(true);
+} else if (getSfuActivePiPVideo()) {
 
-      }
+  void exitSfuPiP();
+
+} else {
+
+  void enterSfuPiP(true);
+
+}
 
     }
 
