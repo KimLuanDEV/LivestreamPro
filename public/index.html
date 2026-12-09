@@ -611,37 +611,233 @@ img {
   font-size: 13px;
 }
 
-/* ===== DAILY SOCIAL MISSION ===== */
+
+
+/* ==========================================
+   DAILY SOCIAL REWARDS V2.0
+   PREMIUM CHAMPAGNE GOLD
+========================================== */
 
 .mission {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
 
-  gap: 12px;
-  padding: 15px 18px;
+  gap: 14px;
+  padding: 20px;
   margin-top: 15px;
 
   border: 1px solid #E5D3A8;
   background: #F7EDDA;
-
-  border-radius: 14px;
+  border-radius: 16px;
 }
 
 .mission .feature-number {
-  flex: 0 0 38px;
+  flex: 0 0 44px;
+
+  width: 44px;
+  height: 44px;
 
   margin: 0;
   background: #FFF9ED;
+  border: 1px solid #E5D3A8;
+}
+
+.mission-content {
+  flex: 1;
+  min-width: 0;
+}
+
+.mission-label {
+  display: block;
+
+  margin-bottom: 5px;
+
+  color: #947025;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: .12em;
 }
 
 .mission strong {
+  display: block;
+
   color: #6F5016;
-  font-size: 14px;
+  font-size: 19px;
+  font-weight: 800;
+  line-height: 1.3;
 }
 
 .mission p {
+  margin-top: 7px;
+
+  color: #746F64;
   font-size: 12px;
+  line-height: 1.6;
 }
+
+/* REWARD MILESTONES */
+
+.mission-rewards {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+
+  gap: 10px;
+  margin-top: 14px;
+}
+
+.mission-reward {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+
+  gap: 5px;
+  padding: 14px 10px;
+
+  background: #FFF9ED;
+  border: 1px solid #E5D3A8;
+  border-radius: 12px;
+
+  text-align: center;
+}
+
+.mission-reward-likes {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+
+  gap: 6px;
+
+  color: #70531D;
+  font-size: 12px;
+  font-weight: 750;
+}
+
+.mission-reward-likes svg {
+  width: 16px;
+  height: 16px;
+
+  fill: none;
+  stroke: #B68B42;
+  stroke-width: 1.8;
+  stroke-linejoin: round;
+}
+
+.mission-reward-amount {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+
+  gap: 6px;
+
+  color: #8D6822;
+  font-size: 28px;
+  font-weight: 850;
+  line-height: 1.2;
+
+  font-variant-numeric: tabular-nums;
+}
+
+.mission-reward-amount svg {
+  width: 23px;
+  height: 23px;
+
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linejoin: round;
+}
+
+.mission-reward-caption {
+  color: #746F64;
+  font-size: 11px;
+}
+
+/* REWARD CONDITIONS */
+
+.mission-rules {
+  display: grid;
+  gap: 5px;
+
+  margin-top: 14px;
+  padding-top: 12px;
+
+  border-top: 1px solid #E5D3A8;
+}
+
+.mission-rule {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+
+  color: #746F64;
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.mission-rule svg {
+  flex-shrink: 0;
+
+  width: 14px;
+  height: 14px;
+  margin-top: 1px;
+
+  fill: none;
+  stroke: #947025;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* MOBILE RESPONSIVE */
+
+@media (max-width: 620px) {
+
+  .mission {
+    gap: 10px;
+    padding: 14px;
+    border-radius: 14px;
+  }
+
+  .mission .feature-number {
+    flex-basis: 34px;
+
+    width: 34px;
+    height: 34px;
+  }
+
+  .mission strong {
+    font-size: 16px;
+  }
+
+  .mission-label {
+    font-size: 9px;
+  }
+
+  .mission-rewards {
+    gap: 7px;
+    margin-top: 12px;
+  }
+
+  .mission-reward {
+    padding: 12px 5px;
+  }
+
+  .mission-reward-amount {
+    font-size: 24px;
+  }
+
+  .mission-reward-amount svg {
+    width: 19px;
+    height: 19px;
+  }
+
+  .mission-reward-caption {
+    font-size: 10px;
+  }
+
+}
+
+
 
 /* ==========================================
    05. COMMUNITY & EXPERIENCE
@@ -3353,13 +3549,169 @@ img {
               <p>Use virtual credits in supported experiences.</p>
             </article>
           </div>
-          <div class="mission">
-            <span class="feature-number" aria-hidden="true"><svg viewbox="0 0 24 24"><path d="M6 3h12l4 6-10 12L2 9Z M2 9h20M12 21 8 9l2-6m2 18 4-12-2-6"></path></svg></span>
-            <div>
-              <strong>Daily Social Mission · +100 Diamonds</strong>
-              <p>Publish one post on Social every day and earn 100 Diamonds.</p>
-            </div>
-          </div>
+
+
+<!-- ==========================================
+     DAILY SOCIAL REWARDS V2.0
+========================================== -->
+
+<div class="mission">
+
+  <span class="feature-number" aria-hidden="true">
+
+    <svg viewBox="0 0 24 24">
+      <path d="M6 3h12l4 6-10 12L2 9Z
+               M2 9h20
+               M12 21 8 9l2-6
+               m2 18 4-12-2-6"/>
+    </svg>
+
+  </span>
+
+  <div class="mission-content">
+
+    <span class="mission-label">
+      DAILY SOCIAL REWARDS
+    </span>
+
+    <strong>
+      Earn up to 100 Diamonds daily
+    </strong>
+
+    <p>
+      Share your moments on Social and earn Diamonds
+      automatically when your posts reach like milestones.
+    </p>
+
+    <div class="mission-rewards">
+
+      <!-- FIRST MILESTONE -->
+
+      <div class="mission-reward">
+
+        <span class="mission-reward-likes">
+
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0
+                     L12 5.7l-1.1-1.1a5.5 5.5 0 0 0-7.8 7.8
+                     L12 21l8.8-8.6a5.5 5.5 0 0 0 0-7.8Z"/>
+          </svg>
+
+          5 Likes
+
+        </span>
+
+        <span class="mission-reward-amount">
+
+          50
+
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M6 3h12l4 6-10 12L2 9Z
+                     M2 9h20
+                     M12 21 8 9l2-6
+                     m2 18 4-12-2-6"/>
+          </svg>
+
+        </span>
+
+        <span class="mission-reward-caption">
+          First milestone
+        </span>
+
+      </div>
+
+      <!-- SECOND MILESTONE -->
+
+      <div class="mission-reward">
+
+        <span class="mission-reward-likes">
+
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0
+                     L12 5.7l-1.1-1.1a5.5 5.5 0 0 0-7.8 7.8
+                     L12 21l8.8-8.6a5.5 5.5 0 0 0 0-7.8Z"/>
+          </svg>
+
+          10 Likes
+
+        </span>
+
+        <span class="mission-reward-amount">
+
+          100
+
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M6 3h12l4 6-10 12L2 9Z
+                     M2 9h20
+                     M12 21 8 9l2-6
+                     m2 18 4-12-2-6"/>
+          </svg>
+
+        </span>
+
+        <span class="mission-reward-caption">
+          Total reward
+        </span>
+
+      </div>
+
+    </div>
+
+    <!-- REWARD CONDITIONS -->
+
+    <div class="mission-rules">
+
+      <div class="mission-rule">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="m5 12 4 4L19 6"/>
+        </svg>
+
+        <span>
+          Earn 50 Diamonds for every 5 eligible likes
+          on the same post.
+        </span>
+      </div>
+
+      <div class="mission-rule">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="m5 12 4 4L19 6"/>
+        </svg>
+
+        <span>
+          Maximum 100 Diamonds per account per day,
+          across all posts.
+        </span>
+      </div>
+
+      <div class="mission-rule">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="m5 12 4 4L19 6"/>
+        </svg>
+
+        <span>
+          Only posts published today are eligible.
+          Self-likes do not count.
+        </span>
+      </div>
+
+      <div class="mission-rule">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="m5 12 4 4L19 6"/>
+        </svg>
+
+        <span>
+          Each milestone is rewarded only once.
+          Daily limit resets at 00:00 (GMT+7).
+        </span>
+      </div>
+
+    </div>
+
+  </div>
+
+</div>
+
+
         </div>
       </section>
 
@@ -3579,6 +3931,37 @@ img {
               <summary>What are Diamonds?</summary>
               <p>Diamonds are virtual credits used in supported platform experiences. They are not physical currency. Applicable rules depend on the feature.</p>
             </details>
+
+
+<details>
+
+  <summary>
+    How can I earn daily Social rewards?
+  </summary>
+
+  <p>
+    Publish a post on Social and receive likes from
+    other users. Your first 5 eligible likes on a post
+    earn 50 Diamonds, and reaching 10 likes earns
+    another 50 Diamonds.
+  </p>
+
+  <p>
+    The maximum daily reward is 100 Diamonds per
+    account across all posts. Only posts published
+    on the current day are eligible.
+    Self-likes do not count, and removing and adding
+    likes again will not generate duplicate rewards.
+  </p>
+
+  <p>
+    Rewards are credited automatically to your wallet.
+    The daily limit resets at midnight (GMT+7).
+  </p>
+
+</details>
+
+
           </div>
         </div>
       </section>
