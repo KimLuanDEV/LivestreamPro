@@ -42312,6 +42312,19 @@ const stillAuthorized =
 
     emitSfuVoiceState(access.id);
 
+    /* ==========================================
+       SFU VOICE APPROVAL SOUND V1.0
+    ========================================== */
+
+    io.to(access.id).emit(
+      "sfu:voice:approval-sound",
+      {
+        roomId: access.id,
+        eventId: crypto.randomUUID(),
+        ts: Date.now()
+      }
+    );
+
     ack({ ok: true });
 
   } catch (error) {

@@ -35347,6 +35347,162 @@ let sfuVoicePending = false;
 let sfuVoiceMicOn = false;
 let sfuVoiceBusy = false;
 
+
+
+/* ==========================================
+   SFU VOICE APPROVAL SOUND ENGINE V1.0
+========================================== */
+
+let sfuVoiceSoundContext = null;
+
+const sfuVoiceSoundEvents = new Set();
+
+/* CREATE AUDIO CONTEXT */
+
+function getSfuVoiceSoundContext() {
+
+  if (sfuVoiceSoundContext) {
+    return sfuVoiceSoundContext;
+  }
+
+  const AudioEngine =
+    window.AudioContext ||
+    window.webkitAudioContext;
+
+  if (!AudioEngine) return null;
+
+  sfuVoiceSoundContext = new AudioEngine();
+
+  return sfuVoiceSoundContext;
+}
+
+/* UNLOCK AUDIO ON USER INTERACTION */
+
+function unlockSfuVoiceSound() {
+
+  try {
+
+    const ctx = getSfuVoiceSoundContext();
+
+    if (!ctx) return;
+
+    if (ctx.state === "suspended") {
+
+      ctx.resume().catch(() => {});
+
+    }
+
+  } catch {}
+
+}
+
+document.addEventListener(
+  "pointerdown",
+  unlockSfuVoiceSound,
+  { passive: true }
+);
+
+document.addEventListener(
+  "click",
+  unlockSfuVoiceSound,
+  { passive: true }
+);
+
+document.addEventListener(
+  "keydown",
+  unlockSfuVoiceSound
+);
+
+/* ==========================================
+   PREMIUM DOUBLE CHIME
+========================================== */
+
+async function playSfuVoiceApprovalSound() {
+
+  try {
+
+    const ctx = getSfuVoiceSoundContext();
+
+    if (!ctx) return;
+
+    if (ctx.state !== "running") {
+
+      void ctx.resume().catch(() => {});
+
+      return;
+
+    }
+
+    const start = ctx.currentTime + 0.02;
+
+    function playTone(frequency, offset, duration) {
+
+      const oscillator = ctx.createOscillator();
+
+      const gain = ctx.createGain();
+
+      const time = start + offset;
+
+      oscillator.type = "sine";
+
+      oscillator.frequency.setValueAtTime(
+        frequency,
+        time
+      );
+
+      gain.gain.setValueAtTime(
+        0.001,
+        time
+      );
+
+      gain.gain.exponentialRampToValueAtTime(
+        0.16,
+        time + 0.025
+      );
+
+      gain.gain.exponentialRampToValueAtTime(
+        0.001,
+        time + duration
+      );
+
+      oscillator.connect(gain);
+
+      gain.connect(ctx.destination);
+
+      oscillator.onended = () => {
+
+        oscillator.disconnect();
+
+        gain.disconnect();
+
+      };
+
+      oscillator.start(time);
+
+      oscillator.stop(time + duration + 0.01);
+
+    }
+
+    /* FIRST CHIME */
+
+    playTone(659.25, 0, 0.23);
+
+    /* SECOND CHIME */
+
+    playTone(987.77, 0.19, 0.38);
+
+  } catch (error) {
+
+    console.warn(
+      "[SFU VOICE SOUND]",
+      error
+    );
+
+  }
+
+}
+
+
 /* ==========================================
    SFU PK VOICE LOCK - CLIENT
 ========================================== */
@@ -35939,6 +36095,69 @@ socket.on("sfu:voice:host-state", state => {
 socket.on("sfu:voice:room-state", state => {
   renderVoiceSpeakers(state.speakers);
 });
+
+
+/* ==========================================
+   SFU VOICE APPROVAL SOUND - REALTIME EVENT
+========================================== */
+
+socket.on("sfu:voice:approval-sound", data => {
+
+  if (!data || pkMatch) return;
+
+  /* ROOM ISOLATION */
+
+  if (
+    String(data.roomId) !== String(roomId)
+  ) {
+    return;
+  }
+
+  if (isViewer && !viewerConnected) return;
+
+  /* VALIDATE EVENT */
+
+  const eventId = String(
+    data.eventId || ""
+  );
+
+  if (!eventId) return;
+
+  const eventTime = Number(data.ts);
+
+  if (
+    !Number.isFinite(eventTime) ||
+    Math.abs(Date.now() - eventTime) > 15000
+  ) {
+    return;
+  }
+
+  /* DUPLICATE EVENT PROTECTION */
+
+  if (sfuVoiceSoundEvents.has(eventId)) {
+    return;
+  }
+
+  sfuVoiceSoundEvents.add(eventId);
+
+  /* LIMIT MEMORY USAGE */
+
+  if (sfuVoiceSoundEvents.size > 100) {
+
+    const oldest =
+      sfuVoiceSoundEvents.values().next().value;
+
+    sfuVoiceSoundEvents.delete(oldest);
+
+  }
+
+  /* PLAY APPROVAL SOUND */
+
+  void playSfuVoiceApprovalSound();
+
+});
+
+
 
 socket.on("sfu:voice:approved", () => {
 
