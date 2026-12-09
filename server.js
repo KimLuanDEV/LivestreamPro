@@ -25470,44 +25470,143 @@ lspSocialGiftRecoverPending();
 
 
 
+
 /* ==========================================
    LIVESTREAM PRO
-   DAILY SOCIAL POST REWARD
-   1 POST / DAY = 100 DIAMONDS
+   SOCIAL REWARD V2.0
+   5 LIKES = 50 DIAMONDS
+   10 LIKES = 100 DIAMONDS
+   DAILY ACCOUNT LIMIT = 100
 ========================================== */
 
 const DAILY_SOCIAL_REWARD = 100;
+const SOCIAL_REWARD_STEP = 50;
+const SOCIAL_REWARD_LIKE_STEP = 5;
 
-function getSocialMissionDay() {
+function getSocialMissionDay(ts = Date.now()) {
+
   return new Intl.DateTimeFormat("en-CA", {
     timeZone: "Asia/Ho_Chi_Minh",
     year: "numeric",
     month: "2-digit",
     day: "2-digit"
-  }).format(new Date());
+  }).format(new Date(ts));
+
 }
 
-function rewardDailySocialPost(user, postId) {
+function rewardDailySocialPost(user, post) {
 
-  if (!user?.profile || !postId) {
-    return {
-      rewarded: false,
-      reason: "INVALID_ACCOUNT"
-    };
+  const rejected = reason => ({
+    rewarded: false,
+    reason
+  });
+
+  if (!user?.profile || !post?.id || !post?.uid) {
+    return rejected("INVALID_ACCOUNT_OR_POST");
   }
 
   const profile = user.profile;
   const day = getSocialMissionDay();
 
+  const postTime = Number(post.time);
+
+  if (
+    !Number.isFinite(postTime) ||
+    postTime <= 0 ||
+    postTime > Date.now() ||
+    getSocialMissionDay(postTime) !== day
+  ) {
+    return rejected("POST_NOT_CREATED_TODAY");
+  }
+
+  // Chỉ tính UID khác nhau, không tính chủ bài.
+  const validLikes = new Set(
+    (Array.isArray(post.likes) ? post.likes : [])
+      .filter(uid =>
+        typeof uid === "string" &&
+        uid.trim() &&
+        uid !== String(post.uid)
+      )
+  ).size;
+
+  const targetReward = Math.min(
+    DAILY_SOCIAL_REWARD,
+    Math.floor(
+      validLikes / SOCIAL_REWARD_LIKE_STEP
+    ) * SOCIAL_REWARD_STEP
+  );
+
+  if (targetReward === 0) {
+    return rejected("INSUFFICIENT_LIKES");
+  }
+
   const existing =
     profile.dailyMissions?.socialPost;
 
-  // Đã nhận thưởng hôm nay.
-  if (existing?.day === day) {
-    return {
-      rewarded: false,
-      reason: "ALREADY_COMPLETED"
-    };
+  const sameDay = existing?.day === day;
+
+  const dailyReward = sameDay
+    ? Number(existing.reward)
+    : 0;
+
+  if (
+    !Number.isSafeInteger(dailyReward) ||
+    dailyReward < 0 ||
+    dailyReward > DAILY_SOCIAL_REWARD ||
+    dailyReward % SOCIAL_REWARD_STEP !== 0
+  ) {
+    return rejected("INVALID_REWARD_STATE");
+  }
+
+  if (dailyReward >= DAILY_SOCIAL_REWARD) {
+    return rejected("DAILY_LIMIT_REACHED");
+  }
+
+  const previousPosts = sameDay
+    ? existing.posts ?? {}
+    : {};
+
+  if (
+    !previousPosts ||
+    typeof previousPosts !== "object" ||
+    Array.isArray(previousPosts)
+  ) {
+    return rejected("INVALID_POST_REWARD_STATE");
+  }
+
+  const postId = String(post.id);
+
+  const previousReward = Object.hasOwn(
+    previousPosts,
+    postId
+  )
+    ? Number(previousPosts[postId])
+    : 0;
+
+  if (
+    !Number.isSafeInteger(previousReward) ||
+    previousReward < 0 ||
+    previousReward > dailyReward ||
+    previousReward % SOCIAL_REWARD_STEP !== 0
+  ) {
+    return rejected("INVALID_POST_REWARD");
+  }
+
+  const pendingReward = Math.max(
+    0,
+    targetReward - previousReward
+  );
+
+  const remainingReward =
+    DAILY_SOCIAL_REWARD - dailyReward;
+
+  const amount = Math.min(
+    pendingReward,
+    remainingReward
+  );
+
+  if (amount <= 0) {
+    return rejected("ALREADY_REWARDED");
   }
 
   const balance = Number(profile.coins ?? 0);
@@ -25515,41 +25614,47 @@ function rewardDailySocialPost(user, postId) {
   if (
     !Number.isSafeInteger(balance) ||
     balance < 0 ||
-    !Number.isSafeInteger(
-      balance + DAILY_SOCIAL_REWARD
-    )
+    !Number.isSafeInteger(balance + amount)
   ) {
-    return {
-      rewarded: false,
-      reason: "INVALID_BALANCE"
-    };
+    return rejected("INVALID_BALANCE");
   }
 
   if (
     !profile.dailyMissions ||
-    typeof profile.dailyMissions !== "object"
+    typeof profile.dailyMissions !== "object" ||
+    Array.isArray(profile.dailyMissions)
   ) {
     profile.dailyMissions = {};
   }
 
-  // Cộng Diamonds vào ví hiện tại.
-  profile.coins =
-    balance + DAILY_SOCIAL_REWARD;
+  // Số dư và lịch sử thưởng được lưu cùng nhau.
+  profile.coins = balance + amount;
 
-  // Ghi nhận đã hoàn thành trong ngày.
   profile.dailyMissions.socialPost = {
+    version: 2,
     day,
-    postId: String(postId),
-    reward: DAILY_SOCIAL_REWARD,
+    postId,
+    reward: dailyReward + amount,
+
+    posts: {
+      ...previousPosts,
+      [postId]: previousReward + amount
+    },
+
     completedAt: new Date().toISOString()
   };
 
   return {
     rewarded: true,
-    amount: DAILY_SOCIAL_REWARD,
+    amount,
     balance: profile.coins,
-    day
+    day,
+    postId,
+    validLikes,
+    dailyReward: dailyReward + amount,
+    remainingReward: remainingReward - amount
   };
+
 }
 
 
@@ -37227,55 +37332,6 @@ emitSocialPostToAllowedUsers(
 lspNotifyNewSocialPost(clean);
 
 
-/* =====================================
-   DAILY SOCIAL POST REWARD
-===================================== */
-
-try {
-
-  const reward = rewardDailySocialPost(
-    user,
-    clean.id
-  );
-
-  if (reward.rewarded) {
-
-    // Lưu số dư và nhiệm vụ vào users.json.
-    saveUsers(db);
-
-    // Đồng bộ số dư tới các thiết bị.
-    emitCoinUpdate(uid);
-
-    // Chỉ thông báo tới người vừa đăng bài.
-    socket.emit("daily-social-reward", {
-      amount: reward.amount,
-      balance: reward.balance,
-      day: reward.day,
-
-      message:
-        "Daily mission completed! " +
-        "+100 Diamonds have been added to your wallet."
-    });
-
-    console.log(
-      "[DAILY SOCIAL REWARD]",
-      uid,
-      reward.day,
-      reward.amount
-    );
-
-  }
-
-} catch (error) {
-
-  console.error(
-    "[DAILY SOCIAL REWARD ERROR]",
-    error
-  );
-
-}
-
-
 });
 
 
@@ -37315,6 +37371,96 @@ if (
   else post.likes.splice(i, 1);
 
   if (!saveSocial()) { throw new Error("SOCIAL_SAVE_FAILED"); }
+
+
+
+/* ==========================================
+   SOCIAL REWARD V2.0
+   SERVER SIDE LIKE REWARD
+========================================== */
+
+if (
+  liked &&
+  String(post.uid) !== String(actorUid)
+) {
+
+  try {
+
+    const rewardDb = loadUsers();
+
+    const ownerUid = String(post.uid);
+
+    const owner = Object.hasOwn(
+      rewardDb,
+      ownerUid
+    )
+      ? rewardDb[ownerUid]
+      : null;
+
+    if (owner?.profile) {
+
+      const reward = rewardDailySocialPost(
+        owner,
+        post
+      );
+
+      if (reward.rewarded) {
+
+        // Commit số dư và nhiệm vụ cùng nhau.
+        saveUsers(rewardDb, true);
+
+        // Đồng bộ số dư của CHỦ BÀI.
+        emitCoinUpdate(ownerUid);
+
+        // Thông báo tới CHỦ BÀI,
+        // không phải người vừa bấm Like.
+        emitToUser(
+          ownerUid,
+          "daily-social-reward",
+          {
+            amount: reward.amount,
+            balance: reward.balance,
+            day: reward.day,
+            postId: reward.postId,
+            validLikes: reward.validLikes,
+            dailyReward: reward.dailyReward,
+            remainingReward:
+              reward.remainingReward,
+
+            message:
+              "+" + reward.amount +
+              " Diamonds have been added to your wallet."
+          }
+        );
+
+        console.log(
+          "[SOCIAL REWARD V2.0]",
+          JSON.stringify({
+            uid: ownerUid,
+            postId: reward.postId,
+            likes: reward.validLikes,
+            amount: reward.amount,
+            dailyReward: reward.dailyReward,
+            day: reward.day
+          })
+        );
+
+      }
+
+    }
+
+  } catch (error) {
+
+    console.error(
+      "[SOCIAL REWARD V2.0 ERROR]",
+      error
+    );
+
+  }
+
+}
+
+
 
 
 emitPrivateSocialEvent(

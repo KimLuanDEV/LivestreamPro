@@ -1551,19 +1551,43 @@ if (socket.connected && auth.uid) {
    DAILY SOCIAL MISSION NOTIFICATION
 ========================================== */
 
+
+/* ==========================================
+   SOCIAL REWARD V2.0
+   DAILY LIKE REWARD NOTIFICATION
+========================================== */
+
 socket.on("daily-social-reward", data => {
 
-  const amount = Number(data?.amount || 0);
+  const amount = Number(data?.amount);
+  const dailyReward = Number(data?.dailyReward);
 
-  if (amount !== 100) return;
+  if (![50, 100].includes(amount)) return;
+
+  if (![50, 100].includes(dailyReward)) return;
+
+  if (amount > dailyReward) return;
+
+  if (dailyReward === 100) {
+
+    showToast(
+      `+${amount} Diamonds! Daily reward completed (100/100)`,
+      "success",
+      4500
+    );
+
+    return;
+
+  }
 
   showToast(
-    "Daily mission completed! +100 Diamonds",
+    `+${amount} Diamonds! Daily reward: ${dailyReward}/100`,
     "success",
     4500
   );
 
 });
+
 
 
 
