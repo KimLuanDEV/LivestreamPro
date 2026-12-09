@@ -16803,11 +16803,10 @@ document.removeEventListener(
       finishVideo
     );
 
-    rocketVideo.removeEventListener(
-      "error",
-      finishVideo
-    );
-
+ rocketVideo.removeEventListener(
+  "error",
+  onGiftMediaError
+);
     if (img) {
       img.onerror = null;
     }
@@ -16846,6 +16845,31 @@ document.removeEventListener(
   }
 
 
+function onGiftMediaError() {
+
+  console.error("[SFU GIFT MEDIA ERROR]", {
+    role: document.body.classList.contains(
+      "sfu-role-host"
+    ) ? "HOST" : "VIEWER",
+
+    giftId: gift.giftId,
+
+    src: rocketVideo.currentSrc || rocketVideo.src,
+
+    errorCode: rocketVideo.error?.code,
+
+    errorMessage: rocketVideo.error?.message,
+
+    readyState: rocketVideo.readyState,
+
+    networkState: rocketVideo.networkState
+  });
+
+  finishVideo();
+
+}
+
+
   function reveal() {
 
     if (!done) {
@@ -16865,42 +16889,6 @@ document.removeEventListener(
   );
 
 
-  /* ROCKET - MOBILE WEBP */
-
-  if (!phoenix && rocketMobileMode) {
-
-    rocketVideo.classList.add("hidden");
-
-    img = document.createElement("img");
-
-    img.id = "sfuRocketMobile";
-    img.className = "sfu-rocket-mobile";
-    img.alt = "";
-
-    img.setAttribute("aria-hidden", "true");
-
-    img.decoding = "async";
-
-    rocketMobileImage.replaceWith(img);
-
-    rocketMobileImage = img;
-
-    img.onerror = finishVideo;
-
-    timer = setTimeout(
-      finishVideo,
-      4200
-    );
-
-    img.src =
-      "/assets/live-gifts/rocket-effect-mobile.webp";
-
-    reveal();
-
-    return;
-
-  }
-
 
   /* PHOENIX MP4 / DESKTOP ROCKET */
 
@@ -16908,12 +16896,28 @@ document.removeEventListener(
 
   rocketVideo.classList.remove("hidden");
 
-rocketVideo.defaultMuted = !phoenix;
-rocketVideo.muted = !phoenix;
+/* ==========================================
+   SFU GIFT PLAYBACK - HOST & VIEWER
+========================================== */
+
+const giftIsHost =
+  document.body.classList.contains(
+    "sfu-role-host"
+  );
+
+rocketVideo.defaultMuted =
+  !phoenix || !giftIsHost;
+
+rocketVideo.muted =
+  !phoenix || !giftIsHost;
 
 rocketVideo.volume = phoenix ? 0.65 : 1;
 
 rocketVideo.playsInline = true;
+
+rocketVideo.setAttribute("playsinline", "");
+rocketVideo.setAttribute("webkit-playsinline", "");
+
 rocketVideo.loop = false;
 
   rocketVideo.addEventListener(
@@ -16922,12 +16926,11 @@ rocketVideo.loop = false;
     { once: true }
   );
 
-  rocketVideo.addEventListener(
-    "error",
-    finishVideo,
-    { once: true }
-  );
-
+rocketVideo.addEventListener(
+  "error",
+  onGiftMediaError,
+  { once: true }
+);
 
   /* SAFETY TIMEOUT */
 
@@ -16937,18 +16940,13 @@ rocketVideo.loop = false;
   );
 
 
-  /* SELECT VIDEO EFFECT */
+/* ==========================================
+   SFU GIFT EFFECT V1.1
+   UNIFIED HOST & VIEWER VIDEO SOURCE
+========================================== */
 
 rocketVideo.src = phoenix
-
-  ? (
-      rocketMobileMode
-
-        ? "/assets/live-gifts/phoenix-effect-mobile.mp4"
-
-        : "/assets/live-gifts/phoenix-effect.mp4"
-    )
-
+  ? "/assets/live-gifts/phoenix-effect.mp4"
   : "/assets/live-gifts/rocket-effect.webm";
 
 
@@ -17001,7 +16999,21 @@ function retryPhoenixAudio(event) {
 
 /* PLAY VIDEO WITH SOUND */
 
-rocketVideo.play().catch(async error => {
+rocketVideo.play().then(() => {
+
+  if (done) return;
+
+  if (phoenix && rocketVideo.muted) {
+
+    document.addEventListener(
+      "click",
+      retryPhoenixAudio,
+      true
+    );
+
+  }
+
+}).catch(async error => {
 
   if (done) return;
 
@@ -17068,15 +17080,7 @@ function enqueueSfuGiftEffect(data) {
   ) return;
 
 
-  /* KEEP ROCKET OPTIMIZATION */
 
-  if (
-    data.giftId === "rocket" &&
-    (
-      SFU_LOW_POWER_DEVICE ||
-      navigator.connection?.saveData === true
-    )
-  ) return;
 
 
   const donor = String(
