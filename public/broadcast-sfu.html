@@ -49,30 +49,39 @@
 
 
 /* ==========================================
-   SFU PIP MOBILE BUTTON V1.1
+   SFU PIP SETTINGS CONTROL V1.2
 ========================================== */
 
-#sfuPiPButton {
+#studioSettingsPanel #sfuPiPButton {
+
   touch-action: manipulation;
-  pointer-events: auto;
-  transition:
-    background .18s ease,
-    transform .18s ease,
-    box-shadow .18s ease;
+
+  cursor: pointer;
+
+  -webkit-tap-highlight-color: transparent;
+
 }
 
-#sfuPiPButton:active {
-  transform: scale(.92);
-}
+#studioSettingsPanel
+#sfuPiPButton.is-active > .studio-icon {
 
-#sfuPiPButton.is-active {
-  background: rgba(223,190,131,.23) !important;
-  border-color: #dfbe83 !important;
-  color: #ffe5b5 !important;
+  background: #493C29;
+
+  color: #F5D69E;
+
+  border-color: rgba(229,193,132,.55);
+
   box-shadow:
-    0 0 16px rgba(223,190,131,.25);
+    0 0 16px rgba(223,190,131,.15);
+
 }
 
+#studioSettingsPanel
+#sfuPiPButton.is-active > span {
+
+  color: #F5D69E;
+
+}
 
 
 /* ==========================================
@@ -26453,10 +26462,13 @@ function updateSfuPiPButton() {
 
   if (!button) return;
 
-const active = Boolean(
-  getSfuActivePiPVideo() ||
-  sfuHybridMiniActive
-);
+  const active = Boolean(
+
+    getSfuActivePiPVideo() ||
+
+    sfuHybridMiniActive
+
+  );
 
   button.classList.toggle(
     "is-active",
@@ -26468,17 +26480,32 @@ const active = Boolean(
     String(active)
   );
 
-button.title = active
-  ? "Restore video"
-  : "Minimize livestream";
+  button.title = active
 
-button.setAttribute(
-  "aria-label",
-  button.title
-);
+    ? "Restore video"
+
+    : "Minimize livestream";
+
+  button.setAttribute(
+    "aria-label",
+    button.title
+  );
+
+  const label = document.getElementById(
+    "sfuPiPButtonLabel"
+  );
+
+  if (label) {
+
+    label.textContent = active
+
+      ? "Restore Video"
+
+      : "Mini Player";
+
+  }
 
 }
-
 /* ==========================================
    SFU HYBRID PIP ENTRY V2.0A
 ========================================== */
@@ -26748,17 +26775,31 @@ if (
 );
 
 
+
+
 /* ==========================================
-   SFU PIP - MOBILE FLOATING CONTROL
+   SFU PIP - SETTINGS CONTROL V1.2
 ========================================== */
 
 function initSfuPiPButton() {
 
+  // Chỉ hiển thị cho Viewer
+
   if (!isViewer) return;
+
+  // Ngăn tạo trùng nút
 
   if (
     document.getElementById("sfuPiPButton")
   ) return;
+
+  // Sử dụng Control Grid hiện tại
+
+  const grid = document.getElementById(
+    "sfuShareControlGrid"
+  );
+
+  if (!grid) return;
 
   const button =
     document.createElement("button");
@@ -26767,11 +26808,13 @@ function initSfuPiPButton() {
 
   button.type = "button";
 
-  button.title = "Picture-in-Picture";
+  button.className = "control";
+
+  button.title = "Minimize livestream";
 
   button.setAttribute(
     "aria-label",
-    "Picture-in-Picture"
+    "Minimize livestream"
   );
 
   button.setAttribute(
@@ -26782,15 +26825,13 @@ function initSfuPiPButton() {
   button.innerHTML = `
 
     <svg
-      width="21"
-      height="21"
+      class="studio-icon"
       viewBox="0 0 24 24"
       fill="none"
       stroke="currentColor"
-      stroke-width="1.6"
+      stroke-width="1.8"
       stroke-linecap="round"
-      stroke-linejoin="round"
-    >
+      stroke-linejoin="round">
 
       <rect
         x="2"
@@ -26810,50 +26851,9 @@ function initSfuPiPButton() {
 
     </svg>
 
-  `;
-
-  button.style.cssText = `
-
-    position: fixed;
-
-    top: calc(
-      65px + env(safe-area-inset-top, 0px)
-    );
-
-    right: calc(
-      14px + env(safe-area-inset-right, 0px)
-    );
-
-    width: 40px;
-    height: 40px;
-
-    padding: 0;
-
-    display: grid;
-    place-items: center;
-
-    border-radius: 12px;
-
-    border:
-      1px solid rgba(223,190,131,.35);
-
-    background: rgba(0,0,0,.65);
-
-    color: #E9CA92;
-
-    z-index: 30;
-
-    cursor: pointer;
-
-    pointer-events: auto;
-
-    touch-action: manipulation;
-
-    -webkit-tap-highlight-color: transparent;
-
-    backdrop-filter: blur(12px);
-
-    -webkit-backdrop-filter: blur(12px);
+    <span id="sfuPiPButtonLabel">
+      Mini Player
+    </span>
 
   `;
 
@@ -26867,31 +26867,42 @@ function initSfuPiPButton() {
 
       event.stopPropagation();
 
-if (sfuPiPBusy) return;
+      if (sfuPiPBusy) return;
 
-if (sfuHybridMiniActive) {
+      // Tự động đóng bảng cài đặt
 
-  closeSfuHybridMiniPlayer();
+      closeStudioSettings();
 
-} else if (getSfuActivePiPVideo()) {
+      // Giữ nguyên Hybrid Floating Engine
 
-  void exitSfuPiP();
+      if (sfuHybridMiniActive) {
 
-} else {
+        closeSfuHybridMiniPlayer();
 
-  void enterSfuPiP(true);
+      } else if (getSfuActivePiPVideo()) {
 
-}
+        void exitSfuPiP();
+
+      } else {
+
+        void enterSfuPiP(true);
+
+      }
 
     }
 
   );
 
-  document.body.appendChild(button);
+  // Đặt cạnh nút Share Room
+
+  grid.appendChild(button);
+
+  updateSfuPiPButton();
 
 }
 
 initSfuPiPButton();
+
 
 /* PRIMARY LIVESTREAM MEDIA */
 
