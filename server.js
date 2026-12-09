@@ -43018,7 +43018,74 @@ socket.on("sfu:comment:profile", (data, ack) => {
 
   socket.data.lastCommentProfileAt = now;
 
-  const targetUid = String(data?.uid || "");
+
+
+  /* SFU UNIFIED PROFILE V1.1 */
+
+let targetUid = String(data?.uid || "");
+
+const viewerKey = String(data?.viewerKey || "");
+
+const activeViewers = getSfuActiveViewers(
+  access.room
+);
+
+const viewerProfiles = [
+  ...safeMap(access.room.viewerProfiles).values()
+];
+
+function findActiveProfile(key) {
+
+  if (!/^[a-f0-9]{64}$/.test(key)) {
+    return null;
+  }
+
+  const active = activeViewers.find(
+    viewer => viewer.key === key
+  );
+
+  if (!active) return null;
+
+  return viewerProfiles.find(viewer => {
+
+    if (!viewer?.uid || viewer.mini === true) {
+      return false;
+    }
+
+    const peer = io.sockets.sockets.get(
+      viewer.socketId
+    );
+
+    return (
+      peer?.connected &&
+      peer.data.authenticated === true &&
+      String(peer.data.uid) === String(viewer.uid) &&
+      peer.data.roomId === access.id &&
+      access.room.viewers.has(peer.id) &&
+      sfuSupporterKey(
+        access.room.ownerUid,
+        viewer.uid
+      ) === key
+    );
+
+  }) || null;
+
+}
+
+if (viewerKey) {
+
+  const viewer = findActiveProfile(viewerKey);
+
+  if (!viewer) {
+    return ack({
+      ok: false,
+      error: "Viewer is no longer in the room."
+    });
+  }
+
+  targetUid = String(viewer.uid);
+
+} else {
 
   const match = pkMatches.get(access.id);
 
@@ -43039,6 +43106,28 @@ socket.on("sfu:comment:profile", (data, ack) => {
       error: "Profile unavailable."
     });
   }
+
+}
+
+const moderationKey = sfuSupporterKey(
+  access.room.ownerUid,
+  targetUid
+);
+
+const activeTarget = findActiveProfile(
+  moderationKey
+);
+
+const canModerate = Boolean(
+  access.isHost &&
+  access.room.liveStartTs &&
+  activeTarget &&
+  targetUid !== String(access.room.ownerUid)
+);
+
+const commentBlocked = Boolean(
+  access.room.mutedViewers?.has(targetUid)
+);
 
   const db = loadUsersReadOnly();
 
@@ -43105,14 +43194,23 @@ socket.on("sfu:comment:profile", (data, ack) => {
 
       isFriend,
 
-      requested
+      requested,
+
+      canModerate,
+
+      viewerKey: canModerate
+        ? moderationKey
+        : null,
+
+      commentBlocked: canModerate
+        ? commentBlocked
+        : false
 
     }
 
   });
 
 });
-
 
 
 socket.on("sfu:chat:history", (data, ack) => {
