@@ -523,6 +523,217 @@ width: min(
 }
 
 
+
+/* ==========================================
+   SFU SMART RESIZE ENGINE V2.0C.1
+   PORTRAIT SIZE & MEMORY
+========================================== */
+
+#sfuHybridMiniPlayer.sfu-mini-size-managed {
+
+  box-sizing: border-box;
+
+  width: var(--sfu-mini-width) !important;
+
+  height: var(--sfu-mini-height) !important;
+
+  min-width: 0;
+
+  min-height: 0;
+
+  max-width: none !important;
+
+  max-height: none !important;
+
+  aspect-ratio: 9 / 16 !important;
+
+}
+
+
+/* RESIZE CONTROL */
+
+#sfuHybridMiniResize {
+
+  position: absolute;
+
+  right: 7px;
+
+  bottom: 25px;
+
+  z-index: 5;
+
+  display: flex;
+
+  flex-direction: column;
+
+  align-items: center;
+
+  justify-content: center;
+
+  gap: 2px;
+
+  width: 38px;
+
+  height: 42px;
+
+  padding: 3px;
+
+  border: 1px solid rgba(223,190,131,.55);
+
+  border-radius: 11px;
+
+  background: rgba(10,11,14,.78);
+
+  color: #f4dfb7;
+
+  backdrop-filter: blur(12px);
+
+  -webkit-backdrop-filter: blur(12px);
+
+  touch-action: manipulation;
+
+  cursor: pointer;
+
+  transition:
+
+    background .18s ease,
+
+    transform .18s ease;
+
+}
+
+
+#sfuHybridMiniResize:active {
+
+  transform: scale(.9);
+
+  background: rgba(223,190,131,.25);
+
+}
+
+
+#sfuHybridMiniResize svg {
+
+  width: 17px;
+
+  height: 17px;
+
+  fill: none;
+
+  stroke: currentColor;
+
+  stroke-width: 1.7;
+
+  stroke-linecap: round;
+
+  stroke-linejoin: round;
+
+}
+
+
+#sfuHybridMiniSizeLabel {
+
+  font-size: 8px;
+
+  font-weight: 800;
+
+  line-height: 1;
+
+  letter-spacing: .5px;
+
+}
+
+
+/* COMPACT WINDOW CONTROLS */
+
+#sfuHybridMiniPlayer.is-compact-size
+.sfu-hybrid-mini-top {
+
+  padding: 4px;
+
+}
+
+
+#sfuHybridMiniPlayer.is-compact-size
+.sfu-hybrid-mini-actions {
+
+  gap: 3px;
+
+}
+
+
+#sfuHybridMiniPlayer.is-compact-size
+.sfu-hybrid-mini-button {
+
+  width: 27px;
+
+  height: 27px;
+
+  border-radius: 8px;
+
+}
+
+
+#sfuHybridMiniPlayer.is-compact-size
+.sfu-hybrid-live-badge {
+
+  padding: 3px 4px;
+
+  font-size: 7px;
+
+}
+
+
+#sfuHybridMiniPlayer.is-compact-size
+#sfuHybridMiniResize {
+
+  width: 30px;
+
+  height: 34px;
+
+  right: 5px;
+
+  bottom: 20px;
+
+}
+
+
+#sfuHybridMiniPlayer.is-compact-size
+.sfu-hybrid-mini-footer {
+
+  font-size: 6px;
+
+}
+
+
+/* EXTREMELY LIMITED VIEWPORT */
+
+#sfuHybridMiniPlayer.is-tiny-size
+.sfu-hybrid-live-badge {
+
+  display: none;
+
+}
+
+
+#sfuHybridMiniPlayer.is-tiny-size
+.sfu-hybrid-mini-top {
+
+  justify-content: flex-end;
+
+}
+
+
+@media (prefers-reduced-motion: reduce) {
+
+  #sfuHybridMiniResize {
+
+    transition: none;
+
+  }
+
+}
+
 /* ==========================================
    SFU COMMENT PROFILE BOTTOM SHEET V1.0
 ========================================== */
@@ -22006,6 +22217,419 @@ let sfuHybridMiniSyncTimer = null;
    SFU SMART POSITION ENGINE V2.0B
 ========================================== */
 
+
+/* ==========================================
+   SFU SMART RESIZE ENGINE V2.0C.1
+========================================== */
+
+const SFU_MINI_SIZE_KEY =
+  "lsp_sfu_mini_size_v1";
+
+
+const SFU_MINI_SIZE_PRESETS = Object.freeze({
+
+  small: 128,
+
+  medium: 170,
+
+  large: 210
+
+});
+
+
+const SFU_MINI_SIZE_ORDER = [
+
+  "small",
+
+  "medium",
+
+  "large"
+
+];
+
+
+let sfuMiniSizeMode = "medium";
+
+
+/* ==========================================
+   LOAD SIZE MEMORY
+========================================== */
+
+function loadSfuMiniSize() {
+
+  try {
+
+    const saved = localStorage.getItem(
+      SFU_MINI_SIZE_KEY
+    );
+
+    if (
+      SFU_MINI_SIZE_ORDER.includes(saved)
+    ) {
+
+      sfuMiniSizeMode = saved;
+
+    }
+
+  } catch (error) {
+
+    console.warn(
+
+      "[SFU MINI V2.0C.1] SIZE_LOAD",
+
+      error.name
+
+    );
+
+  }
+
+}
+
+
+/* ==========================================
+   SAVE SIZE MEMORY
+========================================== */
+
+function saveSfuMiniSize() {
+
+  try {
+
+    localStorage.setItem(
+
+      SFU_MINI_SIZE_KEY,
+
+      sfuMiniSizeMode
+
+    );
+
+  } catch (error) {
+
+    console.warn(
+
+      "[SFU MINI V2.0C.1] SIZE_SAVE",
+
+      error.name
+
+    );
+
+  }
+
+}
+
+
+/* ==========================================
+   UPDATE RESIZE BUTTON
+========================================== */
+
+function updateSfuMiniSizeButton(player) {
+
+  if (!player) return;
+
+  const button = player.querySelector(
+    "#sfuHybridMiniResize"
+  );
+
+  const label = player.querySelector(
+    "#sfuHybridMiniSizeLabel"
+  );
+
+  const labels = {
+
+    small: "S",
+
+    medium: "M",
+
+    large: "L"
+
+  };
+
+  if (label) {
+
+    label.textContent =
+      labels[sfuMiniSizeMode] || "M";
+
+  }
+
+  if (button) {
+
+    const description =
+
+      "Mini player size: " +
+
+      sfuMiniSizeMode +
+
+      ". Tap to resize.";
+
+    button.setAttribute(
+      "aria-label",
+      description
+    );
+
+    button.title = description;
+
+  }
+
+}
+
+
+/* ==========================================
+   CALCULATE SAFE PORTRAIT SIZE
+========================================== */
+
+function getSfuMiniSafeSize() {
+
+  const safe = getSfuMiniSafeArea();
+
+  const viewport = window.visualViewport;
+
+  const viewportWidth =
+
+    viewport?.width ||
+
+    window.innerWidth;
+
+
+  const viewportHeight =
+
+    viewport?.height ||
+
+    window.innerHeight;
+
+
+  const availableWidth = Math.max(
+
+    0,
+
+    viewportWidth -
+
+    safe.left -
+
+    safe.right -
+
+    24
+
+  );
+
+
+  const availableHeight = Math.max(
+
+    0,
+
+    viewportHeight -
+
+    safe.top -
+
+    safe.bottom -
+
+    24
+
+  );
+
+
+  const targetWidth =
+
+    SFU_MINI_SIZE_PRESETS[
+      sfuMiniSizeMode
+    ] || 170;
+
+
+  const maximumWidth = Math.min(
+
+    availableWidth,
+
+    availableHeight * 9 / 16
+
+  );
+
+
+  const width = Math.max(
+
+    0,
+
+    Math.floor(
+
+      Math.min(
+
+        targetWidth,
+
+        maximumWidth
+
+      )
+
+    )
+
+  );
+
+
+  const height = width * 16 / 9;
+
+
+  return {
+
+    width,
+
+    height
+
+  };
+
+}
+
+
+/* ==========================================
+   APPLY SAFE PORTRAIT SIZE
+========================================== */
+
+function applySfuMiniSize(player) {
+
+  if (!player) return false;
+
+  const size = getSfuMiniSafeSize();
+
+  player.classList.add(
+    "sfu-mini-size-managed"
+  );
+
+
+  /* NO AVAILABLE VIEWPORT */
+
+  if (size.width < 64) {
+
+    player.style.visibility = "hidden";
+
+    return false;
+
+  }
+
+
+  player.style.removeProperty(
+    "visibility"
+  );
+
+
+  player.style.setProperty(
+
+    "--sfu-mini-width",
+
+    size.width + "px"
+
+  );
+
+
+  player.style.setProperty(
+
+    "--sfu-mini-height",
+
+    size.height + "px"
+
+  );
+
+
+  player.classList.toggle(
+
+    "is-compact-size",
+
+    size.width < 150
+
+  );
+
+
+  player.classList.toggle(
+
+    "is-tiny-size",
+
+    size.width < 100
+
+  );
+
+
+  updateSfuMiniSizeButton(player);
+
+  return true;
+
+}
+
+
+/* ==========================================
+   CYCLE SIZE PRESETS
+========================================== */
+
+function cycleSfuMiniSize() {
+
+  if (!sfuHybridMiniActive) return;
+
+  const player = document.getElementById(
+    "sfuHybridMiniPlayer"
+  );
+
+  if (!player) return;
+
+
+  /* CANCEL ACTIVE DRAG */
+
+  player.dispatchEvent(
+    new Event("sfu-mini-reset")
+  );
+
+
+  const currentIndex =
+
+    SFU_MINI_SIZE_ORDER.indexOf(
+      sfuMiniSizeMode
+    );
+
+
+  const nextIndex =
+
+    (currentIndex + 1) %
+
+    SFU_MINI_SIZE_ORDER.length;
+
+
+  sfuMiniSizeMode =
+
+    SFU_MINI_SIZE_ORDER[nextIndex];
+
+
+  saveSfuMiniSize();
+
+
+  if (applySfuMiniSize(player)) {
+
+    applySfuMiniPosition(
+
+      player,
+
+      false
+
+    );
+
+  }
+
+
+  console.log(
+
+    "[SFU MINI V2.0C.1] SIZE_CHANGED",
+
+    {
+
+      mode: sfuMiniSizeMode,
+
+      width: player.offsetWidth,
+
+      height: player.offsetHeight
+
+    }
+
+  );
+
+}
+
+
+/* RESTORE SAVED SIZE */
+
+loadSfuMiniSize();
+
+
 const SFU_MINI_POSITION_KEY =
   "lsp_sfu_mini_position_v2";
 
@@ -22514,9 +23138,37 @@ function initSfuHybridMiniPlayer() {
 
     </div>
 
-    <div class="sfu-hybrid-mini-footer">
-      LIVESTREAM PRO
-    </div>
+<!-- SFU SMART RESIZE CONTROL V2.0C.1 -->
+
+<button
+  id="sfuHybridMiniResize"
+  type="button"
+  aria-label="Resize mini player"
+  title="Resize mini player"
+>
+
+  <svg viewBox="0 0 24 24">
+
+    <path d="M14 3h7v7"/>
+
+    <path d="M21 3l-7 7"/>
+
+    <path d="M10 21H3v-7"/>
+
+    <path d="M3 21l7-7"/>
+
+  </svg>
+
+  <span id="sfuHybridMiniSizeLabel">
+    M
+  </span>
+
+</button>
+
+
+<div class="sfu-hybrid-mini-footer">
+  LIVESTREAM PRO
+</div>
 
   `;
 
@@ -22542,9 +23194,44 @@ function initSfuHybridMiniPlayer() {
 
   });
 
-  initSfuHybridMiniDrag(player);
+/* ==========================================
+   SMART RESIZE CONTROL V2.0C.1
+========================================== */
 
-  return player;
+const resizeButton =
+
+  player.querySelector(
+    "#sfuHybridMiniResize"
+  );
+
+
+if (resizeButton) {
+
+  resizeButton.addEventListener(
+
+    "click",
+
+    event => {
+
+      event.stopPropagation();
+
+      cycleSfuMiniSize();
+
+    }
+
+  );
+
+}
+
+
+updateSfuMiniSizeButton(player);
+
+
+/* KEEP EXISTING DRAG ENGINE */
+
+initSfuHybridMiniDrag(player);
+
+return player;
 
 }
 
@@ -22654,11 +23341,21 @@ player.classList.remove(
 );
 
 
+/* ==========================================
+   RESTORE SAVED SIZE V2.0C.1
+========================================== */
+
+applySfuMiniSize(player);
+
+
 /* RESTORE SAVED POSITION */
 
 applySfuMiniPosition(
+
   player,
+
   false
+
 );
 
 
@@ -23124,14 +23821,33 @@ function scheduleSfuMiniPositionUpdate() {
 
       if (!player) return;
 
-      player.dispatchEvent(
-        new Event("sfu-mini-reset")
-      );
+player.dispatchEvent(
 
-      applySfuMiniPosition(
-        player,
-        false
-      );
+  new Event("sfu-mini-reset")
+
+);
+
+
+/* ==========================================
+   RESPONSIVE SIZE PROTECTION V2.0C.1
+========================================== */
+
+if (!applySfuMiniSize(player)) {
+
+  return;
+
+}
+
+
+/* RECALCULATE SAFE POSITION */
+
+applySfuMiniPosition(
+
+  player,
+
+  false
+
+);
 
     });
 
