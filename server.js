@@ -39529,6 +39529,72 @@ const uid = socket.data.authenticated
     mini: false   // 👈 thêm
   });
 
+
+  /* ==========================================
+     SFU VIEWER JOIN SOUND V1.0
+  ========================================== */
+
+  if (
+    room.streamReady &&
+    room.liveStartTs &&
+    !alreadyInRoom &&
+    String(uid) !== String(room.ownerUid)
+  ) {
+
+    const now = Date.now();
+
+    if (!(room.viewerJoinSoundHistory instanceof Map)) {
+
+      room.viewerJoinSoundHistory = new Map();
+
+    }
+
+    const history = room.viewerJoinSoundHistory;
+
+    /* CLEAN EXPIRED HISTORY */
+
+    for (const [key, timestamp] of history) {
+
+      if (now - timestamp >= 30000) {
+
+        history.delete(key);
+
+      }
+
+    }
+
+    /* PREVENT RECONNECT SOUND SPAM */
+
+    if (!history.has(uid)) {
+
+      history.set(uid, now);
+
+      /* BOUNDED MEMORY */
+
+      if (history.size > 500) {
+
+        history.delete(
+          history.keys().next().value
+        );
+
+      }
+
+      /* NOTIFY EXISTING ROOM MEMBERS */
+
+      socket.to(roomId).volatile.emit(
+        "sfu:viewer:join-sound",
+        {
+          roomId,
+          eventId: crypto.randomUUID(),
+          ts: now
+        }
+      );
+
+    }
+
+  }
+
+
   emitViewerCount(roomId);
 
   // ✅ CHỈ emit 1 lần cho cả phòng (đỡ spam)

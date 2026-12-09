@@ -35503,6 +35503,149 @@ async function playSfuVoiceApprovalSound() {
 }
 
 
+
+/* ==========================================
+   SFU VIEWER JOIN SOUND ENGINE V1.0
+   PREMIUM TRIPLE WOOD KNOCK
+========================================== */
+
+const sfuViewerJoinSoundEvents = new Set();
+
+let sfuViewerJoinSoundNextTime = 0;
+
+
+function playSfuViewerJoinSound() {
+
+  try {
+
+    const ctx = getSfuVoiceSoundContext();
+
+    if (!ctx) return;
+
+    if (ctx.state !== "running") {
+
+      void ctx.resume().catch(() => {});
+
+      return;
+
+    }
+
+    const start = ctx.currentTime + 0.015;
+
+    /* PREVENT OVERLAPPING KNOCK SOUNDS */
+
+    if (start < sfuViewerJoinSoundNextTime) {
+
+      return;
+
+    }
+
+    sfuViewerJoinSoundNextTime = start + 0.55;
+
+
+    function playKnock(offset, strength) {
+
+      const time = start + offset;
+
+      const oscillator = ctx.createOscillator();
+
+      const gain = ctx.createGain();
+
+      const filter = ctx.createBiquadFilter();
+
+
+      /* SHORT WOODEN IMPACT */
+
+      oscillator.type = "triangle";
+
+      oscillator.frequency.setValueAtTime(
+        420,
+        time
+      );
+
+      oscillator.frequency.exponentialRampToValueAtTime(
+        125,
+        time + 0.075
+      );
+
+
+      /* REMOVE HARSH HIGH FREQUENCIES */
+
+      filter.type = "lowpass";
+
+      filter.frequency.setValueAtTime(
+        1200,
+        time
+      );
+
+      filter.Q.value = 0.6;
+
+
+      /* FAST ATTACK - SHORT DECAY */
+
+      gain.gain.setValueAtTime(
+        0.001,
+        time
+      );
+
+      gain.gain.exponentialRampToValueAtTime(
+        strength,
+        time + 0.004
+      );
+
+      gain.gain.exponentialRampToValueAtTime(
+        0.001,
+        time + 0.095
+      );
+
+
+      oscillator.connect(filter);
+
+      filter.connect(gain);
+
+      gain.connect(ctx.destination);
+
+
+      oscillator.onended = () => {
+
+        oscillator.disconnect();
+
+        filter.disconnect();
+
+        gain.disconnect();
+
+      };
+
+
+      oscillator.start(time);
+
+      oscillator.stop(time + 0.105);
+
+    }
+
+
+    /* CỘC - CỘC - CỘC */
+
+    playKnock(0.00, 0.20);
+
+    playKnock(0.15, 0.18);
+
+    playKnock(0.30, 0.16);
+
+
+  } catch (error) {
+
+    console.warn(
+      "[SFU VIEWER JOIN SOUND]",
+      error
+    );
+
+  }
+
+}
+
+
+
 /* ==========================================
    SFU PK VOICE LOCK - CLIENT
 ========================================== */
@@ -36154,6 +36297,86 @@ socket.on("sfu:voice:approval-sound", data => {
   /* PLAY APPROVAL SOUND */
 
   void playSfuVoiceApprovalSound();
+
+});
+
+
+
+/* ==========================================
+   SFU VIEWER JOIN SOUND - REALTIME EVENT
+========================================== */
+
+socket.on("sfu:viewer:join-sound", data => {
+
+  if (!data) return;
+
+
+  /* ROOM ISOLATION */
+
+  if (
+    String(data.roomId) !== String(roomId)
+  ) {
+
+    return;
+
+  }
+
+
+  /* VIEWER CONNECTION GUARD */
+
+  if (isViewer && !viewerConnected) {
+
+    return;
+
+  }
+
+
+  /* EVENT VALIDATION */
+
+  const eventId = String(
+    data.eventId || ""
+  );
+
+  if (!eventId) return;
+
+  const eventTime = Number(data.ts);
+
+  if (
+    !Number.isFinite(eventTime) ||
+    Math.abs(Date.now() - eventTime) > 15000
+  ) {
+
+    return;
+
+  }
+
+
+  /* DUPLICATE EVENT PROTECTION */
+
+  if (sfuViewerJoinSoundEvents.has(eventId)) {
+
+    return;
+
+  }
+
+  sfuViewerJoinSoundEvents.add(eventId);
+
+
+  /* BOUNDED MEMORY */
+
+  if (sfuViewerJoinSoundEvents.size > 100) {
+
+    const oldest =
+      sfuViewerJoinSoundEvents.values().next().value;
+
+    sfuViewerJoinSoundEvents.delete(oldest);
+
+  }
+
+
+  /* PLAY TRIPLE KNOCK */
+
+  playSfuViewerJoinSound();
 
 });
 
