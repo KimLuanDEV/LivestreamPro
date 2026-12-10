@@ -3553,11 +3553,46 @@ function profileEnglishText(value) {
    TRANSLATE STATIC & DYNAMIC DOM
 ================================================ */
 
+
+/* ================================================
+   LSP PROFILE LANGUAGE BRIDGE V1.0B.1
+   LEGACY TRANSLATION OWNERSHIP
+================================================ */
+
+function profileUsesGlobalLanguage(el) {
+
+  if (!(el instanceof Element)) {
+    return false;
+  }
+
+  if (!window.LSPi18n) {
+    return false;
+  }
+
+  return !!el.closest(
+
+    "[data-i18n], " +
+    "[data-i18n-placeholder], " +
+    "[data-i18n-title], " +
+    "[data-i18n-aria-label], " +
+    "[data-i18n-ignore], " +
+    '[translate="no"]'
+
+  );
+
+}
+
+
+
+
 function profileTranslateElement(el) {
 
   if (!(el instanceof Element)) return;
 
   if (el.matches("script, style, noscript")) return;
+
+  // Global Language Engine owns this region
+  if (profileUsesGlobalLanguage(el)) return;
 
   const attributes = [
     "placeholder",
@@ -3589,9 +3624,12 @@ function profileTranslateTextNode(node) {
     return;
   }
 
-  const parent = node.parentElement;
+const parent = node.parentElement;
 
-  if (!parent) return;
+if (!parent) return;
+
+// Never overwrite Global Language Engine
+if (profileUsesGlobalLanguage(parent)) return;
 
   // Never change scripts, styles or user-written content
   if (parent.closest(
@@ -3652,7 +3690,11 @@ function profileTranslateTree(root) {
 
 function initializeProfileEnglish() {
 
-  document.documentElement.lang = "en";
+  if (!window.LSPi18n) {
+
+    document.documentElement.lang = "en";
+
+  }
 
   document.title = "Profile | Livestream Pro";
 
@@ -10647,3 +10689,193 @@ socket.on("lp-delete", data => {
 
 })();
 
+
+
+
+
+/* ================================================
+   LSP PROFILE LANGUAGE BRIDGE V1.0B.1
+   GLOBAL ENGINE INITIALIZATION
+================================================ */
+
+(function initializeProfileLanguageBridge() {
+
+  "use strict";
+
+  const VERSION = "1.0B.1";
+
+  let initialized = false;
+
+  let initializationPromise = null;
+
+  let lastError = null;
+
+  async function start() {
+
+    if (initializationPromise) {
+
+      return initializationPromise;
+
+    }
+
+    const engine = window.LSPi18n;
+
+    if (!engine) {
+
+      lastError = "LANGUAGE_ENGINE_MISSING";
+
+      console.warn(
+        "[LSP PROFILE LANGUAGE]",
+        lastError
+      );
+
+      return {
+        ok: false,
+        error: lastError
+      };
+
+    }
+
+    initializationPromise = (async () => {
+
+      try {
+
+        const result = await engine.init();
+
+        if (!result.ok) {
+
+          initialized = false;
+
+          lastError =
+            result.error ||
+            "LANGUAGE_INIT_FAILED";
+
+          return result;
+
+        }
+
+        initialized = true;
+
+        lastError = null;
+
+        console.info(
+          "[LSP PROFILE LANGUAGE]",
+          VERSION,
+          engine.getLanguage()
+        );
+
+        return result;
+
+      } catch (error) {
+
+        initialized = false;
+
+        lastError = String(
+          error?.message ||
+          "LANGUAGE_INIT_FAILED"
+        );
+
+        console.warn(
+          "[LSP PROFILE LANGUAGE]",
+          lastError
+        );
+
+        return {
+          ok: false,
+          error: lastError
+        };
+
+      }
+
+    })();
+
+    try {
+
+      return await initializationPromise;
+
+    } finally {
+
+      initializationPromise = null;
+
+    }
+
+  }
+
+  function report() {
+
+    let accountUid = "";
+
+    let storageUid = "";
+
+    try {
+
+      accountUid = String(
+        window.__profileAuth?.uid ?? ""
+      );
+
+      const profile = JSON.parse(
+        localStorage.getItem(
+          "user_profile"
+        ) || "{}"
+      );
+
+      storageUid = String(
+        profile?.uid ?? ""
+      );
+
+    } catch (_) {}
+
+    return {
+
+      version: VERSION,
+
+      initialized,
+
+      engineAvailable:
+        !!window.LSPi18n,
+
+      accountUidPresent:
+        !!accountUid,
+
+      storageUidPresent:
+        !!storageUid,
+
+      accountUidMatchesStorage:
+        !!accountUid &&
+        accountUid === storageUid,
+
+      language:
+        window.LSPi18n?.getLanguage() ||
+        "en",
+
+      documentLanguage:
+        document.documentElement.lang,
+
+      lastError,
+
+      engine:
+        window.LSPi18n?.report() ||
+        null
+
+    };
+
+  }
+
+  window.lspProfileLanguageReport =
+    report;
+
+  if (document.readyState === "loading") {
+
+    document.addEventListener(
+      "DOMContentLoaded",
+      start,
+      { once: true }
+    );
+
+  } else {
+
+    start();
+
+  }
+
+})();

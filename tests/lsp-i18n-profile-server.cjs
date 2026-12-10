@@ -1,0 +1,569 @@
+
+"use strict";
+
+/* ================================================
+   LSP PROFILE LANGUAGE SANDBOX V1.0B.1
+
+   - Real Legacy English Engine
+   - Real Global Language Engine
+   - Real Profile Language Bridge
+   - Mock Account Context
+   - No Production Backend
+================================================ */
+
+const http = require("node:http");
+const fs = require("node:fs");
+const path = require("node:path");
+const vm = require("node:vm");
+
+const HOST = "127.0.0.1";
+const PORT = 18766;
+
+const ROOT = path.resolve(__dirname, "..");
+const PUBLIC = path.join(ROOT, "public");
+
+const profileSource = fs.readFileSync(
+  path.join(PUBLIC, "profile.js"),
+  "utf8"
+).replace(/\r\n/g, "\n");
+
+const profileHtml = fs.readFileSync(
+  path.join(PUBLIC, "profile.html"),
+  "utf8"
+);
+
+/* ================================================
+   EXTRACT REAL PROFILE SOURCE
+================================================ */
+
+const legacyStart = profileSource.indexOf(
+  "const PROFILE_ENGLISH = new Map("
+);
+
+const legacyEnd = profileSource.indexOf(
+  "/* ==========================================\n" +
+  "   PROFILE - FULLSCREEN IMAGE VIEWER V1.0"
+);
+
+const bridgeStart = profileSource.indexOf(
+  "(function initializeProfileLanguageBridge() {"
+);
+
+if (
+  legacyStart < 0 ||
+  legacyEnd <= legacyStart ||
+  bridgeStart <= legacyEnd
+) {
+
+  throw new Error(
+    "PROFILE_SOURCE_BOUNDARY_INVALID"
+  );
+
+}
+
+const legacySource = profileSource.slice(
+  legacyStart,
+  legacyEnd
+);
+
+const bridgeSource = profileSource.slice(
+  bridgeStart
+);
+
+new vm.Script(legacySource, {
+  filename: "profile-legacy.js"
+});
+
+new vm.Script(bridgeSource, {
+  filename: "profile-language-bridge.js"
+});
+
+const markers = profileHtml.match(
+  /data-i18n="common\.settings"/g
+) || [];
+
+if (markers.length !== 2) {
+
+  throw new Error(
+    "PROFILE_TRANSLATION_MARKERS_INVALID"
+  );
+
+}
+
+console.log(
+  "[PASS] REAL_PROFILE_SOURCE_EXTRACTED"
+);
+
+console.log(
+  "[PASS] LEGACY_SOURCE_SYNTAX"
+);
+
+console.log(
+  "[PASS] BRIDGE_SOURCE_SYNTAX"
+);
+
+console.log(
+  "[PASS] PROFILE_TRANSLATION_MARKERS"
+);
+
+/* ================================================
+   SANDBOX HTML
+================================================ */
+
+const html = `<!DOCTYPE html>
+<html lang="en">
+<head>
+
+<meta charset="UTF-8">
+
+<meta name="viewport"
+      content="width=device-width, initial-scale=1">
+
+<title>LSP Profile Language Sandbox</title>
+
+<style>
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  padding: 24px;
+  background: #080c15;
+  color: #f1f5f9;
+  font-family: Arial, sans-serif;
+}
+
+main {
+  max-width: 760px;
+  margin: auto;
+}
+
+h1 {
+  color: #e4c27a;
+  font-size: 22px;
+}
+
+.panel {
+  background: #131a27;
+  border: 1px solid #303746;
+  border-radius: 16px;
+  padding: 20px;
+  margin: 16px 0;
+}
+
+.caption {
+  color: #94a3b8;
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+button {
+  background: #d9b66b;
+  color: #15120c;
+  border: 0;
+  border-radius: 10px;
+  padding: 12px 18px;
+  margin: 5px;
+  font-weight: bold;
+  cursor: pointer;
+}
+
+button.secondary {
+  background: #242d3c;
+  color: #f1f5f9;
+}
+
+input {
+  width: 100%;
+  padding: 12px;
+  background: #080c15;
+  color: white;
+  border: 1px solid #384152;
+  border-radius: 8px;
+}
+
+pre {
+  background: #05080e;
+  border-radius: 10px;
+  padding: 16px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  color: #86efac;
+  font-size: 12px;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+</style>
+
+</head>
+
+<body>
+
+<main>
+
+<h1>LSP PROFILE LANGUAGE SANDBOX</h1>
+
+<p class="caption">
+  V1.0B.1 · Local isolated integration test
+</p>
+
+<section class="panel">
+
+  <p class="caption">Mock Account</p>
+
+  <h2 id="profileNameText">Cài đặt</h2>
+
+  <p>UID: sandbox-user-001</p>
+
+  <p id="legacyLevel">Cấp độ 10</p>
+
+  <p id="legacyBalance">Số dư: 1000</p>
+
+</section>
+
+<section class="panel">
+
+  <button id="tabSettings">
+
+    <span
+      class="tab-text"
+      data-i18n="common.settings"
+    >Settings</span>
+
+  </button>
+
+  <div id="profileSheet" hidden>
+
+    <h2
+      class="sheet-title"
+      id="psTitle"
+      data-i18n="common.settings"
+    >Settings</h2>
+
+    <button id="closeSettings">
+      Close
+    </button>
+
+  </div>
+
+</section>
+
+<section class="panel">
+
+  <p class="caption">
+    Global Language Engine Controls
+  </p>
+
+  <button id="englishButton">
+    English
+  </button>
+
+  <button id="vietnameseButton">
+    Tiếng Việt
+  </button>
+
+  <button
+    class="secondary"
+    id="refreshReport"
+  >
+    Refresh Report
+  </button>
+
+</section>
+
+<section class="panel">
+
+  <p class="caption">
+    User Content Protection
+  </p>
+
+  <input
+    id="sandboxInput"
+    data-i18n-placeholder="chat.placeholder"
+    placeholder="Type a message..."
+    value="Cài đặt"
+  >
+
+  <p
+    id="protectedContent"
+    data-i18n-ignore
+  >Cài đặt</p>
+
+  <div id="dynamicContent"></div>
+
+</section>
+
+<section class="panel">
+
+  <p class="caption">
+    Profile Language Report
+  </p>
+
+  <pre id="engineReport">Initializing...</pre>
+
+</section>
+
+</main>
+
+<script src="/sandbox-account.js"></script>
+<script src="/lsp-i18n.js"></script>
+<script src="/profile-legacy.js"></script>
+<script src="/profile-language-bridge.js"></script>
+<script src="/sandbox-controls.js"></script>
+
+</body>
+</html>`;
+
+/* ================================================
+   MOCK ACCOUNT CONTEXT
+================================================ */
+
+const accountSource = `
+localStorage.setItem(
+  "user_profile",
+  JSON.stringify({
+    uid: "sandbox-user-001"
+  })
+);
+
+window.__profileAuth = JSON.parse(
+  localStorage.getItem("user_profile")
+);
+`;
+
+/* ================================================
+   SANDBOX CONTROLS
+================================================ */
+
+const controlsSource = `
+(function () {
+
+  const get = id =>
+    document.getElementById(id);
+
+  function renderReport() {
+
+    get("engineReport").textContent =
+      JSON.stringify(
+        window.lspProfileLanguageReport(),
+        null,
+        2
+      );
+
+  }
+
+  async function switchLanguage(language) {
+
+    const result =
+      await window.LSPi18n.setLanguage(language);
+
+    console.log(
+      "[SANDBOX LANGUAGE]",
+      result
+    );
+
+    renderReport();
+
+  }
+
+  get("englishButton").onclick =
+    () => switchLanguage("en");
+
+  get("vietnameseButton").onclick =
+    () => switchLanguage("vi");
+
+  get("refreshReport").onclick =
+    renderReport;
+
+  get("tabSettings").onclick =
+    () => {
+
+      get("profileSheet").hidden = false;
+
+    };
+
+  get("closeSettings").onclick =
+    () => {
+
+      get("profileSheet").hidden = true;
+
+    };
+
+  window.addEventListener(
+    "lsp:language-changed",
+    renderReport
+  );
+
+  window.addEventListener(
+    "load",
+    () => setTimeout(renderReport, 500)
+  );
+
+})();
+`;
+
+/* ================================================
+   STRICT ROUTE ALLOWLIST
+================================================ */
+
+const routes = new Map([
+
+  ["/", {
+    type: "text/html; charset=utf-8",
+    content: html
+  }],
+
+  ["/sandbox-account.js", {
+    type: "application/javascript; charset=utf-8",
+    content: accountSource
+  }],
+
+  ["/profile-legacy.js", {
+    type: "application/javascript; charset=utf-8",
+    content: legacySource
+  }],
+
+  ["/profile-language-bridge.js", {
+    type: "application/javascript; charset=utf-8",
+    content: bridgeSource
+  }],
+
+  ["/sandbox-controls.js", {
+    type: "application/javascript; charset=utf-8",
+    content: controlsSource
+  }],
+
+  ["/lsp-i18n.js", {
+    type: "application/javascript; charset=utf-8",
+    file: path.join(PUBLIC, "lsp-i18n.js")
+  }],
+
+  ["/locales/en.json", {
+    type: "application/json; charset=utf-8",
+    file: path.join(PUBLIC, "locales", "en.json")
+  }],
+
+  ["/locales/vi.json", {
+    type: "application/json; charset=utf-8",
+    file: path.join(PUBLIC, "locales", "vi.json")
+  }]
+
+]);
+
+/* ================================================
+   LOCAL HTTP SERVER
+================================================ */
+
+const server = http.createServer((req, res) => {
+
+  res.setHeader(
+    "Cache-Control",
+    "no-store"
+  );
+
+  res.setHeader(
+    "X-Content-Type-Options",
+    "nosniff"
+  );
+
+  res.setHeader(
+    "Content-Security-Policy",
+    "default-src 'none'; " +
+    "script-src 'self'; " +
+    "style-src 'unsafe-inline'; " +
+    "connect-src 'self'; " +
+    "img-src 'self'; " +
+    "object-src 'none'; " +
+    "frame-ancestors 'none'; " +
+    "base-uri 'none'; " +
+    "form-action 'none'"
+  );
+
+  if (req.method !== "GET") {
+
+    res.writeHead(405);
+    res.end("Method Not Allowed");
+    return;
+
+  }
+
+  let pathname;
+
+  try {
+
+    pathname = new URL(
+      req.url,
+      "http://" + HOST + ":" + PORT
+    ).pathname;
+
+  } catch (_) {
+
+    res.writeHead(400);
+    res.end("Bad Request");
+    return;
+
+  }
+
+  const route = routes.get(pathname);
+
+  if (!route) {
+
+    res.writeHead(404);
+    res.end("Not Found");
+    return;
+
+  }
+
+  try {
+
+    const content = route.file
+      ? fs.readFileSync(route.file)
+      : route.content;
+
+    res.writeHead(200, {
+      "Content-Type": route.type
+    });
+
+    res.end(content);
+
+  } catch (_) {
+
+    res.writeHead(500);
+    res.end("Sandbox Read Error");
+
+  }
+
+});
+
+server.listen(PORT, HOST, () => {
+
+  console.log("");
+
+  console.log(
+    "===== LSP PROFILE SANDBOX V1.0B.1 ====="
+  );
+
+  console.log(
+    "URL=http://" + HOST + ":" + PORT
+  );
+
+  console.log("REAL_LEGACY_ENGINE=true");
+  console.log("REAL_LANGUAGE_ENGINE=true");
+  console.log("REAL_PROFILE_BRIDGE=true");
+  console.log("MOCK_ACCOUNT=true");
+  console.log("PRODUCTION_BACKEND=false");
+  console.log("DATABASE_ACCESS=false");
+  console.log("EXTERNAL_NETWORK_BLOCKED_BY_CSP=true");
+
+  console.log("");
+
+  console.log(
+    "[SUCCESS] PROFILE_SANDBOX_READY"
+  );
+
+});
