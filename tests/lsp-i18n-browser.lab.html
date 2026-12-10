@@ -1,0 +1,566 @@
+
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+
+  <meta name="viewport"
+        content="width=device-width, initial-scale=1">
+
+  <title>LSP Language Browser Lab</title>
+
+  <script src="/lsp-i18n.js?v=20261210-a3"></script>
+
+  <style>
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      padding: 20px;
+      background: #070a14;
+      color: #eaf0ff;
+      font-family: system-ui, sans-serif;
+    }
+
+    main {
+      max-width: 650px;
+      margin: auto;
+    }
+
+    h1 {
+      color: #ffd36e;
+      font-size: 22px;
+    }
+
+    .panel {
+      padding: 18px;
+      margin-bottom: 16px;
+      border: 1px solid #30394b;
+      border-radius: 16px;
+      background: #111827;
+    }
+
+    .grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+    }
+
+    button, input, textarea {
+      width: 100%;
+      padding: 12px;
+      border-radius: 10px;
+      border: 1px solid #3c465a;
+      background: #202a3c;
+      color: #eaf0ff;
+      font: inherit;
+    }
+
+    button {
+      cursor: pointer;
+    }
+
+    textarea {
+      resize: vertical;
+      min-height: 80px;
+    }
+
+    pre {
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+      font-size: 13px;
+      line-height: 1.7;
+    }
+
+    .gold {
+      color: #ffd36e;
+    }
+
+    .pass {
+      color: #25f09a;
+    }
+
+    .fail {
+      color: #ff3b6b;
+    }
+
+  </style>
+</head>
+
+<body>
+
+<main>
+
+  <h1>LSP LANGUAGE BROWSER LAB</h1>
+
+  <p>VERSION 1.0A.3</p>
+
+  <section class="panel">
+
+    <div class="grid">
+
+      <button id="btnEnglish">
+        English
+      </button>
+
+      <button id="btnVietnamese">
+        Tiếng Việt
+      </button>
+
+    </div>
+
+  </section>
+
+  <section class="panel">
+
+    <h2 id="settingsTitle"
+        data-i18n="common.settings">
+      Settings
+    </h2>
+
+    <div class="grid">
+
+      <button data-i18n="common.home">
+        Home
+      </button>
+
+      <button data-i18n="common.profile">
+        Profile
+      </button>
+
+      <button data-i18n="common.friends">
+        Friends
+      </button>
+
+      <button data-i18n="common.messages">
+        Messages
+      </button>
+
+      <button data-i18n="common.social">
+        Social
+      </button>
+
+      <button data-i18n="common.market">
+        Market
+      </button>
+
+      <button data-i18n="common.games">
+        Games
+      </button>
+
+      <button data-i18n="common.wallet">
+        Wallet
+      </button>
+
+    </div>
+
+    <p id="viewerCount" class="gold"></p>
+
+    <input
+      id="searchInput"
+      data-i18n-placeholder="common.search"
+      placeholder="Search"
+    >
+
+    <br><br>
+
+    <textarea
+      id="messageInput"
+      data-i18n-placeholder="chat.placeholder"
+      placeholder="Type a message..."
+    >Hello Livestream Pro!</textarea>
+
+    <p id="protectedContent"
+       data-i18n-ignore>
+
+      <span data-i18n="common.settings">Settings</span>
+
+    </p>
+
+    <p id="userName">Settings</p>
+
+    <p id="userUid">UID: 100001</p>
+
+    <button
+      id="iconButton"
+      data-i18n-title="common.settings"
+      data-i18n-aria-label="common.settings"
+    >
+
+      <span id="protectedIcon">⚙️</span>
+
+      <span data-i18n="common.settings">
+        Settings
+      </span>
+
+    </button>
+
+    <div id="dynamicContent"></div>
+
+  </section>
+
+  <section class="panel">
+
+    <button id="runLab">
+      RUN BROWSER LAB
+    </button>
+
+    <pre id="labResult"></pre>
+
+  </section>
+
+  <section class="panel">
+
+    <h3>ENGINE REPORT</h3>
+
+    <pre id="engineReport"></pre>
+
+  </section>
+
+</main>
+
+<script>
+
+"use strict";
+
+const api = window.LSPi18n;
+
+const $ = id =>
+  document.getElementById(id);
+
+function renderDynamic() {
+
+  $("viewerCount").textContent = api.t(
+    "live.viewerCount",
+    { count: 20 }
+  );
+
+  $("engineReport").textContent =
+    JSON.stringify(
+      api.report(),
+      null,
+      2
+    );
+
+}
+
+async function changeLanguage(language) {
+
+  const result = await api.setLanguage(
+    language
+  );
+
+  renderDynamic();
+
+  return result;
+
+}
+
+$("btnEnglish").onclick = () =>
+  changeLanguage("en");
+
+$("btnVietnamese").onclick = () =>
+  changeLanguage("vi");
+
+window.addEventListener(
+  "lsp:language-changed",
+  renderDynamic
+);
+
+async function runBrowserLab() {
+
+  const output = $("labResult");
+
+  const runButton = $("runLab");
+
+  const previousLanguage =
+    api.getLanguage();
+
+  const originalMessage =
+    $("messageInput").value;
+
+  let passed = 0;
+
+  let failed = 0;
+
+  output.textContent =
+    "===== BROWSER LAB V1.0A.3 =====\n\n";
+
+  runButton.disabled = true;
+
+  $("btnEnglish").disabled = true;
+
+  $("btnVietnamese").disabled = true;
+
+  function check(name, condition) {
+
+    if (condition) {
+
+      passed++;
+
+      output.textContent +=
+        "[PASS] " + name + "\n";
+
+    } else {
+
+      failed++;
+
+      output.textContent +=
+        "[FAIL] " + name + "\n";
+
+    }
+
+  }
+
+  try {
+
+    const enResult =
+      await changeLanguage("en");
+
+    check(
+      "ENGLISH_LANGUAGE_LOAD",
+      enResult.ok
+    );
+
+    check(
+      "ENGLISH_STATIC_DOM",
+      $("settingsTitle").textContent ===
+        "Settings"
+    );
+
+    const viResult =
+      await changeLanguage("vi");
+
+    check(
+      "VIETNAMESE_LANGUAGE_LOAD",
+      viResult.ok
+    );
+
+    check(
+      "VIETNAMESE_STATIC_DOM",
+      $("settingsTitle").textContent ===
+        "Cài đặt"
+    );
+
+    check(
+      "INPUT_PLACEHOLDER",
+      $("searchInput").placeholder ===
+        "Tìm kiếm"
+    );
+
+    check(
+      "TEXTAREA_PLACEHOLDER",
+      $("messageInput").placeholder ===
+        "Nhập tin nhắn..."
+    );
+
+    check(
+      "USER_INPUT_PRESERVED",
+      $("messageInput").value ===
+        originalMessage
+    );
+
+    check(
+      "IGNORE_REGION_PROTECTED",
+      $("protectedContent")
+        .querySelector("span")
+        .textContent === "Settings"
+    );
+
+    check(
+      "USERNAME_PRESERVED",
+      $("userName").textContent ===
+        "Settings"
+    );
+
+    check(
+      "UID_PRESERVED",
+      $("userUid").textContent ===
+        "UID: 100001"
+    );
+
+    check(
+      "ICON_PRESERVED",
+      $("protectedIcon").textContent ===
+        "⚙️"
+    );
+
+    check(
+      "TITLE_TRANSLATION",
+      $("iconButton").title ===
+        "Cài đặt"
+    );
+
+    check(
+      "ARIA_LABEL_TRANSLATION",
+      $("iconButton")
+        .getAttribute("aria-label") ===
+        "Cài đặt"
+    );
+
+    check(
+      "DYNAMIC_INTERPOLATION",
+      $("viewerCount").textContent ===
+        "Người xem: 20"
+    );
+
+    const dynamic =
+      document.createElement("span");
+
+    dynamic.setAttribute(
+      "data-i18n",
+      "common.notifications"
+    );
+
+    dynamic.textContent = "Notifications";
+
+    $("dynamicContent").replaceChildren(
+      dynamic
+    );
+
+    api.apply(dynamic);
+
+    check(
+      "DYNAMIC_DOM_TRANSLATION",
+      dynamic.textContent ===
+        "Thông báo"
+    );
+
+    const observer = new MutationObserver(
+      () => {}
+    );
+
+    observer.observe(
+      $("settingsTitle"),
+      {
+        childList: true,
+        characterData: true,
+        subtree: true
+      }
+    );
+
+    api.apply($("settingsTitle"));
+
+    const mutations =
+      observer.takeRecords();
+
+    observer.disconnect();
+
+    check(
+      "NO_REDUNDANT_DOM_MUTATION",
+      mutations.length === 0
+    );
+
+    check(
+      "HTML_LANG_ATTRIBUTE",
+      document.documentElement.lang ===
+        "vi"
+    );
+
+    const race = await Promise.all([
+
+      api.setLanguage("en"),
+
+      api.setLanguage("vi"),
+
+      api.setLanguage("en")
+
+    ]);
+
+    check(
+      "RAPID_LANGUAGE_SWITCH",
+      race[2].ok &&
+      api.getLanguage() === "en"
+    );
+
+    check(
+      "ENGLISH_DOM_RESTORED",
+      $("settingsTitle").textContent ===
+        "Settings"
+    );
+
+    check(
+      "ENGLISH_PLACEHOLDER_RESTORED",
+      $("messageInput").placeholder ===
+        "Type a message..."
+    );
+
+    check(
+      "DYNAMIC_DOM_RESTORED",
+      dynamic.textContent ===
+        "Notifications"
+    );
+
+    check(
+      "NO_PENDING_REQUESTS",
+      api.report().pendingRequests === 0
+    );
+
+  } catch (error) {
+
+    failed++;
+
+    output.textContent +=
+      "\n[ERROR] " + error.message + "\n";
+
+  } finally {
+
+    await changeLanguage(
+      previousLanguage
+    );
+
+    runButton.disabled = false;
+
+    $("btnEnglish").disabled = false;
+
+    $("btnVietnamese").disabled = false;
+
+  }
+
+  output.textContent +=
+    "\nTOTAL=" +
+    passed +
+    "/" +
+    (passed + failed);
+
+  output.textContent +=
+    "\nFAILED=" + failed;
+
+  output.textContent += failed === 0
+
+    ? "\n[SUCCESS] LSP_BROWSER_LAB"
+
+    : "\n[FAILED] LSP_BROWSER_LAB";
+
+  output.className =
+    failed === 0 ? "pass" : "fail";
+
+}
+
+$("runLab").onclick = runBrowserLab;
+
+api.init().then(result => {
+
+  renderDynamic();
+
+  if (!result.ok) {
+
+    $("labResult").textContent =
+      "[INIT FAILED] " + result.error;
+
+  }
+
+}).catch(error => {
+
+  $("labResult").textContent =
+    "[INIT ERROR] " + error.message;
+
+});
+
+</script>
+
+</body>
+</html>
