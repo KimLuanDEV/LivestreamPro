@@ -7,7 +7,7 @@
 
   "use strict";
 
-  const VERSION = "1.0B.2";
+ const VERSION = "1.0B.3";
 
   if (window.LSPLanguageSettings) return;
 
@@ -44,6 +44,47 @@
   let lastError = null;
 
   let initializationPromise = null;
+
+/* ==========================================
+   LANGUAGE MODAL STATE V1.0B.3
+========================================== */
+
+let modalInitialized = false;
+
+let selectedLanguage = null;
+
+let modalOpenCount = 0;
+
+let modalLastError = null;
+
+const LANGUAGE_SECONDARY_NAMES = Object.freeze({
+
+  en: "English",
+
+  vi: "Vietnamese",
+
+  "zh-CN": "Simplified Chinese",
+
+  "zh-TW": "Traditional Chinese",
+
+  ja: "Japanese",
+
+  ko: "Korean",
+
+  th: "Thai",
+
+  id: "Indonesian",
+
+  fil: "Filipino",
+
+  es: "Spanish",
+
+  fr: "French",
+
+  ru: "Russian"
+
+});
+
 
   function getLanguageName(language) {
 
@@ -90,6 +131,649 @@
     return true;
 
   }
+
+
+/* ==========================================
+   LANGUAGE MODAL CONTROLLER V1.0B.3
+========================================== */
+
+function getModalElements() {
+
+  return {
+
+    entry: document.getElementById(
+      "btnProfileLanguage"
+    ),
+
+    modal: document.getElementById(
+      "lspLanguageModal"
+    ),
+
+    current: document.getElementById(
+      "lspLanguageModalCurrent"
+    ),
+
+    options: document.getElementById(
+      "lspLanguageOptions"
+    ),
+
+    close: document.getElementById(
+      "lspLanguageClose"
+    ),
+
+    cancel: document.getElementById(
+      "lspLanguageCancel"
+    ),
+
+    apply: document.getElementById(
+      "lspLanguageApply"
+    ),
+
+    status: document.getElementById(
+      "lspLanguageStatus"
+    )
+
+  };
+
+}
+
+function getAvailableLanguageCodes() {
+
+  const engine = window.LSPi18n;
+
+  if (!engine) return [];
+
+  const report = engine.report();
+
+  return Array.isArray(report.availableLanguages)
+    ? report.availableLanguages
+    : [];
+
+}
+
+function isAvailableLanguage(language) {
+
+  return Object.hasOwn(
+    LANGUAGE_NAMES,
+    language
+  ) && getAvailableLanguageCodes().includes(
+    language
+  );
+
+}
+
+function createLanguageOption(language) {
+
+  const engine = window.LSPi18n;
+
+  const available =
+    isAvailableLanguage(language);
+
+  const current =
+    engine.getLanguage() === language;
+
+  const selected =
+    selectedLanguage === language;
+
+  const button = document.createElement("button");
+
+  button.type = "button";
+
+  button.className = "lsp-lang-option";
+
+  button.dataset.languageCode = language;
+
+  button.setAttribute("role", "radio");
+
+  button.setAttribute(
+    "aria-checked",
+    String(selected)
+  );
+
+  button.disabled = !available;
+
+  button.tabIndex =
+    available && selected ? 0 : -1;
+
+  const text = document.createElement("span");
+
+  text.className = "lsp-lang-option-text";
+
+  text.setAttribute("data-i18n-ignore", "");
+
+  text.setAttribute("translate", "no");
+
+  const nativeName =
+    document.createElement("span");
+
+  nativeName.className = "lsp-lang-native";
+
+  nativeName.textContent =
+    getLanguageName(language);
+
+  nativeName.lang = language;
+
+  const secondary =
+    document.createElement("span");
+
+  secondary.className = "lsp-lang-secondary";
+
+  secondary.textContent =
+    LANGUAGE_SECONDARY_NAMES[language];
+
+  secondary.lang = "en";
+
+  text.append(nativeName, secondary);
+
+  const status = document.createElement("span");
+
+  status.className = "lsp-lang-option-status";
+
+  if (!available) {
+
+    status.dataset.i18n =
+      "language.comingSoon";
+
+    status.textContent = engine.t(
+      "language.comingSoon"
+    );
+
+  } else if (current) {
+
+    status.dataset.i18n =
+      "language.current";
+
+    status.textContent = engine.t(
+      "language.current"
+    );
+
+  }
+
+  const radio = document.createElement("span");
+
+  radio.className = "lsp-lang-radio";
+
+  radio.setAttribute("aria-hidden", "true");
+
+  button.append(text, status, radio);
+
+  return button;
+
+}
+
+function renderLanguageModal() {
+
+  const engine = window.LSPi18n;
+
+  const elements = getModalElements();
+
+  if (
+    !engine ||
+    !elements.modal ||
+    !elements.current ||
+    !elements.options ||
+    !elements.apply
+  ) {
+
+    return false;
+
+  }
+
+  const currentLanguage =
+    engine.getLanguage();
+
+  elements.current.textContent =
+    getLanguageName(currentLanguage);
+
+  if (!isAvailableLanguage(selectedLanguage)) {
+
+    selectedLanguage = currentLanguage;
+
+  }
+
+  const fragment =
+    document.createDocumentFragment();
+
+  for (const language of Object.keys(
+    LANGUAGE_NAMES
+  )) {
+
+    fragment.appendChild(
+      createLanguageOption(language)
+    );
+
+  }
+
+  elements.options.replaceChildren(fragment);
+
+  /*
+    Apply remains disabled until V1.0B.4.
+    Selection must not change the engine yet.
+  */
+
+  elements.apply.disabled = true;
+
+  engine.apply(elements.modal);
+
+  return true;
+
+}
+
+function selectModalLanguage(
+  language,
+  moveFocus = false
+) {
+
+  const elements = getModalElements();
+
+  if (
+    !elements.modal?.open ||
+    !isAvailableLanguage(language)
+  ) {
+
+    return false;
+
+  }
+
+  selectedLanguage = language;
+
+  for (const option of elements.options.querySelectorAll(
+    ".lsp-lang-option"
+  )) {
+
+    const selected =
+      option.dataset.languageCode === language;
+
+    option.setAttribute(
+      "aria-checked",
+      String(selected)
+    );
+
+    option.tabIndex =
+      selected && !option.disabled ? 0 : -1;
+
+    if (selected && moveFocus) {
+
+      option.focus({ preventScroll: true });
+
+      option.scrollIntoView({
+        block: "nearest"
+      });
+
+    }
+
+  }
+
+  return true;
+
+}
+
+function openLanguageModal() {
+
+  const engine = window.LSPi18n;
+
+  const elements = getModalElements();
+
+  if (
+    !modalInitialized ||
+    !engine ||
+    !elements.modal ||
+    elements.modal.open
+  ) {
+
+    return false;
+
+  }
+
+  try {
+
+    selectedLanguage =
+      engine.getLanguage();
+
+    elements.status.hidden = true;
+
+    elements.status.textContent = "";
+
+    if (!renderLanguageModal()) {
+
+      throw new Error(
+        "LANGUAGE_MODAL_RENDER_FAILED"
+      );
+
+    }
+
+    elements.modal.showModal();
+
+    modalOpenCount++;
+
+    modalLastError = null;
+
+    selectModalLanguage(
+      selectedLanguage,
+      true
+    );
+
+    return true;
+
+  } catch (error) {
+
+    if (elements.modal.open) {
+
+      elements.modal.close();
+
+    }
+
+    selectedLanguage = null;
+
+    modalLastError = String(
+      error?.message ||
+      "LANGUAGE_MODAL_OPEN_FAILED"
+    );
+
+    console.warn(
+      "[LSP LANGUAGE MODAL]",
+      modalLastError
+    );
+
+    return false;
+
+  }
+
+}
+
+function closeLanguageModal() {
+
+  const elements = getModalElements();
+
+  selectedLanguage = null;
+
+  if (!elements.modal?.open) {
+
+    return false;
+
+  }
+
+  elements.modal.close();
+
+  return true;
+
+}
+
+function handleLanguageOptionClick(event) {
+
+  if (!(event.target instanceof Element)) {
+
+    return;
+
+  }
+
+  const elements = getModalElements();
+
+  const option = event.target.closest(
+    ".lsp-lang-option"
+  );
+
+  if (
+    !option ||
+    option.disabled ||
+    !elements.options.contains(option)
+  ) {
+
+    return;
+
+  }
+
+  selectModalLanguage(
+    option.dataset.languageCode,
+    true
+  );
+
+}
+
+function handleLanguageOptionKeydown(event) {
+
+  const supportedKeys = [
+
+    "ArrowUp",
+
+    "ArrowDown",
+
+    "ArrowLeft",
+
+    "ArrowRight",
+
+    "Home",
+
+    "End"
+
+  ];
+
+  if (!supportedKeys.includes(event.key)) {
+
+    return;
+
+  }
+
+  const available =
+    getAvailableLanguageCodes();
+
+  if (!available.length) return;
+
+  event.preventDefault();
+
+  let index = available.indexOf(
+    selectedLanguage
+  );
+
+  if (event.key === "Home") {
+
+    index = 0;
+
+  } else if (event.key === "End") {
+
+    index = available.length - 1;
+
+  } else if (
+    event.key === "ArrowUp" ||
+    event.key === "ArrowLeft"
+  ) {
+
+    index =
+      (index - 1 + available.length) %
+      available.length;
+
+  } else {
+
+    index =
+      (index + 1) % available.length;
+
+  }
+
+  selectModalLanguage(
+    available[index],
+    true
+  );
+
+}
+
+function handleModalLanguageChanged() {
+
+  const elements = getModalElements();
+
+  if (!elements.modal?.open) return;
+
+  /*
+    External language changes invalidate
+    any pending modal selection.
+  */
+
+  selectedLanguage =
+    window.LSPi18n.getLanguage();
+
+  renderLanguageModal();
+
+  selectModalLanguage(
+    selectedLanguage,
+    true
+  );
+
+}
+
+function initializeLanguageModal() {
+
+  if (modalInitialized) return true;
+
+  const elements = getModalElements();
+
+  if (Object.values(elements).some(
+    element => !element
+  )) {
+
+    modalLastError =
+      "LANGUAGE_MODAL_DOM_MISSING";
+
+    return false;
+
+  }
+
+  if (
+    typeof elements.modal.showModal !==
+      "function" ||
+
+    typeof elements.modal.close !==
+      "function"
+  ) {
+
+    modalLastError =
+      "LANGUAGE_MODAL_UNSUPPORTED";
+
+    return false;
+
+  }
+
+  elements.entry.addEventListener(
+    "click",
+    openLanguageModal
+  );
+
+  elements.close.addEventListener(
+    "click",
+    closeLanguageModal
+  );
+
+  elements.cancel.addEventListener(
+    "click",
+    closeLanguageModal
+  );
+
+  elements.options.addEventListener(
+    "click",
+    handleLanguageOptionClick
+  );
+
+  elements.options.addEventListener(
+    "keydown",
+    handleLanguageOptionKeydown
+  );
+
+  elements.modal.addEventListener(
+    "cancel",
+    event => {
+
+      event.preventDefault();
+
+      closeLanguageModal();
+
+    }
+  );
+
+  elements.modal.addEventListener(
+    "close",
+    () => {
+
+      if (elements.modal.open) return;
+
+      selectedLanguage = null;
+
+      elements.status.hidden = true;
+
+      elements.status.textContent = "";
+
+      if (
+        elements.entry.isConnected &&
+        elements.entry.getClientRects().length
+      ) {
+
+        elements.entry.focus({
+          preventScroll: true
+        });
+
+      }
+
+    }
+  );
+
+  window.addEventListener(
+    "lsp:language-changed",
+    handleModalLanguageChanged
+  );
+
+  modalInitialized = true;
+
+  modalLastError = null;
+
+  elements.entry.disabled = false;
+
+  return true;
+
+}
+
+function modalReport() {
+
+  const elements = getModalElements();
+
+  return {
+
+    version: VERSION,
+
+    initialized: modalInitialized,
+
+    open: !!elements.modal?.open,
+
+    currentLanguage:
+      window.LSPi18n?.getLanguage() || "en",
+
+    selectedLanguage,
+
+    optionCount:
+      elements.options?.querySelectorAll(
+        ".lsp-lang-option"
+      ).length || 0,
+
+    availableOptionCount:
+      elements.options?.querySelectorAll(
+        ".lsp-lang-option:not(:disabled)"
+      ).length || 0,
+
+    disabledOptionCount:
+      elements.options?.querySelectorAll(
+        ".lsp-lang-option:disabled"
+      ).length || 0,
+
+    applyEnabled:
+      !!elements.apply &&
+      !elements.apply.disabled,
+
+    openCount: modalOpenCount,
+
+    lastError: modalLastError
+
+  };
+
+}
+
+
+
 
   async function init() {
 
@@ -138,12 +822,21 @@
 
         }
 
-        window.addEventListener(
-          "lsp:language-changed",
-          render
-        );
+window.addEventListener(
+  "lsp:language-changed",
+  render
+);
 
-        initialized = true;
+if (!initializeLanguageModal()) {
+
+  console.warn(
+    "[LSP LANGUAGE MODAL]",
+    modalLastError
+  );
+
+}
+
+initialized = true;
 
         lastError = null;
 
@@ -229,19 +922,21 @@
 
   }
 
-  window.LSPLanguageSettings = Object.freeze({
+window.LSPLanguageSettings = Object.freeze({
 
-    version: VERSION,
+  version: VERSION,
 
-    init,
+  init,
 
-    render,
+  render,
 
-    getLanguageName,
+  getLanguageName,
 
-    report
+  report,
 
-  });
+  modalReport
+
+});
 
   if (document.readyState === "loading") {
 

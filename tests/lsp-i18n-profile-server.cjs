@@ -115,6 +115,125 @@ console.log(
 );
 
 
+
+
+/* ==========================================
+   REAL LANGUAGE MODAL EXTRACTION V1.0B.3
+========================================== */
+
+const languageModalStartMarker =
+  "<!-- LSP LANGUAGE MODAL V1.0B.3 -->";
+
+const languageModalEndMarker =
+  "<!-- END LSP LANGUAGE MODAL V1.0B.3 -->";
+
+const languageModalStart =
+  profileHtml.indexOf(
+    languageModalStartMarker
+  );
+
+const languageModalEnd =
+  profileHtml.indexOf(
+    languageModalEndMarker
+  );
+
+if (
+  languageModalStart < 0 ||
+  languageModalEnd <= languageModalStart
+) {
+
+  throw new Error(
+    "LANGUAGE_MODAL_BOUNDARY_NOT_FOUND"
+  );
+
+}
+
+const languageModalSource =
+  profileHtml.slice(
+
+    languageModalStart +
+      languageModalStartMarker.length,
+
+    languageModalEnd
+
+  );
+
+const requiredModalIds = [
+
+  "lspLanguageModal",
+
+  "lspLanguageModalTitle",
+
+  "lspLanguageModalCurrent",
+
+  "lspLanguageOptions",
+
+  "lspLanguageClose",
+
+  "lspLanguageCancel",
+
+  "lspLanguageApply",
+
+  "lspLanguageStatus"
+
+];
+
+for (const id of requiredModalIds) {
+
+  const marker = `id="${id}"`;
+
+  const count =
+    languageModalSource.split(marker).length - 1;
+
+  if (count !== 1) {
+
+    throw new Error(
+      `INVALID_LANGUAGE_MODAL_ID:${id}:${count}`
+    );
+
+  }
+
+}
+
+const languageModalCssPath =
+  path.join(
+    PUBLIC,
+    "lsp-language.css"
+  );
+
+const languageModalCssSource =
+  fs.readFileSync(
+    languageModalCssPath,
+    "utf8"
+  );
+
+if (
+  !languageModalCssSource.trim() ||
+  !languageModalCssSource.includes(
+    "#lspLanguageModal"
+  )
+) {
+
+  throw new Error(
+    "LANGUAGE_MODAL_CSS_INVALID"
+  );
+
+}
+
+console.log(
+  "[PASS] REAL_LANGUAGE_MODAL_EXTRACTED"
+);
+
+console.log(
+  "[PASS] LANGUAGE_MODAL_IDS_VALIDATED"
+);
+
+console.log(
+  "[PASS] LANGUAGE_MODAL_CSS_FOUND"
+);
+
+
+
 const legacyStart = profileSource.indexOf(
   "const PROFILE_ENGLISH = new Map("
 );
@@ -279,6 +398,11 @@ pre {
 
 </style>
 
+
+
+<link rel="stylesheet" href="/lsp-language.css">
+
+
 </head>
 
 <body>
@@ -392,6 +516,9 @@ ${languageEntrySource}
 </main>
 
 <script src="/sandbox-account.js"></script>
+
+${languageModalSource}
+
 <script src="/lsp-i18n.js"></script>
 <script src="/profile-legacy.js"></script>
 <script src="/profile-language-bridge.js"></script>
@@ -520,6 +647,16 @@ const routes = new Map([
     content: controlsSource
   }],
 
+
+  ["/lsp-language.css", {
+
+  type: "text/css; charset=utf-8",
+
+  file: languageModalCssPath
+
+}],
+
+
 ["/lsp-language-settings.js", {
 
   type: "application/javascript; charset=utf-8",
@@ -569,7 +706,7 @@ const server = http.createServer((req, res) => {
     "Content-Security-Policy",
     "default-src 'none'; " +
     "script-src 'self'; " +
-    "style-src 'unsafe-inline'; " +
+    "style-src 'self' 'unsafe-inline'; " +
     "connect-src 'self'; " +
     "img-src 'self'; " +
     "object-src 'none'; " +
