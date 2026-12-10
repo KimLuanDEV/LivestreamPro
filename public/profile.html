@@ -25446,10 +25446,24 @@ body.page-profile #pfPhotoViewer button {
       </div>
     </div>
 
-    <div class="luxury-modal-divider"></div>
+<div class="luxury-modal-divider"></div>
 
-    <div class="luxury-form-field">
-      <label for="oldPass">MÃ BẢO MẬT</label>
+<form id="changePasswordForm"
+      method="post"
+      autocomplete="off">
+
+  <input
+    type="text"
+    id="changePasswordUsername"
+    name="username"
+    autocomplete="username"
+    aria-label="Account username"
+    hidden
+    readonly>
+
+<div class="luxury-form-field">
+  <label for="oldPass">MÃ BẢO MẬT</label>
+
       <input id="oldPass"
              type="password"
              placeholder="Nhập mã bảo mật"
@@ -25492,6 +25506,9 @@ body.page-profile #pfPhotoViewer button {
       </button>
 
     </div>
+
+    </form>
+
 
     <div class="luxury-modal-signature">
       SECURE ACCOUNT MANAGEMENT
@@ -25542,11 +25559,16 @@ body.page-profile #pfPhotoViewer button {
 
     </div>
 
-    <div class="luxury-modal-divider"></div>
+<div class="luxury-modal-divider"></div>
 
-    <div class="luxury-form-field">
+<form id="changeSecurityCodeForm"
+      method="post"
+      autocomplete="off">
 
-      <label for="currentSecurityCode">
+<div class="luxury-form-field">
+
+  <label for="currentSecurityCode">
+
         CURRENT SECURITY CODE
       </label>
 
@@ -25564,11 +25586,11 @@ body.page-profile #pfPhotoViewer button {
         NEW SECURITY CODE
       </label>
 
-      <input id="newSecurityCode"
-             type="password"
-             maxlength="72"
-             placeholder="Enter new security code"
-             autocomplete="new-password">
+<input id="newSecurityCode"
+       type="password"
+       maxlength="72"
+       placeholder="Enter new security code"
+       autocomplete="off">
 
     </div>
 
@@ -25578,11 +25600,11 @@ body.page-profile #pfPhotoViewer button {
         CONFIRM NEW SECURITY CODE
       </label>
 
-      <input id="confirmSecurityCode"
-             type="password"
-             maxlength="72"
-             placeholder="Confirm new security code"
-             autocomplete="new-password">
+<input id="confirmSecurityCode"
+       type="password"
+       maxlength="72"
+       placeholder="Confirm new security code"
+       autocomplete="off">
 
     </div>
 
@@ -25607,6 +25629,8 @@ body.page-profile #pfPhotoViewer button {
       </button>
 
     </div>
+
+    </form>
 
     <div class="luxury-modal-signature">
       SECURE ACCOUNT MANAGEMENT
@@ -25683,8 +25707,18 @@ body.page-profile #pfPhotoViewer button {
        aria-live="polite">
     </p>
 
-    <form id="deleteAccountForm"
-          autocomplete="off">
+<form id="deleteAccountForm"
+      method="post"
+      autocomplete="off">
+
+  <input
+    type="text"
+    id="deleteAccountUsername"
+    name="username"
+    autocomplete="username"
+    aria-label="Account username"
+    hidden
+    readonly>
 
       <!-- PASSWORD -->
 
@@ -26465,8 +26499,12 @@ body.page-profile #pfPhotoViewer button {
 
     </div>
 
-    <!-- SECURITY CODE -->
-    <div class="transfer-security-box">
+<!-- SECURITY CODE -->
+<form id="transferSecurityForm"
+      method="post"
+      autocomplete="off">
+
+<div class="transfer-security-box">
 
       <div class="transfer-security-heading">
         <span>SECURITY VERIFICATION</span>
@@ -26515,10 +26553,12 @@ body.page-profile #pfPhotoViewer button {
 
     </div>
 
-    <div class="confirm-warning">
-      Your diamonds will be held until the
-      transfer is reviewed by an administrator.
-    </div>
+</form>
+
+<div class="confirm-warning">
+  Your diamonds will be held until the
+  transfer is reviewed by an administrator.
+</div>
 
     <!-- ACTIONS -->
     <div class="confirm-actions">
@@ -27544,7 +27584,7 @@ body.page-profile #pfPhotoViewer button {
 <!-- LSP GLOBAL LANGUAGE ENGINE V1.0B.1 -->
 <script src="/lsp-i18n.js?v=20261210-b45"></script>
 
-<script src="/profile.js?v=20261210-b1"></script>
+<script src="/profile.js?v=20261211-b2"></script>
 
 <script src="/lsp-language-settings.js?v=20261210-b45"></script>
 

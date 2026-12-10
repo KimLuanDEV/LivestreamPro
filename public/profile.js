@@ -1305,6 +1305,134 @@ function addExp(amount){
 }
 
 
+
+/* ==========================================
+   PROFILE PASSWORD FORM COMPATIBILITY V1.1
+   Account identity and native submit guard
+========================================== */
+
+(function initProfilePasswordForms() {
+
+  "use strict";
+
+  const protectedForms = [
+    "changePasswordForm",
+    "changeSecurityCodeForm",
+    "transferSecurityForm"
+  ];
+
+  const identityFields = [
+    "changePasswordUsername",
+    "deleteAccountUsername"
+  ];
+
+  function syncPasswordFormIdentity() {
+
+    let identity = "";
+
+    try {
+
+      const profile = JSON.parse(
+        localStorage.getItem("user_profile") || "{}"
+      );
+
+      const profileUid = String(
+        profile?.uid || ""
+      ).trim();
+
+      const loginUid = String(
+        localStorage.getItem("login_uid") || ""
+      ).trim();
+
+      const authUid = String(
+        window.__profileAuth?.uid || ""
+      ).trim();
+
+      if (
+        profileUid &&
+        profileUid === loginUid &&
+        profileUid === authUid
+      ) {
+
+        identity = profileUid;
+
+      }
+
+    } catch (_) {
+
+      identity = "";
+
+    }
+
+    identityFields.forEach(fieldId => {
+
+      const field = document.getElementById(fieldId);
+
+      if (!field) return;
+
+      field.value = identity;
+
+    });
+
+  }
+
+  protectedForms.forEach(formId => {
+
+    const form = document.getElementById(formId);
+
+    if (!form) return;
+
+    form.addEventListener("submit", event => {
+
+      event.preventDefault();
+
+    });
+
+  });
+
+  identityFields.forEach(fieldId => {
+
+    const field = document.getElementById(fieldId);
+
+    if (!field?.form) return;
+
+    field.form.addEventListener(
+      "focusin",
+      syncPasswordFormIdentity
+    );
+
+  });
+
+  window.addEventListener("storage", event => {
+
+    if (
+      event.key === null ||
+      event.key === "user_profile" ||
+      event.key === "login_uid"
+    ) {
+
+      syncPasswordFormIdentity();
+
+    }
+
+  });
+
+  window.addEventListener(
+    "pageshow",
+    syncPasswordFormIdentity
+  );
+
+  window.addEventListener(
+    "lsp:account-context-changed",
+    syncPasswordFormIdentity
+  );
+
+  syncPasswordFormIdentity();
+
+})();
+
+
+
 // ===== CHANGE PASSWORD =====
 const passModal = document.getElementById("passModal");
 const btnChangePass = document.getElementById("btnChangePass");
