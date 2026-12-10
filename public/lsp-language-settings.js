@@ -1,13 +1,12 @@
 
 /* ==========================================
-   LSP LANGUAGE SETTINGS V1.0B.2
+   LSP LANGUAGE SETTINGS V1.0B.4
 ========================================== */
-
 (function initializeLanguageSettings() {
 
   "use strict";
 
- const VERSION = "1.0B.3";
+const VERSION = "1.0B.4";
 
   if (window.LSPLanguageSettings) return;
 
@@ -56,6 +55,26 @@ let selectedLanguage = null;
 let modalOpenCount = 0;
 
 let modalLastError = null;
+
+/* ==========================================
+   LANGUAGE APPLY STATE V1.0B.4
+========================================== */
+
+let languageApplyInProgress = false;
+
+let languageApplyCount = 0;
+
+let languageApplySuccessCount = 0;
+
+let languageApplyFailureCount = 0;
+
+let languageApplyLastError = null;
+
+let languageApplyLastResult = null;
+
+let languageApplyTarget = null;
+
+
 
 const LANGUAGE_SECONDARY_NAMES = Object.freeze({
 
@@ -596,6 +615,250 @@ function handleLanguageOptionKeydown(event) {
 
 }
 
+
+
+/* ==========================================
+   LANGUAGE APPLY CONTROLLER V1.0B.4
+========================================== */
+
+function canApplySelectedLanguage() {
+
+  const engine = window.LSPi18n;
+
+  const elements = getModalElements();
+
+  return !!(
+
+    modalInitialized &&
+
+    engine &&
+
+    elements.modal?.open &&
+
+    !languageApplyInProgress &&
+
+    isAvailableLanguage(selectedLanguage) &&
+
+    selectedLanguage !== engine.getLanguage()
+
+  );
+
+}
+
+async function applySelectedLanguage() {
+
+  if (!canApplySelectedLanguage()) {
+
+    return {
+
+      ok: false,
+
+      error: languageApplyInProgress
+        ? "LANGUAGE_APPLY_BUSY"
+        : "LANGUAGE_APPLY_NOT_ALLOWED"
+
+    };
+
+  }
+
+  const engine = window.LSPi18n;
+
+  const targetLanguage = selectedLanguage;
+
+  const previousLanguage = engine.getLanguage();
+
+  languageApplyInProgress = true;
+
+  languageApplyTarget = targetLanguage;
+
+  languageApplyCount++;
+
+  languageApplyLastError = null;
+
+  languageApplyLastResult = null;
+
+  try {
+
+    const result = await engine.setLanguage(
+
+      targetLanguage,
+
+      { persist: true }
+
+    );
+
+    if (!result?.ok) {
+
+      throw new Error(
+
+        result?.error ||
+
+        "LANGUAGE_APPLY_FAILED"
+
+      );
+
+    }
+
+    if (
+
+      result.language !== targetLanguage ||
+
+      engine.getLanguage() !== targetLanguage
+
+    ) {
+
+      throw new Error(
+
+        "LANGUAGE_REQUEST_SUPERSEDED"
+
+      );
+
+    }
+
+    if (result.persisted !== true) {
+
+      languageApplyFailureCount++;
+
+      languageApplyLastError =
+        "LANGUAGE_PERSIST_FAILED";
+
+      languageApplyLastResult = {
+
+        ok: false,
+
+        applied: true,
+
+        persisted: false,
+
+        previousLanguage,
+
+        language: engine.getLanguage(),
+
+        error: languageApplyLastError
+
+      };
+
+      return {
+
+        ...languageApplyLastResult
+
+      };
+
+    }
+
+    languageApplySuccessCount++;
+
+    languageApplyLastResult = {
+
+      ok: true,
+
+      applied: true,
+
+      persisted: true,
+
+      previousLanguage,
+
+      language: targetLanguage,
+
+      error: null
+
+    };
+
+    return {
+
+      ...languageApplyLastResult
+
+    };
+
+  } catch (error) {
+
+    languageApplyFailureCount++;
+
+    languageApplyLastError = String(
+
+      error?.message ||
+
+      "LANGUAGE_APPLY_FAILED"
+
+    );
+
+    languageApplyLastResult = {
+
+      ok: false,
+
+      applied: engine.getLanguage() ===
+        targetLanguage,
+
+      persisted: null,
+
+      previousLanguage,
+
+      language: engine.getLanguage(),
+
+      error: languageApplyLastError
+
+    };
+
+    console.warn(
+
+      "[LSP LANGUAGE APPLY]",
+
+      languageApplyLastError
+
+    );
+
+    return {
+
+      ...languageApplyLastResult
+
+    };
+
+  } finally {
+
+    languageApplyInProgress = false;
+
+    languageApplyTarget = null;
+
+  }
+
+}
+
+/* ==========================================
+   LANGUAGE APPLY DIAGNOSTIC REPORT
+========================================== */
+
+function applyReport() {
+
+  return {
+
+    version: VERSION,
+
+    inProgress: languageApplyInProgress,
+
+    targetLanguage: languageApplyTarget,
+
+    canApply: canApplySelectedLanguage(),
+
+    applyCount: languageApplyCount,
+
+    successCount: languageApplySuccessCount,
+
+    failureCount: languageApplyFailureCount,
+
+    lastError: languageApplyLastError,
+
+    lastResult: languageApplyLastResult
+
+      ? { ...languageApplyLastResult }
+
+      : null
+
+  };
+
+}
+
+
+
 function handleModalLanguageChanged() {
 
   const elements = getModalElements();
@@ -922,6 +1185,8 @@ initialized = true;
 
   }
 
+
+
 window.LSPLanguageSettings = Object.freeze({
 
   version: VERSION,
@@ -934,9 +1199,13 @@ window.LSPLanguageSettings = Object.freeze({
 
   report,
 
-  modalReport
+  modalReport,
+
+  applyReport
 
 });
+
+
 
   if (document.readyState === "loading") {
 
