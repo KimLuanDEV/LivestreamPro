@@ -14458,6 +14458,156 @@ body.sfu-role-viewer #sfuPkPeerMedia {
 }
 
 
+
+/* ==========================================
+   SFU PORTRAIT LAYOUT ENGINE V1.0
+   DESKTOP & MOBILE LANDSCAPE
+========================================== */
+
+/* PORTRAIT STUDIO ON WIDE SCREENS */
+
+@media (min-aspect-ratio: 3/4) {
+
+  html,
+  body {
+
+    background: #08090c !important;
+
+    overflow: hidden !important;
+
+  }
+
+  main.studio {
+
+    position: fixed !important;
+
+    inset: 0 !important;
+
+    width: min(100vw, 56.25vh) !important;
+
+    width: min(100vw, 56.25dvh) !important;
+
+    height: 100vh !important;
+
+    height: 100dvh !important;
+
+    min-width: 0 !important;
+    min-height: 0 !important;
+
+    max-width: none !important;
+    max-height: none !important;
+
+    margin: auto !important;
+
+    padding: 0 !important;
+
+    aspect-ratio: 9 / 16;
+
+    box-sizing: border-box;
+
+    overflow: hidden !important;
+
+    isolation: isolate;
+
+    /* Anchor fixed overlays to the studio */
+
+    transform: translateZ(0);
+
+    box-shadow:
+      0 0 60px rgba(0,0,0,.65),
+      0 0 0 1px rgba(223,190,131,.12);
+
+  }
+
+
+  /* ROCKET & PHOENIX EFFECT BOUNDARY */
+
+  main.studio #sfuRocketEffect {
+
+    position: absolute !important;
+
+    inset: 0 !important;
+
+    width: 100% !important;
+    height: 100% !important;
+
+    overflow: hidden !important;
+
+  }
+
+
+  /* IOS PWA FULLSCREEN COMPATIBILITY */
+
+  html.ios-pwa-height-fix main.studio {
+
+    position: fixed !important;
+
+    inset: 0 !important;
+
+    width: min(
+      100vw,
+      calc(var(--sfu-screen-height) * 0.5625)
+    ) !important;
+
+    height: var(--sfu-screen-height) !important;
+
+    min-height: 0 !important;
+
+    margin: auto !important;
+
+  }
+
+}
+
+
+
+/* ==========================================
+   SFU PORTRAIT VIDEO BOUNDARY
+========================================== */
+
+@media (min-aspect-ratio: 3/4) {
+
+  main.studio:not(.sfu-pk-active)
+  #localVideo,
+
+  main.studio:not(.sfu-pk-active)
+  #remoteMedia video {
+
+    width: 100% !important;
+    height: 100% !important;
+
+    object-fit: cover !important;
+
+    object-position: center center !important;
+
+  }
+
+
+  /* KEEP PROFILE SHEET INSIDE STUDIO */
+
+  main.studio #sfuCommentProfileSheet {
+
+    max-width: 100% !important;
+
+    box-sizing: border-box;
+
+  }
+
+
+  /* KEEP SETTINGS INSIDE STUDIO */
+
+  main.studio #studioSettingsPanel {
+
+    max-width: 100% !important;
+
+    box-sizing: border-box;
+
+  }
+
+}
+
+
+
 </style>
 
 
