@@ -5159,6 +5159,464 @@ button:disabled {
 
 
 /* ==========================================
+   SFU VOICE CHAT UI V2.0
+   EASY CONTROL - PREMIUM DARK GOLD
+========================================== */
+
+#sfuVoiceOverlay {
+  background: rgba(0,0,0,.48);
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+}
+
+#sfuVoiceOverlay .sfu-voice-sheet {
+  box-sizing: border-box;
+  width: min(100%,460px);
+  max-height: 85vh;
+  max-height: 85dvh;
+
+  padding: 12px 18px
+    calc(22px + env(safe-area-inset-bottom,0px));
+
+  overflow-y: auto;
+  overscroll-behavior: contain;
+
+  border: 1px solid rgba(223,190,131,.28);
+  border-bottom: 0;
+  border-radius: 28px 28px 0 0;
+
+  background:
+    radial-gradient(
+      ellipse at top,
+      rgba(223,190,131,.09),
+      transparent 45%
+    ),
+    #15171c;
+
+  box-shadow: 0 -15px 60px rgba(0,0,0,.5);
+
+  animation: sfuVoiceSheetRise .24s ease-out;
+}
+
+@keyframes sfuVoiceSheetRise {
+  from {
+    transform: translateY(35px);
+    opacity: .5;
+  }
+
+  to {
+    transform: translateY(0);
+    opacity: 1;
+  }
+}
+
+.sfu-voice-handle {
+  width: 36px;
+  height: 4px;
+  margin: 0 auto 18px;
+  border-radius: 99px;
+  background: rgba(223,190,131,.4);
+}
+
+#sfuVoiceOverlay .sfu-voice-header {
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 20px;
+}
+
+.sfu-voice-heading {
+  flex: 1;
+  min-width: 0;
+}
+
+#sfuVoiceOverlay .sfu-voice-header h2 {
+  margin: 0 0 5px;
+  font-family: inherit;
+  font-size: 23px;
+  font-weight: 750;
+  color: #f2dbb0;
+}
+
+#sfuVoiceOverlay .sfu-voice-header p {
+  margin: 0;
+  color: #a5a8b1;
+  font-size: 12px;
+}
+
+.sfu-voice-heading-icon {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+
+  width: 48px;
+  height: 48px;
+
+  border-radius: 15px;
+  border: 1px solid rgba(223,190,131,.22);
+
+  background: #352d23;
+  color: #e3c38b;
+}
+
+#sfuVoiceOverlay svg {
+  width: 22px;
+  height: 22px;
+
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+#sfuVoiceClose {
+  flex-shrink: 0;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+
+  border-radius: 12px;
+  background: #25282e;
+  color: #bfc1c8;
+
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+/* HOST OVERVIEW */
+
+.sfu-voice-overview {
+  display: grid;
+  grid-template-columns: repeat(2,minmax(0,1fr));
+  gap: 10px;
+  margin-bottom: 22px;
+}
+
+.sfu-voice-stat {
+  min-width: 0;
+  padding: 14px;
+
+  border: 1px solid rgba(223,190,131,.12);
+  border-radius: 15px;
+
+  background: #20232a;
+}
+
+.sfu-voice-stat span {
+  display: block;
+  color: #a9abb3;
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.sfu-voice-stat strong {
+  display: block;
+  margin-top: 5px;
+
+  color: #e8ca94;
+  font-size: 27px;
+  font-weight: 750;
+  font-variant-numeric: tabular-nums;
+}
+
+/* SECTION HEADINGS */
+
+#sfuVoiceOverlay .sfu-voice-sheet h3 {
+  margin: 18px 0 12px;
+  color: #e8dfd0;
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: 0;
+}
+
+/* VIEWER STATUS CARD */
+
+.sfu-voice-status-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+
+  padding: 22px 16px;
+  margin-bottom: 5px;
+
+  border: 1px solid rgba(223,190,131,.15);
+  border-radius: 20px;
+
+  background: #1e2128;
+  text-align: center;
+}
+
+.sfu-voice-state-icon {
+  display: grid;
+  place-items: center;
+
+  width: 76px;
+  height: 76px;
+
+  border: 1px solid rgba(223,190,131,.35);
+  border-radius: 50%;
+
+  background: #352d23;
+  color: #e8ca94;
+}
+
+#sfuVoiceOverlay .sfu-voice-state-icon svg {
+  width: 32px;
+  height: 32px;
+}
+
+#sfuVoiceStateTitle {
+  margin: 0;
+  color: #f1e6d4;
+  font-size: 18px;
+  font-weight: 750;
+}
+
+#sfuVoiceStatus {
+  max-width: 290px;
+  margin: 0;
+
+  color: #b0b2ba;
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.sfu-voice-status-card[data-state="live"]
+.sfu-voice-state-icon {
+  color: #8ae0b0;
+  background: #1b392d;
+  border-color: rgba(106,209,153,.5);
+
+  box-shadow: 0 0 0 7px rgba(106,209,153,.07);
+}
+
+.sfu-voice-status-card[data-state="waiting"]
+.sfu-voice-state-icon {
+  color: #efc783;
+  background: #3b3021;
+}
+
+/* PRIMARY ACTIONS */
+
+#sfuVoiceOverlay .sfu-voice-primary,
+#sfuVoiceOverlay .sfu-voice-secondary {
+  min-height: 52px;
+  padding: 13px 16px;
+
+  border-radius: 14px;
+
+  font-size: 14px;
+  font-weight: 750;
+  letter-spacing: 0;
+
+  cursor: pointer;
+  touch-action: manipulation;
+
+  transition:
+    transform .15s ease,
+    opacity .15s ease;
+}
+
+#sfuVoiceOverlay button:active:not(:disabled) {
+  transform: scale(.97);
+}
+
+#sfuVoiceOverlay button:disabled {
+  opacity: .55;
+  cursor: default;
+}
+
+#sfuVoiceOverlay .sfu-voice-primary {
+  background: linear-gradient(
+    135deg,#f0d8ad,#d1ac72
+  );
+
+  color: #241b10;
+}
+
+#sfuVoiceOverlay .sfu-voice-secondary {
+  background: #302329;
+  color: #f3a4ac;
+  border-color: rgba(255,120,135,.2);
+}
+
+#sfuVoiceMic.active {
+  background: #1d3d30;
+  color: #9ae3ba;
+  border-color: rgba(106,209,153,.4);
+}
+
+/* REQUEST AND SPEAKER CARDS */
+
+#sfuVoiceOverlay .sfu-voice-item {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 12px;
+
+  padding: 13px;
+
+  border-radius: 16px;
+  border-color: rgba(223,190,131,.13);
+
+  background: #20232a;
+}
+
+.sfu-voice-person {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  min-width: 0;
+}
+
+.sfu-voice-person-icon {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+
+  width: 42px;
+  height: 42px;
+
+  border-radius: 50%;
+  background: #383027;
+  color: #e3c38b;
+}
+
+.sfu-voice-person-info {
+  flex: 1;
+  min-width: 0;
+}
+
+#sfuVoiceOverlay .sfu-voice-name {
+  display: block;
+  font-size: 14px;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.sfu-voice-person-description {
+  display: block;
+  margin-top: 4px;
+  color: #a5a8b1;
+  font-size: 11px;
+}
+
+.sfu-voice-item[data-kind="speaker"]
+.sfu-voice-person-description {
+  color: #9acdb0;
+}
+
+#sfuVoiceOverlay .sfu-voice-actions {
+  display: flex;
+  gap: 8px;
+}
+
+#sfuVoiceOverlay .sfu-voice-actions:empty {
+  display: none;
+}
+
+#sfuVoiceOverlay .sfu-voice-actions button {
+  flex: 1;
+  min-height: 46px;
+  padding: 10px;
+
+  border-radius: 11px;
+  border: 1px solid #e0bd83;
+
+  background: #e3c38b;
+  color: #241c11;
+
+  font-size: 13px;
+  font-weight: 750;
+
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+#sfuVoiceOverlay .sfu-voice-actions button.reject {
+  background: #2c2f36;
+  color: #d0d2d8;
+  border-color: rgba(255,255,255,.08);
+}
+
+#sfuVoiceOverlay
+.sfu-voice-item[data-kind="speaker"]
+.sfu-voice-actions button.reject {
+  background: #38272c;
+  color: #f3a4ac;
+  border-color: rgba(255,120,135,.2);
+}
+
+/* EMPTY STATES */
+
+.sfu-voice-empty {
+  padding: 20px 12px;
+  margin: 0;
+
+  border: 1px dashed rgba(223,190,131,.16);
+  border-radius: 14px;
+
+  background: rgba(255,255,255,.015);
+  color: #989ca6;
+
+  font-size: 12px;
+  text-align: center;
+  line-height: 1.6;
+}
+
+/* FEEDBACK AND PRIVACY */
+
+#sfuVoiceFeedback {
+  padding: 11px 13px;
+  margin: 14px 0 0;
+
+  border-radius: 11px;
+  background: rgba(223,190,131,.07);
+  color: #e1c38e;
+
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+#sfuVoiceFeedback:empty {
+  display: none;
+}
+
+.sfu-voice-privacy {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+
+  margin-top: 18px;
+  padding-top: 14px;
+
+  border-top: 1px solid rgba(255,255,255,.07);
+
+  color: #989ca6;
+  font-size: 11px;
+  line-height: 1.6;
+}
+
+#sfuVoiceOverlay .sfu-voice-privacy svg {
+  flex-shrink: 0;
+  width: 18px;
+  height: 18px;
+  color: #bda477;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #sfuVoiceOverlay .sfu-voice-sheet {
+    animation: none;
+  }
+
+  #sfuVoiceOverlay button {
+    transition: none;
+  }
+}
+
+
+/* ==========================================
    SFU VOICE BUTTON - HOST / VIEWER POSITION
 ========================================== */
 
@@ -15197,17 +15655,44 @@ body.sfu-role-viewer #sfuPkPeerMedia {
   </span>
 </button>
 
+
+<!-- ==========================================
+     SFU VOICE CHAT MODAL V2.0
+========================================== -->
+
 <div
   id="sfuVoiceOverlay"
   class="sfu-voice-overlay hidden">
 
-  <section class="sfu-voice-sheet">
+  <section
+    class="sfu-voice-sheet"
+    role="dialog"
+    aria-modal="true"
+    aria-labelledby="sfuVoiceModalTitle">
+
+    <div class="sfu-voice-handle"></div>
 
     <div class="sfu-voice-header">
-      <div>
-        <small>LIVE AUDIO</small>
-        <h2>Voice Chat</h2>
-        <p>Talk with the livestream host</p>
+
+      <div class="sfu-voice-heading-icon">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <rect x="9" y="2" width="6"
+                height="12" rx="3"/>
+          <path d="M5 10a7 7 0 0 0 14 0"/>
+          <path d="M12 17v5M8 22h8"/>
+        </svg>
+      </div>
+
+      <div class="sfu-voice-heading">
+
+        <h2 id="sfuVoiceModalTitle">
+          Voice Chat
+        </h2>
+
+        <p id="sfuVoiceSubtitle">
+          Talk with the livestream host
+        </p>
+
       </div>
 
       <button
@@ -15216,55 +15701,103 @@ body.sfu-role-viewer #sfuPkPeerMedia {
         aria-label="Close voice chat">
         ×
       </button>
+
     </div>
+
+    <!-- VIEWER CONTROLS -->
 
     <div
       id="sfuVoiceViewerControls"
       class="sfu-voice-controls hidden">
 
-      <p id="sfuVoiceStatus">
-        Request permission to speak.
-      </p>
+      <div
+        id="sfuVoiceStateCard"
+        class="sfu-voice-status-card"
+        data-state="idle">
+
+        <div
+          id="sfuVoiceStateIcon"
+          class="sfu-voice-state-icon">
+        </div>
+
+        <h4 id="sfuVoiceStateTitle">
+          Join the conversation
+        </h4>
+
+        <p
+          id="sfuVoiceStatus"
+          aria-live="polite">
+          Send a request to the host to start speaking.
+        </p>
+
+      </div>
 
       <button
         id="sfuVoiceRequest"
         type="button"
         class="sfu-voice-primary">
-        REQUEST TO SPEAK
+        Request to speak
       </button>
 
       <button
         id="sfuVoiceMic"
         type="button"
         class="sfu-voice-primary hidden">
-        TURN MICROPHONE ON
+        Turn on microphone
       </button>
 
       <button
         id="sfuVoiceLeave"
         type="button"
         class="sfu-voice-secondary hidden">
-        LEAVE VOICE
+        Leave voice chat
       </button>
+
     </div>
+
+    <!-- HOST CONTROLS -->
 
     <div
       id="sfuVoiceHostControls"
       class="hidden">
 
-      <h3>Speaker Requests</h3>
+      <div class="sfu-voice-overview">
 
-      <div id="sfuVoiceRequests"
-           class="sfu-voice-list">
+        <div class="sfu-voice-stat">
+          <span>Waiting requests</span>
+          <strong id="sfuVoicePendingCount">0</strong>
+        </div>
+
+        <div class="sfu-voice-stat">
+          <span>Approved speakers</span>
+          <strong id="sfuVoiceSpeakerCount">0</strong>
+        </div>
+
       </div>
+
+      <h3>Waiting for approval</h3>
+
+      <div
+        id="sfuVoiceRequests"
+        class="sfu-voice-list">
+      </div>
+
     </div>
+
+    <!-- APPROVED SPEAKERS -->
 
     <div class="sfu-voice-section">
-      <h3>Active Speakers</h3>
-      <div id="sfuVoiceSpeakers"
-           class="sfu-voice-list">
+
+      <h3>Approved speakers</h3>
+
+      <div
+        id="sfuVoiceSpeakers"
+        class="sfu-voice-list">
       </div>
+
     </div>
+
+    <!-- FEEDBACK -->
 
     <p
       id="sfuVoiceFeedback"
@@ -15272,7 +15805,23 @@ body.sfu-role-viewer #sfuPkPeerMedia {
       role="status">
     </p>
 
+    <!-- PRIVACY INFORMATION -->
+
+    <div class="sfu-voice-privacy">
+
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M12 22s8-4 8-11V5l-8-3-8 3v6c0 7 8 11 8 11"/>
+        <path d="m9 12 2 2 4-4"/>
+      </svg>
+
+      <span id="sfuVoicePrivacyText">
+        Your microphone is off until you turn it on.
+      </span>
+
+    </div>
+
   </section>
+
 </div>
 
 
@@ -35817,8 +36366,49 @@ function voiceRequest(event, payload = {}) {
   });
 }
 
+
+/* ==========================================
+   SFU VOICE VIEWER UI V2.0
+========================================== */
+
 function updateVoiceViewerUI() {
+
   if (!isViewer) return;
+
+  const stateCard = $("sfuVoiceStateCard");
+  const stateTitle = $("sfuVoiceStateTitle");
+  const stateIcon = $("sfuVoiceStateIcon");
+
+  const icons = {
+
+    mic: `
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <rect x="9" y="2" width="6"
+              height="12" rx="3"/>
+        <path d="M5 10a7 7 0 0 0 14 0"/>
+        <path d="M12 17v5M8 22h8"/>
+      </svg>
+    `,
+
+    clock: `
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <circle cx="12" cy="12" r="9"/>
+        <path d="M12 7v5l3 2"/>
+      </svg>
+    `,
+
+    muted: `
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M2 2l20 20"/>
+        <path d="M9 9v2a3 3 0 0 0 5 2"/>
+        <path d="M15 9V5a3 3 0 0 0-5-2"/>
+        <path d="M5 10v1a7 7 0 0 0 12 5"/>
+        <path d="M19 10v1"/>
+        <path d="M12 18v4M8 22h8"/>
+      </svg>
+    `
+
+  };
 
   voiceUI.request.classList.toggle(
     "hidden",
@@ -35838,30 +36428,85 @@ function updateVoiceViewerUI() {
   voiceUI.request.disabled =
     sfuVoicePending || sfuVoiceBusy;
 
+  voiceUI.mic.disabled = sfuVoiceBusy;
+  voiceUI.leave.disabled = sfuVoiceBusy;
+
   voiceUI.request.textContent =
     sfuVoicePending
-      ? "WAITING FOR APPROVAL"
-      : "REQUEST TO SPEAK";
+      ? "Request sent"
+      : "Request to speak";
 
   voiceUI.mic.textContent =
     sfuVoiceMicOn
-      ? "MUTE MICROPHONE"
-      : "TURN MICROPHONE ON";
+      ? "Mute microphone"
+      : "Turn on microphone";
+
+  voiceUI.leave.textContent =
+    sfuVoicePending && !sfuVoiceApproved
+      ? "Cancel request"
+      : "Leave voice chat";
 
   voiceUI.mic.classList.toggle(
     "active",
     sfuVoiceMicOn
   );
 
-  voiceUI.status.textContent =
-    sfuVoiceApproved
-      ? sfuVoiceMicOn
-        ? "Your microphone is live."
-        : "Approved. You can turn on your microphone."
-      : sfuVoicePending
-        ? "Waiting for the host to approve..."
-        : "Request permission to speak.";
+  let state = "idle";
+  let title = "Join the conversation";
+
+  let description =
+    "Send a request to the host to start speaking.";
+
+  let icon = icons.mic;
+
+  if (sfuVoiceApproved && sfuVoiceMicOn) {
+
+    state = "live";
+    title = "Microphone is on";
+
+    description =
+      "Your microphone is enabled. Others in the live can hear you.";
+
+    icon = icons.mic;
+
+  } else if (sfuVoiceApproved) {
+
+    state = "approved";
+    title = "You're approved!";
+
+    description =
+      "Your microphone is off. Turn it on when you're ready to speak.";
+
+    icon = icons.muted;
+
+  } else if (sfuVoicePending) {
+
+    state = "waiting";
+    title = "Waiting for approval";
+
+    description =
+      "Please wait for the host to accept your request.";
+
+    icon = icons.clock;
+
+  }
+
+  if (stateCard) {
+    stateCard.dataset.state = state;
+  }
+
+  if (stateTitle) {
+    stateTitle.textContent = title;
+  }
+
+  if (stateIcon) {
+    stateIcon.innerHTML = icon;
+  }
+
+  voiceUI.status.textContent = description;
+
 }
+
 
 function makeVoiceButton(label, handler, reject = false) {
   const button = document.createElement("button");
@@ -35878,91 +36523,172 @@ function makeVoiceButton(label, handler, reject = false) {
   return button;
 }
 
-function makeVoiceRow(name) {
+
+function makeVoiceRow(name, kind = "request") {
+
   const row = document.createElement("div");
+
   row.className = "sfu-voice-item";
+  row.dataset.kind = kind;
+
+  const person = document.createElement("div");
+  person.className = "sfu-voice-person";
+
+  const icon = document.createElement("div");
+  icon.className = "sfu-voice-person-icon";
+
+  icon.innerHTML = `
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <circle cx="12" cy="8" r="4"/>
+      <path d="M4 21v-2a8 8 0 0 1 16 0v2"/>
+    </svg>
+  `;
+
+  const info = document.createElement("div");
+  info.className = "sfu-voice-person-info";
 
   const text = document.createElement("span");
   text.className = "sfu-voice-name";
   text.textContent = String(name || "Viewer");
 
+  const description = document.createElement("span");
+
+  description.className =
+    "sfu-voice-person-description";
+
+  description.textContent =
+    kind === "speaker"
+      ? "Allowed to speak"
+      : "Wants to speak";
+
   const actions = document.createElement("div");
   actions.className = "sfu-voice-actions";
 
-  row.append(text, actions);
+  info.append(text, description);
+
+  person.append(icon, info);
+
+  row.append(person, actions);
 
   return { row, actions };
+
 }
 
+
 function renderVoiceRequests(list) {
+
   if (isViewer) return;
+
+  const requests =
+    Array.isArray(list) ? list : [];
 
   voiceUI.requests.replaceChildren();
 
-  for (const request of list || []) {
+  const count = $("sfuVoicePendingCount");
+
+  if (count) {
+    count.textContent = String(requests.length);
+  }
+
+  for (const request of requests) {
+
     const { row, actions } =
-      makeVoiceRow(request.name);
+      makeVoiceRow(request.name, "request");
 
     actions.append(
-      makeVoiceButton("APPROVE", () =>
-        respondVoice(request.uid, true)
+
+      makeVoiceButton(
+        "Decline",
+        () => respondVoice(request.uid, false),
+        true
       ),
 
       makeVoiceButton(
-        "DECLINE",
-        () => respondVoice(request.uid, false),
-        true
+        "Approve",
+        () => respondVoice(request.uid, true)
       )
+
     );
 
     voiceUI.requests.appendChild(row);
+
   }
 
   voiceUI.badge.textContent =
-    String((list || []).length);
+    String(requests.length);
 
   voiceUI.badge.classList.toggle(
     "hidden",
-    !(list || []).length
+    requests.length === 0
   );
 
-  if (!list?.length) {
+  if (!requests.length) {
+
     const empty = document.createElement("p");
-    empty.className = "sfu-voice-feedback";
-    empty.textContent = "No pending requests.";
+
+    empty.className = "sfu-voice-empty";
+
+    empty.textContent =
+      "No requests yet. New requests will appear here.";
 
     voiceUI.requests.appendChild(empty);
+
   }
+
 }
 
+
 function renderVoiceSpeakers(list) {
+
+  const speakers =
+    Array.isArray(list) ? list : [];
+
   voiceUI.speakers.replaceChildren();
 
-  for (const speaker of list || []) {
+  const count = $("sfuVoiceSpeakerCount");
+
+  if (count) {
+    count.textContent = String(speakers.length);
+  }
+
+  for (const speaker of speakers) {
+
     const { row, actions } =
-      makeVoiceRow(speaker.name);
+      makeVoiceRow(speaker.name, "speaker");
 
     if (!isViewer) {
+
       actions.append(
+
         makeVoiceButton(
-          "REMOVE",
+          "Remove speaker",
           () => revokeVoice(speaker.uid),
           true
         )
+
       );
+
     }
 
     voiceUI.speakers.appendChild(row);
+
   }
 
-  if (!list?.length) {
+  if (!speakers.length) {
+
     const empty = document.createElement("p");
-    empty.className = "sfu-voice-feedback";
-    empty.textContent = "No active speakers.";
+
+    empty.className = "sfu-voice-empty";
+
+    empty.textContent =
+      "No approved speakers yet.";
 
     voiceUI.speakers.appendChild(empty);
+
   }
+
 }
+
 
 async function respondVoice(uid, approve) {
 
@@ -36022,6 +36748,7 @@ async function requestToSpeak() {
   ) return;
 
   sfuVoiceBusy = true;
+  updateVoiceViewerUI();
 
   try {
 const epoch = sfuVoicePkEpoch;
@@ -36055,6 +36782,7 @@ async function toggleViewerVoiceMic() {
   ) return;
 
   sfuVoiceBusy = true;
+  updateVoiceViewerUI();
 
   try {
 const enabled = !sfuVoiceMicOn;
@@ -36107,6 +36835,7 @@ async function leaveVoiceChat() {
   if (!isViewer || sfuVoiceBusy) return;
 
   sfuVoiceBusy = true;
+  updateVoiceViewerUI();
 
   try {
     if (sfuVoiceMicOn && lkRoom) {
@@ -36192,14 +36921,42 @@ async function syncSfuVoice() {
 /* ==========================================
    VOICE CHAT - UI EVENTS
 ========================================== */
-
 voiceUI.toggle.onclick = () => {
 
   if (pkMatch) return;
 
-  // Host tap can unlock Safari audio.
+  const subtitle = $("sfuVoiceSubtitle");
+
+  const privacy = $("sfuVoicePrivacyText");
+
+  if (subtitle) {
+
+    subtitle.textContent = isViewer
+
+      ? "Talk with the livestream host"
+
+      : "Manage who can speak in your live";
+
+  }
+
+  if (privacy) {
+
+    privacy.textContent = isViewer
+
+      ? "You control when your microphone is on or off."
+
+      : "Only approved viewers can use their microphone.";
+
+  }
+
   if (!isViewer) {
+
     void enableHostVoiceAudio();
+
+  } else {
+
+    updateVoiceViewerUI();
+
   }
 
   voiceUI.overlay.classList.remove("hidden");
@@ -36391,9 +37148,9 @@ socket.on("sfu:voice:approved", () => {
 
   updateVoiceViewerUI();
 
-  voiceFeedback(
-    "Approved! Tap TURN MICROPHONE ON to speak."
-  );
+voiceFeedback(
+  "The host approved your request. You can now turn on your microphone."
+);
 
   voiceUI.overlay.classList.remove("hidden");
 });
