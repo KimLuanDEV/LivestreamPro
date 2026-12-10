@@ -1,8 +1,8 @@
 
 /* ==========================================
    LIVESTREAM PRO
-   GLOBAL LANGUAGE ENGINE V1.0A.2
-   CORE FOUNDATION
+GLOBAL LANGUAGE ENGINE V1.0A.4
+ACCOUNT CONTEXT ENGINE
 ========================================== */
 
 (function (global) {
@@ -11,7 +11,7 @@
 
   if (global.LSPi18n) return;
 
-  const VERSION = "1.0A.3";
+  const VERSION = "1.0A.4";
 
   const DEFAULT_LANGUAGE = "en";
 
@@ -50,6 +50,16 @@
 
   let activeStorageKey = null;
 
+/* ==========================================
+   ACCOUNT CONTEXT STATE V1.0A.4
+========================================== */
+
+let observedStorageKey = null;
+
+let accountContextVersion = 0;
+
+let activeContextVersion = 0;
+
   let initialized = false;
 
   let requestVersion = 0;
@@ -87,6 +97,83 @@
     return STORAGE_PREFIX + "guest";
 
   }
+
+
+
+/* ==========================================
+   ACCOUNT CONTEXT ENGINE V1.0A.4
+========================================== */
+
+function emitAccountContextEvent(type) {
+
+  if (
+    typeof global.CustomEvent !== "function"
+  ) {
+    return;
+  }
+
+  global.dispatchEvent(
+    new global.CustomEvent(type, {
+      detail: {
+        contextVersion: accountContextVersion,
+        language: currentLanguage,
+        ready: isAccountContextReady(),
+        version: VERSION
+      }
+    })
+  );
+
+}
+
+function observeAccountContext() {
+
+  const storageKey = getStorageKey();
+
+  if (observedStorageKey !== storageKey) {
+
+    const hadContext =
+      observedStorageKey !== null;
+
+    observedStorageKey = storageKey;
+
+    accountContextVersion++;
+
+    requestVersion++;
+
+    if (hadContext) {
+
+      emitAccountContextEvent(
+        "lsp:account-context-changing"
+      );
+
+    }
+
+  }
+
+  return storageKey;
+
+}
+
+function isAccountContextReady() {
+
+  return (
+    initialized &&
+    observedStorageKey === getStorageKey() &&
+    activeStorageKey === observedStorageKey &&
+    activeContextVersion === accountContextVersion
+  );
+
+}
+
+function getAccountContext() {
+
+  return {
+    version: accountContextVersion,
+    ready: isAccountContextReady()
+  };
+
+}
+
 
   function isSupported(language) {
 
@@ -485,9 +572,11 @@ if (
 
     }
 
-    const storageKey = getStorageKey();
+const storageKey = observeAccountContext();
 
-    const requestId = ++requestVersion;
+const contextVersion = accountContextVersion;
+
+const requestId = ++requestVersion;
 
     try {
 
@@ -495,10 +584,11 @@ if (
 
       await loadDictionary(language);
 
-      if (
-        requestId !== requestVersion ||
-        storageKey !== getStorageKey()
-      ) {
+if (
+  requestId !== requestVersion ||
+  contextVersion !== accountContextVersion ||
+  storageKey !== getStorageKey()
+) {
 
         return {
           ok: false,
@@ -507,16 +597,22 @@ if (
 
       }
 
-      const previousLanguage =
-        currentLanguage;
+const previousLanguage =
+  currentLanguage;
 
-      currentLanguage = language;
+const accountContextChanged =
+  activeStorageKey !== storageKey ||
+  activeContextVersion !== contextVersion;
 
-      activeStorageKey = storageKey;
+currentLanguage = language;
 
-      initialized = true;
+activeStorageKey = storageKey;
 
-      lastError = null;
+activeContextVersion = contextVersion;
+
+initialized = true;
+
+lastError = null;
 
       let persisted = null;
 
@@ -536,28 +632,37 @@ if (
 
       }
 
-      apply();
+apply();
 
-      if (
-        previousLanguage !== currentLanguage
-      ) {
+if (accountContextChanged) {
 
-        emitChange(previousLanguage);
+  emitAccountContextEvent(
+    "lsp:account-context-changed"
+  );
 
-      }
+}
 
-      return {
-        ok: true,
-        language: currentLanguage,
-        persisted
-      };
+if (
+  previousLanguage !== currentLanguage
+) {
+
+  emitChange(previousLanguage);
+
+}
+
+return {
+  ok: true,
+  language: currentLanguage,
+  persisted
+};
 
     } catch (error) {
 
-      if (
-        requestId !== requestVersion ||
-        storageKey !== getStorageKey()
-      ) {
+if (
+  requestId !== requestVersion ||
+  contextVersion !== accountContextVersion ||
+  storageKey !== getStorageKey()
+) {
 
         return {
           ok: false,
@@ -583,73 +688,83 @@ if (
      INITIALIZATION
   ========================================== */
 
-  async function init() {
 
-    const key = getStorageKey();
+async function init() {
+
+  const key = observeAccountContext();
+
+  const contextVersion = accountContextVersion;
+
+  if (isAccountContextReady()) {
+
+    return {
+      ok: true,
+      language: currentLanguage
+    };
+
+  }
+
+  if (
+    initPromise?.key === key &&
+    initPromise?.contextVersion === contextVersion
+  ) {
+
+    return initPromise.task;
+
+  }
+
+  const task = (async () => {
+
+    const language = readLanguage(key);
+
+    const result = await setLanguage(
+      language,
+      { persist: false }
+    );
 
     if (
-      initialized &&
-      activeStorageKey === key
+      !result.ok &&
+      result.error !==
+        "LANGUAGE_REQUEST_SUPERSEDED" &&
+      language !== DEFAULT_LANGUAGE &&
+      contextVersion === accountContextVersion &&
+      key === getStorageKey()
     ) {
 
-      return {
-        ok: true,
-        language: currentLanguage
-      };
-
-    }
-
-    if (initPromise?.key === key) {
-
-      return initPromise.task;
-
-    }
-
-    const task = (async () => {
-
-      const language = readLanguage(key);
-
-      const result = await setLanguage(
-        language,
+      return setLanguage(
+        DEFAULT_LANGUAGE,
         { persist: false }
       );
 
-      if (
-        !result.ok &&
-        result.error !==
-          "LANGUAGE_REQUEST_SUPERSEDED" &&
-        language !== DEFAULT_LANGUAGE &&
-        key === getStorageKey()
-      ) {
+    }
 
-        return setLanguage(
-          DEFAULT_LANGUAGE,
-          { persist: false }
-        );
+    return result;
 
-      }
+  })();
 
-      return result;
+  initPromise = {
+    key,
+    contextVersion,
+    task
+  };
 
-    })();
+  try {
 
-    initPromise = { key, task };
+    return await task;
 
-    try {
+  } finally {
 
-      return await task;
+    if (initPromise?.task === task) {
 
-    } finally {
-
-      if (initPromise?.task === task) {
-
-        initPromise = null;
-
-      }
+      initPromise = null;
 
     }
 
   }
+
+}
+
+
 
   /* ==========================================
      CROSS-TAB SYNCHRONIZATION
@@ -683,13 +798,15 @@ if (
      PUBLIC API
   ========================================== */
 
-  global.LSPi18n = Object.freeze({
+global.LSPi18n = Object.freeze({
 
-    version: VERSION,
+  version: VERSION,
 
-    init,
+  init,
 
-    t,
+  getAccountContext,
+
+  t,
 
     apply,
 

@@ -6,7 +6,7 @@
 
   "use strict";
 
-const VERSION = "1.0B.4.4";
+const VERSION = "1.0B.4.5.1";
 
   if (window.LSPLanguageSettings) return;
 
@@ -52,6 +52,12 @@ let modalInitialized = false;
 
 let selectedLanguage = null;
 
+/* ==========================================
+   MODAL ACCOUNT CONTEXT STATE
+========================================== */
+
+let modalContextVersion = null;
+
 let modalOpenCount = 0;
 
 let modalLastError = null;
@@ -74,7 +80,11 @@ let languageApplyLastResult = null;
 
 let languageApplyTarget = null;
 
+/* ==========================================
+   APPLY ACCOUNT CONTEXT STATE
+========================================== */
 
+let languageApplyContextVersion = null;
 
 const LANGUAGE_SECONDARY_NAMES = Object.freeze({
 
@@ -444,28 +454,74 @@ function selectModalLanguage(
 
 }
 
-function openLanguageModal() {
 
-  const engine = window.LSPi18n;
 
-  const elements = getModalElements();
+
+/* ==========================================
+   MODAL ACCOUNT CONTEXT VALIDATION
+========================================== */
+
+function getReadyAccountContext() {
+
+  const context =
+    window.LSPi18n?.getAccountContext?.();
 
   if (
-    languageApplyInProgress ||
-    !modalInitialized ||
-    !engine ||
-    !elements.modal ||
-    elements.modal.open
+    !context ||
+    context.ready !== true ||
+    !Number.isInteger(context.version) ||
+    context.version < 1
   ) {
+
+    return null;
+
+  }
+
+  return context;
+
+}
+
+function isModalAccountContextValid() {
+
+  const context = getReadyAccountContext();
+
+  return !!(
+    context &&
+    modalContextVersion === context.version
+  );
+
+}
+
+
+
+
+function openLanguageModal() {
+
+const engine = window.LSPi18n;
+
+const elements = getModalElements();
+
+const context = getReadyAccountContext();
+
+if (
+  languageApplyInProgress ||
+  !modalInitialized ||
+  !engine ||
+  !context ||
+  !elements.modal ||
+  elements.modal.open
+) {
 
     return false;
 
   }
 
-  try {
+try {
 
-    selectedLanguage =
-      engine.getLanguage();
+  modalContextVersion = context.version;
+
+  selectedLanguage =
+    engine.getLanguage();
 
     elements.status.hidden = true;
 
@@ -500,9 +556,11 @@ function openLanguageModal() {
 
     }
 
-    selectedLanguage = null;
+selectedLanguage = null;
 
-    syncLanguageApplyButton();
+modalContextVersion = null;
+
+syncLanguageApplyButton();
 
     modalLastError = String(
       error?.message ||
@@ -530,9 +588,11 @@ function closeLanguageModal() {
 
   const elements = getModalElements();
 
-  selectedLanguage = null;
+selectedLanguage = null;
 
-  syncLanguageApplyButton();
+modalContextVersion = null;
+
+syncLanguageApplyButton();
 
   if (!elements.modal?.open) {
 
@@ -548,7 +608,10 @@ function closeLanguageModal() {
 
 function handleLanguageOptionClick(event) {
 
-  if (languageApplyInProgress) {
+  if (
+    languageApplyInProgress ||
+    !isModalAccountContextValid()
+  ) {
 
     return;
 
@@ -585,7 +648,10 @@ function handleLanguageOptionClick(event) {
 
 function handleLanguageOptionKeydown(event) {
 
-  if (languageApplyInProgress) {
+  if (
+    languageApplyInProgress ||
+    !isModalAccountContextValid()
+  ) {
 
     event.preventDefault();
 
@@ -663,6 +729,7 @@ function handleLanguageOptionKeydown(event) {
    LANGUAGE APPLY CONTROLLER V1.0B.4
 ========================================== */
 
+
 function canApplySelectedLanguage() {
 
   const engine = window.LSPi18n;
@@ -677,6 +744,8 @@ function canApplySelectedLanguage() {
 
     elements.modal?.open &&
 
+    isModalAccountContextValid() &&
+
     !languageApplyInProgress &&
 
     isAvailableLanguage(selectedLanguage) &&
@@ -686,6 +755,7 @@ function canApplySelectedLanguage() {
   );
 
 }
+
 
 
 /* ==========================================
@@ -744,6 +814,12 @@ function syncLanguageApplyBusyUI() {
 
   const busy = languageApplyInProgress;
 
+  const contextBlocked =
+  elements.modal.open &&
+  !isModalAccountContextValid();
+
+
+
   elements.modal.setAttribute(
     "aria-busy",
     String(busy)
@@ -785,8 +861,10 @@ function syncLanguageApplyBusyUI() {
     const available =
       isAvailableLanguage(language);
 
-    const disabled =
-      busy || !available;
+const disabled =
+  busy ||
+  contextBlocked ||
+  !available;
 
     option.disabled = disabled;
 
@@ -810,6 +888,26 @@ function syncLanguageApplyBusyUI() {
 }
 
 
+
+
+/* ==========================================
+   IN-FLIGHT APPLY CONTEXT VALIDATION
+========================================== */
+
+function isApplyAccountContextValid(contextVersion) {
+
+  const context = getReadyAccountContext();
+
+  return !!(
+    context &&
+    Number.isInteger(contextVersion) &&
+    context.version === contextVersion
+  );
+
+}
+
+
+
 async function applySelectedLanguage() {
 
   if (!canApplySelectedLanguage()) {
@@ -826,15 +924,37 @@ async function applySelectedLanguage() {
 
   }
 
-  const engine = window.LSPi18n;
 
-  const targetLanguage = selectedLanguage;
+const engine = window.LSPi18n;
 
-  const previousLanguage = engine.getLanguage();
+const context = getReadyAccountContext();
 
-  languageApplyInProgress = true;
+if (
+  !context ||
+  modalContextVersion !== context.version
+) {
 
-  languageApplyTarget = targetLanguage;
+  return {
+    ok: false,
+    error: "LANGUAGE_APPLY_CONTEXT_INVALID"
+  };
+
+}
+
+const contextVersion = context.version;
+
+const targetLanguage =
+  selectedLanguage;
+
+const previousLanguage =
+  engine.getLanguage();
+
+
+languageApplyInProgress = true;
+
+languageApplyTarget = targetLanguage;
+
+languageApplyContextVersion = contextVersion;
 
   languageApplyCount++;
 
@@ -853,6 +973,15 @@ try {
       { persist: true }
 
     );
+
+    if (!isApplyAccountContextValid(contextVersion)) {
+
+  throw new Error(
+    "LANGUAGE_APPLY_CONTEXT_CHANGED"
+  );
+
+}
+
 
     if (!result?.ok) {
 
@@ -937,58 +1066,67 @@ try {
 
     };
 
-  } catch (error) {
 
-    languageApplyFailureCount++;
+} catch (error) {
 
-    languageApplyLastError = String(
+  const contextChanged =
+    !isApplyAccountContextValid(contextVersion);
 
-      error?.message ||
+  languageApplyFailureCount++;
 
-      "LANGUAGE_APPLY_FAILED"
+  languageApplyLastError = contextChanged
 
-    );
+    ? "LANGUAGE_APPLY_CONTEXT_CHANGED"
 
-    languageApplyLastResult = {
+    : String(
+        error?.message ||
+        "LANGUAGE_APPLY_FAILED"
+      );
 
-      ok: false,
+  languageApplyLastResult = {
+    ok: false,
 
-      applied: engine.getLanguage() ===
-        targetLanguage,
+    applied: contextChanged
 
-      persisted: null,
+      ? null
 
-      previousLanguage,
+      : engine.getLanguage() === targetLanguage,
 
-      language: engine.getLanguage(),
+    persisted: null,
 
-      error: languageApplyLastError
+    previousLanguage,
 
-    };
+    language: contextChanged
 
-    console.warn(
+      ? null
 
-      "[LSP LANGUAGE APPLY]",
+      : engine.getLanguage(),
 
-      languageApplyLastError
+    error: languageApplyLastError
+  };
 
-    );
+  console.warn(
+    "[LSP LANGUAGE APPLY]",
+    languageApplyLastError
+  );
 
-    return {
+  return {
+    ...languageApplyLastResult
+  };
 
-      ...languageApplyLastResult
-
-    };
 
 } finally {
 
-languageApplyInProgress = false;
+  languageApplyInProgress = false;
 
-languageApplyTarget = null;
+  languageApplyTarget = null;
 
-syncLanguageApplyBusyUI();
+  languageApplyContextVersion = null;
+
+  syncLanguageApplyBusyUI();
 
 }
+
 
 }
 
@@ -1005,6 +1143,8 @@ function applyReport() {
     inProgress: languageApplyInProgress,
 
     targetLanguage: languageApplyTarget,
+
+    contextVersion: languageApplyContextVersion,
 
     canApply: canApplySelectedLanguage(),
 
@@ -1028,11 +1168,121 @@ function applyReport() {
 
 
 
+/* =====================================================
+   LANGUAGE APPLY CLICK HANDLER V1.0B.4.5
+===================================================== */
+
+function handleLanguageApplyClick(event) {
+
+  event.preventDefault();
+
+  if (!canApplySelectedLanguage()) {
+    return;
+  }
+
+  void applySelectedLanguage().catch(error => {
+
+    console.error(
+      "[LSP LANGUAGE APPLY CLICK]",
+      error
+    );
+
+  });
+
+}
+
+
+
+
+/* ==========================================
+   ACCOUNT CONTEXT MODAL SYNCHRONIZATION
+========================================== */
+
+function handleAccountContextChanging() {
+
+  const elements = getModalElements();
+
+  modalContextVersion = null;
+
+  selectedLanguage = null;
+
+  if (elements.status) {
+
+    elements.status.hidden = true;
+
+    elements.status.textContent = "";
+
+  }
+
+  syncLanguageApplyBusyUI();
+
+}
+
+function handleAccountContextChanged() {
+
+  const engine = window.LSPi18n;
+
+  const elements = getModalElements();
+
+  const context = getReadyAccountContext();
+
+  if (!engine || !context) {
+
+    handleAccountContextChanging();
+
+    return;
+
+  }
+
+  render();
+
+  if (!elements.modal?.open) {
+
+    modalContextVersion = null;
+
+    selectedLanguage = null;
+
+    syncLanguageApplyBusyUI();
+
+    return;
+
+  }
+
+  modalContextVersion = context.version;
+
+  selectedLanguage = engine.getLanguage();
+
+  if (elements.status) {
+
+    elements.status.hidden = true;
+
+    elements.status.textContent = "";
+
+  }
+
+  renderLanguageModal();
+
+  syncLanguageApplyBusyUI();
+
+}
+
+
+
 function handleModalLanguageChanged() {
 
   const elements = getModalElements();
 
   if (!elements.modal?.open) return;
+
+
+  if (!isModalAccountContextValid()) {
+
+  handleAccountContextChanging();
+
+  return;
+
+}
+
 
   /*
     External language changes invalidate
@@ -1098,6 +1348,11 @@ function initializeLanguageModal() {
     closeLanguageModal
   );
 
+  elements.apply.addEventListener(
+    "click",
+    handleLanguageApplyClick
+  );
+
   elements.options.addEventListener(
     "click",
     handleLanguageOptionClick
@@ -1133,6 +1388,8 @@ elements.modal.addEventListener(
 
     selectedLanguage = null;
 
+    modalContextVersion = null;
+
     syncLanguageApplyButton();
 
     elements.status.hidden = true;
@@ -1153,12 +1410,22 @@ elements.modal.addEventListener(
     }
   );
 
-  window.addEventListener(
-    "lsp:language-changed",
-    handleModalLanguageChanged
-  );
+window.addEventListener(
+  "lsp:language-changed",
+  handleModalLanguageChanged
+);
 
-  modalInitialized = true;
+window.addEventListener(
+  "lsp:account-context-changing",
+  handleAccountContextChanging
+);
+
+window.addEventListener(
+  "lsp:account-context-changed",
+  handleAccountContextChanged
+);
+
+modalInitialized = true;
 
   modalLastError = null;
 
@@ -1185,6 +1452,9 @@ function modalReport() {
       window.LSPi18n?.getLanguage() || "en",
 
     selectedLanguage,
+
+    contextVersion: modalContextVersion,
+
 
     optionCount:
       elements.options?.querySelectorAll(
