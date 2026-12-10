@@ -106,6 +106,64 @@ new vm.Script(languageSettingsSource, {
 
 });
 
+/* ==========================================
+   APPLY CONTROLLER ASYNC LAB V1.0B.4.4
+   LOCAL SANDBOX ONLY
+========================================== */
+
+const applyLabAnchor =
+  "window.LSPLanguageSettings = Object.freeze({";
+
+const applyLabAnchorCount =
+  languageSettingsSource.split(
+    applyLabAnchor
+  ).length - 1;
+
+if (applyLabAnchorCount !== 1) {
+
+  throw new Error(
+    "APPLY_LAB_INJECTION_BOUNDARY_INVALID"
+  );
+
+}
+
+const applyLabSettingsSource =
+  languageSettingsSource.replace(
+
+    applyLabAnchor,
+
+    `
+    window.__LSPApplyLab = Object.freeze({
+
+      apply: applySelectedLanguage,
+
+      select: selectModalLanguage,
+
+      open: openLanguageModal,
+
+      close: closeLanguageModal,
+
+      render: renderLanguageModal,
+
+      report: applyReport
+
+    });
+
+    ${applyLabAnchor}
+    `
+
+  );
+
+new vm.Script(applyLabSettingsSource, {
+
+  filename: "lsp-language-settings-lab.js"
+
+});
+
+console.log(
+  "[PASS] APPLY_LAB_INSTRUMENTATION_VALIDATED"
+);
+
 console.log(
   "[PASS] REAL_LANGUAGE_ENTRY_EXTRACTED"
 );
@@ -173,6 +231,10 @@ const requiredModalIds = [
   "lspLanguageCancel",
 
   "lspLanguageApply",
+
+  "lspLanguageApplySpinner",
+
+  "lspLanguageApplyLabel",
 
   "lspLanguageStatus"
 
@@ -528,6 +590,31 @@ ${languageModalSource}
 </body>
 </html>`;
 
+/* ==========================================
+   ISOLATED ASYNC APPLY SANDBOX
+========================================== */
+
+const applyLabScriptMarker =
+  '<script src="/lsp-language-settings.js"></script>';
+
+if (
+  html.split(applyLabScriptMarker).length !== 2
+) {
+
+  throw new Error(
+    "APPLY_LAB_HTML_BOUNDARY_INVALID"
+  );
+
+}
+
+const applyLabHtml = html.replace(
+
+  applyLabScriptMarker,
+
+  '<script src="/lsp-language-settings-lab.js"></script>'
+
+);
+
 /* ================================================
    MOCK ACCOUNT CONTEXT
 ================================================ */
@@ -621,6 +708,22 @@ const controlsSource = `
 ================================================ */
 
 const routes = new Map([
+
+  ["/apply-lab", {
+
+    type: "text/html; charset=utf-8",
+
+    content: applyLabHtml
+
+  }],
+
+  ["/lsp-language-settings-lab.js", {
+
+    type: "application/javascript; charset=utf-8",
+
+    content: applyLabSettingsSource
+
+  }],
 
   ["/", {
     type: "text/html; charset=utf-8",

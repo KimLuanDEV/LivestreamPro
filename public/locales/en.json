@@ -33,6 +33,7 @@
   "language.current": "Current language",
   "language.select": "Select your preferred language",
   "language.apply": "Apply Language",
+  "language.applying": "Applying...",
   "language.saved": "Language updated successfully",
   "language.failed": "Unable to change language",
   "language.description": "Your language preference applies across Livestream Pro.",

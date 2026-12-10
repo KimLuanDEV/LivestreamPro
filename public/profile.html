@@ -24986,7 +24986,7 @@ body.page-profile #pfPhotoViewer button {
 
 <!-- LSP LANGUAGE MODAL STYLES V1.0B.3 -->
 <link rel="stylesheet"
-      href="/lsp-language.css?v=20261210-b3">
+      href="/lsp-language.css?v=20261210-b44">
 
 
 
@@ -27406,6 +27406,7 @@ body.page-profile #pfPhotoViewer button {
 <dialog
   id="lspLanguageModal"
   class="lsp-lang-modal"
+  aria-busy="false"
   aria-labelledby="lspLanguageModalTitle">
 
   <div class="lsp-lang-panel">
@@ -27511,13 +27512,24 @@ body.page-profile #pfPhotoViewer button {
         Cancel
       </button>
 
-      <button type="button"
-              id="lspLanguageApply"
-              class="lsp-lang-btn lsp-lang-btn-apply"
-              data-i18n="language.apply"
-              disabled>
-        Apply Language
-      </button>
+<button type="button"
+        id="lspLanguageApply"
+        class="lsp-lang-btn lsp-lang-btn-apply"
+        aria-disabled="true"
+        disabled>
+
+  <span id="lspLanguageApplySpinner"
+        class="lsp-lang-apply-spinner"
+        aria-hidden="true"
+        hidden>
+  </span>
+
+  <span id="lspLanguageApplyLabel"
+        data-i18n="language.apply">
+    Apply Language
+  </span>
+
+</button>
 
     </footer>
 
@@ -27534,7 +27546,7 @@ body.page-profile #pfPhotoViewer button {
 
 <script src="/profile.js?v=20261210-b1"></script>
 
-<script src="/lsp-language-settings.js?v=20261210-b43"></script>
+<script src="/lsp-language-settings.js?v=20261210-b44"></script>
 
 <script src="/push-init.js?v=20261207-v12f3"></script>
 <script src="/app-entry-guard.js"></script>

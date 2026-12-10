@@ -33,6 +33,7 @@
   "language.current": "Ngôn ngữ hiện tại",
   "language.select": "Chọn ngôn ngữ bạn muốn sử dụng",
   "language.apply": "Áp dụng ngôn ngữ",
+  "language.applying": "Đang áp dụng...",
   "language.saved": "Đã cập nhật ngôn ngữ thành công",
   "language.failed": "Không thể thay đổi ngôn ngữ",
   "language.description": "Ngôn ngữ đã chọn được áp dụng trên toàn bộ Livestream Pro.",

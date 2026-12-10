@@ -365,3 +365,92 @@
   }
 
 }
+
+
+
+/* ==========================================
+   LSP LANGUAGE APPLY LOADING V1.0B.4.4
+========================================== */
+
+#lspLanguageModal .lsp-lang-btn-apply {
+
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+
+}
+
+#lspLanguageModal .lsp-lang-apply-spinner {
+
+  display: inline-block;
+
+  width: 16px;
+  height: 16px;
+
+  flex-shrink: 0;
+
+  border: 2px solid rgba(23, 18, 10, .25);
+  border-top-color: currentColor;
+
+  border-radius: 50%;
+
+  animation: lspLangApplySpin .75s linear infinite;
+
+}
+
+#lspLanguageModal .lsp-lang-apply-spinner[hidden] {
+
+  display: none;
+
+}
+
+#lspLanguageModal[aria-busy="true"]
+.lsp-lang-btn-apply:disabled {
+
+  opacity: 1;
+
+  cursor: wait;
+
+}
+
+#lspLanguageModal[aria-busy="true"]
+.lsp-lang-option:disabled {
+
+  cursor: wait;
+
+}
+
+#lspLanguageModal[aria-busy="true"]
+.lsp-lang-btn-cancel:disabled,
+
+#lspLanguageModal[aria-busy="true"]
+.lsp-lang-close:disabled {
+
+  opacity: .4;
+
+  cursor: not-allowed;
+
+}
+
+@keyframes lspLangApplySpin {
+
+  from {
+    transform: rotate(0deg);
+  }
+
+  to {
+    transform: rotate(360deg);
+  }
+
+}
+
+@media (prefers-reduced-motion: reduce) {
+
+  #lspLanguageModal .lsp-lang-apply-spinner {
+
+    animation: none;
+
+  }
+
+}

@@ -6,7 +6,7 @@
 
   "use strict";
 
-const VERSION = "1.0B.4.3";
+const VERSION = "1.0B.4.4";
 
   if (window.LSPLanguageSettings) return;
 
@@ -188,6 +188,14 @@ function getModalElements() {
       "lspLanguageApply"
     ),
 
+    applySpinner: document.getElementById(
+      "lspLanguageApplySpinner"
+    ),
+
+    applyLabel: document.getElementById(
+      "lspLanguageApplyLabel"
+    ),
+
     status: document.getElementById(
       "lspLanguageStatus"
     )
@@ -249,10 +257,16 @@ function createLanguageOption(language) {
     String(selected)
   );
 
-  button.disabled = !available;
+  button.disabled =
+    !available ||
+    languageApplyInProgress;
 
   button.tabIndex =
-    available && selected ? 0 : -1;
+    available &&
+    selected &&
+    !languageApplyInProgress
+      ? 0
+      : -1;
 
   const text = document.createElement("span");
 
@@ -370,11 +384,11 @@ function renderLanguageModal() {
     Selection must not change the engine yet.
   */
 
-  syncLanguageApplyButton();
+syncLanguageApplyBusyUI();
 
-  engine.apply(elements.modal);
+engine.apply(elements.modal);
 
-  return true;
+return true;
 
 }
 
@@ -386,6 +400,7 @@ function selectModalLanguage(
   const elements = getModalElements();
 
   if (
+    languageApplyInProgress ||
     !elements.modal?.open ||
     !isAvailableLanguage(language)
   ) {
@@ -436,6 +451,7 @@ function openLanguageModal() {
   const elements = getModalElements();
 
   if (
+    languageApplyInProgress ||
     !modalInitialized ||
     !engine ||
     !elements.modal ||
@@ -506,6 +522,12 @@ function openLanguageModal() {
 
 function closeLanguageModal() {
 
+  if (languageApplyInProgress) {
+
+    return false;
+
+  }
+
   const elements = getModalElements();
 
   selectedLanguage = null;
@@ -525,6 +547,12 @@ function closeLanguageModal() {
 }
 
 function handleLanguageOptionClick(event) {
+
+  if (languageApplyInProgress) {
+
+    return;
+
+  }
 
   if (!(event.target instanceof Element)) {
 
@@ -556,6 +584,14 @@ function handleLanguageOptionClick(event) {
 }
 
 function handleLanguageOptionKeydown(event) {
+
+  if (languageApplyInProgress) {
+
+    event.preventDefault();
+
+    return;
+
+  }
 
   const supportedKeys = [
 
@@ -679,6 +715,101 @@ function syncLanguageApplyButton() {
 
 }
 
+
+
+/* ==========================================
+   LANGUAGE APPLY BUSY UI V1.0B.4.4
+========================================== */
+
+function syncLanguageApplyBusyUI() {
+
+  const engine = window.LSPi18n;
+
+  const elements = getModalElements();
+
+  if (
+    !engine ||
+    !elements.modal ||
+    !elements.options ||
+    !elements.apply ||
+    !elements.applySpinner ||
+    !elements.applyLabel ||
+    !elements.cancel ||
+    !elements.close
+  ) {
+
+    return false;
+
+  }
+
+  const busy = languageApplyInProgress;
+
+  elements.modal.setAttribute(
+    "aria-busy",
+    String(busy)
+  );
+
+  elements.applySpinner.hidden = !busy;
+
+  const labelKey = busy
+    ? "language.applying"
+    : "language.apply";
+
+  elements.applyLabel.dataset.i18n =
+    labelKey;
+
+  elements.applyLabel.textContent =
+    engine.t(labelKey);
+
+  elements.cancel.disabled = busy;
+
+  elements.cancel.setAttribute(
+    "aria-disabled",
+    String(busy)
+  );
+
+  elements.close.disabled = busy;
+
+  elements.close.setAttribute(
+    "aria-disabled",
+    String(busy)
+  );
+
+  for (const option of elements.options.querySelectorAll(
+    ".lsp-lang-option"
+  )) {
+
+    const language =
+      option.dataset.languageCode;
+
+    const available =
+      isAvailableLanguage(language);
+
+    const disabled =
+      busy || !available;
+
+    option.disabled = disabled;
+
+    option.setAttribute(
+      "aria-disabled",
+      String(disabled)
+    );
+
+    option.tabIndex =
+      !disabled &&
+      language === selectedLanguage
+        ? 0
+        : -1;
+
+  }
+
+  syncLanguageApplyButton();
+
+  return true;
+
+}
+
+
 async function applySelectedLanguage() {
 
   if (!canApplySelectedLanguage()) {
@@ -713,7 +844,7 @@ languageApplyLastResult = null;
 
 try {
 
-  syncLanguageApplyButton();
+ syncLanguageApplyBusyUI();
 
     const result = await engine.setLanguage(
 
@@ -851,11 +982,11 @@ try {
 
 } finally {
 
-  languageApplyInProgress = false;
+languageApplyInProgress = false;
 
-  languageApplyTarget = null;
+languageApplyTarget = null;
 
-  syncLanguageApplyButton();
+syncLanguageApplyBusyUI();
 
 }
 
@@ -983,6 +1114,12 @@ function initializeLanguageModal() {
 
       event.preventDefault();
 
+      if (languageApplyInProgress) {
+
+        return;
+
+      }
+
       closeLanguageModal();
 
     }
@@ -1025,12 +1162,11 @@ elements.modal.addEventListener(
 
   modalLastError = null;
 
-  elements.entry.disabled = false;
+elements.entry.disabled = false;
 
-  syncLanguageApplyButton();
+syncLanguageApplyBusyUI();
 
-  return true;
-
+return true;
 }
 
 function modalReport() {

@@ -226,7 +226,7 @@
       const response = await global.fetch(
         "/locales/" +
         encodeURIComponent(language) +
-        ".json?v=20261210-a2",
+        ".json?v=20261210-b44",
         {
           credentials: "same-origin",
           cache: "default"
