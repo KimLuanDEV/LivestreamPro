@@ -6,7 +6,7 @@
 
   "use strict";
 
-const VERSION = "1.0B.4";
+const VERSION = "1.0B.4.3";
 
   if (window.LSPLanguageSettings) return;
 
@@ -366,11 +366,11 @@ function renderLanguageModal() {
   elements.options.replaceChildren(fragment);
 
   /*
-    Apply remains disabled until V1.0B.4.
+    Apply button state follows controller eligibility.
     Selection must not change the engine yet.
   */
 
-  elements.apply.disabled = true;
+  syncLanguageApplyButton();
 
   engine.apply(elements.modal);
 
@@ -422,6 +422,8 @@ function selectModalLanguage(
     }
 
   }
+
+  syncLanguageApplyButton();
 
   return true;
 
@@ -484,6 +486,8 @@ function openLanguageModal() {
 
     selectedLanguage = null;
 
+    syncLanguageApplyButton();
+
     modalLastError = String(
       error?.message ||
       "LANGUAGE_MODAL_OPEN_FAILED"
@@ -505,6 +509,8 @@ function closeLanguageModal() {
   const elements = getModalElements();
 
   selectedLanguage = null;
+
+  syncLanguageApplyButton();
 
   if (!elements.modal?.open) {
 
@@ -645,6 +651,34 @@ function canApplySelectedLanguage() {
 
 }
 
+
+/* ==========================================
+   LANGUAGE APPLY BUTTON STATE V1.0B.4.3
+========================================== */
+
+function syncLanguageApplyButton() {
+
+  const elements = getModalElements();
+
+  if (!elements.apply) {
+
+    return false;
+
+  }
+
+  const enabled = canApplySelectedLanguage();
+
+  elements.apply.disabled = !enabled;
+
+  elements.apply.setAttribute(
+    "aria-disabled",
+    String(!enabled)
+  );
+
+  return enabled;
+
+}
+
 async function applySelectedLanguage() {
 
   if (!canApplySelectedLanguage()) {
@@ -673,11 +707,13 @@ async function applySelectedLanguage() {
 
   languageApplyCount++;
 
-  languageApplyLastError = null;
+languageApplyLastError = null;
 
-  languageApplyLastResult = null;
+languageApplyLastResult = null;
 
-  try {
+try {
+
+  syncLanguageApplyButton();
 
     const result = await engine.setLanguage(
 
@@ -813,13 +849,15 @@ async function applySelectedLanguage() {
 
     };
 
-  } finally {
+} finally {
 
-    languageApplyInProgress = false;
+  languageApplyInProgress = false;
 
-    languageApplyTarget = null;
+  languageApplyTarget = null;
 
-  }
+  syncLanguageApplyButton();
+
+}
 
 }
 
@@ -950,17 +988,19 @@ function initializeLanguageModal() {
     }
   );
 
-  elements.modal.addEventListener(
-    "close",
-    () => {
+elements.modal.addEventListener(
+  "close",
+  () => {
 
-      if (elements.modal.open) return;
+    if (elements.modal.open) return;
 
-      selectedLanguage = null;
+    selectedLanguage = null;
 
-      elements.status.hidden = true;
+    syncLanguageApplyButton();
 
-      elements.status.textContent = "";
+    elements.status.hidden = true;
+
+    elements.status.textContent = "";
 
       if (
         elements.entry.isConnected &&
@@ -986,6 +1026,8 @@ function initializeLanguageModal() {
   modalLastError = null;
 
   elements.entry.disabled = false;
+
+  syncLanguageApplyButton();
 
   return true;
 
