@@ -12047,6 +12047,54 @@ body.sfu-role-viewer .sfu-chat-text {
   overflow: hidden;
 }
 
+
+
+/* ==========================================
+   SFU HOST AVATAR PROFILE V1.0
+========================================== */
+
+#sfuHostBadge #sfuHostProfileTrigger {
+
+  cursor: pointer;
+
+  pointer-events: auto;
+
+  touch-action: manipulation;
+
+  -webkit-tap-highlight-color: transparent;
+
+  transition:
+    transform .16s ease,
+    filter .16s ease;
+
+}
+
+#sfuHostBadge #sfuHostProfileTrigger:active {
+
+  transform: scale(.92);
+
+  filter: brightness(1.15);
+
+}
+
+#sfuHostBadge #sfuHostProfileTrigger:focus-visible {
+
+  outline: 2px solid #dfbe83;
+
+  outline-offset: 3px;
+
+}
+
+@media (prefers-reduced-motion: reduce) {
+
+  #sfuHostBadge #sfuHostProfileTrigger {
+
+    transition: none;
+
+  }
+
+}
+
 #sfuHostBadge .sfu-host-avatar {
   display: block;
 
@@ -14905,13 +14953,23 @@ body.sfu-role-viewer #sfuPkPeerMedia {
   id="sfuHostBadge"
   class="sfu-host-badge hidden">
 
-  <!-- HOST AVATAR -->
-  <div class="sfu-host-avatar-wrap">
-    <img
-      id="sfuHostAvatar"
-      class="sfu-host-avatar"
-      alt="Host avatar">
-  </div>
+<!-- HOST AVATAR PROFILE TRIGGER -->
+
+<div
+  id="sfuHostProfileTrigger"
+  class="sfu-host-avatar-wrap"
+  role="button"
+  tabindex="0"
+  aria-label="View host profile"
+  title="View host profile">
+
+  <img
+    id="sfuHostAvatar"
+    class="sfu-host-avatar"
+    alt="Host avatar"
+    draggable="false">
+
+</div>
 
   <!-- HOST INFORMATION -->
   <div class="sfu-host-info">
@@ -16939,6 +16997,73 @@ const SFU_DEFAULT_AVATAR = "/icons/icon-192.png";
 
 let sfuCurrentHost = null;
 let sfuFriendBusy = false;
+
+
+/* ==========================================
+   SFU HOST AVATAR PROFILE V1.0
+   UNIFIED PROFILE TRIGGER
+========================================== */
+
+const sfuHostProfileTrigger =
+  $("sfuHostProfileTrigger");
+
+function openSfuHostProfile(event) {
+
+  if (event) {
+
+    event.preventDefault();
+
+    event.stopPropagation();
+
+  }
+
+  const host = sfuCurrentHost;
+
+  if (!host?.uid) return;
+
+  if (sfuHostBadge.classList.contains("hidden")) {
+    return;
+  }
+
+  openSfuCommentProfile({
+
+    uid: String(host.uid),
+
+    name: String(
+      host.name || "Live Host"
+    ),
+
+    avatar: host.avatar || ""
+
+  });
+
+}
+
+if (sfuHostProfileTrigger) {
+
+  sfuHostProfileTrigger.addEventListener(
+    "click",
+    openSfuHostProfile
+  );
+
+  sfuHostProfileTrigger.addEventListener(
+    "keydown",
+    event => {
+
+      if (
+        event.key === "Enter" ||
+        event.key === " "
+      ) {
+
+        openSfuHostProfile(event);
+
+      }
+
+    }
+  );
+
+}
+
 
 function sfuSafeAvatar(value) {
   try {
@@ -20742,6 +20867,45 @@ sfuCpElement("sfuCpModeration")
 function renderSfuCommentProfile(profile) {
 
   sfuCpProfile = profile;
+
+
+  /* ==========================================
+   SFU HOST PROFILE - FRIEND STATE SYNC
+========================================== */
+
+if (
+  sfuCurrentHost &&
+  String(profile.uid) ===
+    String(sfuCurrentHost.uid)
+) {
+
+  updateSfuHostBadge({
+
+    ...sfuCurrentHost,
+
+    name: profile.name ||
+      sfuCurrentHost.name,
+
+    avatar: profile.avatar ||
+      sfuCurrentHost.avatar,
+
+    isFriend: profile.isFriend === true,
+
+    requested: profile.requested === true
+
+  });
+
+  if (isViewer && profile.blocked === true) {
+
+    sfuHostAddFriend.disabled = true;
+
+    sfuHostAddFriend.title =
+      "User is blocked";
+
+  }
+
+}
+
 
   sfuCpElement("sfuCpName").textContent =
     profile.name + (profile.verified ? " ✓" : "");

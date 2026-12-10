@@ -43265,12 +43265,26 @@ if (viewerKey) {
       String(message.uid) === targetUid
     );
 
-  if (!targetUid || !validCommenter) {
-    return ack({
-      ok: false,
-      error: "Profile unavailable."
-    });
-  }
+/* ==========================================
+   SFU HOST AVATAR PROFILE V1.0
+   ALLOW CURRENT ROOM HOST PROFILE
+========================================== */
+
+const validRoomHost = Boolean(
+  targetUid &&
+  access.room.ownerUid &&
+  targetUid === String(access.room.ownerUid)
+);
+
+if (
+  !targetUid ||
+  (!validCommenter && !validRoomHost)
+) {
+  return ack({
+    ok: false,
+    error: "Profile unavailable."
+  });
+}
 
 }
 
