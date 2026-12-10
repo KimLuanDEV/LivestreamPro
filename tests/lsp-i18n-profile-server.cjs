@@ -36,6 +36,85 @@ const profileHtml = fs.readFileSync(
    EXTRACT REAL PROFILE SOURCE
 ================================================ */
 
+/* ==========================================
+   LANGUAGE SETTINGS SOURCE V1.0B.2
+========================================== */
+
+const languageEntryStartMarker =
+  "<!-- LSP LANGUAGE SETTINGS V1.0B.2 -->";
+
+const languageEntryEndMarker =
+  "<!-- END LSP LANGUAGE SETTINGS V1.0B.2 -->";
+
+const languageEntryStart =
+  profileHtml.indexOf(languageEntryStartMarker);
+
+const languageEntryEnd =
+  profileHtml.indexOf(languageEntryEndMarker);
+
+if (
+  languageEntryStart < 0 ||
+  languageEntryEnd <= languageEntryStart
+) {
+
+  throw new Error(
+    "LANGUAGE_SETTINGS_BOUNDARY_NOT_FOUND"
+  );
+
+}
+
+const languageEntrySource = profileHtml.slice(
+
+  languageEntryStart +
+    languageEntryStartMarker.length,
+
+  languageEntryEnd
+
+);
+
+for (const id of [
+
+  "lspLanguageSettingsGroup",
+
+  "btnProfileLanguage",
+
+  "lspCurrentLanguageName"
+
+]) {
+
+  if (!languageEntrySource.includes(`id="${id}"`)) {
+
+    throw new Error(
+      "LANGUAGE_SETTINGS_ELEMENT_MISSING:" + id
+    );
+
+  }
+
+}
+
+const languageSettingsSource = fs.readFileSync(
+
+  path.join(PUBLIC, "lsp-language-settings.js"),
+
+  "utf8"
+
+);
+
+new vm.Script(languageSettingsSource, {
+
+  filename: "lsp-language-settings.js"
+
+});
+
+console.log(
+  "[PASS] REAL_LANGUAGE_ENTRY_EXTRACTED"
+);
+
+console.log(
+  "[PASS] LANGUAGE_SETTINGS_MODULE_SYNTAX"
+);
+
+
 const legacyStart = profileSource.indexOf(
   "const PROFILE_ENGLISH = new Map("
 );
@@ -245,6 +324,8 @@ pre {
       data-i18n="common.settings"
     >Settings</h2>
 
+${languageEntrySource}
+
     <button id="closeSettings">
       Close
     </button>
@@ -314,6 +395,7 @@ pre {
 <script src="/lsp-i18n.js"></script>
 <script src="/profile-legacy.js"></script>
 <script src="/profile-language-bridge.js"></script>
+<script src="/lsp-language-settings.js"></script>
 <script src="/sandbox-controls.js"></script>
 
 </body>
@@ -437,6 +519,18 @@ const routes = new Map([
     type: "application/javascript; charset=utf-8",
     content: controlsSource
   }],
+
+["/lsp-language-settings.js", {
+
+  type: "application/javascript; charset=utf-8",
+
+  file: path.join(
+    PUBLIC,
+    "lsp-language-settings.js"
+  )
+
+}],
+
 
   ["/lsp-i18n.js", {
     type: "application/javascript; charset=utf-8",
