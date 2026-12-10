@@ -31006,14 +31006,44 @@ async function recoverHostConnection() {
     assertSfuSocketCurrent(signalingId);
     if (!resume?.ok) {
 
-      if (
-        resume?.code === "ROOM_ENDED" ||
-        resume?.code === "UNAUTHORIZED" ||
-        resume?.code === "HOST_ACTIVE"
-      ) {
-        terminateSfuRecovery(resume.code, resume.error || "Your livestream cannot be restored.");
-        return;
-      }
+/* ==========================================
+   SFU HOST RECOVERY V1.0F
+   TEMPORARY HOST CONNECTION CONFLICT
+========================================== */
+
+if (resume?.code === "HOST_ACTIVE") {
+
+  console.warn(
+    "[HOST RECOVERY] Waiting for previous host connection",
+    {
+      roomId,
+      socketId: socket.id,
+      attempt: hostRecoveryAttempts,
+      time: new Date().toISOString()
+    }
+  );
+
+  showHostRecovery(
+    "Restoring your livestream..."
+  );
+
+  scheduleHostRecovery(3000);
+
+  return;
+}
+
+if (
+  resume?.code === "ROOM_ENDED" ||
+  resume?.code === "UNAUTHORIZED"
+) {
+
+  terminateSfuRecovery(
+    resume.code,
+    resume.error || "Your livestream cannot be restored."
+  );
+
+  return;
+}
 
       throw new Error(
         resume?.error || "Unable to restore host session."

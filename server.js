@@ -39022,13 +39022,58 @@ if (
       room.broadcasterId
     );
 
-    if (activeHost?.connected) {
-      return reply({
-        ok: false,
-        code: "HOST_ACTIVE",
-        error: "Another host connection is active."
-      });
-    }
+/* ==========================================
+   SFU HOST RECOVERY V1.0F
+   CONNECTION CONFLICT DIAGNOSTIC
+========================================== */
+
+if (activeHost?.connected) {
+
+  console.warn(
+    "[SFU HOST CONFLICT]",
+    JSON.stringify({
+      roomId,
+
+      previousSocketId: activeHost.id,
+      incomingSocketId: socket.id,
+
+      previousConnected: activeHost.connected,
+      incomingConnected: socket.connected,
+
+      sameUser:
+        String(activeHost.data.uid || "") ===
+        String(uid),
+
+      sameSession: Boolean(
+        activeHost.data.sessionId &&
+        socket.data.sessionId &&
+        activeHost.data.sessionId ===
+          socket.data.sessionId
+      ),
+
+      previousRole: activeHost.data.role || null,
+      previousRoomId: activeHost.data.roomId || null,
+
+      previousTransport:
+        activeHost.conn?.transport?.name || null,
+
+      incomingTransport:
+        socket.conn?.transport?.name || null,
+
+      streamReady: room.streamReady === true,
+      pendingRelease: room.pendingRelease === true,
+
+      time: new Date().toISOString()
+    })
+  );
+
+  return reply({
+    ok: false,
+    code: "HOST_ACTIVE",
+    error: "Another host connection is active."
+  });
+}
+
   }
 
 
