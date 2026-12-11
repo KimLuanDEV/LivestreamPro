@@ -27372,19 +27372,35 @@ app.post("/api/register", async (req, res) => {
 
     }
 
-    if (
-      typeof username !== "string" ||
-      !/^[a-zA-Z0-9_]{6,256}$/.test(username) ||
-      username === "__proto__" ||
-      typeof password !== "string" ||
-      typeof securityCode !== "string"
-    ) {
+if (
+  typeof username !== "string" ||
+  !/^[a-zA-Z0-9_]{6,256}$/.test(username) ||
+  username === "__proto__" ||
+  typeof password !== "string" ||
+  typeof securityCode !== "string"
+) {
 
-      return res.status(400).json({
-        error: "invalid"
-      });
+  return res.status(400).json({
+    error: "invalid"
+  });
 
-    }
+}
+
+/* ==========================================
+   SECURITY CODE NUMERIC VALIDATION V1.0
+========================================== */
+
+if (
+  securityCode.length < 6 ||
+  securityCode.length > 72 ||
+  /[^0-9]/.test(securityCode)
+) {
+
+  return res.status(400).json({
+    error: "INVALID_SECURITY_CODE"
+  });
+
+}
 
 
     /* ================================
@@ -28869,31 +28885,31 @@ app.post(
        VALIDATE INPUT
     ====================================== */
 
-    if (
+if (
 
-      typeof currentCode !== "string" ||
+  typeof currentCode !== "string" ||
 
-      typeof newCode !== "string" ||
+  typeof newCode !== "string" ||
 
-      typeof confirmCode !== "string" ||
+  typeof confirmCode !== "string" ||
 
-      !currentCode ||
+  !currentCode ||
 
-      currentCode.length > 128 ||
+  currentCode.length > 128 ||
 
-      newCode.length < 6 ||
+  newCode.length < 6 ||
 
-      Buffer.byteLength(newCode, "utf8") > 72 ||
+  newCode.length > 72 ||
 
-      newCode !== newCode.trim()
+  /[^0-9]/.test(newCode)
 
-    ) {
+) {
 
       return res.status(400).json({
 
         ok: false,
 
-        message: "Invalid security code format."
+        message: "New security code must contain 6 to 72 digits only."
 
       });
 

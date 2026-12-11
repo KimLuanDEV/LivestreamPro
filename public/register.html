@@ -1154,13 +1154,19 @@ type="password"
 
         <div class="pass-wrap">
 
-          <input
-id="securityCode"
-name="securityCode"
-type="password"
-            placeholder="Create a security code"
-            autocomplete="off"
-          >
+<input
+  id="securityCode"
+  name="securityCode"
+  type="password"
+  placeholder="Enter at least 6 digits"
+  autocomplete="off"
+  inputmode="numeric"
+  pattern="[0-9]{6,72}"
+  minlength="6"
+  maxlength="72"
+  required
+  oninput="this.value = this.value.replace(/[^0-9]/g, '')"
+>
 
           <button
             type="button"
@@ -1173,7 +1179,7 @@ type="password"
         </div>
 
 <p class="field-hint">
-  Used for verification and account recovery.
+  At least 6 digits. Used for verification and account recovery.
 </p>
 
       </div>
@@ -1406,8 +1412,11 @@ function getRegisterError(error) {
     case "missing":
       return "Please fill in all required fields.";
 
-    case "invalid":
-      return "Invalid registration information.";
+case "invalid":
+  return "Invalid registration information.";
+
+case "INVALID_SECURITY_CODE":
+  return "Security code must contain 6 to 72 digits only.";
 
     case "DEVICE_ACCOUNT_LIMIT":
       return "This device has reached the maximum limit of 2 registered accounts.";
@@ -1462,8 +1471,21 @@ async function register() {
     return;
   }
 
-  // Validate username
-  const usernameRegex = /^[a-zA-Z0-9_]{6,}$/;
+// Validate security code
+if (
+  sec.length < 6 ||
+  sec.length > 72 ||
+  /[^0-9]/.test(sec)
+) {
+  showMsg(
+    "Security code must contain 6 to 72 digits only."
+  );
+
+  return;
+}
+
+// Validate username
+const usernameRegex = /^[a-zA-Z0-9_]{6,}$/;
 
   if (!usernameRegex.test(u)) {
 
