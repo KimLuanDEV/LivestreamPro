@@ -6853,7 +6853,12 @@ body.lobby-page #skeleton.lobby-grid {
 
 <!-- ROOM PASSWORD -->
 
-<div id="roomPasswordSection" class="hidden">
+<form
+  id="roomPasswordSection"
+  class="hidden"
+  autocomplete="off"
+  onsubmit="event.preventDefault();"
+>
 
   <label for="roomPasswordInput">
     Room Password
@@ -6890,8 +6895,7 @@ body.lobby-page #skeleton.lobby-grid {
 
   </div>
 
-
-</div>
+</form>
 
 <div class="modal-actions">
 
@@ -6922,7 +6926,12 @@ body.lobby-page #skeleton.lobby-grid {
   class="private-room-dialog"
   aria-labelledby="privateRoomTitle">
 
-  <div class="private-room-content">
+<form
+  class="private-room-content"
+  id="privateRoomJoinForm"
+  autocomplete="off"
+  onsubmit="event.preventDefault();"
+>
 
     <div class="private-room-emblem">
 
@@ -6987,7 +6996,7 @@ body.lobby-page #skeleton.lobby-grid {
 
     </div>
 
-  </div>
+  </form>
 
 </dialog>
 
