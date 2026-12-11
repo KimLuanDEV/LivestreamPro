@@ -25613,9 +25613,14 @@ body.page-profile #pfPhotoViewer button {
 
 <input id="newSecurityCode"
        type="password"
+       inputmode="numeric"
+       minlength="6"
        maxlength="72"
+       pattern="[0-9]{6,72}"
+       oninput="this.value = this.value.replace(/[^0-9]/g, '')"
        placeholder="Enter new security code"
-       autocomplete="off" data-i18n-placeholder="security.newCodePlaceholder">
+       autocomplete="off"
+       data-i18n-placeholder="security.newCodePlaceholder">
 
     </div>
 
@@ -25627,16 +25632,21 @@ body.page-profile #pfPhotoViewer button {
 
 <input id="confirmSecurityCode"
        type="password"
+       inputmode="numeric"
+       minlength="6"
        maxlength="72"
+       pattern="[0-9]{6,72}"
+       oninput="this.value = this.value.replace(/[^0-9]/g, '')"
        placeholder="Confirm new security code"
-       autocomplete="off" data-i18n-placeholder="security.confirmCodePlaceholder">
+       autocomplete="off"
+       data-i18n-placeholder="security.confirmCodePlaceholder">
 
     </div>
 
-    <div class="luxury-modal-note" data-i18n="security.codeAdvice">
-      Use at least 6 characters.
-      Never share your security code with anyone.
-    </div>
+<div class="luxury-modal-note" data-i18n="security.codeAdvice">
+  Use at least 6 digits (0–9).
+  Never share your security code with anyone.
+</div>
 
     <div class="luxury-modal-actions">
 
@@ -27630,7 +27640,7 @@ data-i18n="posts.saveChanges"
 <!-- LSP GLOBAL LANGUAGE ENGINE V1.0B.1 -->
 <script src="/lsp-i18n.js?v=20261210-b45"></script>
 
-<script src="/profile.js?v=20261212-i18n-v10c1"></script>
+<script src="/profile.js?v=20261212-i18n-v10c1-sec-v10"></script>
 
 <script src="/lsp-language-settings.js?v=20261210-b45"></script>
 

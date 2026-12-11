@@ -1593,7 +1593,9 @@ function showMsg(text, title = "Thông báo") {
     ["Mã bảo mật không đúng", "security.invalidCode"],
     ["Đổi mật khẩu thất bại", "security.passwordUpdateFailed"],
     ["Please sign in first.", "errors.signInRequired"],
-    ["Use 6–72 bytes without surrounding spaces.", "validation.securityCodeByteLength"],
+    ["New security code must contain 6 to 72 digits only.", "validation.securityCodeByteLength"],
+    ["Confirm security code must contain 6 to 72 digits only.", "validation.securityCodeByteLength"],
+    ["Security code must contain 6 to 72 digits only.", "validation.securityCodeByteLength"],
     ["Security codes do not match.", "validation.securityCodeMismatch"],
     ["Please choose a different security code.", "validation.differentSecurityCode"],
     ["Unable to update security code.", "security.codeUpdateFailed"],
@@ -4562,17 +4564,37 @@ async function submitChangeSecurityCode() {
   }
 
 
-  if (
-    newCode.length < 6 ||
-    new TextEncoder().encode(newCode).length > 72 ||
-    newCode !== newCode.trim()
-  ) {
+/* ==========================================
+   SECURITY CODE NUMERIC VALIDATION V1.0
+========================================== */
 
-    showMsg("Use 6–72 bytes without surrounding spaces.");
-    return;
+if (
+  newCode.length < 6 ||
+  newCode.length > 72 ||
+  /[^0-9]/.test(newCode)
+) {
 
-  }
+  showMsg(
+    "New security code must contain 6 to 72 digits only."
+  );
 
+  return;
+
+}
+
+if (
+  confirmCode.length < 6 ||
+  confirmCode.length > 72 ||
+  /[^0-9]/.test(confirmCode)
+) {
+
+  showMsg(
+    "Confirm security code must contain 6 to 72 digits only."
+  );
+
+  return;
+
+}
 
   if (newCode !== confirmCode) {
 
