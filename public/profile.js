@@ -1553,8 +1553,124 @@ function showMsg(text, title = "Thông báo") {
 
   if (!modal || !titleEl || !textEl || !okBtn) return;
 
-  titleEl.textContent = title;
-  textEl.textContent = text;
+
+  /* ===== I18N GLOBAL MESSAGE LOCALIZATION ===== */
+
+  const messageKeys = new Map([
+    ["🚫 Bạn không thể tương tác với người này", "friends.interactionDenied"],
+    ["🚫 Bạn không thể gửi lời mời cho người này", "friends.requestDenied"],
+    ["📨 Đã gửi lời mời kết bạn", "friends.requestSentNotice"],
+    ["Huỷ lời mời kết bạn?", "friends.cancelRequestConfirm"],
+    ["❌ Đã huỷ lời mời", "friends.requestCanceled"],
+    ["Huỷ kết bạn?", "friends.unfriendConfirm"],
+    ["🚫 Đã huỷ kết bạn", "friends.friendRemoved"],
+    ["Chặn người này?", "friends.blockConfirm"],
+    ["⛔ Đã chặn", "friends.userBlocked"],
+    ["🔒 Chỉ có thể nhắn tin khi đã là bạn", "friends.messageRestricted"],
+    ["👥 Hai bạn đã là bạn bè, có thể nhắn tin!", "friends.friendshipAccepted"],
+    ["🚫 Hai bạn không còn là bạn bè", "friends.friendshipEnded"],
+    ["🚫 Bạn không thể xem hồ sơ của người này", "friends.profileAccessDenied"],
+    ["🔓 Bạn đã được gỡ chặn", "friends.unblockedByUser"],
+    ["✅ Đã cập nhật tên hiển thị", "profile.displayNameUpdated"],
+    ["✅ Đã lưu hồ sơ!", "profile.saved"],
+    ["❌ Upload thất bại", "profile.uploadFailed"],
+    ["Đã lưu giới thiệu", "profile.bioSaved"],
+    ["Upload ảnh bìa thất bại", "profile.coverUploadFailed"],
+    ["Đã cập nhật ảnh bìa", "profile.coverUpdated"],
+    ["Lỗi xử lý ảnh bìa", "profile.coverProcessingFailed"],
+    ["You cannot access this wallet.", "wallet.accessDenied"],
+    ["🚫 Bạn không thể đầu tư bằng tài khoản này", "wallet.investAccessDenied"],
+    ["🚫 Bạn không thể nạp coin cho tài khoản này", "wallet.topupAccessDenied"],
+    ["🚫 Bạn không thể chuyển kim cương từ tài khoản này", "transfer.accessDenied"],
+    ["❌ Không tìm thấy người chơi", "transfer.recipientNotFound"],
+    ["🚫 Không thể xem lịch sử nạp của người khác", "deposit.privateHistory"],
+    ["Mật khẩu mới phải >= 6 ký tự", "validation.passwordMinLength"],
+    ["Mật khẩu nhập lại không khớp", "validation.passwordMismatch"],
+    ["Chưa đăng nhập", "errors.signInRequired"],
+    ["Đổi mật khẩu thành công", "security.passwordUpdated"],
+    ["Thiếu dữ liệu", "validation.missingData"],
+    ["Tài khoản không tồn tại", "errors.accountNotFound"],
+    ["Mã bảo mật không đúng", "security.invalidCode"],
+    ["Đổi mật khẩu thất bại", "security.passwordUpdateFailed"],
+    ["Please sign in first.", "errors.signInRequired"],
+    ["Use 6–72 bytes without surrounding spaces.", "validation.securityCodeByteLength"],
+    ["Security codes do not match.", "validation.securityCodeMismatch"],
+    ["Please choose a different security code.", "validation.differentSecurityCode"],
+    ["Unable to update security code.", "security.codeUpdateFailed"],
+    ["Security code updated successfully.", "security.codeUpdated"],
+    ["Security Updated", "security.updated"],
+    ["Connection failed. Please try again.", "errors.connectionRetry"],
+    ["Connection lost. Please try again.", "posts.connectionLost"],
+    ["Deletion could not be confirmed. Please check your posts.", "posts.deleteCheckList"],
+    ["Unable to confirm deletion. Please try again.", "posts.deleteUnconfirmed"],
+    ["Like could not be confirmed. Please check again.", "social.likeUnconfirmed"],
+    ["Delete post", "posts.delete"],
+    ["Like post", "social.likePost"],
+    ["Xác nhận", "common.confirm"],
+    ["Confirm", "common.confirm"],
+
+
+    ["Logout Failed",
+      "account.logoutFailedTitle"],
+
+    ["Unable to sign out. Please try again.",
+      "account.logoutFailedMessage"],
+
+
+
+    ["Notification", "common.notification"],
+    ["Thông báo", "common.notification"],
+
+    ["Please fill in all required fields.",
+      "validation.requiredFields"],
+
+    ["Nhập đầy đủ thông tin",
+      "validation.requiredFields"],
+
+    ["Please complete all fields.",
+      "validation.requiredFields"],
+
+    ["Please enter a character name or UID.",
+      "transfer.targetRequired"],
+
+    ["Confirm Logout",
+      "account.logoutConfirmTitle"],
+
+    ["Xác nhận đăng xuất",
+      "account.logoutConfirmTitle"],
+
+    ["Are you sure you want to sign out of all devices?",
+      "account.logoutConfirmMessage"]
+
+  ]);
+
+  function localizeMessage(element, value) {
+
+    const original = String(value ?? "");
+
+    const key = messageKeys.get(original.trim());
+
+    element.removeAttribute("data-i18n");
+
+    if (key) {
+
+      element.setAttribute("data-i18n", key);
+
+      element.textContent =
+        profileModalT(key, original);
+
+    } else {
+
+      element.textContent = original;
+
+    }
+
+  }
+
+  localizeMessage(titleEl, title);
+  localizeMessage(textEl, text);
+
+  /* ===== END I18N GLOBAL MESSAGE LOCALIZATION ===== */
 
   // Xóa sự kiện xác nhận cũ, kể cả đăng xuất.
   okBtn.onclick = null;
@@ -1698,8 +1814,14 @@ document.getElementById("sheetLogout")?.addEventListener("click", ()=>{
 function confirmLogoutProfile() {
 
   showMsg(
-    "Are you sure you want to sign out of all devices?",
-    "Confirm Logout"
+    profileModalT(
+      "account.logoutConfirmMessage",
+      "Are you sure you want to sign out of all devices?"
+    ),
+    profileModalT(
+      "account.logoutConfirmTitle",
+      "Confirm Logout"
+    )
   );
 
   const okBtn =
@@ -1716,7 +1838,10 @@ function confirmLogoutProfile() {
     const originalText =
       okBtn.textContent;
 
-    okBtn.textContent = "Signing out...";
+    okBtn.textContent = profileModalT(
+      "account.signingOut",
+      "Signing out..."
+    );
 
     try {
 
@@ -2259,27 +2384,80 @@ socket.on("system-notify", data => {
 
 
 function showToast(text, type = "info", timeout = 3500){
+
   const box = document.getElementById("toast-container");
-  if(!box) return;
+  if (!box) return;
 
   const icons = {
-    info:"ℹ️",
-    success:"✅",
-    error:"❌",
-    warn:"⚠️"
+    info: "ℹ️",
+    success: "✅",
+    error: "❌",
+    warn: "⚠️"
   };
 
-  const div = document.createElement("div");
-  div.className = `toast ${type}`;
-  div.innerHTML = `
-    <span class="icon">${icons[type] || "🔔"}</span>
-    <span class="msg">${text}</span>
-  `;
+  const safeType = Object.hasOwn(icons, type)
+    ? type
+    : "info";
 
+  const toastKeys = new Map([
+    [
+      "Bạn vừa được nạp coin",
+      "wallet.coinsAdded"
+    ],
+    [
+      "Coins have been added to your account.",
+      "wallet.coinsAdded"
+    ],
+    [
+      "Tài khoản của bạn vừa bị trừ coin",
+      "wallet.coinsDeducted"
+    ],
+    [
+      "Coins have been deducted from your account.",
+      "wallet.coinsDeducted"
+    ],
+    [
+      "🚫 Tài khoản của bạn đã bị khoá",
+      "account.locked"
+    ],
+    [
+      "Your account has been locked.",
+      "account.locked"
+    ]
+  ]);
+
+  const original = String(text ?? "");
+  const key = toastKeys.get(original.trim());
+
+  const div = document.createElement("div");
+  div.className = `toast ${safeType}`;
+
+  const icon = document.createElement("span");
+  icon.className = "icon";
+  icon.textContent = icons[safeType];
+
+  const message = document.createElement("span");
+  message.className = "msg";
+
+  if (key) {
+
+    message.setAttribute("data-i18n", key);
+    message.textContent = profileModalT(key, original);
+
+  } else {
+
+    message.setAttribute("data-i18n-ignore", "");
+    message.textContent = original;
+
+  }
+
+  div.append(icon, message);
   box.appendChild(div);
 
-  setTimeout(()=>div.remove(), timeout);
+  setTimeout(() => div.remove(), timeout);
+
 }
+
 
 
 
@@ -2315,24 +2493,73 @@ function notifyWithdraw(data){
 
 
 function showForceLogoutModal(message){
+
   let modal = document.getElementById("forceLogoutModal");
-  if(!modal){
+
+  if (!modal) {
+
     modal = document.createElement("div");
     modal.id = "forceLogoutModal";
+
     modal.innerHTML = `
       <div class="fl-backdrop"></div>
       <div class="fl-box">
         <div class="fl-icon">🚫</div>
-        <div class="fl-title">Phiên đăng nhập kết thúc</div>
+        <div class="fl-title" data-i18n="account.sessionEnded"></div>
         <div class="fl-msg"></div>
-        <div class="fl-sub">Bạn sẽ được chuyển về trang đăng nhập…</div>
+        <div class="fl-sub" data-i18n="account.redirectingLogin"></div>
       </div>
     `;
+
     document.body.appendChild(modal);
+
   }
 
-  modal.querySelector(".fl-msg").textContent = message;
+  profileModalSetLabel(
+    modal.querySelector(".fl-title"),
+    "account.sessionEnded",
+    "Session Ended"
+  );
+
+  profileModalSetLabel(
+    modal.querySelector(".fl-sub"),
+    "account.redirectingLogin",
+    "You will be redirected to the login page."
+  );
+
+  const messageEl = modal.querySelector(".fl-msg");
+  const original = String(message ?? "");
+
+  messageEl.removeAttribute("data-i18n");
+  messageEl.removeAttribute("data-i18n-ignore");
+
+  const normalized = original.trim();
+
+  const defaultMessages = new Set([
+    "",
+    "Tài khoản của bạn đã bị đăng xuất",
+    "Tài khoản của bạn đã bị đăng xuất.",
+    "You have been signed out",
+    "You have been signed out."
+  ]);
+
+  if (defaultMessages.has(normalized)) {
+
+    profileModalSetLabel(
+      messageEl,
+      "account.forceLogout",
+      "You have been signed out."
+    );
+
+  } else {
+
+    messageEl.setAttribute("data-i18n-ignore", "");
+    messageEl.textContent = original;
+
+  }
+
   modal.classList.add("show");
+
 }
 
 
@@ -2377,6 +2604,32 @@ function closeTransfer(){
   transferModal.classList.add("hidden");
 }
 
+function profileModalT(key, fallback) {
+
+  const engine = window.LSPi18n;
+
+  if (
+    engine &&
+    typeof engine.t === "function"
+  ) {
+    return engine.t(key, {}, fallback);
+  }
+
+  return fallback;
+
+}
+
+function profileModalSetLabel(element, key, fallback) {
+
+  if (!element) return;
+
+  element.setAttribute("data-i18n", key);
+
+  element.textContent =
+    profileModalT(key, fallback);
+
+}
+
 let pendingTransfer = null;
 
 function submitTransfer(){
@@ -2406,7 +2659,7 @@ const name =
     document.getElementById("previewAvatar").src;
 
   if(!name){
-    showMsg("Please select a valid recipient.");
+    showMsg(profileModalT("transfer.invalidRecipient", "Please select a valid recipient."));
     return;
   }
 
@@ -2450,10 +2703,19 @@ function closeTransferConfirm() {
   );
 
   if (toggle) {
-    toggle.textContent = "SHOW";
+    profileModalSetLabel(
+      toggle,
+      "common.show",
+      "SHOW"
+    );
+
+    toggle.setAttribute(
+      "data-i18n-aria-label",
+      "transfer.showSecurityCode"
+    );
     toggle.setAttribute(
       "aria-label",
-      "Show security code"
+      profileModalT("transfer.showSecurityCode", "Show security code")
     );
   }
 
@@ -2495,11 +2757,22 @@ function toggleTransferSecurityCode() {
   const visible = input.type === "password";
 
   input.type = visible ? "text" : "password";
-  button.textContent = visible ? "HIDE" : "SHOW";
+  profileModalSetLabel(
+    button,
+    visible ? "common.hide" : "common.show",
+    visible ? "HIDE" : "SHOW"
+  );
+
+  button.setAttribute(
+    "data-i18n-aria-label",
+    visible
+      ? "transfer.hideSecurityCode"
+      : "transfer.showSecurityCode"
+  );
 
   button.setAttribute(
     "aria-label",
-    visible ? "Hide security code" : "Show security code"
+    visible ? profileModalT("transfer.hideSecurityCode", "Hide security code") : profileModalT("transfer.showSecurityCode", "Show security code")
   );
 }
 
@@ -2539,7 +2812,7 @@ function confirmTransfer() {
   if (!securityCode.trim()) {
 
     showTransferSecurityError(
-      "Please enter your account security code."
+      profileModalT("transfer.securityCodeRequired", "Please enter your account security code.")
     );
 
     securityInput?.focus();
@@ -2570,7 +2843,11 @@ function confirmTransfer() {
 
   if (btn) {
     btn.disabled = true;
-    btn.textContent = "VERIFYING...";
+    profileModalSetLabel(
+      btn,
+      "transfer.submitting",
+      "Submitting transfer request..."
+    );
   }
 
   socket.timeout(10000).emit(
@@ -2589,7 +2866,11 @@ function confirmTransfer() {
 
       if (btn) {
         btn.disabled = false;
-        btn.textContent = "Submit Transfer Request";
+        profileModalSetLabel(
+          btn,
+          "transfer.submitRequest",
+          "Submit Transfer Request"
+        );
       }
 
       if (err) {
@@ -2701,8 +2982,8 @@ if(btnTransferHistory){
 
 if (list) {
   list.innerHTML = `
-    <div class="history-empty">
-      Loading transaction history...
+    <div class="history-empty" data-i18n="transaction.loading">
+      ${profileModalT("transaction.loading", "Loading transaction history...")}
     </div>
   `;
 }
@@ -2804,34 +3085,34 @@ function getTransferStatus(status) {
 
     case "pending":
       return {
-        text: "PENDING APPROVAL",
+        text: profileModalT("transaction.pending", "PENDING APPROVAL"),
         className: "pending",
         description:
-          "Your transfer request is awaiting administrator approval."
+          profileModalT("transaction.pendingDescription", "Your transfer request is awaiting administrator approval.")
       };
 
     case "rejected":
       return {
-        text: "TRANSFER REJECTED",
+        text: profileModalT("transaction.rejected", "TRANSFER REJECTED"),
         className: "rejected",
         description:
-          "Your request was rejected. The diamonds have been refunded to your wallet."
+          profileModalT("transaction.rejectedDescription", "Your request was rejected. The diamonds have been refunded to your wallet.")
       };
 
     case "approved":
       return {
-        text: "TRANSFER COMPLETED",
+        text: profileModalT("transaction.approved", "TRANSFER COMPLETED"),
         className: "approved",
         description:
-          "Your diamond transfer has been successfully completed."
+          profileModalT("transaction.approvedDescription", "Your diamond transfer has been successfully completed.")
       };
 
     default:
       return {
-        text: "COMPLETED",
+        text: profileModalT("transaction.completed", "COMPLETED"),
         className: "approved",
         description:
-          "This transaction was completed before the approval system was introduced."
+          profileModalT("transaction.legacyDescription", "This transaction was completed before the approval system was introduced.")
       };
   }
 }
@@ -2856,8 +3137,8 @@ function renderTransferHistory() {
 
   if (!filtered.length) {
     box.innerHTML = `
-      <div class="history-empty">
-        No transactions found.
+      <div class="history-empty" data-i18n="transaction.empty">
+        ${profileModalT("transaction.empty", "No transactions found.")}
       </div>
     `;
     return;
@@ -2881,7 +3162,7 @@ function renderTransferHistory() {
     const dateText =
       time > 0 && Number.isFinite(time)
         ? new Date(time).toLocaleString("en-US")
-        : "Date unavailable";
+        : profileModalT("transaction.dateUnavailable", "Date unavailable");
 
     const processed = Number(t.processedAt || 0);
 
@@ -2917,7 +3198,7 @@ function renderTransferHistory() {
 
           <div class="transfer-person-info">
 
-            <div class="transfer-name">
+            <div class="transfer-name" data-i18n-ignore>
               ${historyEscape(t.name || "Player")}
             </div>
 
@@ -2926,7 +3207,7 @@ function renderTransferHistory() {
             </div>
 
             <div class="transfer-uid">
-              UID: ${historyEscape(t.uid || "—")}
+              UID: <span data-i18n-ignore>${historyEscape(t.uid || "—")}</span>
             </div>
 
           </div>
@@ -2936,7 +3217,7 @@ function renderTransferHistory() {
         <div class="transfer-amount ${
           isSend ? "transfer-send" : "transfer-receive"
         }">
-          ${isSend ? "-" : "+"}${validAmount.toLocaleString("en-US")}
+          <span data-i18n-ignore>${isSend ? "-" : "+"}${validAmount.toLocaleString("en-US")}</span>
 
           <span class="history-unit">
             DIAMONDS
@@ -2970,7 +3251,7 @@ function renderTransferHistory() {
 
       ${t.id ? `
         <div class="transfer-history-reference">
-          TRANSACTION ID · ${historyEscape(t.id)}
+          TRANSACTION ID · <span data-i18n-ignore>${historyEscape(t.id)}</span>
         </div>
       ` : ""}
     `;
@@ -3032,8 +3313,8 @@ if(btnDepositHistory){
       if(list.length === 0){
 
 depositHistoryList.innerHTML = `
-  <div class="history-empty">
-    Chưa có giao dịch nạp kim cương.
+  <div class="history-empty" data-i18n="deposit.empty">
+    ${profileModalT("deposit.empty", "No diamond deposits found.")}
   </div>
 `;
 
@@ -3054,11 +3335,11 @@ depositHistoryList.innerHTML = `
           src="/icons/icon-192.png">
 
           <div>
-            <div class="transfer-name">
-            Nạp kim cương
+            <div class="transfer-name" data-i18n="deposit.topup">
+            ${profileModalT("deposit.topup", "Diamond Top-up")}
             </div>
 
-            <div class="transfer-time">
+            <div class="transfer-time" data-i18n-ignore>
             ${new Date(item.time).toLocaleString("en-US")}
             </div>
           </div>
@@ -3067,8 +3348,8 @@ depositHistoryList.innerHTML = `
 
 
 <div class="transfer-amount transfer-receive">
-  +${Number(item.amount || 0).toLocaleString("en-US")}
-  <span class="history-unit">KIM CƯƠNG</span>
+  <span data-i18n-ignore>+${Number(item.amount || 0).toLocaleString("en-US")}</span>
+  <span class="history-unit" data-i18n="wallet.diamonds">${profileModalT("wallet.diamonds", "Diamonds")}</span>
 </div>
 
         `
@@ -3693,6 +3974,21 @@ function profileUsesGlobalLanguage(el) {
     return false;
   }
 
+  /* ===== I18N V1.0C.4.6A USER CONTENT PROTECTION ===== */
+
+  // Protect explicitly excluded content even without I18N Core
+  if (el.closest(
+
+    "[data-i18n-ignore], " +
+    '[translate="no"]'
+
+  )) {
+
+    return true;
+
+  }
+
+  // Global translation ownership requires I18N Core
   if (!window.LSPi18n) {
     return false;
   }
@@ -3702,9 +3998,7 @@ function profileUsesGlobalLanguage(el) {
     "[data-i18n], " +
     "[data-i18n-placeholder], " +
     "[data-i18n-title], " +
-    "[data-i18n-aria-label], " +
-    "[data-i18n-ignore], " +
-    '[translate="no"]'
+    "[data-i18n-aria-label]"
 
   );
 
@@ -3813,6 +4107,45 @@ function profileTranslateTree(root) {
 
 
 /* ================================================
+   LSP I18N V1.0C.4.5
+   PROFILE DOCUMENT TITLE LOCALIZATION
+================================================ */
+
+function syncProfileDocumentTitle() {
+
+  const fallback = "Profile";
+
+  const label =
+    typeof window.LSPi18n?.t === "function"
+      ? window.LSPi18n.t(
+          "profile.title",
+          {},
+          fallback
+        )
+      : fallback;
+
+  const title = label + " | Livestream Pro";
+
+  if (document.title !== title) {
+
+    document.title = title;
+
+  }
+
+}
+
+window.addEventListener(
+  "lsp:language-changed",
+  syncProfileDocumentTitle
+);
+
+window.addEventListener(
+  "lsp:account-context-changed",
+  syncProfileDocumentTitle
+);
+
+
+/* ================================================
    INITIALIZE ENGLISH UI
 ================================================ */
 
@@ -3824,7 +4157,7 @@ function initializeProfileEnglish() {
 
   }
 
-  document.title = "Profile | Livestream Pro";
+  syncProfileDocumentTitle();
 
   // Translate existing interface
   profileTranslateTree(document.body);
@@ -3917,6 +4250,42 @@ if (document.readyState === "loading") {
   if (!viewer || !viewerImg || !closeBtn) return;
 
   let previousFocus = null;
+  let activeImageSource = null;
+
+  /* ===== I18N V1.0C.4.4B ACCESSIBILITY ===== */
+
+  function translateImageLabel(key, fallback) {
+
+    if (typeof window.LSPi18n?.t === "function") {
+
+      return window.LSPi18n.t(key, {}, fallback);
+
+    }
+
+    return fallback;
+  }
+
+  function syncViewerImageAlt() {
+
+    if (!activeImageSource) return;
+
+    const key = activeImageSource.getAttribute(
+      "data-i18n-aria-label"
+    );
+
+    const fallback =
+      activeImageSource.alt || "Profile image";
+
+    const label = key
+      ? translateImageLabel(key, fallback)
+      : fallback;
+
+    if (viewerImg.alt !== label) {
+
+      viewerImg.alt = label;
+
+    }
+  }
 
   // OPEN IMAGE
   function openImage(source) {
@@ -3930,7 +4299,10 @@ if (document.readyState === "loading") {
     previousFocus = document.activeElement;
 
     viewerImg.src = url;
-    viewerImg.alt = source.alt || "Profile image";
+
+    activeImageSource = source;
+
+    syncViewerImageAlt();
 
     viewer.hidden = false;
     viewer.setAttribute("aria-hidden", "false");
@@ -3948,19 +4320,30 @@ if (document.readyState === "loading") {
 
     viewerImg.removeAttribute("src");
 
+    activeImageSource = null;
+
     if (previousFocus) {
       previousFocus.focus({ preventScroll: true });
     }
   }
 
   // BIND IMAGE EVENTS
-  function bindImage(image, label) {
+  function bindImage(image, key, label) {
 
     if (!image) return;
 
     image.tabIndex = 0;
     image.setAttribute("role", "button");
-    image.setAttribute("aria-label", label);
+
+    image.setAttribute(
+      "data-i18n-aria-label",
+      key
+    );
+
+    image.setAttribute(
+      "aria-label",
+      translateImageLabel(key, label)
+    );
 
     image.addEventListener("click", (e) => {
 
@@ -3980,10 +4363,56 @@ if (document.readyState === "loading") {
   }
 
   // AVATAR
-  bindImage(avatar, "View profile avatar");
+  bindImage(
+    avatar,
+    "profile.viewAvatar",
+    "View profile avatar"
+  );
 
   // COVER
-  bindImage(cover, "View profile cover");
+  bindImage(
+    cover,
+    "profile.viewCover",
+    "View profile cover"
+  );
+
+  /* ===== IMAGE VIEWER ACCESSIBILITY ===== */
+
+  viewer.setAttribute(
+    "data-i18n-aria-label",
+    "profile.imageViewer"
+  );
+
+  viewer.setAttribute(
+    "aria-label",
+    translateImageLabel(
+      "profile.imageViewer",
+      "Image viewer"
+    )
+  );
+
+  closeBtn.setAttribute(
+    "data-i18n-aria-label",
+    "profile.closeImage"
+  );
+
+  closeBtn.setAttribute(
+    "aria-label",
+    translateImageLabel(
+      "profile.closeImage",
+      "Close image"
+    )
+  );
+
+  window.addEventListener(
+    "lsp:language-changed",
+    syncViewerImageAlt
+  );
+
+  window.addEventListener(
+    "lsp:account-context-changed",
+    syncViewerImageAlt
+  );
 
   // CLOSE BUTTON
   closeBtn.addEventListener("click", closeImage);
@@ -4165,8 +4594,11 @@ async function submitChangeSecurityCode() {
 
   btnSubmitSecurityCode.disabled = true;
 
-  btnSubmitSecurityCode.textContent =
-    "Updating...";
+  profileModalSetLabel(
+    btnSubmitSecurityCode,
+    "security.updating",
+    "Updating..."
+  );
 
 
   let success = false;
@@ -4221,8 +4653,11 @@ async function submitChangeSecurityCode() {
 
     btnSubmitSecurityCode.disabled = false;
 
-    btnSubmitSecurityCode.textContent =
-      "Update Code";
+    profileModalSetLabel(
+      btnSubmitSecurityCode,
+      "security.updateCode",
+      "Update Code"
+    );
 
   }
 
@@ -4365,6 +4800,7 @@ if (
 
     form.hidden = true;
 
+    status.removeAttribute("data-i18n");
     status.textContent =
 
       "Deletion request received. " +
@@ -4396,8 +4832,11 @@ if (
 
     form.hidden = true;
 
-    status.textContent =
-      "Checking request status...";
+    profileModalSetLabel(
+      status,
+      "account.deleteCheckingRequest",
+      "Checking request status..."
+    );
 
     modal.classList.remove("hidden");
 
@@ -4431,7 +4870,8 @@ if (
 
       } else {
 
-        status.textContent = "";
+        status.removeAttribute("data-i18n");
+    status.textContent = "";
 
         form.hidden = false;
 
@@ -4441,8 +4881,11 @@ if (
 
       if (version === openVersion) {
 
-        status.textContent =
-          "Unable to check request status. Close and try again.";
+        profileModalSetLabel(
+          status,
+          "account.deleteStatusRetry",
+          "Unable to check request status. Close and try again."
+        );
 
       }
 
@@ -4487,8 +4930,11 @@ if (
 
     if (confirm.value.trim() !== "DELETE") {
 
-      status.textContent =
-        "Type DELETE to confirm.";
+      profileModalSetLabel(
+        status,
+        "account.typeDelete",
+        "Type DELETE to confirm."
+      );
 
       return;
 
@@ -4501,6 +4947,7 @@ if (
 
     submit.textContent = "Submitting...";
 
+    status.removeAttribute("data-i18n");
     status.textContent = "";
 
 
@@ -4559,7 +5006,8 @@ if (
 
     } catch (error) {
 
-      status.textContent =
+      status.removeAttribute("data-i18n");
+    status.textContent =
 
         error.message ||
 
@@ -5017,6 +5465,133 @@ document
   let responseTimer = null;
 
   let hasLoaded = false;
+
+  /* ==========================================
+     I18N V1.0C - MY POSTS DYNAMIC LOCALIZATION
+  ========================================== */
+
+  function translateMyPostsLabel(key, fallback, params = {}) {
+
+    if (typeof window.LSPi18n?.t === "function") {
+
+      return window.LSPi18n.t(
+        key,
+        params,
+        fallback
+      );
+
+    }
+
+    return fallback.replace(
+      /\{(\w+)\}/g,
+      (match, name) =>
+        Object.hasOwn(params, name)
+          ? String(params[name])
+          : match
+    );
+
+  }
+
+  function syncMyPostsCount() {
+
+    const amount =
+      posts.length.toLocaleString("en-US");
+
+    const fallback = posts.length === 1
+      ? "{count} post"
+      : "{count} posts";
+
+    const text = translateMyPostsLabel(
+      "posts.count",
+      fallback,
+      { count: amount }
+    );
+
+    if (count.textContent !== text) {
+
+      count.textContent = text;
+
+    }
+
+  }
+
+  function createMyPostsStatus(key, fallback) {
+
+    const element = createElement(
+      "div",
+      "pf-posts-empty",
+      translateMyPostsLabel(key, fallback)
+    );
+
+    element.setAttribute("data-i18n", key);
+
+    return element;
+
+  }
+
+  function syncMyPostsLanguage() {
+
+    syncMyPostsCount();
+
+    const status = list.firstElementChild;
+
+    if (
+      status &&
+      status.classList.contains("pf-posts-empty")
+    ) {
+
+      const key = status.getAttribute("data-i18n");
+
+      const fallbacks = {
+        "posts.loading": "Loading posts...",
+        "posts.empty": "No posts yet",
+        "posts.loadFailed":
+          "Unable to load posts. Tap to retry."
+      };
+
+      if (Object.hasOwn(fallbacks, key)) {
+
+        const text = translateMyPostsLabel(
+          key,
+          fallbacks[key]
+        );
+
+        if (status.textContent !== text) {
+
+          status.textContent = text;
+
+        }
+
+      }
+
+    }
+
+    const moreText = translateMyPostsLabel(
+      "posts.loadMore",
+      "View more"
+    );
+
+    if (more.textContent !== moreText) {
+
+      more.textContent = moreText;
+
+    }
+
+  }
+
+  window.addEventListener(
+    "lsp:language-changed",
+    syncMyPostsLanguage
+  );
+
+  window.addEventListener(
+    "lsp:account-context-changed",
+    syncMyPostsLanguage
+  );
+
+  syncMyPostsLanguage();
+
+  /* ===== END MY POSTS LOCALIZATION ===== */
 
 
   /* ===== MY POSTS DELETE STATE V1.1 ===== */
@@ -7024,6 +7599,67 @@ function startMyCommentReply(
 
 }
 
+/* ==========================================
+   I18N V1.0C.4.6C.2 REPLY CONTEXT PROTECTION
+========================================== */
+
+function renderProtectedReplyLabel(label, target) {
+
+  if (!label) return;
+
+  label.setAttribute("data-i18n-ignore", "");
+
+  let text = "";
+
+  if (target) {
+
+    const name = String(target.name ?? "User");
+
+    const fallback = `Replying to ${name}`;
+
+    text = typeof window.LSPi18n?.t === "function"
+
+      ? window.LSPi18n.t(
+          "replies.replyingTo",
+          { name },
+          "Replying to {name}"
+        )
+
+      : fallback;
+
+  }
+
+  if (label.textContent !== text) {
+
+    label.textContent = text;
+
+  }
+
+}
+
+function syncProtectedReplyLabels() {
+
+  for (const [postId, target] of pfReplyTargets) {
+
+    const label = findInteractionCard(postId)
+      ?.querySelector(".pf-reply-label");
+
+    renderProtectedReplyLabel(label, target);
+
+  }
+
+}
+
+window.addEventListener(
+  "lsp:language-changed",
+  syncProtectedReplyLabels
+);
+
+window.addEventListener(
+  "lsp:account-context-changed",
+  syncProtectedReplyLabels
+);
+
 
 function refreshMyReplyContext(postId) {
 
@@ -7051,15 +7687,7 @@ function refreshMyReplyContext(postId) {
 
   }
 
-  if (label) {
-
-    label.textContent = target
-
-      ? `Replying to ${target.name}`
-
-      : "";
-
-  }
+  renderProtectedReplyLabel(label, target);
 
   if (input) {
 
@@ -7990,25 +8618,27 @@ function renderMyPostComments(container, post) {
       "pf-comment-bubble"
     );
 
-    bubble.appendChild(
+    /* ===== I18N V1.0C.4.6C.1 COMMENT CONTENT PROTECTION ===== */
 
-      createElement(
-        "div",
-        "pf-comment-name",
-        String(comment.name || "User")
-      )
-
+    const commentName = createElement(
+      "div",
+      "pf-comment-name",
+      String(comment.name || "User")
     );
 
-    bubble.appendChild(
+    commentName.setAttribute("data-i18n-ignore", "");
 
-      createElement(
-        "div",
-        "pf-comment-text",
-        String(comment.text || "")
-      )
+    bubble.appendChild(commentName);
 
+    const commentText = createElement(
+      "div",
+      "pf-comment-text",
+      String(comment.text || "")
     );
+
+    commentText.setAttribute("data-i18n-ignore", "");
+
+    bubble.appendChild(commentText);
 
     content.appendChild(bubble);
 
@@ -9005,14 +9635,13 @@ function createPostCommentPanel(post) {
 
     "span",
 
-    "pf-reply-label",
+    "pf-reply-label"
 
+  );
+
+  renderProtectedReplyLabel(
+    replyLabel,
     replyTarget
-
-      ? `Replying to ${replyTarget.name}`
-
-      : ""
-
   );
 
   const cancelReply = createElement(
@@ -9639,15 +10268,17 @@ socket.on("lp-delete", data => {
       "pf-post-author-info"
     );
 
-    info.appendChild(
+    /* ===== I18N V1.0C.4.6C.1 POST AUTHOR PROTECTION ===== */
 
-      createElement(
-        "div",
-        "pf-post-name",
-        post.name || "User"
-      )
-
+    const authorName = createElement(
+      "div",
+      "pf-post-name",
+      post.name || "User"
     );
+
+    authorName.setAttribute("data-i18n-ignore", "");
+
+    info.appendChild(authorName);
 
     info.appendChild(
 
@@ -9666,17 +10297,19 @@ socket.on("lp-delete", data => {
 
     // TEXT
 
+    /* ===== I18N V1.0C.4.6C.1 POST TEXT PROTECTION ===== */
+
     if (post.text) {
 
-      card.appendChild(
-
-        createElement(
-          "div",
-          "pf-post-text",
-          post.text
-        )
-
+      const postText = createElement(
+        "div",
+        "pf-post-text",
+        post.text
       );
+
+      postText.setAttribute("data-i18n-ignore", "");
+
+      card.appendChild(postText);
 
     }
 
@@ -10016,13 +10649,7 @@ footer.appendChild(button);
 
 
 
-    count.textContent =
-
-      posts.length.toLocaleString("en-US") +
-
-      (posts.length === 1
-        ? " post"
-        : " posts");
+    syncMyPostsCount();
 
     list.replaceChildren();
 
@@ -10030,9 +10657,8 @@ footer.appendChild(button);
 
       list.appendChild(
 
-        createElement(
-          "div",
-          "pf-posts-empty",
+        createMyPostsStatus(
+          "posts.empty",
           "No posts yet"
         )
 
@@ -10360,9 +10986,8 @@ socket.on("lp-delete", data => {
 
       list.replaceChildren(
 
-        createElement(
-          "div",
-          "pf-posts-empty",
+        createMyPostsStatus(
+          "posts.loadFailed",
           "Unable to load posts. Tap to retry."
         )
 

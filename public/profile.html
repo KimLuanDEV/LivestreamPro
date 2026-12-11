@@ -25005,10 +25005,16 @@ body.page-profile #pfPhotoViewer button {
 <div class="profile-cover">
 <img id="coverPreview"
      src="/assets/default-cover-v2.jpg"
-     alt="Profile cover">
+     alt="Profile cover"
+     aria-label="View profile cover"
+     data-i18n-aria-label="profile.viewCover">
 
   <div class="cover-actions">
-    <button id="btnChangeCover">📷</button>
+    <button id="btnChangeCover"
+            aria-label="Change cover"
+            data-i18n-aria-label="profile.changeCover"
+            title="Change cover"
+            data-i18n-title="profile.changeCover">📷</button>
   </div>
 
   <input type="file" id="coverInput" accept="image/*" hidden>
@@ -25035,9 +25041,15 @@ body.page-profile #pfPhotoViewer button {
 
     <img id="avatarPreview"
          src="/icons/icon-192.png"
-         alt="Profile Avatar">
+         alt="Profile Avatar"
+         aria-label="View profile avatar"
+         data-i18n-aria-label="profile.viewAvatar">
 
-    <div class="avatar-camera">📷</div>
+    <div class="avatar-camera"
+         aria-label="Change avatar"
+         data-i18n-aria-label="profile.changeAvatar"
+         title="Change avatar"
+         data-i18n-title="profile.changeAvatar">📷</div>
 
   </div>
 
@@ -25053,12 +25065,13 @@ body.page-profile #pfPhotoViewer button {
     <div class="pf-name-row">
 
       <div class="profile-name" id="displayName">
-        <span id="profileNameText">User</span>
+        <span id="profileNameText" data-i18n-ignore>User</span>
       </div>
 
-      <input id="nameInput"
-             class="name-input hidden"
-             placeholder="Nhập tên của bạn">
+<input id="nameInput"
+       class="name-input hidden"
+       placeholder="Nhập tên của bạn"
+       data-i18n-placeholder="profile.namePlaceholder">
 
       <div id="vipBadgeBox"></div>
 
@@ -25068,9 +25081,10 @@ body.page-profile #pfPhotoViewer button {
 
     <div class="pf-level-inline">
 
-      <div class="level-badge">
-        LEVEL <b id="levelVal">1</b>
-      </div>
+<div class="level-badge">
+  <span data-i18n="profile.level">LEVEL</span>
+  <b id="levelVal" data-i18n-ignore>1</b>
+</div>
 
     </div>
 
@@ -25078,14 +25092,15 @@ body.page-profile #pfPhotoViewer button {
 
     <div class="royal-bio">
 
-      <label class="bio-label" for="bioInput">
-        <span>About me</span>
-      </label>
+<label class="bio-label" for="bioInput">
+  <span data-i18n="profile.bio">About me</span>
+</label>
 
-      <textarea
-        id="bioInput"
-        placeholder="Viết vài dòng về bạn..."
-        rows="2"></textarea>
+<textarea
+  id="bioInput"
+  placeholder="Viết vài dòng về bạn..."
+  data-i18n-placeholder="profile.bioPlaceholder"
+  rows="2"></textarea>
 
     </div>
 
@@ -25098,7 +25113,7 @@ body.page-profile #pfPhotoViewer button {
 
 <div class="exp-card" hidden>
 
-  <span id="expText">0 / 100</span>
+<span id="expText" data-i18n-ignore>0 / 100</span>
 
   <div class="exp-bar">
     <div class="exp-bar__fill" id="expFill"></div>
@@ -25125,10 +25140,14 @@ body.page-profile #pfPhotoViewer button {
       </svg>
     </span>
 
-    <span class="pf-social-info">
-      <span class="friend-badge" id="friendCount">—</span>
-      <span class="pf-social-label">Friends</span>
-    </span>
+<span class="pf-social-info">
+  <span class="friend-badge"
+        id="friendCount"
+        data-i18n-ignore>—</span>
+
+  <span class="pf-social-label"
+        data-i18n="common.friends">Friends</span>
+</span>
 
   </span>
 
@@ -25146,10 +25165,14 @@ body.page-profile #pfPhotoViewer button {
       </svg>
     </span>
 
-    <span class="pf-social-info">
-      <span class="friend-req-badge" id="friendReqCount">—</span>
-      <span class="pf-social-label">Requests</span>
-    </span>
+<span class="pf-social-info">
+  <span class="friend-req-badge"
+        id="friendReqCount"
+        data-i18n-ignore>—</span>
+
+  <span class="pf-social-label"
+        data-i18n="friends.requests">Requests</span>
+</span>
 
   </span>
 
@@ -25163,23 +25186,23 @@ body.page-profile #pfPhotoViewer button {
          style="display:none">
 
       <button type="button" class="btn-msg" id="btnMsgFriend">
-        💬 Inbox
+        💬 <span data-i18n="navigation.inbox">Inbox</span>
       </button>
 
       <button type="button" class="btn-primary" id="btnAddFriend">
-        ➕ Add friend
+        ➕ <span data-i18n="friends.addFriend">Add friend</span>
       </button>
 
       <button type="button" class="btn-waiting" id="btnFriendPending">
-        ⏳ Request sent
+        ⏳ <span data-i18n="friends.requestSent">Request sent</span>
       </button>
 
       <button type="button" class="btn-danger" id="btnUnfriend">
-        🚫 Delete friend
+        🚫 <span data-i18n="friends.unfriend">Delete friend</span>
       </button>
 
       <button type="button" class="btn-danger-outline" id="btnBlock">
-        ⛔ Block
+        ⛔ <span data-i18n="friends.block">Block</span>
       </button>
 
     </div>
@@ -25196,7 +25219,7 @@ body.page-profile #pfPhotoViewer button {
 
 <div class="royal-section-title">
 
-  <span>Wallet &amp; Assets</span>
+  <span data-i18n="wallet.assetsTitle">Wallet &amp; Assets</span>
 
   <svg class="pf-wallet-heading-icon"
        viewBox="0 0 24 24"
@@ -25228,7 +25251,7 @@ body.page-profile #pfPhotoViewer button {
 
   </svg>
 
-  Diamonds
+  <span data-i18n="wallet.diamonds">Diamonds</span>
 
 </span>
 
@@ -25238,7 +25261,7 @@ body.page-profile #pfPhotoViewer button {
 
       <div class="pf-balance">
 
-        <span class="pf-balance-label">Wallet</span>
+        <span class="pf-balance-label" data-i18n="common.wallet">Wallet</span>
 
         <strong class="pf-value" id="coinReceivedVal">0</strong>
 
@@ -25258,7 +25281,7 @@ body.page-profile #pfPhotoViewer button {
           </svg>
         </span>
 
-        <span>Top up</span>
+        <span data-i18n="wallet.topup">Top up</span>
 
       </button>
 
@@ -25270,7 +25293,7 @@ body.page-profile #pfPhotoViewer button {
           </svg>
         </span>
 
-        <span>Withdraw</span>
+        <span data-i18n="wallet.withdraw">Withdraw</span>
 
       </button>
 
@@ -25283,7 +25306,7 @@ body.page-profile #pfPhotoViewer button {
           </svg>
         </span>
 
-        <span>Transfer</span>
+        <span data-i18n="wallet.transferShort">Transfer</span>
 
       </button>
 
@@ -25296,7 +25319,7 @@ body.page-profile #pfPhotoViewer button {
           </svg>
         </span>
 
-        <span>Transactions</span>
+        <span data-i18n="wallet.transactionsShort">Transactions</span>
 
       </button>
 
@@ -25318,8 +25341,8 @@ body.page-profile #pfPhotoViewer button {
       </span>
 
       <span class="pf-activity-info">
-        <strong>Used Diamonds</strong>
-        <small>Invest</small>
+        <strong data-i18n="wallet.usedDiamonds">Used Diamonds</strong>
+        <small data-i18n="wallet.invest">Invest</small>
       </span>
 
       <strong class="pf-value" id="coinSentVal">0</strong>
@@ -25338,8 +25361,8 @@ body.page-profile #pfPhotoViewer button {
       </span>
 
       <span class="pf-activity-info">
-        <strong>Today's Deposits</strong>
-        <small>History</small>
+        <strong data-i18n="wallet.todayDeposits">Today's Deposits</strong>
+        <small data-i18n="wallet.historyShort">History</small>
       </span>
 
       <strong class="pf-value" id="coinDepositVal">0</strong>
@@ -25382,8 +25405,8 @@ body.page-profile #pfPhotoViewer button {
       </span>
 
       <div>
-        <h2>My Posts</h2>
-        <span id="pfMyPostCount">0 posts</span>
+        <h2 data-i18n="posts.title">My Posts</h2>
+        <span id="pfMyPostCount" data-i18n-ignore>0 posts</span>
       </div>
 
     </div>
@@ -25393,7 +25416,8 @@ body.page-profile #pfPhotoViewer button {
 
   <div id="pfMyPostsList" aria-live="polite">
 
-    <div class="pf-posts-empty">
+    <div class="pf-posts-empty"
+         data-i18n="posts.loading">
       Loading posts...
     </div>
 
@@ -25401,6 +25425,7 @@ body.page-profile #pfPhotoViewer button {
 
   <button type="button"
           id="pfLoadMorePosts"
+          data-i18n="posts.loadMore"
           hidden>
     View more
   </button>
@@ -25412,10 +25437,10 @@ body.page-profile #pfPhotoViewer button {
 
   <!-- ACTIONS -->
   <div class="profile-actions" style="display: none;">
-    <button id="btnSave">💾 Lưu</button>
-    <button id="btnChangePass">🔐 Change Password</button>
-    <button id="btnMessages" style="display: none;">📩 Tin nhắn</button>
-    <button onclick="location.href='/lobby.html'">🏟 Lobby</button>
+    <button id="btnSave">💾 <span data-i18n="common.save">Lưu</span></button>
+    <button id="btnChangePass">🔐 <span data-i18n="security.changePassword">Change Password</span></button>
+    <button id="btnMessages" style="display: none;">📩 <span data-i18n="common.messages">Tin nhắn</span></button>
+    <button onclick="location.href='/lobby.html'">🏟 <span data-i18n="common.lobby">Lobby</span></button>
   </div>
 
 
@@ -25433,7 +25458,7 @@ body.page-profile #pfPhotoViewer button {
 
     <div class="luxury-modal-accent"></div>
 
-    <div class="luxury-modal-kicker">
+    <div class="luxury-modal-kicker" data-i18n="security.brand">
       LIVESTREAM PRO · SECURITY
     </div>
 
@@ -25441,8 +25466,8 @@ body.page-profile #pfPhotoViewer button {
       <div class="luxury-modal-emblem">✦</div>
 
       <div>
-        <h3 id="passModalTitle">Change Password</h3>
-        <p>Cập nhật thông tin bảo mật tài khoản của bạn</p>
+        <h3 id="passModalTitle" data-i18n="security.changePassword">Change Password</h3>
+        <p data-i18n="security.passwordDescription">Cập nhật thông tin bảo mật tài khoản của bạn</p>
       </div>
     </div>
 
@@ -25459,34 +25484,34 @@ body.page-profile #pfPhotoViewer button {
     autocomplete="username"
     aria-label="Account username"
     hidden
-    readonly>
+    readonly data-i18n-aria-label="account.username">
 
 <div class="luxury-form-field">
-  <label for="oldPass">MÃ BẢO MẬT</label>
+  <label for="oldPass" data-i18n="security.code">MÃ BẢO MẬT</label>
 
       <input id="oldPass"
              type="password"
              placeholder="Nhập mã bảo mật"
-             autocomplete="off">
+             autocomplete="off" data-i18n-placeholder="security.codePlaceholder">
     </div>
 
     <div class="luxury-form-field">
-      <label for="newPass">MẬT KHẨU MỚI</label>
+      <label for="newPass" data-i18n="security.newPassword">MẬT KHẨU MỚI</label>
       <input id="newPass"
              type="password"
              placeholder="Nhập mật khẩu mới"
-             autocomplete="new-password">
+             autocomplete="new-password" data-i18n-placeholder="security.newPasswordPlaceholder">
     </div>
 
     <div class="luxury-form-field">
-      <label for="newPass2">XÁC NHẬN MẬT KHẨU</label>
+      <label for="newPass2" data-i18n="security.confirmPassword">XÁC NHẬN MẬT KHẨU</label>
       <input id="newPass2"
              type="password"
              placeholder="Nhập lại mật khẩu mới"
-             autocomplete="new-password">
+             autocomplete="new-password" data-i18n-placeholder="security.confirmPasswordPlaceholder">
     </div>
 
-    <div class="luxury-modal-note">
+    <div class="luxury-modal-note" data-i18n="security.passwordAdvice">
       Sử dụng mật khẩu riêng tư và không chia sẻ
       mã bảo mật với người khác.
     </div>
@@ -25495,13 +25520,13 @@ body.page-profile #pfPhotoViewer button {
 
       <button type="button"
               class="luxury-btn luxury-btn-cancel"
-              onclick="closePass()">
+              onclick="closePass()" data-i18n="common.cancel">
         Hủy
       </button>
 
       <button type="button"
               class="luxury-btn luxury-btn-primary"
-              onclick="submitChangePass()">
+              onclick="submitChangePass()" data-i18n="common.confirm">
         Xác nhận đổi
       </button>
 
@@ -25510,7 +25535,7 @@ body.page-profile #pfPhotoViewer button {
     </form>
 
 
-    <div class="luxury-modal-signature">
+    <div class="luxury-modal-signature" data-i18n="security.management">
       SECURE ACCOUNT MANAGEMENT
     </div>
 
@@ -25539,7 +25564,7 @@ body.page-profile #pfPhotoViewer button {
 
     <div class="luxury-modal-accent"></div>
 
-    <div class="luxury-modal-kicker">
+    <div class="luxury-modal-kicker" data-i18n="security.brand">
       LIVESTREAM PRO · SECURITY
     </div>
 
@@ -25550,11 +25575,11 @@ body.page-profile #pfPhotoViewer button {
       </div>
 
       <div>
-        <h3 id="securityCodeTitle">
+        <h3 id="securityCodeTitle" data-i18n="security.changeSecurityCode">
           Change Security Code
         </h3>
 
-        <p>Protect your account and transactions</p>
+        <p data-i18n="security.codeDescription">Protect your account and transactions</p>
       </div>
 
     </div>
@@ -25567,7 +25592,7 @@ body.page-profile #pfPhotoViewer button {
 
 <div class="luxury-form-field">
 
-  <label for="currentSecurityCode">
+  <label for="currentSecurityCode" data-i18n="security.currentCode">
 
         CURRENT SECURITY CODE
       </label>
@@ -25576,13 +25601,13 @@ body.page-profile #pfPhotoViewer button {
              type="password"
              maxlength="128"
              placeholder="Enter current security code"
-             autocomplete="off">
+             autocomplete="off" data-i18n-placeholder="security.currentCodePlaceholder">
 
     </div>
 
     <div class="luxury-form-field">
 
-      <label for="newSecurityCode">
+      <label for="newSecurityCode" data-i18n="security.newCode">
         NEW SECURITY CODE
       </label>
 
@@ -25590,13 +25615,13 @@ body.page-profile #pfPhotoViewer button {
        type="password"
        maxlength="72"
        placeholder="Enter new security code"
-       autocomplete="off">
+       autocomplete="off" data-i18n-placeholder="security.newCodePlaceholder">
 
     </div>
 
     <div class="luxury-form-field">
 
-      <label for="confirmSecurityCode">
+      <label for="confirmSecurityCode" data-i18n="security.confirmCode">
         CONFIRM NEW SECURITY CODE
       </label>
 
@@ -25604,11 +25629,11 @@ body.page-profile #pfPhotoViewer button {
        type="password"
        maxlength="72"
        placeholder="Confirm new security code"
-       autocomplete="off">
+       autocomplete="off" data-i18n-placeholder="security.confirmCodePlaceholder">
 
     </div>
 
-    <div class="luxury-modal-note">
+    <div class="luxury-modal-note" data-i18n="security.codeAdvice">
       Use at least 6 characters.
       Never share your security code with anyone.
     </div>
@@ -25617,14 +25642,14 @@ body.page-profile #pfPhotoViewer button {
 
       <button type="button"
               class="luxury-btn luxury-btn-cancel"
-              onclick="closeChangeSecurityCode()">
+              onclick="closeChangeSecurityCode()" data-i18n="common.cancel">
         Cancel
       </button>
 
       <button type="button"
               id="btnSubmitSecurityCode"
               class="luxury-btn luxury-btn-primary"
-              onclick="submitChangeSecurityCode()">
+              onclick="submitChangeSecurityCode()" data-i18n="security.updateCode">
         Update Code
       </button>
 
@@ -25632,7 +25657,7 @@ body.page-profile #pfPhotoViewer button {
 
     </form>
 
-    <div class="luxury-modal-signature">
+    <div class="luxury-modal-signature" data-i18n="security.management">
       SECURE ACCOUNT MANAGEMENT
     </div>
 
@@ -25681,11 +25706,11 @@ body.page-profile #pfPhotoViewer button {
 
       <div>
 
-        <h3 id="deleteAccountTitle">
+        <h3 id="deleteAccountTitle" data-i18n="account.deleteAccount">
           Delete Account
         </h3>
 
-        <p>Permanent account deletion</p>
+        <p data-i18n="account.deleteDescription">Permanent account deletion</p>
 
       </div>
 
@@ -25693,7 +25718,7 @@ body.page-profile #pfPhotoViewer button {
 
     <div class="luxury-modal-divider"></div>
 
-    <p class="luxury-modal-note">
+    <p class="luxury-modal-note" data-i18n="account.deleteWarning">
 
       Deletion is irreversible once completed.
       Your balance and pending transactions
@@ -25724,7 +25749,7 @@ body.page-profile #pfPhotoViewer button {
 
       <div class="luxury-form-field">
 
-        <label for="deleteAccountPassword">
+        <label for="deleteAccountPassword" data-i18n="security.password">
           PASSWORD
         </label>
 
@@ -25734,7 +25759,7 @@ body.page-profile #pfPhotoViewer button {
           placeholder="Enter your password"
           autocomplete="current-password"
           maxlength="256"
-          required>
+          required data-i18n-placeholder="security.passwordPlaceholder">
 
       </div>
 
@@ -25742,7 +25767,7 @@ body.page-profile #pfPhotoViewer button {
 
       <div class="luxury-form-field">
 
-        <label for="deleteAccountCode">
+        <label for="deleteAccountCode" data-i18n="security.code">
           SECURITY CODE
         </label>
 
@@ -25752,7 +25777,7 @@ body.page-profile #pfPhotoViewer button {
           placeholder="Enter security code"
           autocomplete="off"
           maxlength="128"
-          required>
+          required data-i18n-placeholder="security.codePlaceholder">
 
       </div>
 
@@ -25760,7 +25785,7 @@ body.page-profile #pfPhotoViewer button {
 
       <div class="luxury-form-field">
 
-        <label for="deleteAccountConfirm">
+        <label for="deleteAccountConfirm" data-i18n="account.typeDelete">
           TYPE DELETE TO CONFIRM
         </label>
 
@@ -25779,7 +25804,7 @@ body.page-profile #pfPhotoViewer button {
       <button
         id="btnSubmitDeleteAccount"
         class="luxury-btn luxury-btn-primary"
-        type="submit">
+        type="submit" data-i18n="account.requestDeletion">
 
         Request Deletion
 
@@ -25792,7 +25817,7 @@ body.page-profile #pfPhotoViewer button {
       <button
         class="luxury-btn luxury-btn-cancel"
         type="button"
-        onclick="closeDeleteAccount()">
+        onclick="closeDeleteAccount()" data-i18n="common.close">
 
         Close
 
@@ -25834,13 +25859,13 @@ body.page-profile #pfPhotoViewer button {
       <button type="button"
               id="msgCancel"
               class="luxury-btn luxury-btn-cancel"
-              onclick="closeMsg()">
+              onclick="closeMsg()" data-i18n="common.cancel">
         Hủy
       </button>
 
       <button type="button"
               id="msgOk"
-              class="luxury-btn luxury-btn-primary">
+              class="luxury-btn luxury-btn-primary" data-i18n="common.confirm">
         Xác nhận
       </button>
 
@@ -25860,7 +25885,9 @@ body.page-profile #pfPhotoViewer button {
      PREMIUM PROFILE BOTTOM BAR V6.0
 ========================================== -->
 
-<nav class="mobile-tabbar" aria-label="Main Navigation">
+<nav class="mobile-tabbar"
+     aria-label="Main Navigation"
+     data-i18n-aria-label="navigation.main">
 
   <!-- LOBBY -->
   <button type="button"
@@ -25875,7 +25902,8 @@ body.page-profile #pfPhotoViewer button {
       </svg>
     </span>
 
-    <span class="tab-text">Lobby</span>
+   <span class="tab-text"
+      data-i18n="common.lobby">Lobby</span>
 
   </button>
 
@@ -25896,7 +25924,8 @@ body.page-profile #pfPhotoViewer button {
       </svg>
     </span>
 
-    <span class="tab-text">Social</span>
+  <span class="tab-text"
+      data-i18n="common.social">Social</span>
 
   </button>
 
@@ -25961,7 +25990,8 @@ body.page-profile #pfPhotoViewer button {
       </svg>
     </span>
 
-    <span class="tab-text">Inbox</span>
+   <span class="tab-text"
+      data-i18n="navigation.inbox">Inbox</span>
 
   </button>
 
@@ -25979,7 +26009,8 @@ body.page-profile #pfPhotoViewer button {
       </svg>
     </span>
 
-    <span class="tab-text">Profile</span>
+   <span class="tab-text"
+      data-i18n="common.profile">Profile</span>
 
   </button>
 
@@ -26019,7 +26050,7 @@ body.page-profile #pfPhotoViewer button {
           Settings
         </h2>
 
-        <p class="ps-subtitle">
+        <p class="ps-subtitle" data-i18n="settings.description">
           Quản lý tài khoản và quyền truy cập
         </p>
       </div>
@@ -26041,7 +26072,7 @@ body.page-profile #pfPhotoViewer button {
       <!-- ACCOUNT GROUP -->
       <div class="ps-group">
 
-        <div class="ps-group-title">
+        <div class="ps-group-title" data-i18n="settings.accountSecurity">
           TÀI KHOẢN & BẢO MẬT
         </div>
 
@@ -26063,8 +26094,8 @@ body.page-profile #pfPhotoViewer button {
 </span>
 
             <span class="ps-item-text">
-              <strong>Withdraw</strong>
-              <small>Quản lý yêu cầu rút tiền</small>
+              <strong data-i18n="wallet.withdraw">Withdraw</strong>
+              <small data-i18n="settings.withdrawDescription">Quản lý yêu cầu rút tiền</small>
             </span>
 
             <span class="ps-chevron"></span>
@@ -26086,8 +26117,8 @@ body.page-profile #pfPhotoViewer button {
 </span>
 
             <span class="ps-item-text">
-              <strong>Change Password</strong>
-              <small>Cập nhật bảo mật tài khoản</small>
+              <strong data-i18n="security.changePassword">Change Password</strong>
+              <small data-i18n="settings.passwordDescription">Cập nhật bảo mật tài khoản</small>
             </span>
 
             <span class="ps-chevron"></span>
@@ -26111,8 +26142,8 @@ body.page-profile #pfPhotoViewer button {
 </span>
 
   <span class="ps-item-text">
-    <strong>Change Security Code</strong>
-    <small>Update your transaction security code</small>
+    <strong data-i18n="security.changeSecurityCode">Change Security Code</strong>
+    <small data-i18n="settings.securityCodeDescription">Update your transaction security code</small>
   </span>
 
   <span class="ps-chevron"></span>
@@ -26194,7 +26225,7 @@ body.page-profile #pfPhotoViewer button {
       <!-- SESSION GROUP -->
       <div class="ps-group">
 
-        <div class="ps-group-title">
+        <div class="ps-group-title" data-i18n="settings.loginSession">
           PHIÊN ĐĂNG NHẬP
         </div>
 
@@ -26215,8 +26246,8 @@ body.page-profile #pfPhotoViewer button {
 </span>
 
           <span class="ps-item-text">
-            <strong>Log Out</strong>
-            <small>Kết thúc phiên đăng nhập hiện tại</small>
+            <strong data-i18n="common.logout">Log Out</strong>
+            <small data-i18n="settings.logoutDescription">Kết thúc phiên đăng nhập hiện tại</small>
           </span>
 
           <span class="ps-chevron"></span>
@@ -26232,7 +26263,7 @@ body.page-profile #pfPhotoViewer button {
            id="deleteAccountGroup"
            hidden>
 
-        <div class="ps-group-title">
+        <div class="ps-group-title" data-i18n="settings.accountDeletion">
           ACCOUNT DELETION
         </div>
 
@@ -26265,9 +26296,9 @@ body.page-profile #pfPhotoViewer button {
 
           <span class="ps-item-text">
 
-            <strong>Delete Account</strong>
+            <strong data-i18n="account.deleteAccount">Delete Account</strong>
 
-            <small>
+            <small data-i18n="account.deleteDescription">
               Request permanent account deletion
             </small>
 
@@ -26286,7 +26317,7 @@ body.page-profile #pfPhotoViewer button {
 
       <button class="sheet-btn ghost ps-cancel"
               type="button"
-              onclick="closeProfileSheet()">
+              onclick="closeProfileSheet()" data-i18n="settings.close">
         Đóng cài đặt
       </button>
 
@@ -26328,11 +26359,11 @@ body.page-profile #pfPhotoViewer button {
       PRIVATE TRANSFER
     </div>
 
-    <div class="sheet-header">
+    <div class="sheet-header" data-i18n="transfer.title">
       Chuyển kim cương
     </div>
 
-    <p class="transfer-subtitle">
+    <p class="transfer-subtitle" data-i18n="transfer.description">
       Send diamonds to another account
     </p>
 
@@ -26341,7 +26372,7 @@ body.page-profile #pfPhotoViewer button {
       <!-- RECIPIENT -->
       <div class="transfer-field">
 
-        <label for="transferTarget">
+        <label for="transferTarget" data-i18n="transfer.recipientAccount">
           RECIPIENT ACCOUNT
         </label>
 
@@ -26351,9 +26382,9 @@ body.page-profile #pfPhotoViewer button {
           placeholder="Enter character name or UID"
           autocomplete="off"
           spellcheck="false"
-        >
+         data-i18n-placeholder="transfer.recipientPlaceholder">
 
-        <div class="transfer-field-note">
+        <div class="transfer-field-note" data-i18n="transfer.recipientHint">
           Nhập thông tin chính xác để tìm người nhận.
         </div>
 
@@ -26370,12 +26401,12 @@ body.page-profile #pfPhotoViewer button {
 
         <div class="preview-info">
 
-          <div class="preview-kicker">
+          <div class="preview-kicker" data-i18n="transfer.recipient">
             RECIPIENT
           </div>
 
           <div class="preview-name"
-               id="previewName"></div>
+               id="previewName" data-i18n-ignore></div>
 
           <div class="preview-level"
                id="previewLevel"></div>
@@ -26390,7 +26421,7 @@ body.page-profile #pfPhotoViewer button {
       <!-- SỐ LƯỢNG -->
       <div class="transfer-field">
 
-        <label for="transferAmount">
+        <label for="transferAmount" data-i18n="transfer.amount">
           SỐ KIM CƯƠNG
         </label>
 
@@ -26401,9 +26432,9 @@ body.page-profile #pfPhotoViewer button {
           step="1"
           inputmode="numeric"
           placeholder="Nhập số lượng muốn chuyển"
-        >
+         data-i18n-placeholder="transfer.amountPlaceholder">
 
-        <div class="transfer-field-note">
+        <div class="transfer-field-note" data-i18n="transfer.amountHint">
           Kiểm tra số lượng trước khi xác nhận.
         </div>
 
@@ -26417,13 +26448,13 @@ body.page-profile #pfPhotoViewer button {
 
       <button type="button"
               class="btn-cancel"
-              onclick="closeTransfer()">
+              onclick="closeTransfer()" data-i18n="common.cancel">
         Cancel
       </button>
 
       <button type="button"
               class="btn-confirm"
-              onclick="submitTransfer()">
+              onclick="submitTransfer()" data-i18n="common.continue">
         Continue
       </button>
 
@@ -26451,11 +26482,11 @@ body.page-profile #pfPhotoViewer button {
       LIVESTREAM PRO / SECURE TRANSFER
     </div>
 
-    <div class="confirm-header">
+    <div class="confirm-header" data-i18n="transfer.confirmTransaction">
       Verify Your Transfer
     </div>
 
-    <p class="confirm-description">
+    <p class="confirm-description" data-i18n="transfer.confirmDescription">
       Review the recipient and transfer amount,
       then enter your security code to continue.
     </p>
@@ -26469,12 +26500,12 @@ body.page-profile #pfPhotoViewer button {
 
       <div class="confirm-info">
 
-        <div class="confirm-user-label">
+        <div class="confirm-user-label" data-i18n="transfer.transferTo">
           TRANSFER TO
         </div>
 
         <div id="confirmName"
-             class="confirm-name"></div>
+             class="confirm-name" data-i18n-ignore></div>
 
         <div id="confirmLevel"
              class="confirm-level"></div>
@@ -26485,15 +26516,15 @@ body.page-profile #pfPhotoViewer button {
     <!-- TRANSFER AMOUNT -->
     <div class="confirm-amount-box">
 
-      <div class="confirm-label">
+      <div class="confirm-label" data-i18n="transfer.transferAmount">
         TRANSFER AMOUNT
       </div>
 
       <div class="confirm-amount">
-        <span id="confirmAmount"></span>
+        <span id="confirmAmount" data-i18n-ignore></span>
       </div>
 
-      <div class="confirm-amount-unit">
+      <div class="confirm-amount-unit" data-i18n="wallet.diamonds">
         DIAMONDS
       </div>
 
@@ -26514,7 +26545,7 @@ body.page-profile #pfPhotoViewer button {
       </div>
 
       <label for="transferSecurityCode"
-             class="transfer-security-label">
+             class="transfer-security-label" data-i18n="security.code">
         Account Security Code
       </label>
 
@@ -26529,7 +26560,7 @@ body.page-profile #pfPhotoViewer button {
           autocapitalize="off"
           spellcheck="false"
           maxlength="128"
-          required>
+          required data-i18n-placeholder="security.codePlaceholder">
 
         <button
           type="button"
@@ -26541,7 +26572,7 @@ body.page-profile #pfPhotoViewer button {
 
       </div>
 
-      <p class="transfer-security-hint">
+      <p class="transfer-security-hint" data-i18n="transfer.securityCodeHint">
         Enter the security code you created
         when registering your account.
       </p>
@@ -26555,7 +26586,7 @@ body.page-profile #pfPhotoViewer button {
 
 </form>
 
-<div class="confirm-warning">
+<div class="confirm-warning" data-i18n="transfer.holdWarning">
   Your diamonds will be held until the
   transfer is reviewed by an administrator.
 </div>
@@ -26565,13 +26596,13 @@ body.page-profile #pfPhotoViewer button {
 
       <button type="button"
               class="btn-cancel"
-              onclick="closeTransferConfirm()">
+              onclick="closeTransferConfirm()" data-i18n="common.back">
         Back
       </button>
 
       <button type="button"
               class="btn-confirm"
-              onclick="confirmTransfer()">
+              onclick="confirmTransfer()" data-i18n="transfer.submitRequest">
         Submit Transfer Request
       </button>
 
@@ -26593,19 +26624,19 @@ body.page-profile #pfPhotoViewer button {
 
   <div class="confirm-card success-card">
 
-    <div class="confirm-kicker">
+    <div class="confirm-kicker" data-i18n="transfer.status">
       TRANSFER STATUS
     </div>
 
-    <div class="success-status">
+    <div class="success-status" data-i18n="transfer.requestSubmitted">
       REQUEST SUBMITTED
     </div>
 
-    <div class="confirm-header">
+    <div class="confirm-header" data-i18n="transfer.requestSubmittedTitle">
       Transfer Request Submitted
     </div>
 
-    <p class="confirm-description">
+    <p class="confirm-description" data-i18n="transfer.processingDescription">
       Hệ thống đang xử lý giao dịch
       chuyển kim cương của bạn.
     </p>
@@ -26619,12 +26650,12 @@ body.page-profile #pfPhotoViewer button {
 
       <div class="confirm-info">
 
-        <div class="confirm-user-label">
+        <div class="confirm-user-label" data-i18n="transfer.recipient">
           RECIPIENT
         </div>
 
         <div id="successName"
-             class="confirm-name"></div>
+             class="confirm-name" data-i18n-ignore></div>
 
         <div id="successLevel"
              class="confirm-level"></div>
@@ -26636,15 +26667,15 @@ body.page-profile #pfPhotoViewer button {
     <!-- SỐ LƯỢNG -->
     <div class="confirm-amount-box">
 
-      <div class="confirm-label">
+      <div class="confirm-label" data-i18n="transfer.requestedAmount">
         REQUESTED TRANSFER AMOUNT
       </div>
 
       <div class="confirm-amount">
-        <span id="successAmount"></span>
+        <span id="successAmount" data-i18n-ignore></span>
       </div>
 
-      <div class="confirm-amount-unit">
+      <div class="confirm-amount-unit" data-i18n="wallet.diamonds">
         DIAMONDS
       </div>
 
@@ -26655,7 +26686,7 @@ body.page-profile #pfPhotoViewer button {
 
       <button type="button"
               class="btn-confirm"
-              onclick="closeTransferSuccess()">
+              onclick="closeTransferSuccess()" data-i18n="common.done">
         Done
       </button>
 
@@ -26680,15 +26711,15 @@ body.page-profile #pfPhotoViewer button {
 
     <div class="history-heading">
 
-      <div class="history-kicker">
+      <div class="history-kicker" data-i18n="transaction.brand">
         LIVESTREAM PRO / TRANSACTIONS
       </div>
 
-      <div class="history-title">
+      <div class="history-title" data-i18n="wallet.transferHistory">
         Transfer History
       </div>
 
-<div class="history-subtitle">
+<div class="history-subtitle" data-i18n="transaction.todayTransfers">
   Today's transfers · Resets daily according to platform time.
 </div>
 
@@ -26696,7 +26727,7 @@ body.page-profile #pfPhotoViewer button {
 
     <button type="button"
             class="history-close"
-            onclick="closeTransferHistory()">
+            onclick="closeTransferHistory()" data-i18n="common.close">
       Close
     </button>
 
@@ -26707,20 +26738,20 @@ body.page-profile #pfPhotoViewer button {
 
     <button type="button"
             id="tabSend"
-            class="history-tab active">
+            class="history-tab active" data-i18n="transaction.sent">
       Sent
     </button>
 
     <button type="button"
             id="tabReceive"
-            class="history-tab">
+            class="history-tab" data-i18n="transaction.received">
       Received
     </button>
 
   </div>
 
   <!-- SECTION LABEL -->
-  <div class="history-section-label">
+  <div class="history-section-label" data-i18n="transaction.details">
     TRANSACTION DETAILS
   </div>
 
@@ -26749,15 +26780,15 @@ body.page-profile #pfPhotoViewer button {
 
     <div class="history-heading">
 
-      <div class="history-kicker">
+      <div class="history-kicker" data-i18n="transaction.brand">
         LIVESTREAM PRO / TRANSACTIONS
       </div>
 
-      <div class="history-title">
+      <div class="history-title" data-i18n="deposit.title">
         Lịch sử nạp
       </div>
 
-      <div class="history-subtitle">
+      <div class="history-subtitle" data-i18n="deposit.description">
         Thông tin các lần nạp kim cương
       </div>
 
@@ -26765,14 +26796,14 @@ body.page-profile #pfPhotoViewer button {
 
     <button type="button"
             class="history-close"
-            onclick="closeDepositHistory()">
+            onclick="closeDepositHistory()" data-i18n="common.close">
       Đóng
     </button>
 
   </div>
 
   <!-- SECTION LABEL -->
-  <div class="history-section-label deposit-section-label">
+  <div class="history-section-label deposit-section-label" data-i18n="deposit.details">
     CHI TIẾT GIAO DỊCH NẠP
   </div>
 
@@ -27584,7 +27615,7 @@ body.page-profile #pfPhotoViewer button {
 <!-- LSP GLOBAL LANGUAGE ENGINE V1.0B.1 -->
 <script src="/lsp-i18n.js?v=20261210-b45"></script>
 
-<script src="/profile.js?v=20261211-b2"></script>
+<script src="/profile.js?v=20261212-i18n-v10c-d46"></script>
 
 <script src="/lsp-language-settings.js?v=20261210-b45"></script>
 
