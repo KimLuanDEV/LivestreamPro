@@ -1201,11 +1201,16 @@ html.ios-auth-height-fix .login-status-overlay {
     onclick="closeForgot()">
   </div>
 
-  <section
-    class="modal-card"
-    role="dialog"
-    aria-modal="true"
-    aria-labelledby="forgotTitle">
+<form
+  id="lspForgotForm"
+  class="modal-card"
+  role="dialog"
+  aria-modal="true"
+  aria-labelledby="forgotTitle"
+  method="post"
+  action="/api/change-password"
+  autocomplete="on"
+  onsubmit="event.preventDefault(); submitForgot();">
 
     <div class="modal-kicker">
       ACCOUNT RECOVERY
@@ -1229,6 +1234,8 @@ html.ios-auth-height-fix .login-status-overlay {
 
       <input
         id="forgotUser"
+name="username"
+type="text"
         placeholder="Enter your username"
         autocomplete="username">
 
@@ -1242,8 +1249,9 @@ html.ios-auth-height-fix .login-status-overlay {
       </label>
 
       <input
-        id="forgotPass"
-        type="password"
+id="forgotPass"
+name="newPassword"
+type="password"
         placeholder="Enter a new password"
         autocomplete="new-password">
 
@@ -1257,8 +1265,9 @@ html.ios-auth-height-fix .login-status-overlay {
       </label>
 
       <input
-        id="forgotSec"
-        type="password"
+id="forgotSec"
+name="securityCode"
+type="password"
         placeholder="Enter your security code"
         autocomplete="off">
 
@@ -1274,16 +1283,15 @@ html.ios-auth-height-fix .login-status-overlay {
         Cancel
       </button>
 
-      <button
-        type="button"
-        class="modal-btn"
-        onclick="submitForgot()">
-        Reset Password
-      </button>
+<button
+  type="submit"
+  class="modal-btn">
+  Reset Password
+</button>
 
-    </div>
+</div>
 
-  </section>
+</form>
 
 </div>
 
@@ -1351,15 +1359,27 @@ html.ios-auth-height-fix .login-status-overlay {
 
   <div class="modal-backdrop"></div>
 
-  <section
-    class="modal-card"
-    role="dialog"
-    aria-modal="true"
-    aria-labelledby="secTitle">
+<form
+  id="lspSecurityForm"
+  class="modal-card"
+  role="dialog"
+  aria-modal="true"
+  aria-labelledby="secTitle"
+  method="post"
+  autocomplete="off"
+  onsubmit="event.preventDefault(); submitSecurity();">
 
-    <div class="modal-kicker">
-      SECURE ACCESS
-    </div>
+  <input
+    id="secFormUsername"
+    name="username"
+    type="text"
+    autocomplete="username"
+    hidden
+    readonly>
+
+  <div class="modal-kicker">
+    SECURE ACCESS
+  </div>
 
     <h3 id="secTitle">
       Security Verification
@@ -1379,12 +1399,12 @@ html.ios-auth-height-fix .login-status-overlay {
 
       <div class="pass-wrap">
 
-        <input
-          id="secInput"
-          type="password"
-          placeholder="Enter your security code"
-          autocomplete="off"
-          onkeydown="if(event.key==='Enter')submitSecurity()">
+<input
+  id="secInput"
+  name="securityCode"
+  type="password"
+  placeholder="Enter your security code"
+  autocomplete="off">
 
         <button
           type="button"
@@ -1398,26 +1418,25 @@ html.ios-auth-height-fix .login-status-overlay {
 
     </div>
 
-    <!-- ACTIONS -->
-    <div class="modal-actions">
+<!-- ACTIONS -->
+<div class="modal-actions">
 
-      <button
-        type="button"
-        class="modal-btn quiet"
-        onclick="closeSec()">
-        Cancel
-      </button>
+  <button
+    type="button"
+    class="modal-btn quiet"
+    onclick="closeSec()">
+    Cancel
+  </button>
 
-      <button
-        type="button"
-        class="modal-btn"
-        onclick="submitSecurity()">
-        Verify & Continue
-      </button>
+  <button
+    type="submit"
+    class="modal-btn">
+    Verify & Continue
+  </button>
 
-    </div>
+</div>
 
-  </section>
+</form>
 
 </div>
 
@@ -2395,6 +2414,40 @@ function closeMsg(){
 })();
 </script>
 
+
+
+
+<script>
+/* ==========================================
+   AUTH DOM V1.0 - SECURITY FORM CONTEXT
+========================================== */
+
+(() => {
+  const username = document.getElementById("username");
+  const securityUsername =
+    document.getElementById("secFormUsername");
+
+  if (!username || !securityUsername) return;
+
+  const syncUsername = () => {
+    securityUsername.value = username.value.trim();
+  };
+
+  username.addEventListener("input", syncUsername);
+  username.addEventListener("change", syncUsername);
+
+  const modal = document.getElementById("secModal");
+
+  if (modal) {
+    new MutationObserver(syncUsername).observe(modal, {
+      attributes: true,
+      attributeFilter: ["class", "hidden"]
+    });
+  }
+
+  syncUsername();
+})();
+</script>
 
 
 </body>

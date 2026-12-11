@@ -1040,7 +1040,14 @@ html.ios-auth-height-fix .register-status-overlay {
 
 
     <!-- REGISTRATION FORM -->
-    <section class="register-panel">
+  <form
+  id="lspRegisterForm"
+  class="register-panel"
+  aria-label="Account Registration"
+  method="post"
+  action="/api/register"
+  autocomplete="on"
+  onsubmit="event.preventDefault(); register();">
 
   <div class="register-panel-head">
   <h2>Sign Up</h2>
@@ -1054,8 +1061,9 @@ html.ios-auth-height-fix .register-status-overlay {
         </label>
 
         <input
-          id="username"
-          type="text"
+       id="username"
+name="username"
+type="text"
           placeholder="Enter your username"
           autocomplete="username"
           autocapitalize="none"
@@ -1081,8 +1089,9 @@ html.ios-auth-height-fix .register-status-overlay {
         <div class="pass-wrap">
 
           <input
-            id="password"
-            type="password"
+ id="password"
+name="password"
+type="password"
             placeholder="Create a password"
             autocomplete="new-password"
           >
@@ -1110,8 +1119,9 @@ html.ios-auth-height-fix .register-status-overlay {
         <div class="pass-wrap">
 
           <input
-            id="password2"
-            type="password"
+id="password2"
+name="password2"
+type="password"
             placeholder="Confirm your password"
             autocomplete="new-password"
           >
@@ -1145,8 +1155,9 @@ html.ios-auth-height-fix .register-status-overlay {
         <div class="pass-wrap">
 
           <input
-            id="securityCode"
-            type="password"
+id="securityCode"
+name="securityCode"
+type="password"
             placeholder="Create a security code"
             autocomplete="off"
           >
@@ -1168,16 +1179,14 @@ html.ios-auth-height-fix .register-status-overlay {
       </div>
 
 
-      <!-- CREATE ACCOUNT -->
-      <button
-        type="button"
-        class="register-btn"
-        onclick="register()">
-        CREATE ACCOUNT
-      </button>
+<!-- CREATE ACCOUNT -->
+<button
+  type="submit"
+  class="register-btn">
+  CREATE ACCOUNT
+</button>
 
-    </section>
-
+</form>
 
     <!-- LOGIN LINK -->
     <div class="register-links">
