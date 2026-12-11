@@ -5825,17 +5825,73 @@ function hasEditPostChanges() {
 
 /* ===== UPDATE BUTTONS ===== */
 
+/* ===== MY POSTS I18N V1.0C.1 ===== */
+
+function editPostT(key, params = {}, fallback = "") {
+
+  const engine = window.LSPi18n;
+
+  if (engine && typeof engine.t === "function") {
+
+    return engine.t(key, params, fallback);
+
+  }
+
+  return fallback;
+
+}
+
+function editPostLabel(element, key, fallback) {
+
+  if (!element) return;
+
+  element.removeAttribute("data-i18n-ignore");
+
+  element.setAttribute("data-i18n", key);
+
+  element.textContent = editPostT(key, {}, fallback);
+
+}
+
+function editPostDynamic(element, key, params, fallback) {
+
+  if (!element) return;
+
+  element.removeAttribute("data-i18n");
+
+  element.setAttribute("data-i18n-ignore", "");
+
+  element.textContent = editPostT(key, params, fallback);
+
+}
+
+function editPostClearStatus() {
+
+  if (!editStatus) return;
+
+  editStatus.removeAttribute("data-i18n");
+
+  editStatus.setAttribute("data-i18n-ignore", "");
+
+  editStatus.textContent = "";
+
+}
+
+/* ===== END MY POSTS I18N HELPERS ===== */
+
 function updateEditPostCount() {
 
   if (!editText || !editCount) return;
 
-  editCount.textContent =
-
-    editText.value.length.toLocaleString("en-US") +
-
-    " / " +
-
-    POST_TEXT_MAX.toLocaleString("en-US");
+  editPostDynamic(
+    editCount,
+    "posts.characterCount",
+    {
+      count: editText.value.length,
+      max: POST_TEXT_MAX
+    },
+    editText.value.length + "/" + POST_TEXT_MAX
+  );
 
   if (editSave) {
 
@@ -5849,15 +5905,15 @@ function updateEditPostCount() {
 
   if (editMediaCount) {
 
-    editMediaCount.textContent =
-
-      editingImages.length +
-
-      " / " +
-
-      EDIT_MAX_IMAGES +
-
-      " photos";
+    editPostDynamic(
+      editMediaCount,
+      "media.photoCount",
+      {
+        count: editingImages.length,
+        max: EDIT_MAX_IMAGES
+      },
+      editingImages.length + "/" + EDIT_MAX_IMAGES + " photos"
+    );
 
   }
 
@@ -5879,11 +5935,11 @@ function updateEditPostCount() {
 
   if (editVideoLabel) {
 
-    editVideoLabel.textContent = editingVideo
-
-      ? "Replace video"
-
-      : "Add video";
+    editPostLabel(
+      editVideoLabel,
+      editingVideo ? "media.replaceVideo" : "media.addVideo",
+      editingVideo ? "Replace video" : "Add video"
+    );
 
   }
 
@@ -5934,7 +5990,11 @@ function renderEditMedia() {
 
     } else {
 
-      media.alt = "Post photo";
+      media.alt = editPostT(
+        "media.postPhoto",
+        {},
+        "Post photo"
+      );
 
       media.loading = "lazy";
 
@@ -5955,11 +6015,17 @@ function renderEditMedia() {
     remove.disabled = editSaving;
 
     remove.setAttribute(
+      "data-i18n-aria-label",
+      isVideo ? "media.removeVideo" : "media.removePhoto"
+    );
 
+    remove.setAttribute(
       "aria-label",
-
-      isVideo ? "Remove video" : "Remove photo"
-
+      editPostT(
+        isVideo ? "media.removeVideo" : "media.removePhoto",
+        {},
+        isVideo ? "Remove video" : "Remove photo"
+      )
     );
 
     remove.addEventListener("click", () => {
@@ -5980,7 +6046,7 @@ function renderEditMedia() {
 
       }
 
-      editStatus.textContent = "";
+      editPostClearStatus();
 
       renderEditMedia();
 
@@ -6025,11 +6091,11 @@ function setEditPostSaving(saving) {
 
   editVideoInput.disabled = editSaving;
 
-  editSave.textContent = editSaving
-
-    ? "Saving..."
-
-    : "Save changes";
+  editPostLabel(
+    editSave,
+    editSaving ? "posts.saving" : "posts.saveChanges",
+    editSaving ? "Saving..." : "Save changes"
+  );
 
   editPreview.querySelectorAll(
 
@@ -6104,7 +6170,7 @@ function openEditMyPost(post) {
 
   editText.value = editingOriginalText;
 
-  editStatus.textContent = "";
+  editPostClearStatus();
 
   editImageInput.value = "";
 
@@ -6176,7 +6242,7 @@ editImageInput?.addEventListener("change", () => {
 
   editImageInput.value = "";
 
-  editStatus.textContent = "";
+  editPostClearStatus();
 
   const errors = [];
 
@@ -6184,7 +6250,13 @@ editImageInput?.addEventListener("change", () => {
 
     if (editingImages.length >= EDIT_MAX_IMAGES) {
 
-      errors.push("Maximum 5 photos.");
+      errors.push(
+        editPostT(
+          "media.maxPhotos",
+          { max: EDIT_MAX_IMAGES },
+          "Maximum 5 photos."
+        )
+      );
 
       break;
 
@@ -6192,7 +6264,13 @@ editImageInput?.addEventListener("change", () => {
 
     if (!EDIT_IMAGE_TYPES.has(file.type)) {
 
-      errors.push("Unsupported image format.");
+      errors.push(
+        editPostT(
+          "media.unsupportedImage",
+          {},
+          "Unsupported image format."
+        )
+      );
 
       continue;
 
@@ -6206,7 +6284,13 @@ editImageInput?.addEventListener("change", () => {
 
     ) {
 
-      errors.push("Each photo must be under 30 MB.");
+      errors.push(
+        editPostT(
+          "media.photoSizeLimit",
+          { max: 30 },
+          "Each photo must be under 30 MB."
+        )
+      );
 
       continue;
 
@@ -6220,10 +6304,10 @@ editImageInput?.addEventListener("change", () => {
 
   }
 
+  editPostClearStatus();
+
   editStatus.textContent = [
-
     ...new Set(errors)
-
   ].join(" ");
 
   renderEditMedia();
@@ -6253,9 +6337,11 @@ editVideoInput?.addEventListener("change", () => {
 
   if (!EDIT_VIDEO_TYPES.has(file.type)) {
 
-    editStatus.textContent =
-
-      "Unsupported video format.";
+    editPostLabel(
+      editStatus,
+      "media.unsupportedVideo",
+      "Unsupported video format."
+    );
 
     return;
 
@@ -6269,9 +6355,12 @@ editVideoInput?.addEventListener("change", () => {
 
   ) {
 
-    editStatus.textContent =
-
-      "Video must be under 30 MB.";
+    editPostDynamic(
+      editStatus,
+      "media.videoSizeLimit",
+      { max: 30 },
+      "Video must be under 30 MB."
+    );
 
     return;
 
@@ -6281,7 +6370,7 @@ editVideoInput?.addEventListener("change", () => {
 
   editingVideo = makeEditFile(file);
 
-  editStatus.textContent = "";
+  editPostClearStatus();
 
   renderEditMedia();
 
@@ -6413,9 +6502,11 @@ async function saveEditedMyPost() {
 
   ) {
 
-    editStatus.textContent =
-
-      "This post is no longer available.";
+    editPostLabel(
+      editStatus,
+      "posts.changed",
+      "This post has changed. Reopen the editor."
+    );
 
     return;
 
@@ -6423,9 +6514,11 @@ async function saveEditedMyPost() {
 
   if (!socket.connected) {
 
-    editStatus.textContent =
-
-      "Connection lost. Please try again.";
+    editPostLabel(
+      editStatus,
+      "posts.connectionLost",
+      "Connection lost. Please try again."
+    );
 
     return;
 
@@ -6435,9 +6528,12 @@ async function saveEditedMyPost() {
 
   if (text.length > POST_TEXT_MAX) {
 
-    editStatus.textContent =
-
-      "Maximum 5,000 characters.";
+    editPostDynamic(
+      editStatus,
+      "posts.textTooLong",
+      { max: POST_TEXT_MAX },
+      "Maximum 5,000 characters."
+    );
 
     return;
 
@@ -6453,9 +6549,11 @@ async function saveEditedMyPost() {
 
   ) {
 
-    editStatus.textContent =
-
-      "Your post cannot be empty.";
+    editPostLabel(
+      editStatus,
+      "posts.emptyContent",
+      "Your post cannot be empty."
+    );
 
     return;
 
@@ -6491,9 +6589,11 @@ async function saveEditedMyPost() {
 
   if (!checkCurrentPost()) {
 
-    editStatus.textContent =
-
-      "This post has changed. Reopen the editor.";
+    editPostLabel(
+      editStatus,
+      "posts.changed",
+      "This post has changed. Reopen the editor."
+    );
 
     return;
 
@@ -6509,7 +6609,7 @@ async function saveEditedMyPost() {
 
   setEditPostSaving(true);
 
-  editStatus.textContent = "";
+  editPostClearStatus();
 
   try {
 
@@ -6525,9 +6625,15 @@ async function saveEditedMyPost() {
 
       if (editingImages[i].file) {
 
-        editSave.textContent =
-
-          `Uploading ${i + 1}/${total}...`;
+        editPostDynamic(
+          editSave,
+          "media.uploadingPhotos",
+          {
+            current: i + 1,
+            total: total
+          },
+          "Uploading " + (i + 1) + "/" + total + "..."
+        );
 
       }
 
@@ -6551,9 +6657,11 @@ async function saveEditedMyPost() {
 
       if (editingVideo.file) {
 
-        editSave.textContent =
-
-          "Uploading video...";
+        editPostLabel(
+          editSave,
+          "media.uploadingVideo",
+          "Uploading video..."
+        );
 
       }
 
@@ -6581,7 +6689,11 @@ async function saveEditedMyPost() {
 
     }
 
-    editSave.textContent = "Saving...";
+    editPostLabel(
+      editSave,
+      "posts.saving",
+      "Saving..."
+    );
 
 
     /* ===== WAIT FOR SERVER CONFIRMATION ===== */
@@ -6670,35 +6782,23 @@ async function saveEditedMyPost() {
 
     if (!isCurrentEdit()) return;
 
-    const messages = {
+    const messages = new Map([
+      ["CONNECTION_LOST", "posts.connectionLost"],
+      ["POST_CHANGED", "posts.changed"],
+      ["SAVE_UNCONFIRMED", "posts.saveUnconfirmed"],
+      ["EMPTY_POST", "posts.emptyContent"],
+      ["MEDIA_UPLOAD_FAILED", "media.uploadFailed"],
+      ["INVALID_MEDIA_RESPONSE", "media.uploadFailed"]
+    ]);
 
-      CONNECTION_LOST:
+    const messageKey =
+      messages.get(error?.message) || "posts.saveFailed";
 
-        "Connection lost. Please try again.",
-
-      POST_CHANGED:
-
-        "This post has changed. Reopen the editor.",
-
-      SAVE_UNCONFIRMED:
-
-        "Save could not be confirmed. Please check your post.",
-
-      EMPTY_POST:
-
-        "Your post cannot be empty.",
-
-      MEDIA_UPLOAD_FAILED:
-
-        "Media upload failed. Please try again."
-
-    };
-
-    editStatus.textContent =
-
-      messages[error.message] ||
-
-      "Unable to save changes. Please try again.";
+    editPostLabel(
+      editStatus,
+      messageKey,
+      "Unable to save changes. Please try again."
+    );
 
     requestPosts();
 
@@ -6719,7 +6819,7 @@ async function saveEditedMyPost() {
 
 editText?.addEventListener("input", () => {
 
-  editStatus.textContent = "";
+  editPostClearStatus();
 
   updateEditPostCount();
 
@@ -6769,7 +6869,7 @@ editDialog?.addEventListener("close", () => {
 
   editVideoInput.value = "";
 
-  editStatus.textContent = "";
+  editPostClearStatus();
 
   setEditPostSaving(false);
 

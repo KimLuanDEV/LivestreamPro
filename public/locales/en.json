@@ -376,5 +376,8 @@
   "account.locked": "Your account has been locked.",
   "account.sessionEnded": "Session Ended",
   "account.redirectingLogin": "You will be redirected to the login page.",
-  "account.forceLogout": "You have been signed out."
+  "account.forceLogout": "You have been signed out.",
+  "posts.deletePermanentDescription": "This post will be permanently removed from your profile and Social.",
+  "posts.contentLabel": "Post content",
+  "media.editHint": "Up to 5 photos and 1 video · Max 30 MB per file"
 }

@@ -27083,13 +27083,15 @@ body.page-profile #pfPhotoViewer button {
   <h2
     class="pf-delete-title"
     id="pfDeleteTitle"
+data-i18n="posts.deleteConfirmTitle"
   >
     Delete post?
   </h2>
 
   <p
     class="pf-delete-desc"
-    id="pfDeleteDescription"
+ id="pfDeleteDescription"
+data-i18n="posts.deletePermanentDescription"
   >
     This post will be permanently removed
     from your profile and Social.
@@ -27102,7 +27104,8 @@ body.page-profile #pfPhotoViewer button {
 
     <button
       type="submit"
-      id="pfDeleteCancel"
+ id="pfDeleteCancel"
+data-i18n="common.cancel"
       value="cancel"
       autofocus
     >
@@ -27111,7 +27114,8 @@ body.page-profile #pfPhotoViewer button {
 
     <button
       type="submit"
-      id="pfDeleteConfirm"
+  id="pfDeleteConfirm"
+data-i18n="common.delete"
       value="delete"
     >
       Delete
@@ -27154,19 +27158,22 @@ body.page-profile #pfPhotoViewer button {
 
     <h2
       class="pf-edit-title"
-      id="pfEditTitle"
+   id="pfEditTitle"
+data-i18n="posts.edit"
     >
       Edit post
     </h2>
 
   </div>
 
-  <textarea
-    id="pfEditText"
-    maxlength="5000"
-    placeholder="Write something..."
-    aria-label="Post content"
-  ></textarea>
+<textarea
+  id="pfEditText"
+  maxlength="5000"
+  placeholder="Write something..."
+  aria-label="Post content"
+  data-i18n-placeholder="posts.contentPlaceholder"
+  data-i18n-aria-label="posts.contentLabel"
+></textarea>
 
   <div id="pfEditCount">
     0 / 5,000
@@ -27179,7 +27186,7 @@ body.page-profile #pfPhotoViewer button {
 
   <div class="pf-media-heading">
 
-    <span>Photos & Video</span>
+ <span data-i18n="media.title">Photos & Video</span>
 
     <span id="pfEditMediaCount">
       0 / 5 photos
@@ -27223,7 +27230,7 @@ body.page-profile #pfPhotoViewer button {
         <path d="m21 15-5-5L5 21"/>
       </svg>
 
-      <span>Add photos</span>
+ <span data-i18n="media.addPhotos">Add photos</span>
 
     </button>
 
@@ -27245,7 +27252,10 @@ body.page-profile #pfPhotoViewer button {
         <path d="m16 10 5-3v10l-5-3"/>
       </svg>
 
-      <span id="pfEditVideoLabel">
+   <span
+  id="pfEditVideoLabel"
+  data-i18n="media.addVideo"
+>
         Add video
       </span>
 
@@ -27253,7 +27263,10 @@ body.page-profile #pfPhotoViewer button {
 
   </div>
 
-  <div class="pf-media-hint">
+<div
+  class="pf-media-hint"
+  data-i18n="media.editHint"
+>
 
     Up to 5 photos and 1 video · Max 30 MB per file
 
@@ -27272,14 +27285,16 @@ body.page-profile #pfPhotoViewer button {
 
     <button
       type="button"
-      id="pfEditCancel"
+    id="pfEditCancel"
+data-i18n="common.cancel"
     >
       Cancel
     </button>
 
     <button
       type="button"
-      id="pfEditSave"
+id="pfEditSave"
+data-i18n="posts.saveChanges"
     >
       Save changes
     </button>
@@ -27615,7 +27630,7 @@ body.page-profile #pfPhotoViewer button {
 <!-- LSP GLOBAL LANGUAGE ENGINE V1.0B.1 -->
 <script src="/lsp-i18n.js?v=20261210-b45"></script>
 
-<script src="/profile.js?v=20261212-i18n-v10c-d46"></script>
+<script src="/profile.js?v=20261212-i18n-v10c1"></script>
 
 <script src="/lsp-language-settings.js?v=20261210-b45"></script>
 

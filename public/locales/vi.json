@@ -376,5 +376,8 @@
   "account.locked": "Tài khoản của bạn đã bị khóa.",
   "account.sessionEnded": "Phiên đăng nhập kết thúc",
   "account.redirectingLogin": "Bạn sẽ được chuyển về trang đăng nhập.",
-  "account.forceLogout": "Tài khoản của bạn đã bị đăng xuất."
+  "account.forceLogout": "Tài khoản của bạn đã bị đăng xuất.",
+  "posts.deletePermanentDescription": "Bài đăng này sẽ bị xóa vĩnh viễn khỏi hồ sơ và Mạng xã hội của bạn.",
+  "posts.contentLabel": "Nội dung bài đăng",
+  "media.editHint": "Tối đa 5 ảnh và 1 video · Tối đa 30 MB mỗi tệp"
 }
