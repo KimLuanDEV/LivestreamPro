@@ -9,7 +9,7 @@
 <meta name="apple-mobile-web-app-status-bar-style"
       content="default">
 
-<title>Friends | Livestream Pro</title>
+<title data-friends-title="friends.v10i.friendsPage">Friends | Livestream Pro</title>
 
 <!-- BROWSER ICON -->
 <link rel="icon"
@@ -1259,14 +1259,14 @@ svg {
       class="header-btn header-back"
       onclick="goBack()"
       aria-label="Back to Profile"
-    >
+     data-friends-aria-label="friends.v10i.backProfile">
       <svg class="fi">
         <use href="#f-back"></use>
       </svg>
     </button>
 
  <div class="friend-heading">
-  <h1>Friends</h1>
+  <h1><span data-friends-i18n="friends.v10i.friends">Friends</span></h1>
 </div>
 
 
@@ -1289,7 +1289,7 @@ svg {
         oninput="applySearch()"
         autocomplete="off"
         aria-label="Search Friends"
-      >
+       data-friends-placeholder="friends.v10i.searchFriends" data-friends-aria-label="friends.v10i.searchFriendsAria">
 
    
 
@@ -1304,14 +1304,14 @@ svg {
   <main class="friend-section">
     <div class="section-heading">
       <svg class="fi"><use href="#f-user-plus"/></svg>
-      <h2>Requests</h2>
+      <h2><span data-friends-i18n="friends.v10i.requests">Requests</span></h2>
       <span class="section-count" id="requestCount">0</span>
     </div>
     <div id="reqList"></div>
 
     <div class="section-heading">
       <svg class="fi"><use href="#f-users"/></svg>
-      <h2>My Friends</h2>
+      <h2><span data-friends-i18n="friends.v10i.myFriends">My Friends</span></h2>
       <span class="section-count" id="friendCount">0</span>
     </div>
     <div id="friendList"></div>
@@ -1332,13 +1332,13 @@ svg {
     data-lsp-href="/blocked.html"
     data-lsp-label="Opening Blocked Users..."
     aria-label="View Blocked Users"
-  >
+   data-friends-data-lsp-label="friends.v10i.openingBlocked" data-friends-aria-label="friends.v10i.viewBlocked">
 
     <svg class="fi">
       <use href="#f-ban"></use>
     </svg>
 
-    Blocked Users
+    <span data-friends-i18n="friends.v10i.blockedUsers">Blocked Users</span>
 
   </button>
 
@@ -1371,9 +1371,7 @@ svg {
     </div>
 
     <!-- TITLE -->
-<h3 id="friendConfirmTitle">
-  Confirm Action
-</h3>
+<h3 id="friendConfirmTitle">Confirm Action</h3>
 
     <!-- MESSAGE -->
     <p id="friendConfirmMessage"></p>
@@ -1389,7 +1387,7 @@ svg {
   class="friend-confirm-cancel"
   onclick="closeFriendConfirm()"
 >
-  Cancel
+  <span data-friends-i18n="friends.v10i.cancel">Cancel</span>
 </button>
 
 <button
@@ -1397,8 +1395,7 @@ svg {
   class="friend-confirm-submit"
   id="friendConfirmSubmit"
   onclick="confirmFriendAction()"
->
-  Confirm
+>Confirm
 </button>
 
     </div>
@@ -1415,7 +1412,134 @@ svg {
 <script src="/socket.io/socket.io.js"></script>
 <script src="/app-entry-guard.js"></script>
 
+<script src="/lsp-i18n.js?v=20261212-i18n-v10i"></script>
+
 <script>
+
+/* ==========================================
+   LSP FRIENDS I18N V1.0I
+========================================== */
+
+function lspFriendsT(key, fallback, params = {}) {
+
+  try {
+
+    if (typeof window.LSPi18n?.t === "function") {
+
+      return window.LSPi18n.t(
+        key,
+        params,
+        fallback
+      );
+
+    }
+
+  } catch {}
+
+  return String(fallback).replace(
+    /\{([a-zA-Z0-9_]+)\}/g,
+
+    (whole, name) =>
+      Object.hasOwn(params, name)
+        ? String(params[name])
+        : whole
+  );
+
+}
+
+function lspFriendsApply(root = document) {
+
+  const bindings = [
+
+    ["data-friends-i18n", "textContent"],
+
+    ["data-friends-placeholder", "placeholder"],
+
+    ["data-friends-aria-label", "aria-label"],
+
+    ["data-friends-data-lsp-label", "data-lsp-label"],
+
+    ["data-friends-title", "textContent"]
+
+  ];
+
+  for (const [marker, property] of bindings) {
+
+    const selector =
+      "[" + marker + "]";
+
+    const elements = [
+
+      ...(root.matches?.(selector) ? [root] : []),
+
+      ...(root.querySelectorAll?.(selector) || [])
+
+    ];
+
+    for (const element of elements) {
+
+      const key = element.getAttribute(marker);
+
+      if (!key?.startsWith("friends.v10i.")) {
+        continue;
+      }
+
+      const fallback =
+        property === "textContent"
+
+        ? element.textContent
+
+        : element.getAttribute(property) || "";
+
+      const next = lspFriendsT(key, fallback);
+
+      if (property === "textContent") {
+
+        if (element.textContent !== next) {
+          element.textContent = next;
+        }
+
+      } else if (
+
+        element.getAttribute(property) !== next
+
+      ) {
+
+        element.setAttribute(property, next);
+
+      }
+
+    }
+
+  }
+
+}
+
+function lspFriendsObserve() {
+
+  const observer = new MutationObserver(records => {
+
+    for (const record of records) {
+
+      for (const node of record.addedNodes) {
+
+        if (node.nodeType === 1) {
+          lspFriendsApply(node);
+        }
+
+      }
+
+    }
+
+  });
+
+  observer.observe(document.body, {
+    childList: true,
+    subtree: true
+  });
+
+}
+
 const socket = io();
 const profile = JSON.parse(localStorage.getItem("user_profile") || "{}");
 
@@ -1425,7 +1549,7 @@ const profile = JSON.parse(localStorage.getItem("user_profile") || "{}");
    FRIENDS - SMOOTH PAGE NAVIGATION
 ========================================== */
 
-function navigateFriends(url, label = "Loading Page...") {
+function navigateFriends(url, label = lspFriendsT("friends.v10i.loadingPage", "Loading Page...", {})) {
 
   if (window.LSPTransition?.go) {
 
@@ -1480,7 +1604,7 @@ async function loadFriends() {
     );
 
     if (!res.ok) {
-      throw new Error("Unable to load your friends list.");
+      throw new Error(lspFriendsT("friends.v10i.loadFriendsFailed", "Unable to load your friends list.", {}));
     }
 
     const data = await res.json();
@@ -1534,7 +1658,7 @@ function createFriendRow(u, isRequest) {
   row.className = "friend-row" + (isRequest ? " request" : "");
 
   row.innerHTML = `
-    <div class="friend-avatar" role="button" tabindex="0" aria-label="View Profile">
+    <div class="friend-avatar" role="button" tabindex="0" aria-label="View Profile" data-friends-aria-label="friends.v10i.viewProfile">
       ${icon("user")}
     </div>
     <div class="friend-info" role="button" tabindex="0">
@@ -1549,11 +1673,11 @@ function createFriendRow(u, isRequest) {
     <div class="friend-actions"></div>
   `;
 
-  const name = String(u.name || "User");
+  const name = String(u.name || lspFriendsT("friends.v10i.user", "User", {}));
   const uid = String(u.uid || "");
 
   row.querySelector(".name-text").textContent = name;
-  row.querySelector(".level-text").textContent = "Lv " + (Number(u.level) || 1);
+  row.querySelector(".level-text").textContent = lspFriendsT("friends.v10i.level", "Lv {level}", { level: Number(u.level) || 1 });
 
   const av = row.querySelector(".friend-avatar");
   const src = avatarUrl(u.avatar);
@@ -1561,7 +1685,7 @@ function createFriendRow(u, isRequest) {
   if (src) {
     const image = document.createElement("img");
     image.src = src;
-    image.alt = "Profile picture of " + name;
+    image.alt = lspFriendsT("friends.v10i.avatar", "Profile picture of {name}", { name });
     image.loading = "lazy";
     image.onerror = () => { image.remove(); };
     av.replaceChildren(image);
@@ -1582,7 +1706,7 @@ function createFriendRow(u, isRequest) {
   if (u.verified) {
     const verified = document.createElement("span");
     verified.className = "verified";
-    verified.title = "Verified Account";
+    verified.title = lspFriendsT("friends.v10i.verified", "Verified Account", {});
     verified.innerHTML = icon("verified");
     row.querySelector(".friend-name").append(verified);
   }
@@ -1609,14 +1733,14 @@ function createFriendRow(u, isRequest) {
 if (isRequest) {
 
   addAction(
-    "Accept",
+    lspFriendsT("friends.v10i.accept", "Accept", {}),
     "check",
     "accept",
     () => respond(uid, true)
   );
 
   addAction(
-    "Decline",
+    lspFriendsT("friends.v10i.decline", "Decline", {}),
     "x",
     "reject",
     () => respond(uid, false)
@@ -1625,21 +1749,21 @@ if (isRequest) {
 } else {
 
   addAction(
-    "Message",
+    lspFriendsT("friends.v10i.message", "Message", {}),
     "chat",
     "",
     () => chat(uid, name)
   );
 
   addAction(
-    "Unfriend",
+    lspFriendsT("friends.v10i.unfriend", "Unfriend", {}),
     "user-minus",
     "",
     () => removeFriend(uid, name)
   );
 
   addAction(
-    "Block",
+    lspFriendsT("friends.v10i.block", "Block", {}),
     "ban",
     "block",
     () => blockUser(uid, name)
@@ -1665,14 +1789,14 @@ for (const [id, list, request, empty] of [
     "reqList",
     requests,
     true,
-   "No pending requests."
+   lspFriendsT("friends.v10i.noRequests", "No pending requests.", {})
   ],
 
   [
     "friendList",
     friends,
     false,
-    "No friends yet."
+    lspFriendsT("friends.v10i.noFriends", "No friends yet.", {})
   ]
 
 ]) {
@@ -1735,7 +1859,7 @@ function goBack() {
 
   navigateFriends(
     "/profile.html",
-    "Opening Your Profile..."
+    lspFriendsT("friends.v10i.openingProfile", "Opening Your Profile...", {})
   );
 
 }
@@ -1751,7 +1875,7 @@ function openProfile(uid) {
 
   navigateFriends(
     url,
-    "Opening Member Profile..."
+    lspFriendsT("friends.v10i.openingMember", "Opening Member Profile...", {})
   );
 
 }
@@ -1782,7 +1906,7 @@ function chat(uid, name) {
 
   navigateFriends(
     "/messages.html",
-    "Opening Conversation..."
+    lspFriendsT("friends.v10i.openingConversation", "Opening Conversation...", {})
   );
 
 }
@@ -1843,13 +1967,12 @@ function openFriendConfirm(type, uid, name) {
   // BLOCK ACCOUNT
   if (isBlock) {
 
-    title.textContent = "Block This User?";
+    title.textContent = lspFriendsT("friends.v10i.blockTitle", "Block This User?", {});
 
     message.textContent =
-      `Are you sure you want to block ${name}? ` +
-      `This person will no longer be able to contact you.`;
+      lspFriendsT("friends.v10i.blockDescription", "Are you sure you want to block {name}? This person will no longer be able to contact you.", { name });
 
-    submit.textContent = "Block User";
+    submit.textContent = lspFriendsT("friends.v10i.blockUser", "Block User", {});
 
     iconUse.setAttribute(
       "href",
@@ -1861,12 +1984,12 @@ function openFriendConfirm(type, uid, name) {
   // REMOVE FRIEND
   else {
 
-    title.textContent = "Remove Friend?";
+    title.textContent = lspFriendsT("friends.v10i.removeTitle", "Remove Friend?", {});
 
     message.textContent =
-      `Are you sure you want to remove ${name} from your friends list?`;
+      lspFriendsT("friends.v10i.removeDescription", "Are you sure you want to remove {name} from your friends list?", { name });
 
-    submit.textContent = "Unfriend";
+    submit.textContent = lspFriendsT("friends.v10i.unfriend", "Unfriend", {});
 
     iconUse.setAttribute(
       "href",
@@ -1916,7 +2039,7 @@ function confirmFriendAction() {
 
   if (!socket.connected) {
 showToast(
-  "Connection lost. Please try again.",
+  lspFriendsT("friends.v10i.connectionLost", "Connection lost. Please try again.", {}),
   "error"
 );
     return;
@@ -1932,7 +2055,7 @@ showToast(
     socket.emit("friend-remove", { uid });
 
 showToast(
-  "Friend removal request sent.",
+  lspFriendsT("friends.v10i.removeRequestSent", "Friend removal request sent.", {}),
   "info"
 );
 
@@ -1942,7 +2065,7 @@ showToast(
     socket.emit("user-block", { uid });
 
 showToast(
-  "User block request sent.",
+  lspFriendsT("friends.v10i.blockRequestSent", "User block request sent.", {}),
   "info"
 );
   }
@@ -2008,7 +2131,7 @@ function showToast(message, type = "info", timeout = 3500) {
 
   toast.innerHTML = icon(symbol) + `<span class="msg"></span>`;
   toast.querySelector(".msg").textContent =
-  String(message || "Notification");
+  String(message || lspFriendsT("friends.v10i.notification", "Notification", {}));
 
   box.append(toast);
   setTimeout(() => toast.remove(), timeout);
@@ -2016,7 +2139,7 @@ function showToast(message, type = "info", timeout = 3500) {
 
 function notifyWithdraw(data) {
   const text =
-  data?.text || "Coins have been deducted from your account.";
+  data?.text || lspFriendsT("friends.v10i.coinsDeducted", "Coins have been deducted from your account.", {});
 
   if (typeof openSysModal === "function") openSysModal(text);
   else showToast(text, "error", 5000);
@@ -2038,10 +2161,10 @@ function showForceLogoutModal(message) {
       <div class="fl-backdrop"></div>
       <div class="fl-box">
         <div class="fl-icon">${icon("ban")}</div>
-        <div class="fl-title">Session Ended</div>
+        <div class="fl-title"><span data-friends-i18n="friends.v10i.sessionEnded">Session Ended</span></div>
         <div class="fl-msg"></div>
         <div class="fl-sub">
-  You will be redirected to the login page...
+  <span data-friends-i18n="friends.v10i.redirectLogin">You will be redirected to the login page...</span>
 </div>
       </div>
     `;
@@ -2062,7 +2185,7 @@ socket.on("system-notify", data => {
 
   if (data.type === "topup")
     showToast(
-  data.text || "Coins have been added to your account.",
+  data.text || lspFriendsT("friends.v10i.coinsAdded", "Coins have been added to your account.", {}),
   "success"
 );
 
@@ -2071,7 +2194,7 @@ socket.on("system-notify", data => {
 
   if (data.type === "lock") {
     showToast(
-  data.reason || "Your account has been locked.",
+  data.reason || lspFriendsT("friends.v10i.accountLocked", "Your account has been locked.", {}),
   "error"
 );
     clearLogin();
@@ -2081,7 +2204,7 @@ socket.on("system-notify", data => {
 
 socket.on("force-logout", data => {
   showForceLogoutModal(
-  data?.message || "You have been signed out."
+  data?.message || lspFriendsT("friends.v10i.signedOut", "You have been signed out.", {})
 );
   clearLogin();
   setTimeout(() => location.href = "/login.html", 3000);
@@ -2164,8 +2287,92 @@ document.addEventListener("visibilitychange", () => {
 });
 
 
-// INITIAL LOAD
+
+/* ==========================================
+   FRIENDS LANGUAGE INTEGRATION
+========================================== */
+
+function lspFriendsRefreshLanguage() {
+
+  lspFriendsApply();
+
+  // Refresh labels using existing in-memory data.
+  // Do not trigger a new API request.
+
+  applySearch();
+
+  const modal = document.getElementById(
+    "friendConfirmModal"
+  );
+
+  if (
+    pendingFriendAction &&
+    modal &&
+    !modal.hidden
+  ) {
+
+    const { type, name } =
+      pendingFriendAction;
+
+    const isBlock =
+      type === "block";
+
+    document.getElementById(
+      "friendConfirmTitle"
+    ).textContent = isBlock
+
+      ? lspFriendsT("friends.v10i.blockTitle", "Block This User?", {})
+
+      : lspFriendsT("friends.v10i.removeTitle", "Remove Friend?", {});
+
+    document.getElementById(
+      "friendConfirmMessage"
+    ).textContent = isBlock
+
+      ? lspFriendsT("friends.v10i.blockDescription", "Are you sure you want to block {name}? This person will no longer be able to contact you.", { name })
+
+      : lspFriendsT("friends.v10i.removeDescription", "Are you sure you want to remove {name} from your friends list?", { name });
+
+    document.getElementById(
+      "friendConfirmSubmit"
+    ).textContent = isBlock
+
+      ? lspFriendsT("friends.v10i.blockUser", "Block User", {})
+
+      : lspFriendsT("friends.v10i.unfriend", "Unfriend", {});
+
+  }
+
+}
+
+lspFriendsObserve();
+
+window.addEventListener(
+  "lsp:language-changed",
+  lspFriendsRefreshLanguage
+);
+
+window.addEventListener(
+  "lsp:account-context-changed",
+  lspFriendsRefreshLanguage
+);
+
+// Preserve the existing API initialization.
+
 loadFriends();
+
+Promise.resolve()
+  .then(() => window.LSPi18n?.init())
+  .then(lspFriendsRefreshLanguage)
+  .catch(error => {
+
+    console.warn(
+      "[FRIENDS I18N]",
+      error
+    );
+
+  });
+
 
 </script>
 </body>

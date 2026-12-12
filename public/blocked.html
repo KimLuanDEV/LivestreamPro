@@ -12,7 +12,7 @@
       content="default">
 
       
-<title>Blocked Users | Livestream Pro</title>
+<title data-friends-title="friends.v10i.blockedPage">Blocked Users | Livestream Pro</title>
 
 <!-- BROWSER ICON -->
 <link rel="icon"
@@ -1284,14 +1284,14 @@ button:focus-visible {
       <button class="block-back"
               type="button"
               onclick="goBlockedBack()"
-              aria-label="Back to Friends">
+              aria-label="Back to Friends" data-friends-aria-label="friends.v10i.backFriends">
         <svg class="bi">
           <use href="#bk-back"></use>
         </svg>
       </button>
 
  <div class="block-heading">
-  <h1>Blocked Users</h1>
+  <h1><span data-friends-i18n="friends.v10i.blockedUsers">Blocked Users</span></h1>
 </div>
       <!-- Cột trống để tiêu đề luôn nằm giữa -->
       <div aria-hidden="true"></div>
@@ -1320,11 +1320,11 @@ button:focus-visible {
     <div class="intro-text">
 
       <div class="intro-title">
-        Blocked Accounts
+        <span data-friends-i18n="friends.v10i.blockedAccounts">Blocked Accounts</span>
       </div>
 
       <div class="intro-desc">
-        Manage your blocked list
+        <span data-friends-i18n="friends.v10i.manageBlocked">Manage your blocked list</span>
       </div>
 
     </div>
@@ -1355,7 +1355,7 @@ button:focus-visible {
           autocomplete="off"
           oninput="filterBlocked()"
           aria-label="Search Blocked Users"
-        >
+         data-friends-placeholder="friends.v10i.searchUsers" data-friends-aria-label="friends.v10i.searchBlockedAria">
 
       </label>
     </div>
@@ -1366,7 +1366,7 @@ button:focus-visible {
         <use href="#bk-shield"></use>
       </svg>
 
-      <h2>Blocked List</h2>
+      <h2><span data-friends-i18n="friends.v10i.blockedList">Blocked List</span></h2>
 
       <span class="block-section-count"
             id="visibleBlockedCount">0</span>
@@ -1375,7 +1375,7 @@ button:focus-visible {
     <!-- LIST -->
     <div id="blockList">
       <div class="block-empty">
-        <div class="empty-title">Loading...</div>
+        <div class="empty-title"><span data-friends-i18n="friends.v10i.loading">Loading...</span></div>
       </div>
     </div>
 
@@ -1402,7 +1402,7 @@ button:focus-visible {
     </div>
 
 <div class="modal-title" id="unblockTitle">
-  Unblock User?
+  <span data-friends-i18n="friends.v10i.unblockTitle">Unblock User?</span>
 </div>
 
     <div class="modal-desc" id="unblockMessage"></div>
@@ -1412,13 +1412,13 @@ button:focus-visible {
 <button type="button"
         class="modal-btn modal-cancel"
         onclick="closeUnblockModal()">
-  Cancel
+  <span data-friends-i18n="friends.v10i.cancel">Cancel</span>
 </button>
 
 <button type="button"
         class="modal-btn modal-confirm"
         id="confirmUnblockBtn">
-  Unblock
+  <span data-friends-i18n="friends.v10i.unblock">Unblock</span>
 </button>
 
     </div>
@@ -1432,7 +1432,134 @@ button:focus-visible {
 <script src="/socket.io/socket.io.js"></script>
 <script src="/app-entry-guard.js"></script>
 
+<script src="/lsp-i18n.js?v=20261212-i18n-v10i"></script>
+
 <script>
+
+/* ==========================================
+   LSP FRIENDS I18N V1.0I
+========================================== */
+
+function lspFriendsT(key, fallback, params = {}) {
+
+  try {
+
+    if (typeof window.LSPi18n?.t === "function") {
+
+      return window.LSPi18n.t(
+        key,
+        params,
+        fallback
+      );
+
+    }
+
+  } catch {}
+
+  return String(fallback).replace(
+    /\{([a-zA-Z0-9_]+)\}/g,
+
+    (whole, name) =>
+      Object.hasOwn(params, name)
+        ? String(params[name])
+        : whole
+  );
+
+}
+
+function lspFriendsApply(root = document) {
+
+  const bindings = [
+
+    ["data-friends-i18n", "textContent"],
+
+    ["data-friends-placeholder", "placeholder"],
+
+    ["data-friends-aria-label", "aria-label"],
+
+    ["data-friends-data-lsp-label", "data-lsp-label"],
+
+    ["data-friends-title", "textContent"]
+
+  ];
+
+  for (const [marker, property] of bindings) {
+
+    const selector =
+      "[" + marker + "]";
+
+    const elements = [
+
+      ...(root.matches?.(selector) ? [root] : []),
+
+      ...(root.querySelectorAll?.(selector) || [])
+
+    ];
+
+    for (const element of elements) {
+
+      const key = element.getAttribute(marker);
+
+      if (!key?.startsWith("friends.v10i.")) {
+        continue;
+      }
+
+      const fallback =
+        property === "textContent"
+
+        ? element.textContent
+
+        : element.getAttribute(property) || "";
+
+      const next = lspFriendsT(key, fallback);
+
+      if (property === "textContent") {
+
+        if (element.textContent !== next) {
+          element.textContent = next;
+        }
+
+      } else if (
+
+        element.getAttribute(property) !== next
+
+      ) {
+
+        element.setAttribute(property, next);
+
+      }
+
+    }
+
+  }
+
+}
+
+function lspFriendsObserve() {
+
+  const observer = new MutationObserver(records => {
+
+    for (const record of records) {
+
+      for (const node of record.addedNodes) {
+
+        if (node.nodeType === 1) {
+          lspFriendsApply(node);
+        }
+
+      }
+
+    }
+
+  });
+
+  observer.observe(document.body, {
+    childList: true,
+    subtree: true
+  });
+
+}
+
 /* =========================================
    BLOCKED PAGE - JAVASCRIPT
 ========================================= */
@@ -1456,7 +1583,7 @@ let selectedUnblock = null;
    BLOCKED - SMOOTH PAGE NAVIGATION
 ========================================== */
 
-function navigateBlocked(url, label = "Loading Page...") {
+function navigateBlocked(url, label = lspFriendsT("friends.v10i.loadingPage", "Loading Page...", {})) {
 
   if (window.LSPTransition?.go) {
 
@@ -1505,7 +1632,7 @@ function goBlockedBack() {
 
   navigateBlocked(
     "/friends.html",
-    "Opening Friends..."
+    lspFriendsT("friends.v10i.openingFriends", "Opening Friends...", {})
   );
 
 }
@@ -1541,7 +1668,7 @@ async function loadBlocked() {
     );
 
     if (!response.ok) {
-      throw new Error("Unable to load the blocked users list.");
+      throw new Error(lspFriendsT("friends.v10i.loadBlockedFailed", "Unable to load the blocked users list.", {}));
     }
 
     const data = await response.json();
@@ -1559,7 +1686,7 @@ async function loadBlocked() {
     console.error("Lỗi danh sách chặn:", error);
 
 showToast(
-  "Failed to load blocked users.",
+  lspFriendsT("friends.v10i.blockedLoadError", "Failed to load blocked users.", {}),
   "error"
 );
 
@@ -1570,7 +1697,7 @@ showToast(
     const empty = document.createElement("div");
     empty.className = "block-empty";
     empty.textContent =
-  "Unable to load data. Please refresh the page.";
+  lspFriendsT("friends.v10i.refreshRetry", "Unable to load data. Please refresh the page.", {});
 
     box.appendChild(empty);
   }
@@ -1609,27 +1736,27 @@ function createBlockedCard(user) {
 
     ${blockIcon("unlock")}
 
-    <span>Unblock</span>
+    <span data-friends-i18n="friends.v10i.unblock">Unblock</span>
 
   </button>
 
 </div>
   `;
 
-  const name = String(user.name || "User");
+  const name = String(user.name || lspFriendsT("friends.v10i.user", "User", {}));
   const uid = String(user.uid || "");
 
   row.querySelector(".block-name-text").textContent = name;
 
   row.querySelector(".block-level-text").textContent =
-    "Lv " + (Number(user.level) || 1);
+    lspFriendsT("friends.v10i.level", "Lv {level}", { level: Number(user.level) || 1 });
 
   /* VERIFIED */
   if (user.verified) {
     const badge = document.createElement("span");
 
     badge.className = "verified";
-    badge.title = "Verified Account";
+    badge.title = lspFriendsT("friends.v10i.verified", "Verified Account", {});
     badge.innerHTML = blockIcon("verified");
 
     row.querySelector(".block-name").appendChild(badge);
@@ -1641,7 +1768,7 @@ function createBlockedCard(user) {
   if (src) {
     const img = new Image();
 
-    img.alt = "Profile picture of " + name;
+    img.alt = lspFriendsT("friends.v10i.avatar", "Profile picture of {name}", { name });
     img.loading = "lazy";
 
     img.onload = () => {
@@ -1657,7 +1784,7 @@ function createBlockedCard(user) {
 
 button.setAttribute(
   "aria-label",
-  "Unblock " + name
+  lspFriendsT("friends.v10i.unblockAria", "Unblock {name}", { name })
 );
 
   button.onclick = () => {
@@ -1699,13 +1826,13 @@ function renderBlocked(list) {
 
 empty.querySelector(".empty-title").textContent =
   hasQuery
-    ? "No results"
-    : "No blocked users";
+    ? lspFriendsT("friends.v10i.noResults", "No results", {})
+    : lspFriendsT("friends.v10i.noBlockedUsers", "No blocked users", {});
 
 empty.querySelector(".empty-desc").textContent =
   hasQuery
-    ? "No blocked users match your search."
-    : "You haven't blocked any users yet.";
+    ? lspFriendsT("friends.v10i.searchNoResults", "No blocked users match your search.", {})
+    : lspFriendsT("friends.v10i.emptyBlocked", "You haven't blocked any users yet.", {});
 
     box.appendChild(empty);
     return;
@@ -1751,7 +1878,7 @@ function unblock(uid, name) {
   };
 
 document.getElementById("unblockMessage").textContent =
-  `Are you sure you want to unblock ${selectedUnblock.name}?`;
+  lspFriendsT("friends.v10i.unblockDescription", "Are you sure you want to unblock {name}?", { name: selectedUnblock.name });
 
   document.getElementById("unblockModal")
     .classList.add("show");
@@ -1775,7 +1902,7 @@ document.getElementById("confirmUnblockBtn")
 
     if (!socket.connected) {
 showToast(
-  "Connection lost. Please try again.",
+  lspFriendsT("friends.v10i.connectionLost", "Connection lost. Please try again.", {}),
   "error"
 );
       return;
@@ -1788,7 +1915,7 @@ showToast(
     closeUnblockModal();
 
 showToast(
-  "Unblock request sent successfully.",
+  lspFriendsT("friends.v10i.unblockRequestSent", "Unblock request sent successfully.", {}),
   "info"
 );
 
@@ -1813,7 +1940,7 @@ socket.on("system-notify", data => {
 
   if (data.type === "topup") {
 showToast(
-  data.text || "Coins have been added to your account.",
+  data.text || lspFriendsT("friends.v10i.coinsAdded", "Coins have been added to your account.", {}),
   "success"
 );
     return;
@@ -1825,7 +1952,7 @@ showToast(
 
   if (data.type === "lock") {
 showToast(
-  data.reason || "Your account has been locked.",
+  data.reason || lspFriendsT("friends.v10i.accountLocked", "Your account has been locked.", {}),
   "error"
 );
 
@@ -1873,7 +2000,7 @@ function showWithdrawNotify(data) {
 
 function notifyWithdraw(data) {
 const text = data?.text ||
-  "Coins have been deducted from your account.";
+  lspFriendsT("friends.v10i.coinsDeducted", "Coins have been deducted from your account.", {});
 
   if (typeof openSysModal === "function") {
     openSysModal(text);
@@ -1911,12 +2038,12 @@ function showForceLogoutModal(message) {
         </div>
 
 <div class="fl-title">
-  Session Ended
+  <span data-friends-i18n="friends.v10i.sessionEnded">Session Ended</span>
 </div>
         <div class="fl-msg"></div>
 
 <div class="fl-sub">
-  You will be redirected to the login page...
+  <span data-friends-i18n="friends.v10i.redirectLogin">You will be redirected to the login page...</span>
 </div>
       </div>
     `;
@@ -1932,7 +2059,7 @@ function showForceLogoutModal(message) {
 
 socket.on("force-logout", data => {
  const message = data?.message ||
-  "You have been signed out.";
+  lspFriendsT("friends.v10i.signedOut", "You have been signed out.", {});
 
   showForceLogoutModal(message);
 
@@ -1943,9 +2070,68 @@ socket.on("force-logout", data => {
   }, 3000);
 });
 
-/* ===== INIT ===== */
+
+/* ==========================================
+   BLOCKED LANGUAGE INTEGRATION
+========================================== */
+
+function lspBlockedRefreshLanguage() {
+
+  lspFriendsApply();
+
+  // Keep the current search and cached blocked list.
+
+  if (
+    document.querySelector(".block-row") ||
+    document.querySelector(".block-empty .empty-icon")
+  ) {
+
+    filterBlocked();
+
+  }
+
+  if (
+    selectedUnblock &&
+    document.getElementById("unblockModal")
+      ?.classList.contains("show")
+  ) {
+
+    document.getElementById(
+      "unblockMessage"
+    ).textContent =
+
+      lspFriendsT("friends.v10i.unblockDescription", "Are you sure you want to unblock {name}?", { name: selectedUnblock.name });
+
+  }
+
+}
+
+lspFriendsObserve();
+
+window.addEventListener(
+  "lsp:language-changed",
+  lspBlockedRefreshLanguage
+);
+
+window.addEventListener(
+  "lsp:account-context-changed",
+  lspBlockedRefreshLanguage
+);
 
 loadBlocked();
+
+Promise.resolve()
+  .then(() => window.LSPi18n?.init())
+  .then(lspBlockedRefreshLanguage)
+  .catch(error => {
+
+    console.warn(
+      "[BLOCKED I18N]",
+      error
+    );
+
+  });
+
 
 </script>
 </body>
