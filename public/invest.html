@@ -2,7 +2,7 @@
 <html lang="en">
   <head>
     <meta charset="utf-8">
-    <title>Showroom | Livestream Pro</title>
+    <title data-i18n="invest.v10k.pageTitle">Showroom | Livestream Pro</title>
     <!-- BROWSER ICON -->
     <link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png">
     <link rel="icon" type="image/png" sizes="512x512" href="/icons/icon-512.png">
@@ -452,36 +452,36 @@
     <!-- 01. MAIN SHOWROOM -->
     <main class="iv-app">
       <header class="iv-header">
-        <button type="button" class="iv-back" onclick="location.href='/profile.html'" aria-label="Back">‹</button>
-        <h1>Showroom</h1>
+        <button type="button" class="iv-back" onclick="location.href='/profile.html'" aria-label="Back" data-invest-aria-label="invest.v10k.back">‹</button>
+        <h1 data-i18n="invest.v10k.showroom">Showroom</h1>
         <img class="iv-logo" src="/icons/icon-192.png" alt="">
       </header>
       <div class="iv-content">
         <section class="iv-intro">
-          <h2>Explore</h2>
-          <p>Choose a center.</p>
+          <h2 data-i18n="invest.v10k.explore">Explore</h2>
+          <p data-i18n="invest.v10k.chooseCenter">Choose a center.</p>
         </section>
         <div class="iv-entry-grid">
           <button type="button" class="iv-entry" onclick="openPortfolio()">
             <img src="/assets/bg/portfolio.jpg?v=20261127-04"
-     alt="Trade Center"
+     alt="Trade Center" data-invest-alt="invest.v10k.tradeCenter"
      onerror="handleGameImageError(this)">
 
             <span class="iv-entry-info">
               <span>
-                <strong>Trade Center</strong>
-                <small>Coming soon</small>
+                <strong data-i18n="invest.v10k.tradeCenter">Trade Center</strong>
+                <small data-i18n="invest.v10k.comingSoon">Coming soon</small>
               </span>
               <span class="iv-arrow" aria-hidden="true">›</span></span>
           </button>
           <button type="button" class="iv-entry" onclick="openGameHub()">
             <img src="/assets/bg/games.jpg?v=20261127-04"
-     alt="Game Center"
+     alt="Game Center" data-invest-alt="invest.v10k.gameCenter"
      onerror="handleGameImageError(this)">
             <span class="iv-entry-info">
               <span>
-                <strong>Game Center</strong>
-                <small>4 available games</small>
+                <strong data-i18n="invest.v10k.gameCenter">Game Center</strong>
+                <small data-i18n="invest.v10k.availableGames">4 available games</small>
               </span>
               <span class="iv-arrow" aria-hidden="true">›</span></span>
           </button>
@@ -490,39 +490,39 @@
     </main>
 
     <!-- 02. TRADE CENTER -->
-    <div id="portfolioSheet" class="iv-layer hidden" role="dialog" aria-modal="true" aria-label="Trade Center">
+    <div id="portfolioSheet" class="iv-layer hidden" role="dialog" aria-modal="true" aria-label="Trade Center" data-invest-aria-label="invest.v10k.tradeCenter">
       <div class="iv-screen trade-showroom-box">
         <header class="iv-header">
-          <button type="button" class="iv-back" onclick="closePortfolio()" aria-label="Back">‹</button>
-          <h2>Trade Center</h2>
+          <button type="button" class="iv-back" onclick="closePortfolio()" aria-label="Back" data-invest-aria-label="invest.v10k.back">‹</button>
+          <h2 data-i18n="invest.v10k.tradeCenter">Trade Center</h2>
           <img class="iv-logo" src="/icons/icon-192.png" alt="">
         </header>
         <div class="iv-content">
-          <p class="iv-caption" style="margin-bottom:14px">Coming soon</p>
+          <p class="iv-caption" style="margin-bottom:14px" data-i18n="invest.v10k.comingSoon">Coming soon</p>
           <div class="iv-grid">
-            <button type="button" class="iv-game iv-reserved" onclick="openTradeSlot(1)" aria-label="Future Investment 1, coming soon">
+            <button type="button" class="iv-game iv-reserved" onclick="openTradeSlot(1)" aria-label="Future Investment 1, coming soon" data-invest-aria-label="invest.v10k.futureInvestment1">
               <span aria-hidden="true">◇</span>
-              <strong>Slot 01</strong>
+              <strong data-i18n="invest.v10k.slot1">Slot 01</strong>
             </button>
-            <button type="button" class="iv-game iv-reserved" onclick="openTradeSlot(2)" aria-label="Future Investment 2, coming soon">
+            <button type="button" class="iv-game iv-reserved" onclick="openTradeSlot(2)" aria-label="Future Investment 2, coming soon" data-invest-aria-label="invest.v10k.futureInvestment2">
               <span aria-hidden="true">◇</span>
-              <strong>Slot 02</strong>
+              <strong data-i18n="invest.v10k.slot2">Slot 02</strong>
             </button>
-            <button type="button" class="iv-game iv-reserved" onclick="openTradeSlot(3)" aria-label="Future Investment 3, coming soon">
+            <button type="button" class="iv-game iv-reserved" onclick="openTradeSlot(3)" aria-label="Future Investment 3, coming soon" data-invest-aria-label="invest.v10k.futureInvestment3">
               <span aria-hidden="true">◇</span>
-              <strong>Slot 03</strong>
+              <strong data-i18n="invest.v10k.slot3">Slot 03</strong>
             </button>
-            <button type="button" class="iv-game iv-reserved" onclick="openTradeSlot(4)" aria-label="Future Investment 4, coming soon">
+            <button type="button" class="iv-game iv-reserved" onclick="openTradeSlot(4)" aria-label="Future Investment 4, coming soon" data-invest-aria-label="invest.v10k.futureInvestment4">
               <span aria-hidden="true">◇</span>
-              <strong>Slot 04</strong>
+              <strong data-i18n="invest.v10k.slot4">Slot 04</strong>
             </button>
-            <button type="button" class="iv-game iv-reserved" onclick="openTradeSlot(5)" aria-label="Future Investment 5, coming soon">
+            <button type="button" class="iv-game iv-reserved" onclick="openTradeSlot(5)" aria-label="Future Investment 5, coming soon" data-invest-aria-label="invest.v10k.futureInvestment5">
               <span aria-hidden="true">◇</span>
-              <strong>Slot 05</strong>
+              <strong data-i18n="invest.v10k.slot5">Slot 05</strong>
             </button>
-            <button type="button" class="iv-game iv-reserved" onclick="openTradeSlot(6)" aria-label="Future Investment 6, coming soon">
+            <button type="button" class="iv-game iv-reserved" onclick="openTradeSlot(6)" aria-label="Future Investment 6, coming soon" data-invest-aria-label="invest.v10k.futureInvestment6">
               <span aria-hidden="true">◇</span>
-              <strong>Slot 06</strong>
+              <strong data-i18n="invest.v10k.slot6">Slot 06</strong>
             </button>
           </div>
         </div>
@@ -530,11 +530,11 @@
     </div>
 
     <!-- 03. GAME CENTER -->
-    <div id="gameHubSheet" class="iv-layer hidden" role="dialog" aria-modal="true" aria-label="Game Center">
+    <div id="gameHubSheet" class="iv-layer hidden" role="dialog" aria-modal="true" aria-label="Game Center" data-invest-aria-label="invest.v10k.gameCenter">
       <div class="iv-screen game-showroom-box">
         <header class="iv-header">
-          <button type="button" class="iv-back" onclick="closeGameHub()" aria-label="Back">‹</button>
-          <h2>Game Center</h2>
+          <button type="button" class="iv-back" onclick="closeGameHub()" aria-label="Back" data-invest-aria-label="invest.v10k.back">‹</button>
+          <h2 data-i18n="invest.v10k.gameCenter">Game Center</h2>
           <img class="iv-logo" src="/icons/icon-192.png" alt="">
         </header>
         <div class="iv-content">
@@ -549,10 +549,10 @@
             onclick="openSpiritBeastGame()">
 
       <img src="/assets/bg/beast.jpg?v=20261127-03"
-           alt="Spirit Beast"
+           alt="Spirit Beast" data-invest-alt="invest.v10k.spiritBeast"
            onerror="handleGameImageError(this)">
 
-      <strong>Spirit Beast</strong>
+      <strong data-i18n="invest.v10k.spiritBeast">Spirit Beast</strong>
 
     </button>
 
@@ -562,10 +562,10 @@
             onclick="openTimeRaceGame()">
 
       <img src="/assets/bg/time-race.jpg?v=20261127-03"
-           alt="Time Race"
+           alt="Time Race" data-invest-alt="invest.v10k.timeRace"
            onerror="handleGameImageError(this)">
 
-      <strong>Time Race</strong>
+      <strong data-i18n="invest.v10k.timeRace">Time Race</strong>
 
     </button>
 
@@ -575,10 +575,10 @@
             onclick="openDragonTigerGame()">
 
       <img src="/assets/bg/dragon-tiger.jpg?v=20261127-03"
-           alt="Dragon Tiger Phoenix"
+           alt="Dragon Tiger Phoenix" data-invest-alt="invest.v10k.dragonTigerPhoenix"
            onerror="handleGameImageError(this)">
 
-      <strong>Dragon Tiger Phoenix</strong>
+      <strong data-i18n="invest.v10k.dragonTigerPhoenix">Dragon Tiger Phoenix</strong>
 
     </button>
 
@@ -588,10 +588,10 @@
             onclick="openWheel8Game()">
 
       <img src="/assets/bg/military.jpg?v=20261127-03"
-           alt="Military"
+           alt="Military" data-invest-alt="invest.v10k.military"
            onerror="handleGameImageError(this)">
 
-      <strong>Fruit</strong>
+      <strong data-i18n="invest.v10k.fruit">Fruit</strong>
 
     </button>
 
@@ -601,38 +601,39 @@
 
           <div class="game-showroom-page" data-game-page="2" hidden>
             <div class="iv-grid">
-              <button type="button" class="iv-game iv-reserved" disabled aria-label="Future Game 5">
+              <button type="button" class="iv-game iv-reserved" disabled aria-label="Future Game 5" data-invest-aria-label="invest.v10k.futureGame5">
                 <span aria-hidden="true">＋</span>
-                <strong>Coming Soon</strong>
+                <strong data-i18n="invest.v10k.comingSoon">Coming Soon</strong>
               </button>
-              <button type="button" class="iv-game iv-reserved" disabled aria-label="Future Game 6">
+              <button type="button" class="iv-game iv-reserved" disabled aria-label="Future Game 6" data-invest-aria-label="invest.v10k.futureGame6">
                 <span aria-hidden="true">＋</span>
-                <strong>Coming Soon</strong>
+                <strong data-i18n="invest.v10k.comingSoon">Coming Soon</strong>
               </button>
-              <button type="button" class="iv-game iv-reserved" disabled aria-label="Future Game 7">
+              <button type="button" class="iv-game iv-reserved" disabled aria-label="Future Game 7" data-invest-aria-label="invest.v10k.futureGame7">
                 <span aria-hidden="true">＋</span>
-                <strong>Coming Soon</strong>
+                <strong data-i18n="invest.v10k.comingSoon">Coming Soon</strong>
               </button>
-              <button type="button" class="iv-game iv-reserved" disabled aria-label="Future Game 8">
+              <button type="button" class="iv-game iv-reserved" disabled aria-label="Future Game 8" data-invest-aria-label="invest.v10k.futureGame8">
                 <span aria-hidden="true">＋</span>
-                <strong>Coming Soon</strong>
+                <strong data-i18n="invest.v10k.comingSoon">Coming Soon</strong>
               </button>
             </div>
           </div>
         </div>
-        <nav class="iv-nav" aria-label="Game Center pages">
-          <button type="button" id="gamePagePrev" class="game-page-control" onclick="changeGameHubPage(-1)" disabled>‹ Prev</button>
+        <nav class="iv-nav" aria-label="Game Center pages" data-invest-aria-label="invest.v10k.gamePages">
+          <button type="button" id="gamePagePrev" class="game-page-control" onclick="changeGameHubPage(-1)" disabled data-i18n="invest.v10k.previous">‹ Prev</button>
           <div class="game-page-status" aria-live="polite">
             <span id="gamePageCounter">01 / 02</span>
             <div id="gamePageDots" class="game-page-dots" aria-hidden="true"></div></div>
-          <button type="button" id="gamePageNext" class="game-page-control" onclick="changeGameHubPage(1)">Next ›</button>
+          <button type="button" id="gamePageNext" class="game-page-control" onclick="changeGameHubPage(1)" data-i18n="invest.v10k.next">Next ›</button>
         </nav>
       </div>
     </div>
 
     <!-- 04. APPLICATION SCRIPTS -->
     <script src="/socket.io/socket.io.js"></script>
-    <script src="/invest.js?v=20261127-03"></script>
+    <script src="/lsp-i18n.js?v=20261212-i18n-v10k"></script>
+    <script src="/invest.js?v=20261212-i18n-v10k"></script>
     <script src="/chat-global.js?v=20261207-v12f2"></script>
 
     <!-- 05. INVEST RESULT -->

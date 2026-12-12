@@ -66,21 +66,43 @@ function showForceLogoutModal(message){
       <div class="fl-backdrop"></div>
       <div class="fl-box">
         <div class="fl-icon">🚫</div>
-        <div class="fl-title">Phiên đăng nhập kết thúc</div>
+        <div class="fl-title" data-invest-text="invest.v10k.sessionEnded">Session Ended</div>
         <div class="fl-msg"></div>
-        <div class="fl-sub">Bạn sẽ được chuyển về trang đăng nhập…</div>
+        <div class="fl-sub" data-invest-text="invest.v10k.redirectLogin">You will be redirected to the login page...</div>
       </div>
     `;
     document.body.appendChild(modal);
   }
 
-  modal.querySelector(".fl-msg").textContent = message;
+  const messageEl = modal.querySelector(".fl-msg");
+
+  if (typeof message === "string" && message.length > 0) {
+
+    messageEl.removeAttribute("data-invest-text");
+    messageEl.setAttribute("data-i18n-ignore", "");
+    messageEl.textContent = message;
+
+  } else {
+
+    messageEl.setAttribute(
+      "data-invest-text",
+      "invest.v10k.signedOut"
+    );
+
+    messageEl.textContent = lspInvestT(
+      "invest.v10k.signedOut",
+      "Your account has been signed out."
+    );
+
+  }
+
+  lspInvestRefreshLanguage();
   modal.classList.add("show");
 }
 
 
 socket.on("force-logout", (data) => {
-  const msg = data?.message || "Tài khoản của bạn đã bị đăng xuất";
+  const msg = data?.message || "";
 
   showForceLogoutModal(msg);
 
@@ -346,3 +368,110 @@ function openWheel8Game(){
 function openSpiritBeastGame() {
   window.location.href = "/game-spirit-beast.html";
 }
+
+/* ==========================================
+   LSP INVEST I18N V1.0K
+========================================== */
+
+const lspInvestFallbacks = new WeakMap();
+
+function lspInvestT(key, fallback) {
+
+  try {
+
+    const value = window.LSPi18n?.t(
+      key,
+      {},
+      fallback
+    );
+
+    if (
+      typeof value === "string" &&
+      value &&
+      value !== key
+    ) {
+      return value;
+    }
+
+  } catch (_) {}
+
+  return fallback;
+
+}
+
+function lspInvestRefreshLanguage() {
+
+  const markers = [
+    ["data-invest-text", "textContent"],
+    ["data-invest-aria-label", "aria-label"],
+    ["data-invest-alt", "alt"]
+  ];
+
+  for (const [marker, target] of markers) {
+
+    document.querySelectorAll(
+      "[" + marker + "]"
+    ).forEach(el => {
+
+      let saved = lspInvestFallbacks.get(el);
+
+      if (!saved) {
+
+        saved = {};
+        lspInvestFallbacks.set(el, saved);
+
+      }
+
+      if (!Object.hasOwn(saved, marker)) {
+
+        saved[marker] =
+          target === "textContent"
+            ? el.textContent
+            : el.getAttribute(target) || "";
+
+      }
+
+      const value = lspInvestT(
+        el.getAttribute(marker),
+        saved[marker]
+      );
+
+      if (target === "textContent") {
+
+        if (el.textContent !== value) {
+          el.textContent = value;
+        }
+
+      } else if (
+        el.getAttribute(target) !== value
+      ) {
+
+        el.setAttribute(target, value);
+
+      }
+
+    });
+
+  }
+
+}
+
+window.addEventListener(
+  "lsp:language-changed",
+  lspInvestRefreshLanguage
+);
+
+window.addEventListener(
+  "lsp:account-context-changed",
+  lspInvestRefreshLanguage
+);
+
+window.addEventListener(
+  "pageshow",
+  lspInvestRefreshLanguage
+);
+
+Promise.resolve()
+  .then(() => window.LSPi18n?.init())
+  .then(lspInvestRefreshLanguage)
+  .catch(() => {});
