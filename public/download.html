@@ -1,0 +1,614 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport"
+        content="width=device-width, initial-scale=1, viewport-fit=cover">
+
+  <meta name="theme-color" content="#ffffff">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+
+  <title data-i18n="download.pageTitle">Download • Livestream Pro</title>
+
+  <link rel="manifest" href="/manifest.json">
+  <link rel="icon" href="/icons/icon-192.png">
+  <link rel="apple-touch-icon" href="/icons/icon-192.png">
+
+  <style>
+
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: #fff;
+  color: #16181d;
+  font-family: -apple-system, BlinkMacSystemFont,
+    "Segoe UI", sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+.download-page {
+  max-width: 680px;
+  margin: auto;
+  padding: 24px 22px;
+  padding-top: calc(24px + env(safe-area-inset-top));
+  padding-bottom: calc(24px + env(safe-area-inset-bottom));
+}
+
+.download-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 36px;
+}
+
+.brand {
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 1.5px;
+}
+
+.official {
+  font-size: 10px;
+  font-weight: 700;
+  color: #087af5;
+}
+
+.app-hero {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+}
+
+.app-icon {
+  width: 112px;
+  height: 112px;
+  flex-shrink: 0;
+  border-radius: 26px;
+  object-fit: cover;
+  box-shadow: 0 8px 24px #00000014;
+}
+
+.app-info {
+  min-width: 0;
+}
+
+.app-info h1 {
+  margin: 0 0 6px;
+  font-size: 28px;
+  letter-spacing: -1px;
+}
+
+.app-info p {
+  margin: 0 0 12px;
+  color: #777c86;
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.verified {
+  font-size: 12px;
+  font-weight: 600;
+  color: #087af5;
+}
+
+.install-actions {
+  display: grid;
+  grid-template-columns: 1.5fr 1fr;
+  gap: 12px;
+  margin-top: 28px;
+}
+
+.install-btn,
+.open-btn {
+  min-height: 48px;
+  border-radius: 28px;
+  font: inherit;
+  font-weight: 700;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  text-align: center;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.install-btn {
+  border: 0;
+  background: #087af5;
+  color: #fff;
+}
+
+.install-btn:disabled {
+  opacity: .65;
+  cursor: not-allowed;
+}
+
+.open-btn {
+  border: 1.5px solid #087af5;
+  color: #087af5;
+  background: #fff;
+}
+
+.install-note {
+  font-size: 13px;
+  color: #777c86;
+  line-height: 1.6;
+}
+
+.app-stats {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  margin: 26px 0;
+  padding: 20px 0;
+  border-top: 1px solid #e9e9ed;
+  border-bottom: 1px solid #e9e9ed;
+}
+
+.app-stats div {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 7px;
+  text-align: center;
+}
+
+.app-stats div + div {
+  border-left: 1px solid #e9e9ed;
+}
+
+.app-stats small {
+  font-size: 10px;
+  color: #8b8f98;
+  font-weight: 700;
+}
+
+.app-stats strong {
+  font-size: 24px;
+  color: #555b65;
+}
+
+.app-stats span {
+  font-size: 12px;
+  color: #8b8f98;
+}
+
+.content-section {
+  margin-top: 28px;
+}
+
+.content-section h2 {
+  margin: 0 0 14px;
+  font-size: 23px;
+  letter-spacing: -.5px;
+}
+
+.content-section > p {
+  color: #777c86;
+  font-size: 14px;
+  line-height: 1.7;
+}
+
+.feature-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin-top: 18px;
+}
+
+.feature-card {
+  padding: 18px;
+  border-radius: 18px;
+  background: #f5f6f9;
+}
+
+.feature-icon {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  background: #e2efff;
+  color: #087af5;
+  border-radius: 13px;
+  font-size: 22px;
+}
+
+.feature-card h3 {
+  margin: 12px 0 6px;
+  font-size: 15px;
+}
+
+.feature-card p {
+  margin: 0;
+  color: #777c86;
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.info-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+  padding: 15px 0;
+  border-bottom: 1px solid #e9e9ed;
+  font-size: 13px;
+}
+
+.info-row span {
+  color: #777c86;
+}
+
+.info-row strong {
+  text-align: right;
+  font-weight: 500;
+}
+
+.download-footer {
+  padding: 30px 0 10px;
+  text-align: center;
+  font-size: 11px;
+  color: #999da6;
+}
+
+@media (max-width: 380px) {
+  .download-page {
+    padding-left: 16px;
+    padding-right: 16px;
+  }
+
+  .app-icon {
+    width: 88px;
+    height: 88px;
+    border-radius: 22px;
+  }
+
+  .app-hero {
+    gap: 14px;
+  }
+
+  .app-info h1 {
+    font-size: 23px;
+  }
+
+  .feature-card {
+    padding: 14px;
+  }
+}
+
+
+
+/* INSTALLATION GUIDE V1.0A.4 */
+
+.install-guide {
+  width: min(440px, calc(100% - 32px));
+  max-height: 85vh;
+  overflow-y: auto;
+  padding: 22px;
+  border: 0;
+  border-radius: 26px;
+  color: #16181d;
+  background: #fff;
+  box-shadow: 0 20px 80px #00000030;
+}
+
+.install-guide::backdrop {
+  background: rgba(0, 0, 0, .48);
+  backdrop-filter: blur(5px);
+}
+
+.guide-handle {
+  width: 38px;
+  height: 5px;
+  margin: 0 auto 22px;
+  background: #d5d7dc;
+  border-radius: 10px;
+}
+
+.guide-app-icon {
+  display: block;
+  width: 72px;
+  height: 72px;
+  margin: 0 auto 18px;
+  border-radius: 18px;
+}
+
+.install-guide h2 {
+  margin: 0 0 22px;
+  font-size: 22px;
+  text-align: center;
+}
+
+.install-guide ol {
+  padding: 0;
+  margin: 0 0 24px;
+  list-style: none;
+  counter-reset: install-step;
+}
+
+.install-guide li {
+  counter-increment: install-step;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 14px 0;
+  border-bottom: 1px solid #eceef2;
+  font-size: 14px;
+  line-height: 1.6;
+}
+
+.install-guide li::before {
+  content: counter(install-step);
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  background: #e7f1ff;
+  color: #087af5;
+  font-weight: 700;
+}
+
+.guide-close {
+  width: 100%;
+  min-height: 48px;
+  border: 0;
+  border-radius: 25px;
+  background: #087af5;
+  color: white;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+@media (max-width: 600px) {
+
+  .install-guide {
+    position: fixed;
+    inset: auto 0 0;
+    width: 100%;
+    max-width: none;
+    margin: 0;
+    border-radius: 28px 28px 0 0;
+    padding-bottom:
+      calc(24px + env(safe-area-inset-bottom));
+  }
+
+}
+
+
+/* DOWNLOAD LANGUAGE V1.0A.5 */
+
+.download-header-right {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.download-language {
+  min-height: 32px;
+  padding: 5px 8px;
+  border: 1px solid #e4e7ed;
+  border-radius: 10px;
+  background: #f5f6f9;
+  color: #16181d;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.download-language:disabled {
+  opacity: .6;
+}
+
+@media (max-width: 380px) {
+  .download-header-right {
+    gap: 6px;
+  }
+
+  .official {
+    font-size: 9px;
+  }
+
+  .brand {
+    font-size: 10px;
+  }
+}
+
+
+  </style>
+</head>
+
+<body>
+
+<main class="download-page">
+
+  <header class="download-header">
+    <span class="brand">LIVESTREAM PRO</span>
+    <div class="download-header-right">
+
+  <span class="official"
+        data-i18n="download.official">
+    OFFICIAL DOWNLOAD
+  </span>
+
+  <select id="downloadLanguage"
+          class="download-language"
+          aria-label="Language"
+          data-i18n-aria-label="auth.language"
+          disabled>
+
+    <option value="en">EN</option>
+    <option value="vi">VI</option>
+
+  </select>
+
+</div>
+  </header>
+
+  <section class="app-hero">
+
+    <img class="app-icon"
+         src="/icons/icon-512.png"
+         alt="Livestream Pro">
+
+    <div class="app-info">
+      <h1>Livestream Pro</h1>
+      <p data-i18n="download.description">Live Streaming & Social Entertainment</p>
+      <span class="verified" data-i18n="download.verified">✓ Official Application</span>
+    </div>
+
+  </section>
+
+  <section class="install-actions">
+
+    <button id="installBtn"
+            class="install-btn"
+            type="button"
+            disabled data-i18n="download.install">
+      Install App
+    </button>
+
+    <a class="open-btn" href="/index.html" data-i18n="download.openWebsite">
+      Open Website
+    </a>
+
+  </section>
+
+  <p class="install-note" id="installNote" data-i18n="download.available">
+    Available for iPhone, Android and Desktop.
+  </p>
+
+  <section class="app-stats">
+
+    <div>
+      <small data-i18n="download.streaming">STREAMING</small>
+      <strong>HD</strong>
+      <span data-i18n="download.liveVideo">Live Video</span>
+    </div>
+
+    <div>
+      <small data-i18n="download.messaging">MESSAGING</small>
+      <strong data-i18n="download.live">Live</strong>
+      <span data-i18n="download.realtime">Real-time</span>
+    </div>
+
+    <div>
+      <small data-i18n="download.price">PRICE</small>
+      <strong data-i18n="download.free">Free</strong>
+      <span data-i18n="download.download">Download</span>
+    </div>
+
+  </section>
+
+  <section class="content-section">
+
+    <h2 data-i18n="download.discover">Discover Livestream Pro</h2>
+
+    <p data-i18n="download.discoverDescription">
+      Connect with friends, broadcast live, join PK battles
+      and share your favorite moments.
+    </p>
+
+    <div class="feature-grid">
+
+      <article class="feature-card">
+        <span class="feature-icon">▶</span>
+        <h3 data-i18n="download.liveStreaming">Live Streaming</h3>
+        <p data-i18n="download.liveDescription">Real-time HD broadcasting.</p>
+      </article>
+
+      <article class="feature-card">
+        <span class="feature-icon">⚡</span>
+        <h3 data-i18n="download.pkBattle">PK Battle</h3>
+        <p data-i18n="download.pkDescription">Interactive live experiences.</p>
+      </article>
+
+      <article class="feature-card">
+        <span class="feature-icon">♡</span>
+        <h3 data-i18n="download.social">Social Network</h3>
+        <p data-i18n="download.socialDescription">Share your favorite moments.</p>
+      </article>
+
+      <article class="feature-card">
+        <span class="feature-icon">✉</span>
+        <h3 data-i18n="download.privateChat">Private Chat</h3>
+        <p data-i18n="download.chatDescription">Connect with your friends.</p>
+      </article>
+
+    </div>
+
+  </section>
+
+  <section class="content-section">
+
+    <h2 data-i18n="download.information">Information</h2>
+
+    <div class="info-row">
+      <span data-i18n="download.developer">Developer</span>
+      <strong>Livestream Pro</strong>
+    </div>
+
+    <div class="info-row">
+      <span data-i18n="download.category">Category</span>
+      <strong data-i18n="download.categoryValue">Social Entertainment</strong>
+    </div>
+
+    <div class="info-row">
+      <span data-i18n="download.compatibility">Compatibility</span>
+      <strong>iOS / Android / PC</strong>
+    </div>
+
+    <div class="info-row">
+      <span data-i18n="download.languages">Languages</span>
+      <strong data-i18n="download.languagesValue">English / Vietnamese</strong>
+    </div>
+
+    <div class="info-row">
+      <span data-i18n="download.appType">Application Type</span>
+      <strong data-i18n="download.appTypeValue">Progressive Web App</strong>
+    </div>
+
+  </section>
+
+  <footer class="download-footer" data-i18n="download.footer">
+    © Livestream Pro. All rights reserved.
+  </footer>
+
+</main>
+
+
+<dialog id="installGuide"
+        class="install-guide"
+        aria-labelledby="guideTitle">
+
+  <div class="guide-handle"></div>
+
+  <img src="/icons/icon-192.png"
+       class="guide-app-icon"
+       alt="Livestream Pro">
+
+  <h2 id="guideTitle" data-i18n="download.guideTitle">Install Livestream Pro</h2>
+
+  <ol id="guideSteps"></ol>
+
+  <button type="button"
+          id="closeInstallGuide"
+          class="guide-close" data-i18n="download.gotIt">
+    Got it
+  </button>
+
+</dialog>
+
+<script src="/lsp-i18n.js?v=20261212-i18n-v10d"></script>
+<script src="/lsp-download.js?v=1.0a6"></script>
+
+
+</body>
+</html>
