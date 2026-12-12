@@ -1913,7 +1913,8 @@ async function loginPost(url, body) {
 
 function inheritAuthLanguageForAccount(
   uid,
-  storage = localStorage
+  storage = null,
+  selectedLanguage = null
 ) {
 
   try {
@@ -1932,6 +1933,8 @@ function inheritAuthLanguageForAccount(
 
     }
 
+    const target = storage ?? localStorage;
+
     const prefix = "lsp_language_v1:";
 
     const accountKey =
@@ -1942,49 +1945,78 @@ function inheritAuthLanguageForAccount(
 
     const supported = ["en", "vi"];
 
-    const saved =
-      storage.getItem(accountKey);
+    const previous =
+      target.getItem(accountKey);
 
-    // Preserve an existing valid account preference.
-    if (supported.includes(saved)) {
+    let language = selectedLanguage;
+
+    // Use the last successfully applied Login language.
+    if (!supported.includes(language)) {
+
+      try {
+
+        const engine = globalThis.LSPi18n;
+
+        if (
+          engine?.report()?.initialized === true &&
+          engine?.getAccountContext()?.ready === true
+        ) {
+
+          language = engine.getLanguage();
+
+        }
+
+      } catch {}
+
+    }
+
+    // Recover the guest preference if the engine
+    // has not finished initialization.
+    if (!supported.includes(language)) {
+
+      language = target.getItem(guestKey);
+
+    }
+
+    // Do not overwrite a valid preference when
+    // no reliable Login language is available.
+    if (!supported.includes(language)) {
 
       return {
         ok: true,
         inherited: false,
-        language: saved
+        language: supported.includes(previous)
+          ? previous
+          : "en"
       };
 
     }
 
-    const guestLanguage =
-      storage.getItem(guestKey);
+    // Only write the authenticated account preference.
+    // Never modify another UID or authentication data.
+    if (previous !== language) {
 
-    // Do not write a preference if the guest
-    // has never explicitly selected a language.
-    if (!supported.includes(guestLanguage)) {
-
-      return {
-        ok: true,
-        inherited: false,
-        language: "en"
-      };
+      target.setItem(accountKey, language);
 
     }
 
-    storage.setItem(
-      accountKey,
-      guestLanguage
-    );
+    // Keep the guest preference aligned for
+    // subsequent Login / Register visits.
+    if (target.getItem(guestKey) !== language) {
+
+      target.setItem(guestKey, language);
+
+    }
 
     return {
       ok: true,
-      inherited: true,
-      language: guestLanguage
+      inherited: previous !== language,
+      language
     };
 
   } catch {
 
-    // Storage restrictions must never prevent login.
+    // A language storage failure must not block Login.
     return {
       ok: false,
       reason: "LANGUAGE_STORAGE_UNAVAILABLE"

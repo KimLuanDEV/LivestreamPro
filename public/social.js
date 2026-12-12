@@ -1,3 +1,130 @@
+
+/* ==========================================
+   I18N V1.0E - SOCIAL LOCALIZATION
+========================================== */
+
+function lspSocialT(key, fallback, params = {}) {
+
+  const engine = window.LSPi18n;
+
+  if (typeof engine?.t === "function") {
+
+    return engine.t(key, params, fallback);
+
+  }
+
+  return String(fallback ?? "")
+    .replace(/\{([a-zA-Z0-9_]+)\}/g,
+      (full, name) => Object.hasOwn(params, name)
+        ? String(params[name])
+        : full
+    );
+
+}
+
+function lspSocialLocale() {
+
+  return window.LSPi18n?.getLanguage() === "vi"
+    ? "vi-VN"
+    : "en-GB";
+
+}
+
+function lspSocialTranslateElement(
+  element,
+  key,
+  fallback
+) {
+
+  if (!element) return;
+
+  element.setAttribute("data-i18n", key);
+
+  element.textContent =
+    lspSocialT(key, fallback);
+
+}
+
+(function initSocialLocalization() {
+
+  const engine = window.LSPi18n;
+
+  if (!engine) return;
+
+  const selector = [
+    "[data-i18n]",
+    "[data-i18n-placeholder]",
+    "[data-i18n-title]",
+    "[data-i18n-aria-label]"
+  ].join(",");
+
+  function apply() {
+
+    engine.apply(document);
+
+  }
+
+  window.addEventListener(
+    "lsp:language-changed",
+    apply
+  );
+
+  window.addEventListener(
+    "lsp:account-context-changed",
+    apply
+  );
+
+  /*
+   * Only process explicitly marked UI elements.
+   * Never scan or translate user-generated text.
+   */
+
+  const observer = new MutationObserver(records => {
+
+    for (const record of records) {
+
+      for (const node of record.addedNodes) {
+
+        if (node.nodeType !== 1) continue;
+
+        if (
+          node.matches(selector) ||
+          node.querySelector(selector)
+        ) {
+
+          engine.apply(node);
+
+        }
+
+      }
+
+    }
+
+  });
+
+  observer.observe(document.body, {
+    childList: true,
+    subtree: true
+  });
+
+  void engine.init().then(result => {
+
+    if (result?.ok) {
+
+      apply();
+
+    }
+
+  }).catch(() => {});
+
+  window.addEventListener("pageshow", () => {
+
+    void engine.init();
+
+  });
+
+})();
+
 /* ==========================================
    LSP V1.2F2 - SHARED SOCKET
 ========================================== */
@@ -116,7 +243,7 @@ function verifiedBadge(uid) {
     return `
       <span
         class="lp-verified"
-        title="Verified Admin"
+        title="Verified Admin" data-i18n-title="social.ui.verifiedAdmin"
       >✔︎</span>
     `;
   }
@@ -545,7 +672,7 @@ function openReplyChild(postId, cIndex, replyId){
 
   input.id = `ri2_${replyId}`;
 
-  input.placeholder = "Write a reply...";
+  input.placeholder = lspSocialT("replies.placeholder", "Write a reply...");
 
   const button = document.createElement("button");
 
@@ -711,7 +838,7 @@ function openReply(postId, index){
 
   input.id = `ri_${postId}_${index}`;
 
-  input.placeholder = "Write a reply...";
+  input.placeholder = lspSocialT("replies.placeholder", "Write a reply...");
 
   const button = document.createElement("button");
 
@@ -781,8 +908,8 @@ async function deleteComment(postId, index){
   }
 
 const ok = await showConfirmModal({
-  title: "Delete Comment",
-  body: "Are you sure you want to delete this comment?"
+  title: lspSocialT("social.runtime.deleteComment", "Delete Comment"),
+  body: lspSocialT("social.runtime.deleteCommentConfirm", "Are you sure you want to delete this comment?")
 });
   if(!ok) return;
 
@@ -875,8 +1002,8 @@ async function deleteReply(postId, cIndex, replyId){
   }
 
 const ok = await showConfirmModal({
-  title: "Delete Reply",
-  body: "Are you sure you want to delete this reply?"
+  title: lspSocialT("social.runtime.deleteReply", "Delete Reply"),
+  body: lspSocialT("social.runtime.deleteReplyConfirm", "Are you sure you want to delete this reply?")
 });
   if(!ok) return;
 
@@ -910,8 +1037,8 @@ async function deleteReplyChild(postId, cIndex, replyId, childId){
   }
 
 const ok = await showConfirmModal({
-  title: "Delete Reply",
-  body: "Are you sure you want to delete this reply?"
+  title: lspSocialT("social.runtime.deleteReply", "Delete Reply"),
+  body: lspSocialT("social.runtime.deleteReplyConfirm", "Are you sure you want to delete this reply?")
 });
   if(!ok) return;
 
@@ -1571,7 +1698,7 @@ socket.on("daily-social-reward", data => {
   if (dailyReward === 100) {
 
     showToast(
-      `+${amount} Diamonds! Daily reward completed (100/100)`,
+      lspSocialT("social.reward.completed", "+{amount} Diamonds! Daily reward completed (100/100)", { amount }),
       "success",
       4500
     );
@@ -1581,7 +1708,7 @@ socket.on("daily-social-reward", data => {
   }
 
   showToast(
-    `+${amount} Diamonds! Daily reward: ${dailyReward}/100`,
+    lspSocialT("social.reward.progress", "+{amount} Diamonds! Daily reward: {progress}/100", { amount, progress: dailyReward }),
     "success",
     4500
   );
@@ -1739,8 +1866,8 @@ function showConfirmModal({ title, body, input=false }) {
           <div id="scmBody"></div>
           <input id="scmInput" class="scm-input hidden" />
 <div class="scm-actions">
-  <button id="scmCancel">Cancel</button>
-  <button id="scmOk">OK</button>
+  <button id="scmCancel" data-i18n="common.cancel">Cancel</button>
+  <button id="scmOk" data-i18n="social.ui.ok">OK</button>
 </div>
         </div>
       `;
@@ -1751,7 +1878,7 @@ function showConfirmModal({ title, body, input=false }) {
     const bodyEl  = modal.querySelector("#scmBody");
     const inputEl = modal.querySelector("#scmInput");
 
-    titleEl.textContent = title || "Confirm";
+    titleEl.textContent = title || lspSocialT("common.confirm", "Confirm");
     bodyEl.textContent = String(body ?? "");
     inputEl.classList.toggle("hidden", !input);
     inputEl.value = "";
@@ -1773,8 +1900,8 @@ function showConfirmModal({ title, body, input=false }) {
 
 async function adminDeleteComment(postId, commentId) {
 const reason = await showConfirmModal({
-  title: "Admin: Delete Comment",
-  body: "Enter a reason (optional):",
+  title: lspSocialT("social.runtime.adminDeleteComment", "Admin: Delete Comment"),
+  body: lspSocialT("social.runtime.optionalReason", "Enter a reason (optional):"),
   input: true
 });
   if(reason === false) return;
@@ -1793,8 +1920,8 @@ const reason = await showConfirmModal({
 
 async function adminDeleteReply(postId, commentId, replyId) {
 const reason = await showConfirmModal({
-  title: "Admin: Delete Reply",
-  body: "Enter a reason (optional):",
+  title: lspSocialT("social.runtime.adminDeleteReply", "Admin: Delete Reply"),
+  body: lspSocialT("social.runtime.optionalReason", "Enter a reason (optional):"),
   input: true
 });
   if(reason === false) return;
@@ -1821,16 +1948,16 @@ const reason = await showConfirmModal({
 async function adminDeletePost(postId) {
 
   const reason = await showConfirmModal({
-    title: "Admin: Delete Post",
-    body: "Enter a reason for deletion (optional):",
+    title: lspSocialT("social.runtime.adminDeletePost", "Admin: Delete Post"),
+    body: lspSocialT("social.runtime.optionalDeleteReason", "Enter a reason for deletion (optional):"),
     input: true
   });
 
   if (reason === false) return;
 
   const ok = await showConfirmModal({
-    title: "Confirm",
-    body: "Are you sure you want to delete this post?"
+    title: lspSocialT("common.confirm", "Confirm"),
+    body: lspSocialT("posts.deleteConfirmDescription", "Are you sure you want to delete this post?")
   });
 
   if (!ok) return;
@@ -1860,7 +1987,7 @@ async function adminDeletePost(postId) {
     if (res.status === 401) {
 
       showToast(
-        "Session expired. Please sign in again.",
+        lspSocialT("social.runtime.sessionExpired", "Session expired. Please sign in again."),
         "error"
       );
 
@@ -1871,7 +1998,7 @@ async function adminDeletePost(postId) {
     if (res.status === 403) {
 
       showToast(
-        "Admin permission required.",
+        lspSocialT("social.runtime.adminRequired", "Admin permission required."),
         "error"
       );
 
@@ -1882,7 +2009,7 @@ async function adminDeletePost(postId) {
     if (!res.ok || !data.ok) {
 
       showToast(
-        "Unable to delete the post.",
+        lspSocialT("social.runtime.deleteFailed", "Unable to delete the post."),
         "error"
       );
 
@@ -1907,7 +2034,7 @@ async function adminDeletePost(postId) {
     }
 
     showToast(
-      "Post deleted successfully.",
+      lspSocialT("posts.deleted", "Post deleted successfully."),
       "success"
     );
 
@@ -1919,7 +2046,7 @@ async function adminDeletePost(postId) {
     );
 
     showToast(
-      "Connection error. Please try again.",
+      lspSocialT("social.runtime.connectionError", "Connection error. Please try again."),
       "error"
     );
 
@@ -1929,8 +2056,8 @@ async function adminDeletePost(postId) {
 
 async function deletePost(id){
 const ok = await showConfirmModal({
-  title: "Delete Post",
-  body: "Are you sure you want to delete this post?"
+  title: lspSocialT("social.runtime.deletePost", "Delete Post"),
+  body: lspSocialT("posts.deleteConfirmDescription", "Are you sure you want to delete this post?")
 });
   if(!ok) return;
 
@@ -2060,12 +2187,12 @@ window.lpPostMap[p.id] = p;
 const d = new Date(p.time);
 
 const time = `
-  ${d.toLocaleTimeString("en-GB", {
+  ${d.toLocaleTimeString(lspSocialLocale(), {
     hour: "2-digit",
     minute: "2-digit"
   })}
   ·
-  ${d.toLocaleDateString("en-GB")}
+  ${d.toLocaleDateString(lspSocialLocale())}
 `;
 
 
@@ -2101,7 +2228,7 @@ const time = `
 
       ${isAdmin
         ? `<span class="lp-verified"
-                 title="Verified Admin">✔︎</span>`
+                 title="Verified Admin" data-i18n-title="social.ui.verifiedAdmin">✔︎</span>`
         : ``
       }
     </div>
@@ -2200,7 +2327,7 @@ ${p.video ? `
       <use href="#ls-heart"></use>
     </svg>
 
-    <span>Like</span>
+    <span data-i18n="social.like">Like</span>
 
     <b id="like_${lspSocialEscapeHTML(p.id)}">
       ${Array.isArray(p.likes) ? p.likes.length : 0}
@@ -2217,7 +2344,7 @@ ${p.video ? `
       <use href="#ls-chat"></use>
     </svg>
 
-    <span>Comment</span>
+    <span data-i18n="social.comment">Comment</span>
 
     <b id="c_${lspSocialEscapeHTML(p.id)}">
       ${Array.isArray(p.comments) ? p.comments.length : 0}
@@ -2234,7 +2361,7 @@ ${p.video ? `
       <use href="#ls-gift"></use>
     </svg>
 
-    <span>Gift</span>
+    <span data-i18n="social.ui.gift">Gift</span>
 
     <b id="g_${lspSocialEscapeHTML(p.id)}">
       ${Math.max(0, Number(p.gifts?.total) || 0)}
@@ -2300,7 +2427,7 @@ return `
   <input
   id="ci_${lspSocialEscapeHTML(p.id)}"
   class="lp-comment-input"
-  placeholder="Write a comment..."
+  placeholder="Write a comment..." data-i18n-placeholder="social.ui.commentPlaceholder"
 >
   <button class="lp-comment-send" data-lsp-post-action="send-comment">➤</button>
 </div>
@@ -2972,12 +3099,12 @@ async function submitFromModal(){
 try {
   await submitPost();
 
-  showToast("✅ Post published successfully");
+  showToast(lspSocialT("social.runtime.published", "✅ Post published successfully"));
 
 } catch (e) {
   console.error(e);
 
-  showToast("❌ Failed to publish the post");
+  showToast(lspSocialT("social.runtime.publishFailed", "❌ Failed to publish the post"));
 }
 
   clearComposeMedia();             // 🔥 reset preview
@@ -3583,7 +3710,7 @@ function editPost(postId){
         <button
           type="button"
           class="lp-close"
-          aria-label="Close">
+          aria-label="Close" data-i18n-aria-label="common.close">
 
           <svg viewBox="0 0 24 24">
             <path d="M6 6l12 12M18 6L6 18"/>
@@ -3593,7 +3720,7 @@ function editPost(postId){
 
         <div
           id="editPostTitle"
-          class="lp-header-title">
+          class="lp-header-title" data-i18n="social.ui.editPost">
 
           Edit Post
 
@@ -3636,8 +3763,8 @@ function editPost(postId){
 <textarea
   id="editText"
   maxlength="5000"
-  placeholder="Edit your post..."
-  aria-label="Post content"
+  placeholder="Edit your post..." data-i18n-placeholder="social.ui.editPlaceholder"
+  aria-label="Post content" data-i18n-aria-label="posts.contentLabel"
 ></textarea>
 
         <!-- IMAGE PREVIEW -->
@@ -3665,7 +3792,7 @@ function editPost(postId){
               <use href="#ls-image"></use>
             </svg>
 
-            <span>Photo</span>
+            <span data-i18n="social.ui.photo">Photo</span>
 
             <input
               type="file"
@@ -3893,7 +4020,7 @@ function editPost(postId){
       input.disabled =
       textarea.readOnly = true;
 
-    saveBtn.textContent = "Saving…";
+    saveBtn.textContent = lspSocialT("posts.saving", "Saving…");
 
     try {
 
@@ -3954,11 +4081,11 @@ function editPost(postId){
         input.disabled =
         textarea.readOnly = false;
 
-      saveBtn.textContent = "Save";
+      saveBtn.textContent = lspSocialT("common.save", "Save");
 
       checkEditChanged();
 
-      showToast("Failed to update the post");
+      showToast(lspSocialT("social.runtime.updateFailed", "Failed to update the post"));
 
     }
 
@@ -4235,7 +4362,7 @@ socket.on("lp-edit-post", ({
 
   if (postEl.dataset.uid === auth.uid) {
 
-    showToast("Post updated successfully");
+    showToast(lspSocialT("social.runtime.updated", "Post updated successfully"));
 
   }
 
@@ -4407,7 +4534,7 @@ function showMessageToast(){
 
   const div = document.createElement("div");
   div.className = "msg-toast";
- div.textContent = "💬 You have a new message";
+ div.textContent = lspSocialT("social.runtime.newMessage", "💬 You have a new message");
 
   Object.assign(div.style,{
     position:"fixed",
@@ -4469,7 +4596,7 @@ function openGift(postId, ownerUid) {
   if (!modal || !box) return;
 
   document.getElementById("giftCount").textContent =
-    `${POST_GIFTS.length} GIFTS`;
+    lspSocialT("social.gifts.count", "{count} GIFTS", { count: POST_GIFTS.length });
 
   // Generate gift collection
 
@@ -4592,7 +4719,7 @@ function updateGiftSelection() {
 
   if (!selectedPostGift) {
 
-    nameEl.textContent = "Select a gift";
+    nameEl.textContent = lspSocialT("social.runtime.selectGift", "Select a gift");
     costEl.textContent = "—";
     amountEl.textContent = "";
 
@@ -4632,7 +4759,7 @@ function confirmSelectedGift() {
   if (!socket.connected) {
 
     showToast(
-      "Connection lost. Please try again.",
+      lspSocialT("posts.connectionLost", "Connection lost. Please try again."),
       "error"
     );
 
@@ -4853,10 +4980,8 @@ function lspGiftRefreshPending() {
       !socket.connected;
 
     button.textContent = giftSendPending
-      ? "Confirming gift..."
-      : "Retry pending gift (" +
-        pending.length +
-        ") · 💎 " +
+      ? lspSocialT("social.runtime.giftConfirming", "Confirming gift...")
+      : lspSocialT("social.gifts.retry", "Retry pending gift ({count})", { count: pending.length }) + " · 💎 " +
         p.coin.toLocaleString("en-US");
 
   } catch {
@@ -4866,7 +4991,7 @@ function lspGiftRefreshPending() {
     button.disabled = true;
 
     button.textContent =
-      "Gift recovery needs support";
+      lspSocialT("social.runtime.giftRecoverySupportLabel", "Gift recovery needs support");
   }
 }
 
@@ -4894,7 +5019,7 @@ function lspGiftDispatch(body) {
   } catch {
 
     showToast(
-      "Gift could not be verified. Nothing sent.",
+      lspSocialT("social.runtime.giftVerificationFailed", "Gift could not be verified. Nothing sent."),
       "error"
     );
 
@@ -4933,7 +5058,7 @@ function lspGiftDispatch(body) {
         showToast(
           answer?.error === "REQUEST_EXPIRED" ||
           answer?.error === "REQUEST_CONFLICT"
-            ? "Gift needs support review. Do not create a new gift."
+            ? lspSocialT("social.runtime.giftSupportReview", "Gift needs support review. Do not create a new gift.")
             : "Gift not confirmed. Retry the pending gift, not a new gift.",
           "warn",
           6000
@@ -4947,7 +5072,7 @@ function lspGiftDispatch(body) {
       if (state === "success") {
 
         showToast(
-          "Gift sent successfully!",
+          lspSocialT("social.runtime.giftSent", "Gift sent successfully!"),
           "success"
         );
 
@@ -4964,8 +5089,8 @@ function lspGiftDispatch(body) {
 
         showToast(
           answer.error === "NOT_ENOUGH_COIN"
-            ? "Not enough diamonds."
-            : "Gift was rejected.",
+            ? lspSocialT("social.runtime.insufficientDiamonds", "Not enough diamonds.")
+            : lspSocialT("social.runtime.giftRejected", "Gift was rejected."),
           "error"
         );
       }
@@ -4980,7 +5105,7 @@ function lspGiftDispatch(body) {
       }
 
       showToast(
-        "Gift confirmation could not be saved. Retry the pending gift.",
+        lspSocialT("social.runtime.giftConfirmationFailed", "Gift confirmation could not be saved. Retry the pending gift."),
         "warn",
         6000
       );
@@ -5043,7 +5168,7 @@ function lspGiftRetry() {
   } catch {
 
     showToast(
-      "Gift recovery needs support.",
+      lspSocialT("social.runtime.giftRecoverySupport", "Gift recovery needs support."),
       "error"
     );
   }
@@ -5086,7 +5211,7 @@ function sendGift(giftId, coin) {
       closeGift();
 
       showToast(
-        "Please resolve your pending gift first.",
+        lspSocialT("social.runtime.giftPending", "Please resolve your pending gift first."),
         "warn",
         5000
       );
@@ -5123,7 +5248,7 @@ function sendGift(giftId, coin) {
   } catch {
 
     showToast(
-      "Could not save the gift. Nothing sent.",
+      lspSocialT("social.runtime.giftSaveFailed", "Could not save the gift. Nothing sent."),
       "error"
     );
 
@@ -5227,7 +5352,7 @@ socket.on("system-notify", data => {
   // COIN TOP-UP
   if (data.type === "topup") {
     showToast(
-      data.text || "Coins have been added to your account",
+      data.text || lspSocialT("wallet.coinsAdded", "Coins have been added to your account"),
       "success"
     );
     return;
@@ -5242,7 +5367,7 @@ socket.on("system-notify", data => {
   if (data.type === "lock") {
 
     showToast(
-      data.reason || "Your account has been locked",
+      data.reason || lspSocialT("account.locked", "Your account has been locked"),
       "error"
     );
 
@@ -5306,7 +5431,7 @@ function showWithdrawNotify(data) {
 
   const text =
     data.text ||
-    "Coins have been deducted from your account";
+    lspSocialT("wallet.coinsDeducted", "Coins have been deducted from your account");
 
   openSysModal(text);
 
@@ -5316,7 +5441,7 @@ function notifyWithdraw(data) {
 
   const text =
     data?.text ||
-    "Coins have been deducted from your account";
+    lspSocialT("wallet.coinsDeducted", "Coins have been deducted from your account");
 
   if (typeof openSysModal === "function") {
     openSysModal(text);
@@ -5388,7 +5513,7 @@ function openGiftUsers(postId) {
     empty.className = "lp-gift-senders-empty";
 
     empty.textContent =
-      "No gifts have been sent to this post yet.";
+      lspSocialT("social.runtime.giftSendersEmpty", "No gifts have been sent to this post yet.");
 
     list.appendChild(empty);
 
@@ -5507,13 +5632,13 @@ function showForceLogoutModal(message){
 
   <div class="fl-icon">🚫</div>
 
-  <div class="fl-title">
+  <div class="fl-title" data-i18n="account.sessionEnded">
     Session Ended
   </div>
 
   <div class="fl-msg"></div>
 
-  <div class="fl-sub">
+  <div class="fl-sub" data-i18n="social.ui.forceLogoutRedirect">
     You will be redirected to the login page...
   </div>
 
@@ -5528,7 +5653,7 @@ function showForceLogoutModal(message){
 
 
 socket.on("force-logout", (data) => {
-  const msg = data?.message || "You have been signed out";
+  const msg = data?.message || lspSocialT("account.forceLogout", "You have been signed out");
 
   showForceLogoutModal(msg);
 
@@ -5556,14 +5681,14 @@ socket.on("lp-action-error", data => {
 
     data.error === "SOCIAL_ACTION_UNCONFIRMED"
 
-      ? "Action could not be confirmed. Refresh before retrying."
+      ? lspSocialT("social.runtime.actionUnconfirmed", "Action could not be confirmed. Refresh before retrying.")
 
       : data.error === "AUTH_REQUIRED" ||
         data.error === "SOCIAL_ACTOR_MISMATCH"
 
-        ? "Please sign in again."
+        ? lspSocialT("social.runtime.signInAgain", "Please sign in again.")
 
-        : "Invalid request. Please check your input.";
+        : lspSocialT("social.runtime.invalidRequest", "Invalid request. Please check your input.");
 
   showToast(
     message,
@@ -5777,23 +5902,22 @@ lspGiftRefreshPending();
     );
 
     if (seconds < 60) {
-      return "Just now";
+      return lspSocialT("social.runtime.justNow", "Just now");
     }
 
     if (seconds < 3600) {
-      return Math.floor(seconds / 60) + "m ago";
+      return lspSocialT("social.time.minutesAgo", "{count}m ago", { count: Math.floor(seconds / 60) });
     }
 
     if (seconds < 86400) {
-      return Math.floor(seconds / 3600) + "h ago";
+      return lspSocialT("social.time.hoursAgo", "{count}h ago", { count: Math.floor(seconds / 3600) });
     }
 
     if (seconds < 604800) {
-      return Math.floor(seconds / 86400) + "d ago";
+      return lspSocialT("social.time.daysAgo", "{count}d ago", { count: Math.floor(seconds / 86400) });
     }
 
-    return new Date(time).toLocaleDateString(
-      "en-GB",
+    return new Date(time).toLocaleDateString(lspSocialLocale(),
       {
         day: "numeric",
         month: "short"
@@ -5963,7 +6087,7 @@ lspGiftRefreshPending();
     text.appendChild(name);
 
     text.appendChild(
-      document.createTextNode(" " + config.text)
+      document.createTextNode(" " + lspSocialT({"new-post":"social.runtime.newPost","post-like":"social.runtime.postLike","post-comment":"social.runtime.postComment","comment-like":"social.runtime.commentLike","comment-reply":"social.runtime.commentReply","reply-like":"social.runtime.replyLike","reply-child":"social.runtime.replyChild","reply-child-like":"social.runtime.replyLike","post-gift":"social.runtime.postGift"}[item.type], config.text))
     );
 
 
@@ -6082,8 +6206,8 @@ row.addEventListener("click", () => {
 
       renderMessage(
         socket.connected
-          ? "Loading notifications..."
-          : "Connecting..."
+          ? lspSocialT("social.runtime.notificationLoading", "Loading notifications...")
+          : lspSocialT("social.runtime.connecting", "Connecting...")
       );
 
       return;
@@ -6100,8 +6224,8 @@ row.addEventListener("click", () => {
 
       renderMessage(
         state.filter === "unread"
-          ? "You're all caught up"
-          : "No notifications yet"
+          ? lspSocialT("social.runtime.allCaughtUp", "You're all caught up")
+          : lspSocialT("social.ui.notificationEmpty", "No notifications yet")
       );
 
       return;

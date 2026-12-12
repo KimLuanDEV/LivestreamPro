@@ -12,7 +12,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 
 
-<title>Livestream Pro • Social</title>
+<title data-i18n="social.ui.pageTitle">Livestream Pro • Social</title>
 <meta name="viewport"
       content="width=device-width,initial-scale=1,viewport-fit=cover">
 
@@ -7715,7 +7715,7 @@ body.social-page.lp-compose-open > :is(
 
     </div>
 
-    <h1>Social</h1>
+    <h1 data-i18n="common.social">Social</h1>
 
   </div>
 
@@ -7723,7 +7723,7 @@ body.social-page.lp-compose-open > :is(
   type="button"
   class="lp-head-symbol"
   id="lpNotificationBtn"
-  aria-label="Notifications"
+  aria-label="Notifications" data-i18n-aria-label="common.notifications"
   aria-haspopup="dialog"
 >
 
@@ -7768,8 +7768,8 @@ body.social-page.lp-compose-open > :is(
 
     <textarea
       id="postText"
-      placeholder="What's on your mind?"
-      aria-label="Create a post"
+      placeholder="What's on your mind?" data-i18n-placeholder="social.ui.mind"
+      aria-label="Create a post" data-i18n-aria-label="social.ui.createAction"
       readonly
     ></textarea>
 
@@ -7777,7 +7777,7 @@ body.social-page.lp-compose-open > :is(
       type="button"
       class="lp-compose-trigger"
       onclick="openComposeModal()"
-      aria-label="Create a new post"
+      aria-label="Create a new post" data-i18n-aria-label="social.ui.createNewAction"
     >
 
       <svg class="lp-i">
@@ -7811,7 +7811,7 @@ body.social-page.lp-compose-open > :is(
     <button
       class="lp-post-btn"
       onclick="submitPost()"
-    >
+     data-i18n="social.ui.post">
       Post
     </button>
 
@@ -7832,7 +7832,7 @@ body.social-page.lp-compose-open > :is(
 
 <!-- ===== LUXURY BOTTOM NAVIGATION ===== -->
 
-<nav class="lp-tabbar" aria-label="Main navigation">
+<nav class="lp-tabbar" aria-label="Main navigation" data-i18n-aria-label="social.ui.mainNavigation">
 
   <button type="button"
           class="lp-tab active"
@@ -7844,7 +7844,7 @@ body.social-page.lp-compose-open > :is(
       </svg>
     </span>
 
-    <span class="txt">Social</span>
+    <span class="txt" data-i18n="common.social">Social</span>
   </button>
 
   <button type="button"
@@ -7857,7 +7857,7 @@ body.social-page.lp-compose-open > :is(
       </svg>
     </span>
 
-    <span class="txt">Market</span>
+    <span class="txt" data-i18n="common.market">Market</span>
   </button>
 
   <button type="button"
@@ -7870,7 +7870,7 @@ body.social-page.lp-compose-open > :is(
       </svg>
     </span>
 
-    <span class="txt">Lobby</span>
+    <span class="txt" data-i18n="common.lobby">Lobby</span>
   </button>
 
   <button type="button"
@@ -7883,7 +7883,7 @@ body.social-page.lp-compose-open > :is(
       </svg>
     </span>
 
-    <span class="txt">Chat</span>
+    <span class="txt" data-i18n="social.ui.chat">Chat</span>
 
     <span class="badge hidden" id="msgBadge"></span>
 
@@ -7901,7 +7901,7 @@ body.social-page.lp-compose-open > :is(
     </svg>
   </span>
 
-  <span class="txt">Profile</span>
+  <span class="txt" data-i18n="common.profile">Profile</span>
 
 </button>
 
@@ -7928,7 +7928,7 @@ body.social-page.lp-compose-open > :is(
         type="button"
         class="lp-close"
         onclick="closeComposeModal()"
-        aria-label="Close">
+        aria-label="Close" data-i18n-aria-label="common.close">
 
         <svg viewBox="0 0 24 24">
           <path d="M6 6l12 12M18 6L6 18"/>
@@ -7936,7 +7936,7 @@ body.social-page.lp-compose-open > :is(
 
       </button>
 
-      <div id="composeTitle" class="lp-header-title">
+      <div id="composeTitle" class="lp-header-title" data-i18n="social.createPost">
         Create Post
       </div>
 
@@ -7944,9 +7944,9 @@ body.social-page.lp-compose-open > :is(
         type="button"
         class="lp-submit icon"
         onclick="submitFromModal()"
-        title="Post">
+        title="Post" data-i18n-title="social.ui.post">
 
-        <span>Post</span>
+        <span data-i18n="social.ui.post">Post</span>
 
       </button>
 
@@ -7979,7 +7979,7 @@ body.social-page.lp-compose-open > :is(
               <ellipse cx="12" cy="12" rx="4" ry="9"/>
             </svg>
 
-            <span>Public post</span>
+            <span data-i18n="social.ui.publicPost">Public post</span>
 
           </div>
 
@@ -7991,8 +7991,8 @@ body.social-page.lp-compose-open > :is(
 <textarea
   id="postTextModal"
   maxlength="5000"
-  placeholder="Share something..."
-  aria-label="Post content"
+  placeholder="Share something..." data-i18n-placeholder="social.ui.shareSomething"
+  aria-label="Post content" data-i18n-aria-label="posts.contentLabel"
 ></textarea>
 
       <!-- MEDIA PREVIEW -->
@@ -8003,7 +8003,7 @@ body.social-page.lp-compose-open > :is(
           type="button"
           class="lp-preview-remove"
           onclick="clearComposeMedia()"
-          aria-label="Remove media">
+          aria-label="Remove media" data-i18n-aria-label="social.ui.removeMedia">
           ✕
         </button>
 
@@ -8025,7 +8025,7 @@ body.social-page.lp-compose-open > :is(
     <!-- MEDIA TOOLBAR -->
     <footer class="lp-compose-footer">
 
-      <div class="lp-compose-tools-title">
+      <div class="lp-compose-tools-title" data-i18n="social.ui.addToPost">
         Add to your post
       </div>
 
@@ -8038,7 +8038,7 @@ body.social-page.lp-compose-open > :is(
             <use href="#ls-image"></use>
           </svg>
 
-          <span>Photo</span>
+          <span data-i18n="social.ui.photo">Photo</span>
 
           <input
             type="file"
@@ -8056,7 +8056,7 @@ body.social-page.lp-compose-open > :is(
             <use href="#ls-video"></use>
           </svg>
 
-          <span>Video</span>
+          <span data-i18n="social.ui.video">Video</span>
 
           <input
             type="file"
@@ -8073,7 +8073,7 @@ body.social-page.lp-compose-open > :is(
             <use href="#ls-clip"></use>
           </svg>
 
-          <span>File</span>
+          <span data-i18n="social.ui.file">File</span>
 
           <input
             type="file"
@@ -8130,22 +8130,22 @@ body.social-page.lp-compose-open > :is(
     <div class="lp-gift-header">
 
       <div class="lp-gift-heading">
-        <span class="lp-gift-kicker">
+        <span class="lp-gift-kicker" data-i18n="social.ui.socialBrand">
           LIVESTREAM PRO · SOCIAL
         </span>
 
-        <h2 id="giftModalTitle">
+        <h2 id="giftModalTitle" data-i18n="social.ui.giftCollection">
           Gift Collection
         </h2>
 
-        <p>Choose a special gift to send</p>
+        <p data-i18n="social.ui.giftCollectionHint">Choose a special gift to send</p>
       </div>
 
       <button
         type="button"
         class="lp-gift-close"
         onclick="closeGift()"
-        aria-label="Close gift collection">
+        aria-label="Close gift collection" data-i18n-aria-label="social.ui.closeGiftCollection">
         &times;
       </button>
 
@@ -8155,7 +8155,7 @@ body.social-page.lp-compose-open > :is(
     <div class="lp-gift-content">
 
       <div class="lp-gift-section-title">
-        <span>EXPLORE GIFTS</span>
+        <span data-i18n="social.ui.exploreGifts">EXPLORE GIFTS</span>
         <span id="giftCount">0 GIFTS</span>
       </div>
 
@@ -8172,7 +8172,7 @@ body.social-page.lp-compose-open > :is(
       <div class="lp-gift-selection">
 
         <div>
-          <span class="lp-gift-selection-label">
+          <span class="lp-gift-selection-label" data-i18n="social.ui.selectedGift">
             SELECTED GIFT
           </span>
 
@@ -8182,7 +8182,7 @@ body.social-page.lp-compose-open > :is(
         </div>
 
         <div class="lp-gift-selection-cost">
-          <span>DIAMONDS</span>
+          <span data-i18n="social.ui.diamonds">DIAMONDS</span>
           <strong id="selectedGiftCost">—</strong>
         </div>
 
@@ -8195,7 +8195,7 @@ body.social-page.lp-compose-open > :is(
         onclick="confirmSelectedGift()"
         disabled>
 
-        <span>Send Gift</span>
+        <span data-i18n="social.ui.sendGift">Send Gift</span>
         <span id="giftSendAmount"></span>
 
       </button>
@@ -8230,15 +8230,15 @@ body.social-page.lp-compose-open > :is(
 
       <div class="lp-gift-users-heading">
 
-        <span class="lp-gift-users-kicker">
+        <span class="lp-gift-users-kicker" data-i18n="social.ui.socialBrand">
           LIVESTREAM PRO · SOCIAL
         </span>
 
-        <h2 id="giftUsersTitle">
+        <h2 id="giftUsersTitle" data-i18n="social.ui.giftSenders">
           Gift Senders
         </h2>
 
-        <p>
+        <p data-i18n="social.ui.giftSendersHint">
           People who supported this post
         </p>
 
@@ -8248,7 +8248,7 @@ body.social-page.lp-compose-open > :is(
         type="button"
         class="lp-gift-users-close"
         onclick="closeGiftUsers()"
-        aria-label="Close gift senders">
+        aria-label="Close gift senders" data-i18n-aria-label="social.ui.closeGiftSenders">
         &times;
       </button>
 
@@ -8258,14 +8258,14 @@ body.social-page.lp-compose-open > :is(
     <div class="lp-gift-users-summary">
 
       <div class="lp-gift-users-stat">
-        <span>TOTAL SUPPORT</span>
+        <span data-i18n="social.ui.totalSupport">TOTAL SUPPORT</span>
         <strong id="giftUsersTotal">
           0 💎
         </strong>
       </div>
 
       <div class="lp-gift-users-stat">
-        <span>GIFT SENDERS</span>
+        <span data-i18n="social.ui.giftSendersUpper">GIFT SENDERS</span>
         <strong id="giftUsersCount">
           0
         </strong>
@@ -8275,8 +8275,8 @@ body.social-page.lp-compose-open > :is(
 
     <!-- LIST HEADER -->
     <div class="lp-gift-users-list-heading">
-      <span>TOP SUPPORTERS</span>
-      <span>HIGHEST FIRST</span>
+      <span data-i18n="social.ui.topSupporters">TOP SUPPORTERS</span>
+      <span data-i18n="social.ui.highestFirst">HIGHEST FIRST</span>
     </div>
 
     <!-- DYNAMIC LIST -->
@@ -8286,7 +8286,7 @@ body.social-page.lp-compose-open > :is(
     </div>
 
     <!-- FOOTER -->
-    <div class="lp-gift-users-footer">
+    <div class="lp-gift-users-footer" data-i18n="social.ui.supportThanks">
       Thank you for supporting our community
     </div>
 
@@ -8780,11 +8780,11 @@ body.social-page #lpNotificationBtn {
 
     <div class="lp-notification-heading">
 
-      <h2 id="lpNotificationTitle">
+      <h2 id="lpNotificationTitle" data-i18n="common.notifications">
         Notifications
       </h2>
 
-      <small>
+      <small data-i18n="social.ui.notificationActivity">
         Your social activity
       </small>
 
@@ -8793,7 +8793,7 @@ body.social-page #lpNotificationBtn {
     <button
       type="button"
       id="lpNotificationClose"
-      aria-label="Close notifications"
+      aria-label="Close notifications" data-i18n-aria-label="social.ui.notificationClose"
     >×</button>
 
   </div>
@@ -8805,18 +8805,18 @@ body.social-page #lpNotificationBtn {
       type="button"
       class="lp-notification-filter active"
       id="lpNotificationAll"
-    >All</button>
+     data-i18n="social.ui.notificationAll">All</button>
 
     <button
       type="button"
       class="lp-notification-filter"
       id="lpNotificationUnread"
-    >Unread</button>
+     data-i18n="social.ui.notificationUnread">Unread</button>
 
     <button
       type="button"
       id="lpNotificationReadAll"
-    >Mark all as read</button>
+     data-i18n="social.ui.markAllRead">Mark all as read</button>
 
   </div>
 
@@ -8826,7 +8826,7 @@ body.social-page #lpNotificationBtn {
     aria-live="polite"
   >
 
-    <div class="lp-notification-empty">
+    <div class="lp-notification-empty" data-i18n="social.ui.notificationEmpty">
       No notifications yet
     </div>
 
@@ -9704,7 +9704,8 @@ body.social-page
 
 <script src="/socket.io/socket.io.js"></script>
 <script src="/chat-global.js?v=20261207-v12f2"></script>
-<script src="/social.js?v=20261209-social-reward-v2.0"></script>
+<script src="/lsp-i18n.js?v=20261212-i18n-v10e"></script>
+<script src="/social.js?v=20261212-i18n-v10e"></script>
 <script src="/push-init.js?v=20261207-v12f3"></script>
 
 </body>
