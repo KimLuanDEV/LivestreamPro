@@ -1,4 +1,125 @@
 
+/* ==========================================
+   LIVESTREAMPRO I18N V1.0H
+   WALLET DISPLAY LOCALIZATION
+========================================== */
+
+function lspWalletT(key, fallback, params = {}) {
+
+  try {
+
+    const engine = window.LSPi18n;
+
+    if (typeof engine?.t === "function") {
+      return engine.t(key, params, fallback);
+    }
+
+  } catch {}
+
+  return String(fallback).replace(
+    /\\{([a-zA-Z0-9_]+)\\}/g,
+    (whole, name) =>
+      Object.hasOwn(params, name)
+        ? String(params[name])
+        : whole
+  );
+}
+
+function lspWalletApply(root = document) {
+
+  const bindings = [
+    ["data-wallet-i18n", "textContent"],
+    ["data-wallet-placeholder", "placeholder"],
+    ["data-wallet-aria-label", "aria-label"],
+    ["data-wallet-alt", "alt"],
+    ["data-wallet-page-title", "textContent"]
+  ];
+
+  for (const [marker, property] of bindings) {
+
+    const selector = "[" + marker + "]";
+
+    const elements = [
+      ...(root.matches?.(selector) ? [root] : []),
+      ...(root.querySelectorAll?.(selector) || [])
+    ];
+
+    for (const element of elements) {
+
+      const key = element.getAttribute(marker);
+
+      if (!key || !key.startsWith("wallet.v10h.")) {
+        continue;
+      }
+
+      const fallback = property === "textContent"
+        ? element.textContent
+        : element.getAttribute(property) || "";
+
+      const translated = lspWalletT(key, fallback);
+
+      if (property === "textContent") {
+
+        if (element.textContent !== translated) {
+          element.textContent = translated;
+        }
+
+      } else if (
+
+        element.getAttribute(property) !== translated
+
+      ) {
+
+        element.setAttribute(property, translated);
+
+      }
+
+    }
+
+  }
+
+}
+
+function lspWalletStart() {
+
+  lspWalletApply();
+
+  window.addEventListener(
+    "lsp:language-changed",
+    () => lspWalletApply()
+  );
+
+  window.addEventListener(
+    "lsp:account-context-changed",
+    () => lspWalletApply()
+  );
+
+  const observer = new MutationObserver(records => {
+
+    for (const record of records) {
+
+      for (const node of record.addedNodes) {
+
+        if (node.nodeType === 1) {
+          lspWalletApply(node);
+        }
+
+      }
+
+    }
+
+  });
+
+  observer.observe(document.body, {
+    childList: true,
+    subtree: true
+  });
+
+}
+
+
+lspWalletStart();
+
 /* ======================================
    LIVESTREAM PRO - PREMIUM SVG ICONS
    Không phụ thuộc thư viện bên ngoài
@@ -193,7 +314,7 @@ function updateMoney() {
 
   btnSubmit.innerHTML =
     wdIcon("clock") +
-    "<span>PROCESSING...</span>";
+    "<span><span data-wallet-i18n='wallet.v10h.processingUpper'>PROCESSING...</span></span>";
 
   return;
 
@@ -218,7 +339,7 @@ moneyVal.textContent =
 
     btnSubmit.innerHTML =
       wdIcon("clock") +
-      "<span>Pending Approval</span>";
+      "<span><span data-wallet-i18n='wallet.v10h.pendingApproval'>Pending Approval</span></span>";
 
     return;
   }
@@ -230,7 +351,7 @@ moneyVal.textContent =
 
     btnSubmit.innerHTML =
       wdIcon("warning") +
-      `<span>MINIMUM ${MIN_WITHDRAW.toLocaleString("en-US")} DIAMONDS</span>`;
+      `<span>${lspWalletT("wallet.v10h.minimumButton", "MINIMUM {amount} DIAMONDS", { amount: MIN_WITHDRAW.toLocaleString("en-US") })}</span>`;
 
   } else {
 
@@ -238,7 +359,7 @@ moneyVal.textContent =
 
     btnSubmit.innerHTML =
       wdIcon("send") +
-      "<span>Submit Request</span>";
+      "<span><span data-wallet-i18n='wallet.v10h.submitRequest'>Submit Request</span></span>";
 
   }
 }
@@ -293,9 +414,9 @@ async function submitWithdraw(securityCode) {
   if (!bankName || !bankAccount || !bankOwner) {
 
     showNotifyModal(
-      "Please complete all required bank details.",
+      lspWalletT("wallet.v10h.bankDetailsMissing", "Please complete all required bank details.", {}),
       "error",
-      "Bank Details Required"
+      lspWalletT("wallet.v10h.bankRequired", "Bank Details Required", {})
     );
 
     return;
@@ -312,9 +433,9 @@ async function submitWithdraw(securityCode) {
   ) {
 
     showNotifyModal(
-      `Please enter a valid withdrawal amount of at least ${MIN_WITHDRAW.toLocaleString()} diamonds.`,
+      lspWalletT("wallet.v10h.minimumAmountError", "Please enter a valid withdrawal amount of at least {amount} diamonds.", { amount: MIN_WITHDRAW.toLocaleString() }),
       "warn",
-      "Invalid Amount"
+      lspWalletT("wallet.v10h.invalidAmount", "Invalid Amount", {})
     );
 
     return;
@@ -329,9 +450,9 @@ async function submitWithdraw(securityCode) {
   if (!me.uid) {
 
     showNotifyModal(
-      "Please sign in again.",
+      lspWalletT("wallet.v10h.signInAgain", "Please sign in again.", {}),
       "error",
-      "Session Required"
+      lspWalletT("wallet.v10h.sessionRequired", "Session Required", {})
     );
 
     return;
@@ -357,9 +478,9 @@ async function submitWithdraw(securityCode) {
   ) {
 
     showNotifyModal(
-      "A previous withdrawal has not been confirmed. Retry the original request before changing its details.",
+      lspWalletT("wallet.v10h.retryOriginal", "A previous withdrawal has not been confirmed. Retry the original request before changing its details.", {}),
       "warn",
-      "Pending Transaction"
+      lspWalletT("wallet.v10h.pendingTransaction", "Pending Transaction", {})
     );
 
     return;
@@ -383,7 +504,7 @@ async function submitWithdraw(securityCode) {
 
   btnSubmit.innerHTML =
     wdIcon("clock") +
-    "<span>PROCESSING...</span>";
+    "<span><span data-wallet-i18n='wallet.v10h.processingUpper'>PROCESSING...</span></span>";
 
 
   /* SEND VERIFIED REQUEST */
@@ -447,56 +568,56 @@ async function submitWithdraw(securityCode) {
     const messages = {
 
       WITHDRAWAL_ALREADY_PENDING:
-  "You already have a pending withdrawal request.",
+  lspWalletT("wallet.v10h.withdrawAlreadyPending", "You already have a pending withdrawal request.", {}),
 
 WITHDRAWAL_RECOVERY_REQUIRED:
-  "A previous transaction requires verification. Please contact support.",
+  lspWalletT("wallet.v10h.recoveryRequired", "A previous transaction requires verification. Please contact support.", {}),
 
 INVALID_BANK:
-  "Invalid bank information.",
+  lspWalletT("wallet.v10h.invalidBank", "Invalid bank information.", {}),
 
 ACCOUNT_STATE_CHANGED:
-  "Your account information has changed. Please sign in again.",
+  lspWalletT("wallet.v10h.accountChanged", "Your account information has changed. Please sign in again.", {}),
 
 INVALID_WALLET_BALANCE:
-  "Unable to verify your wallet balance.",
+  lspWalletT("wallet.v10h.walletVerifyFailed", "Unable to verify your wallet balance.", {}),
 
 SECURITY_UNAVAILABLE:
-  "Security verification is temporarily unavailable.",
+  lspWalletT("wallet.v10h.securityUnavailable", "Security verification is temporarily unavailable.", {}),
 
   
       AUTH_REQUIRED:
-        "Please sign in again.",
+        lspWalletT("wallet.v10h.signInAgain", "Please sign in again.", {}),
 
       SESSION_EXPIRED:
-        "Your session has expired.",
+        lspWalletT("wallet.v10h.sessionExpired", "Your session has expired.", {}),
 
       INVALID_SECURITY_CODE:
-        "Incorrect security code.",
+        lspWalletT("wallet.v10h.incorrectCode", "Incorrect security code.", {}),
 
       SECURITY_CODE_LOCKED:
-        "Too many failed attempts. Please try again later.",
+        lspWalletT("wallet.v10h.codeLocked", "Too many failed attempts. Please try again later.", {}),
 
       TRANSACTION_BUSY:
-        "Another transaction is being processed.",
+        lspWalletT("wallet.v10h.transactionBusy", "Another transaction is being processed.", {}),
 
       SECURITY_BUSY:
-        "The system is busy. Please try again.",
+        lspWalletT("wallet.v10h.securityBusy", "The system is busy. Please try again.", {}),
 
       INVALID_TRANSACTION_ID:
-        "Invalid transaction reference.",
+        lspWalletT("wallet.v10h.invalidReference", "Invalid transaction reference.", {}),
 
       TRANSACTION_UNCONFIRMED:
-        "The transaction could not be confirmed. Retry the same request.",
+        lspWalletT("wallet.v10h.unconfirmedTransaction", "The transaction could not be confirmed. Retry the same request.", {}),
 
       TRANSACTION_ID_ALREADY_USED:
-        "This transaction reference is already in use.",
+        lspWalletT("wallet.v10h.referenceUsed", "This transaction reference is already in use.", {}),
 
       not_enough_received:
-        "Insufficient wallet diamonds.",
+        lspWalletT("wallet.v10h.insufficientDiamonds", "Insufficient wallet diamonds.", {}),
 
       invalid_amount:
-        "Invalid withdrawal amount."
+        lspWalletT("wallet.v10h.invalidWithdrawalAmount", "Invalid withdrawal amount.", {})
 
     };
 
@@ -509,11 +630,11 @@ SECURITY_UNAVAILABLE:
 
       data.error ||
 
-      "Unable to process withdrawal.",
+      lspWalletT("wallet.v10h.withdrawFailed", "Unable to process withdrawal.", {}),
 
       "error",
 
-      "Transaction Failed"
+      lspWalletT("wallet.v10h.transactionFailed", "Transaction Failed", {})
 
     );
 
@@ -526,11 +647,11 @@ SECURITY_UNAVAILABLE:
 
     showNotifyModal(
 
-      "Connection interrupted. Retry the same withdrawal request.",
+      lspWalletT("wallet.v10h.connectionInterrupted", "Connection interrupted. Retry the same withdrawal request.", {}),
 
       "error",
 
-      "Transaction Unconfirmed"
+      lspWalletT("wallet.v10h.transactionUnconfirmed", "Transaction Unconfirmed", {})
 
     );
 
@@ -664,13 +785,13 @@ function getWithdrawNote(w) {
   if (note) return note;
 
   const notes = {
-    pending: "Your withdrawal request is awaiting review.",
-    processing: "Your withdrawal is being processed.",
-    approved: "Your withdrawal has been approved.",
-    rejected: "Your withdrawal request was rejected."
+    pending: lspWalletT("wallet.v10h.notePending", "Your withdrawal request is awaiting review.", {}),
+    processing: lspWalletT("wallet.v10h.noteProcessing", "Your withdrawal is being processed.", {}),
+    approved: lspWalletT("wallet.v10h.noteApproved", "Your withdrawal has been approved.", {}),
+    rejected: lspWalletT("wallet.v10h.noteRejected", "Your withdrawal request was rejected.", {})
   };
 
-  return notes[w.status] || "Status unavailable.";
+  return notes[w.status] || lspWalletT("wallet.v10h.noteUnknown", "Status unavailable.", {});
 }
 
 function wdEscapeHTML(value) {
@@ -753,7 +874,7 @@ if (totalPages > 1) {
   const prev = document.createElement("button");
   prev.className = "pg-btn";
   prev.innerHTML = wdIcon("left");
-prev.setAttribute("aria-label", "Previous page");
+prev.setAttribute("aria-label", lspWalletT("wallet.v10h.previousPage", "Previous page", {}));
   prev.disabled = withdrawPage === 1;
   prev.onclick = () => {
     withdrawPage--;
@@ -763,12 +884,12 @@ prev.setAttribute("aria-label", "Previous page");
   const info = document.createElement("div");
   info.className = "pg-info";
  info.textContent =
-  `Page ${withdrawPage} of ${totalPages}`;
+  lspWalletT("wallet.v10h.pagination", "Page {page} of {total}", { page: withdrawPage, total: totalPages });
 
   const next = document.createElement("button");
   next.className = "pg-btn";
   next.innerHTML = wdIcon("right");
-next.setAttribute("aria-label", "Next page");
+next.setAttribute("aria-label", lspWalletT("wallet.v10h.nextPage", "Next page", {}));
   next.disabled = withdrawPage === totalPages;
   next.onclick = () => {
     withdrawPage++;
@@ -803,7 +924,7 @@ function toggleWithdrawForm(enable) {
     btnSubmit.disabled = true;
 btnSubmit.innerHTML =
   wdIcon("clock") +
-  "<span>Pending Approval</span>";
+  "<span><span data-wallet-i18n='wallet.v10h.pendingApproval'>Pending Approval</span></span>";
 
     if (!warn) {
       warn = document.createElement("div");
@@ -812,7 +933,7 @@ btnSubmit.innerHTML =
 
 warn.innerHTML =
   wdIcon("warning") +
-  "<span>You already have a withdrawal request awaiting approval.</span>";
+  "<span><span data-wallet-i18n='wallet.v10h.pendingWithdrawalWarning'>You already have a withdrawal request awaiting approval.</span></span>";
 
       btnSubmit.parentNode.insertBefore(warn, btnSubmit);
     }
@@ -838,7 +959,7 @@ function statusText(s) {
     return `
       <span class="wd-status">
         ${wdIcon("clock")}
-        Pending
+        <span data-wallet-i18n='wallet.v10h.pending'>Pending</span>
       </span>
     `;
 
@@ -851,7 +972,7 @@ if (s === "processing") {
   return `
     <span class="wd-status">
       ${wdIcon("clock")}
-      Processing
+      <span data-wallet-i18n='wallet.v10h.processing'>Processing</span>
     </span>
   `;
 }
@@ -863,7 +984,7 @@ if (s === "processing") {
     return `
       <span class="wd-status">
         ${wdIcon("check")}
-        Approved
+        <span data-wallet-i18n='wallet.v10h.approved'>Approved</span>
       </span>
     `;
 
@@ -875,13 +996,13 @@ if (s === "processing") {
     return `
       <span class="wd-status">
         ${wdIcon("error")}
-        Rejected
+        <span data-wallet-i18n='wallet.v10h.rejected'>Rejected</span>
       </span>
     `;
 
   }
 
-  return "Unknown";
+  return lspWalletT("wallet.v10h.unknown", "Unknown", {});
 }
 
 
@@ -958,9 +1079,9 @@ async function confirmWithdraw(){
 
   if (!securityCode) {
 showNotifyModal(
-  "Please enter your security code to confirm this withdrawal.",
+  lspWalletT("wallet.v10h.withdrawSecurityRequired", "Please enter your security code to confirm this withdrawal.", {}),
   "warn",
-  "Security Code Required"
+  lspWalletT("wallet.v10h.securityCodeRequired", "Security Code Required", {})
 );
     return;
   }
@@ -989,17 +1110,17 @@ function showNotifyModal(message, type = "warn", title) {
   if (type === "error") {
     iconEl.classList.add("is-error");
     iconEl.innerHTML = wdIcon("error", "xl");
-    titleEl.textContent = title || "Transaction Failed";
+    titleEl.textContent = title || lspWalletT("wallet.v10h.transactionFailed", "Transaction Failed", {});
 
   } else if (type === "success") {
     iconEl.classList.add("is-success");
     iconEl.innerHTML = wdIcon("check", "xl");
-    titleEl.textContent = title || "Success";
+    titleEl.textContent = title || lspWalletT("wallet.v10h.success", "Success", {});
 
   } else {
     iconEl.classList.add("is-warn");
     iconEl.innerHTML = wdIcon("warning", "xl");
-    titleEl.textContent = title || "Notification";
+    titleEl.textContent = title || lspWalletT("wallet.v10h.notification", "Notification", {});
   }
 
   modal.classList.remove("hidden");
@@ -1021,9 +1142,9 @@ function showForceLogoutModal(message){
       <div class="fl-backdrop"></div>
       <div class="fl-box">
         <div class="fl-icon">${wdIcon("error", "xl")}</div>
-        <div class="fl-title">Session Ended</div>
+        <div class="fl-title"><span data-wallet-i18n='wallet.v10h.sessionEnded'>Session Ended</span></div>
         <div class="fl-msg"></div>
-        <div class="fl-sub">You will be redirected to the login page...</div>
+        <div class="fl-sub"><span data-wallet-i18n='wallet.v10h.redirectLogin'>You will be redirected to the login page...</span></div>
       </div>
     `;
     document.body.appendChild(modal);
@@ -1051,7 +1172,7 @@ if (typeof io === "function" && me?.uid) {
 
  socket.on("force-logout", (data) => {
   const msg =
-  data?.message || "You have been signed out.";
+  data?.message || lspWalletT("wallet.v10h.signedOut", "You have been signed out.", {});
 
   showForceLogoutModal(msg);
 
@@ -1184,7 +1305,7 @@ async function wdConvertLoadBalance() {
 
     if (!response.ok || !data.ok) {
       throw new Error(
-        data.message || "Unable to load wallet."
+        data.message || lspWalletT("wallet.v10h.loadWalletFailed", "Unable to load wallet.", {})
       );
     }
 
@@ -1198,7 +1319,7 @@ async function wdConvertLoadBalance() {
   } catch (error) {
 
     wdConvertStatus.textContent =
-      error.message || "Unable to load wallet.";
+      error.message || lspWalletT("wallet.v10h.loadWalletFailed", "Unable to load wallet.", {});
 
     wdConvertButton.disabled = true;
   }
@@ -1240,9 +1361,7 @@ function wdConvertOpenModal() {
   document.getElementById(
     "wdConvertConfirmText"
   ).textContent =
-    `Convert ${wdConvertFormat(amount)} wallet diamonds ` +
-    `into ${wdConvertFormat(receive)} game diamonds? ` +
-    `A fee of ${wdConvertFormat(fee)} diamonds applies.`;
+    lspWalletT("wallet.v10h.conversionConfirmText", "Convert {amount} wallet diamonds into {receive} game diamonds? A fee of {fee} diamonds applies.", { amount: wdConvertFormat(amount), receive: wdConvertFormat(receive), fee: wdConvertFormat(fee) });
 
   wdConvertModal.classList.remove("hidden");
 
@@ -1268,9 +1387,9 @@ async function wdConvertConfirm() {
 
   if (!securityCode) {
     showNotifyModal(
-      "Please enter your security code.",
+      lspWalletT("wallet.v10h.securityCodeMissing", "Please enter your security code.", {}),
       "warn",
-      "Security Code Required"
+      lspWalletT("wallet.v10h.securityCodeRequired", "Security Code Required", {})
     );
     return;
   }
@@ -1309,7 +1428,7 @@ async function wdConvertConfirm() {
 
     if (!response.ok || !data.ok) {
       throw new Error(
-        data.message || "Conversion failed."
+        data.message || lspWalletT("wallet.v10h.conversionFailed", "Conversion failed.", {})
       );
     }
 
@@ -1325,26 +1444,25 @@ async function wdConvertConfirm() {
     wdConvertRequestId = null;
 
     wdConvertStatus.textContent =
-      "Conversion completed successfully.";
+      lspWalletT("wallet.v10h.conversionCompleted", "Conversion completed successfully.", {});
 
     wdConvertUpdatePreview();
 
     showNotifyModal(
-      `${wdConvertFormat(data.received)} game diamonds added to your balance.`,
+      lspWalletT("wallet.v10h.conversionAdded", "{amount} game diamonds added to your balance.", { amount: wdConvertFormat(data.received) }),
       "success",
-      "Conversion Successful"
+      lspWalletT("wallet.v10h.conversionSuccessful", "Conversion Successful", {})
     );
 
   } catch (error) {
 
     wdConvertStatus.textContent =
-      "Conversion was not confirmed. " +
-      "Please check your balance before retrying.";
+      lspWalletT("wallet.v10h.conversionUnconfirmed", "Conversion was not confirmed. Please check your balance before retrying.", {});
 
     showNotifyModal(
-      error.message || "Conversion failed.",
+      error.message || lspWalletT("wallet.v10h.conversionFailed", "Conversion failed.", {}),
       "error",
-      "Conversion Status"
+      lspWalletT("wallet.v10h.conversionStatus", "Conversion Status", {})
     );
 
     // Keep requestId for retrying the same operation.

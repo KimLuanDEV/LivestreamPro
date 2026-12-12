@@ -14,7 +14,7 @@
       content="default">
 
 
-<title>Diamond Withdrawal | Livestream Pro</title>
+<title data-wallet-page-title="wallet.v10h.withdrawPageTitle">Diamond Withdrawal | Livestream Pro</title>
 
 <!-- BROWSER ICON -->
 <link rel="icon"
@@ -1554,7 +1554,7 @@ body.page-withdraw #forceLogoutModal.show {
   <button
     class="wd-back"
     onclick="goBack()"
-    aria-label="Back">
+    aria-label="Back" data-wallet-aria-label="wallet.v10h.back">
 
     <span data-wd-icon="back"></span>
 
@@ -1563,7 +1563,7 @@ body.page-withdraw #forceLogoutModal.show {
   <div class="wd-header-center">
 
     <div class="wd-header-title">
-      Withdrawal
+      <span data-wallet-i18n="wallet.v10h.withdrawTitle">Withdrawal</span>
     </div>
 
   </div>
@@ -1581,7 +1581,7 @@ body.page-withdraw #forceLogoutModal.show {
 <section class="wd-balance-card">
 
   <div class="wd-balance-label">
-    Available Diamonds
+    <span data-wallet-i18n="wallet.v10h.availableDiamonds">Available Diamonds</span>
   </div>
 
   <div class="wd-balance-value">
@@ -1598,7 +1598,7 @@ body.page-withdraw #forceLogoutModal.show {
   <div class="wd-balance-bottom">
 
     <div class="wd-money-label">
-      Estimated Payout
+      <span data-wallet-i18n="wallet.v10h.estimatedPayout">Estimated Payout</span>
     </div>
 
     <div
@@ -1621,15 +1621,15 @@ body.page-withdraw #forceLogoutModal.show {
   <span data-wd-icon="wallet"></span>
 </div>
       <div>
-        <h2 class="wd-section-title">Withdraw Diamonds</h2>
+        <h2 class="wd-section-title"><span data-wallet-i18n="wallet.v10h.withdrawDiamonds">Withdraw Diamonds</span></h2>
         <div class="wd-section-sub">
-          Enter the amount of diamonds you wish to withdraw
+          <span data-wallet-i18n="wallet.v10h.withdrawIntro">Enter the amount of diamonds you wish to withdraw</span>
         </div>
       </div>
     </div>
 
     <div class="wd-field">
-      <label for="withdrawInput">Amount</label>
+      <label for="withdrawInput"><span data-wallet-i18n="wallet.v10h.amount">Amount</span></label>
       <input
         class="wd-input"
         type="number"
@@ -1638,39 +1638,39 @@ body.page-withdraw #forceLogoutModal.show {
         step="1"
         inputmode="numeric"
         	placeholder="Enter diamond amount"
-      >
+       data-wallet-placeholder="wallet.v10h.enterDiamonds">
     </div>
 
 <p class="wd-min-note" id="minWithdrawNote">
   <span data-wd-icon="warning" data-wd-size="sm"></span>
-  Minimum:
-  <b id="minWithdrawVal"></b> diamonds
+  <span data-wallet-i18n="wallet.v10h.minimum">Minimum:</span>
+  <b id="minWithdrawVal"></b> <span data-wallet-i18n="wallet.v10h.diamondsLower">diamonds</span>
 </p>
 
 <div class="wd-bank-title">
   <span data-wd-icon="bank"></span>
-  Bank Details
+  <span data-wallet-i18n="wallet.v10h.bankDetails">Bank Details</span>
 </div>
 
 
 <div class="wd-field">
-  <label for="bankName">Bank</label>
+  <label for="bankName"><span data-wallet-i18n="wallet.v10h.bank">Bank</span></label>
 
   <select class="wd-select" id="bankName">
-    <option value="">Select your bank</option>
+    <option value="" data-wallet-i18n="wallet.v10h.selectBank">Select your bank</option>
     <option value="Vietcombank">Vietcombank</option>
     <option value="Techcombank">Techcombank</option>
     <option value="BIDV">BIDV</option>
     <option value="VietinBank">VietinBank</option>
     <option value="MB Bank">MB Bank</option>
     <option value="ACB">ACB</option>
-    <option value="Other">Other Bank</option>
+    <option value="Other" data-wallet-i18n="wallet.v10h.otherBank">Other Bank</option>
   </select>
 </div>
 
 <!-- CUSTOM Bank Name -->
 <div class="wd-field hidden" id="otherBankField">
-  <label for="otherBankName">Bank Name</label>
+  <label for="otherBankName"><span data-wallet-i18n="wallet.v10h.bankName">Bank Name</span></label>
 
   <input
     class="wd-input"
@@ -1679,7 +1679,7 @@ body.page-withdraw #forceLogoutModal.show {
     maxlength="100"
     autocomplete="off"
     placeholder="Enter your bank name"
-  >
+   data-wallet-placeholder="wallet.v10h.enterBankName">
 </div>
 
 <!-- BANK LOGO -->
@@ -1688,12 +1688,12 @@ body.page-withdraw #forceLogoutModal.show {
     id="bankLogo"
     class="bank-logo hidden"
     alt="Bank logo"
-  >
+   data-wallet-alt="wallet.v10h.bankLogo">
 </div>
 
 
     <div class="wd-field">
-      <label for="bankAccount">Account Number</label>
+      <label for="bankAccount"><span data-wallet-i18n="wallet.v10h.accountNumber">Account Number</span></label>
       <input
         class="wd-input"
         id="bankAccount"
@@ -1701,28 +1701,28 @@ body.page-withdraw #forceLogoutModal.show {
         inputmode="numeric"
         autocomplete="off"
         	placeholder="Enter bank account number"
-      >
+       data-wallet-placeholder="wallet.v10h.enterAccountNumber">
     </div>
 
     <div class="wd-field">
-      <label for="bankOwner">Account Holder</label>
+      <label for="bankOwner"><span data-wallet-i18n="wallet.v10h.accountHolder">Account Holder</span></label>
       <input
         class="wd-input"
         id="bankOwner"
         type="text"
         autocomplete="off"
         	placeholder="Enter account holder name"
-      >
+       data-wallet-placeholder="wallet.v10h.enterHolder">
     </div>
 
 <button id="btnSubmitWithdraw" class="wd-submit">
   <span data-wd-icon="send"></span>
-  <span>	Submit Request</span>
+  <span>	<span data-wallet-i18n="wallet.v10h.submitRequest">Submit Request</span></span>
 </button>
 
 <p class="wd-security-hint">
   <span data-wd-icon="shield" data-wd-size="sm"></span>
-  Withdrawal requests require security code verification
+  <span data-wallet-i18n="wallet.v10h.securityHint">Withdrawal requests require security code verification</span>
 </p>
 
   </section>
@@ -1743,29 +1743,29 @@ body.page-withdraw #forceLogoutModal.show {
 
     <div>
       <h2 class="wd-section-title">
-        Convert Diamonds
+        <span data-wallet-i18n="wallet.v10h.convertDiamonds">Convert Diamonds</span>
       </h2>
       <div class="wd-section-sub">
-        Transfer wallet diamonds to your game balance
+        <span data-wallet-i18n="wallet.v10h.convertIntro">Transfer wallet diamonds to your game balance</span>
       </div>
     </div>
   </div>
 
   <div class="wd-convert-balances">
     <div>
-      <small>Wallet Diamonds</small>
+      <small><span data-wallet-i18n="wallet.v10h.walletDiamonds">Wallet Diamonds</span></small>
       <strong id="wdConvertWallet">0</strong>
     </div>
 
     <div>
-      <small>Game Diamonds</small>
+      <small><span data-wallet-i18n="wallet.v10h.gameDiamonds">Game Diamonds</span></small>
       <strong id="wdConvertGame">0</strong>
     </div>
   </div>
 
   <div class="wd-field">
     <label for="wdConvertAmount">
-      Amount to Convert
+      <span data-wallet-i18n="wallet.v10h.amountToConvert">Amount to Convert</span>
     </label>
 
     <input
@@ -1776,39 +1776,39 @@ body.page-withdraw #forceLogoutModal.show {
       step="1"
       inputmode="numeric"
       placeholder="Enter diamond amount"
-      autocomplete="off">
+      autocomplete="off" data-wallet-placeholder="wallet.v10h.enterDiamonds">
   </div>
 
   <div class="wd-convert-summary">
 
     <div>
-      <span>Amount</span>
+      <span><span data-wallet-i18n="wallet.v10h.amount">Amount</span></span>
       <strong id="wdConvertOriginal">0</strong>
     </div>
 
     <div>
-      <span>Fee (25%)</span>
+      <span><span data-wallet-i18n="wallet.v10h.conversionFee">Fee (25%)</span></span>
       <strong class="wd-convert-fee"
               id="wdConvertFee">0</strong>
     </div>
 
     <div class="wd-convert-total">
-      <span>You Receive (75%)</span>
+      <span><span data-wallet-i18n="wallet.v10h.conversionReceive">You Receive (75%)</span></span>
       <strong id="wdConvertReceive">0</strong>
     </div>
 
   </div>
 
  <p class="wd-convert-note">
-  25% fee applies. Diamonds are added to your
-  game wallet. Conversion cannot be reversed.
+  <span data-wallet-i18n="wallet.v10h.conversionNote">25% fee applies. Diamonds are added to your
+  game wallet. Conversion cannot be reversed.</span>
 </p>
   <button
     id="wdConvertButton"
     class="wd-submit"
     type="button"
     disabled>
-    Convert Diamonds
+    <span data-wallet-i18n="wallet.v10h.convertDiamonds">Convert Diamonds</span>
   </button>
 
   <p id="wdConvertStatus"
@@ -1836,7 +1836,7 @@ body.page-withdraw #forceLogoutModal.show {
     </div>
 
     <h3 id="wdConvertModalTitle">
-      Confirm Conversion
+      <span data-wallet-i18n="wallet.v10h.confirmConversion">Confirm Conversion</span>
     </h3>
 
     <p id="wdConvertConfirmText"></p>
@@ -1846,7 +1846,7 @@ body.page-withdraw #forceLogoutModal.show {
       type="password"
       maxlength="128"
       placeholder="Enter security code"
-      autocomplete="off">
+      autocomplete="off" data-wallet-placeholder="wallet.v10h.enterSecurityCode">
 
     <div class="lp-modal-actions">
 
@@ -1854,14 +1854,14 @@ body.page-withdraw #forceLogoutModal.show {
         type="button"
         class="btn-secondary"
         id="wdConvertCancel">
-        CANCEL
+        <span data-wallet-i18n="wallet.v10h.cancelUpper">CANCEL</span>
       </button>
 
       <button
         type="button"
         class="btn-primary"
         id="wdConvertConfirm">
-        CONFIRM
+        <span data-wallet-i18n="wallet.v10h.confirmUpper">CONFIRM</span>
       </button>
 
     </div>
@@ -1880,11 +1880,11 @@ body.page-withdraw #forceLogoutModal.show {
 
     <h2>
       <span data-wd-icon="history"></span>
-      Transaction History
+      <span data-wallet-i18n="wallet.v10h.transactionHistory">Transaction History</span>
     </h2>
 
     <span class="wd-history-tag">
-      Last 30 Days
+      <span data-wallet-i18n="wallet.v10h.last30Days">Last 30 Days</span>
     </span>
 
   </div>
@@ -1898,11 +1898,11 @@ body.page-withdraw #forceLogoutModal.show {
 
       <thead>
         <tr>
-          <th>Date &amp; Time</th>
-          <th>Diamonds</th>
-          <th>Bank Details</th>
-          <th>Status</th>
-          <th>Notes</th>
+          <th><span data-wallet-i18n="wallet.v10h.dateTime">Date &amp; Time</span></th>
+          <th><span data-wallet-i18n="wallet.v10h.diamonds">Diamonds</span></th>
+          <th><span data-wallet-i18n="wallet.v10h.bankDetails">Bank Details</span></th>
+          <th><span data-wallet-i18n="wallet.v10h.status">Status</span></th>
+          <th><span data-wallet-i18n="wallet.v10h.notes">Notes</span></th>
         </tr>
       </thead>
 
@@ -1917,7 +1917,7 @@ body.page-withdraw #forceLogoutModal.show {
     id="withdrawEmpty"
     style="display:none">
 
-    No recent withdrawal transactions found.
+    <span data-wallet-i18n="wallet.v10h.noHistory">No recent withdrawal transactions found.</span>
 
   </p>
 
@@ -1927,7 +1927,7 @@ body.page-withdraw #forceLogoutModal.show {
   </div>
 
   <p class="wd-history-tip">
-    Swipe horizontally to view all transaction details.
+    <span data-wallet-i18n="wallet.v10h.historyTip">Swipe horizontally to view all transaction details.</span>
   </p>
 
 </section>
@@ -1935,7 +1935,7 @@ body.page-withdraw #forceLogoutModal.show {
 <footer class="wd-footer">
   LIVESTREAM PRO
   <span style="color:#a68b5b">·</span>
-  PREMIUM EXPERIENCE
+  <span data-wallet-i18n="wallet.v10h.premiumExperience">PREMIUM EXPERIENCE</span>
 </footer>
 
 </main>
@@ -1948,22 +1948,22 @@ body.page-withdraw #forceLogoutModal.show {
 <div class="lp-modal-icon is-success">
   <span data-wd-icon="check" data-wd-size="xl"></span>
 </div>
-<h3>Withdrawal Request Submitted</h3>
+<h3><span data-wallet-i18n="wallet.v10h.withdrawSubmitted">Withdrawal Request Submitted</span></h3>
 
 <p>
-  Your withdrawal request has been received.
-  Please allow up to 30 days for approval.
+  <span data-wallet-i18n="wallet.v10h.withdrawSubmittedDescription">Your withdrawal request has been received.
+  Please allow up to 30 days for approval.</span>
 </p>
 
     <div class="lp-modal-actions">
 <button class="btn-secondary"
         onclick="closeWithdrawModal()">
-  Confirm
+  <span data-wallet-i18n="wallet.v10h.confirm">Confirm</span>
 </button>
 <button class="btn-primary"
         onclick="goBack()"
         style="display:none">
-  Back
+  <span data-wallet-i18n="wallet.v10h.back">Back</span>
 </button>
     </div>
   </div>
@@ -1977,11 +1977,11 @@ body.page-withdraw #forceLogoutModal.show {
 <div class="lp-modal-icon">
   <span data-wd-icon="lock" data-wd-size="xl"></span>
 </div>
-<h3>Confirm Withdrawal</h3>
+<h3><span data-wallet-i18n="wallet.v10h.confirmWithdrawal">Confirm Withdrawal</span></h3>
 
 <p>
-  Enter your security code to confirm
-  this withdrawal request.
+  <span data-wallet-i18n="wallet.v10h.confirmWithdrawalDescription">Enter your security code to confirm
+  this withdrawal request.</span>
 </p>
 
 <input
@@ -1989,20 +1989,20 @@ body.page-withdraw #forceLogoutModal.show {
   id="securityCodeModalInput"
   placeholder="Enter security code"
   autocomplete="off"
->
+ data-wallet-placeholder="wallet.v10h.enterSecurityCode">
 
 <div class="lp-modal-actions">
 
   <button
     class="btn-secondary"
     onclick="closeSecurityModal()">
-    Cancel
+    <span data-wallet-i18n="wallet.v10h.cancel">Cancel</span>
   </button>
 
   <button
     class="btn-primary"
     onclick="confirmWithdraw()">
-    Confirm
+    <span data-wallet-i18n="wallet.v10h.confirm">Confirm</span>
   </button>
 
 </div>
@@ -2017,20 +2017,35 @@ body.page-withdraw #forceLogoutModal.show {
    <div id="notifyIcon" class="lp-modal-icon is-warn">
   <span data-wd-icon="warning" data-wd-size="xl"></span>
 </div>
-   <h3 id="notifyTitle">Notification</h3>
+   <h3 id="notifyTitle"><span data-wallet-i18n="wallet.v10h.notification">Notification</span></h3>
     <p id="notifyMessage"></p>
 
     <div class="lp-modal-actions">
 <button class="btn-primary"
         onclick="closeNotifyModal()">
-  Close
+  <span data-wallet-i18n="wallet.v10h.close">Close</span>
 </button>
     </div>
   </div>
 </div>
 
 <script src="/socket.io/socket.io.js"></script>
-<script src="/withdraw.js?v=transaction-v12"></script>
+<script src="/lsp-i18n.js?v=20261212-i18n-v10h"></script>
+<script>
+(async function () {
+  try {
+    if (window.LSPi18n) {
+      await window.LSPi18n.init();
+    }
+  } catch (error) {
+    console.warn("[WALLET I18N] Initialization failed", error);
+  }
+  const script = document.createElement("script");
+  script.src = "/withdraw.js?v=20261212-i18n-v10h";
+  script.async = false;
+  document.head.appendChild(script);
+})();
+</script>
 <script src="/push-init.js?v=20261207-v12f3"></script>
 <script src="/app-entry-guard.js"></script>
 

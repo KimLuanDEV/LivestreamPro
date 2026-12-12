@@ -12,7 +12,7 @@
       content="default">
       
       
-<title>Diamond Top-Up | Livestream Pro</title>
+<title data-wallet-page-title="wallet.v10h.topupPageTitle">Diamond Top-Up | Livestream Pro</title>
 
 <!-- BROWSER ICON -->
 <link rel="icon"
@@ -1930,12 +1930,12 @@ button:focus-visible {
       <button type="button"
               class="btn-back"
               onclick="goTopupBack()"
-              	aria-label="Back">
+                  aria-label="Back" data-wallet-aria-label="wallet.v10h.back">
         <svg class="icon"><use href="#tp-back"/></svg>
       </button>
 
      <div class="header-center">
-  <h1>Top Up</h1>
+  <h1><span data-wallet-i18n="wallet.v10h.topupTitle">Top Up</span></h1>
 </div>
 
       <div class="header-symbol">
@@ -1948,20 +1948,20 @@ button:focus-visible {
   <main class="topup-page">
 
     <div class="page-intro">
-      <small>PREMIUM WALLET</small>
-      <p>Choose your preferred top-up method.</p>
+      <small><span data-wallet-i18n="wallet.v10h.premiumWallet">PREMIUM WALLET</span></small>
+      <p><span data-wallet-i18n="wallet.v10h.chooseMethod">Choose your preferred top-up method.</span></p>
     </div>
 
     <!-- SỐ DƯ -->
     <section class="wallet-card">
 
       <div class="wallet-top">
-        <span>DIGITAL ASSETS</span>
+        <span><span data-wallet-i18n="wallet.v10h.digitalAssets">DIGITAL ASSETS</span></span>
         <svg class="icon"><use href="#tp-wallet"/></svg>
       </div>
 
       <div class="wallet-label">
-  Diamond Balance
+  <span data-wallet-i18n="wallet.v10h.diamondBalance">Diamond Balance</span>
 </div>
 
       <div class="wallet-value">
@@ -1970,14 +1970,14 @@ button:focus-visible {
       </div>
 
       <div class="wallet-footer">
-        Your balance is synchronized with your account.
+        <span data-wallet-i18n="wallet.v10h.balanceSynced">Your balance is synchronized with your account.</span>
       </div>
 
     </section>
 
     <!-- PHƯƠNG THỨC -->
     <div class="method-heading">
-      <h2>Payment Methods</h2>
+      <h2><span data-wallet-i18n="wallet.v10h.paymentMethods">Payment Methods</span></h2>
     </div>
 
 
@@ -1996,11 +1996,11 @@ button:focus-visible {
 <span class="option-left">
 
   <span class="option-title">
-    Bank Transfer
+    <span data-wallet-i18n="wallet.v10h.bankTransfer">Bank Transfer</span>
   </span>
 
   <span class="option-desc" style="display:block">
-    Agent · QR
+    <span data-wallet-i18n="wallet.v10h.agentQR">Agent · QR</span>
   </span>
 
 </span>
@@ -2013,7 +2013,7 @@ button:focus-visible {
 <div class="option-content hidden">
   <div id="agentList" class="agent-list">
 <div class="empty-agent">
-  Loading top-up agents...
+  <span data-wallet-i18n="wallet.v10h.loadingAgents">Loading top-up agents...</span>
 </div>
   </div>
 </div>
@@ -2033,7 +2033,7 @@ button:focus-visible {
         </span>
 
         <span class="option-left">
-          <span class="option-title">Card Payment</span>
+          <span class="option-title"><span data-wallet-i18n="wallet.v10h.cardPayment">Card Payment</span></span>
           <span class="option-desc" style="display:block">
             Visa · Mastercard · JCB
           </span>
@@ -2055,21 +2055,21 @@ button:focus-visible {
 <div class="card-payment">
 
   <div class="card-payment-title">
-    SELECT DIAMOND PACKAGE
+    <span data-wallet-i18n="wallet.v10h.selectPackage">SELECT DIAMOND PACKAGE</span>
   </div>
 
   <div id="cardPackageList" class="card-package-list">
-    Loading packages...
+    <span data-wallet-i18n="wallet.v10h.loadingPackages">Loading packages...</span>
   </div>
 
   <div class="card-payment-summary">
     <div>
-      <span>Diamonds</span>
+      <span><span data-wallet-i18n="wallet.v10h.diamonds">Diamonds</span></span>
       <strong id="cardSelectedDiamonds">—</strong>
     </div>
 
     <div>
-      <span>Total</span>
+      <span><span data-wallet-i18n="wallet.v10h.total">Total</span></span>
       <strong id="cardSelectedAmount">—</strong>
     </div>
   </div>
@@ -2079,7 +2079,7 @@ button:focus-visible {
   class="btn-confirm"
   type="button"
   disabled>
-  Continue
+  <span data-wallet-i18n="wallet.v10h.continue">Continue</span>
 </button>
 
 <div
@@ -2090,8 +2090,8 @@ button:focus-visible {
 </div>
 
 <p class="card-payment-note">
-  Complete payment securely through SePay.
-  Diamonds are credited after payment confirmation.
+  <span data-wallet-i18n="wallet.v10h.paymentNote">Complete payment securely through SePay.
+  Diamonds are credited after payment confirmation.</span>
 </p>
 
 </div>
@@ -2111,8 +2111,8 @@ button:focus-visible {
   </svg>
 
   <span>
-    Verify bank details before transferring.
-    Confirm only after payment.
+    <span data-wallet-i18n="wallet.v10h.verifyBank">Verify bank details before transferring.
+    Confirm only after payment.</span>
   </span>
 
 </div>
@@ -2129,22 +2129,22 @@ button:focus-visible {
          class="bottom-sheet"
          role="dialog"
          aria-modal="true"
-         aria-label="Bank Transfer Details">
+         aria-label="Bank Transfer Details" data-wallet-aria-label="wallet.v10h.bankTransferDetails">
 
   <div class="sheet-handle"></div>
 
   <div class="sheet-head">
-   <h3>Bank Transfer</h3>
+   <h3><span data-wallet-i18n="wallet.v10h.bankTransfer">Bank Transfer</span></h3>
     <button class="sheet-close"
             type="button"
             onclick="closeTopupSheet()"
-           aria-label="Close">
+           aria-label="Close" data-wallet-aria-label="wallet.v10h.close">
       <svg class="icon"><use href="#tp-close"/></svg>
     </button>
   </div>
 
 <p class="sheet-sub">
-  Scan QR or transfer manually.
+  <span data-wallet-i18n="wallet.v10h.scanQR">Scan QR or transfer manually.</span>
 </p>
 <div class="qr-frame">
 
@@ -2152,7 +2152,7 @@ button:focus-visible {
     id="sheetQr"
     alt="Bank Transfer QR Code"
     hidden
-  >
+   data-wallet-alt="wallet.v10h.qrAlt">
 
   <div
     id="qrUnavailable"
@@ -2160,10 +2160,10 @@ button:focus-visible {
     hidden
   >
 
-    QR code is currently unavailable.
+    <span data-wallet-i18n="wallet.v10h.qrUnavailable">QR code is currently unavailable.
 
     Please use the bank details below
-    to complete your transfer manually.
+    to complete your transfer manually.</span>
 
   </div>
 
@@ -2175,28 +2175,43 @@ button:focus-visible {
           type="button"
           onclick="copyTransfer()">
     <svg class="icon"><use href="#tp-copy"/></svg>
-    Copy Reference
+    <span data-wallet-i18n="wallet.v10h.copyReference">Copy Reference</span>
   </button>
 
   <button id="btnTransferred"
           class="btn-confirm"
           type="button">
     <svg class="icon"><use href="#tp-check"/></svg>
-   <span>I've Transferred</span>
+   <span><span data-wallet-i18n="wallet.v10h.transferred">I've Transferred</span></span>
   </button>
 
 <div
   id="transferStatus"
   class="transfer-status hidden"
 >
-  Notification sent successfully.
-  Waiting for agent confirmation.
+  <span data-wallet-i18n="wallet.v10h.waitingAgent">Notification sent successfully.
+  Waiting for agent confirmation.</span>
 </div>
 
 </section>
 
 <script src="/socket.io/socket.io.js"></script>
-<script src="/topup.js?v=20261127-01"></script>
+<script src="/lsp-i18n.js?v=20261212-i18n-v10h"></script>
+<script>
+(async function () {
+  try {
+    if (window.LSPi18n) {
+      await window.LSPi18n.init();
+    }
+  } catch (error) {
+    console.warn("[WALLET I18N] Initialization failed", error);
+  }
+  const script = document.createElement("script");
+  script.src = "/topup.js?v=20261212-i18n-v10h";
+  script.async = false;
+  document.head.appendChild(script);
+})();
+</script>
 <script src="/push-init.js?v=20261207-v12f3"></script>
 <script src="/app-entry-guard.js"></script>
 

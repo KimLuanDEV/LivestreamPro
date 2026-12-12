@@ -1,4 +1,125 @@
 
+/* ==========================================
+   LIVESTREAMPRO I18N V1.0H
+   WALLET DISPLAY LOCALIZATION
+========================================== */
+
+function lspWalletT(key, fallback, params = {}) {
+
+  try {
+
+    const engine = window.LSPi18n;
+
+    if (typeof engine?.t === "function") {
+      return engine.t(key, params, fallback);
+    }
+
+  } catch {}
+
+  return String(fallback).replace(
+    /\\{([a-zA-Z0-9_]+)\\}/g,
+    (whole, name) =>
+      Object.hasOwn(params, name)
+        ? String(params[name])
+        : whole
+  );
+}
+
+function lspWalletApply(root = document) {
+
+  const bindings = [
+    ["data-wallet-i18n", "textContent"],
+    ["data-wallet-placeholder", "placeholder"],
+    ["data-wallet-aria-label", "aria-label"],
+    ["data-wallet-alt", "alt"],
+    ["data-wallet-page-title", "textContent"]
+  ];
+
+  for (const [marker, property] of bindings) {
+
+    const selector = "[" + marker + "]";
+
+    const elements = [
+      ...(root.matches?.(selector) ? [root] : []),
+      ...(root.querySelectorAll?.(selector) || [])
+    ];
+
+    for (const element of elements) {
+
+      const key = element.getAttribute(marker);
+
+      if (!key || !key.startsWith("wallet.v10h.")) {
+        continue;
+      }
+
+      const fallback = property === "textContent"
+        ? element.textContent
+        : element.getAttribute(property) || "";
+
+      const translated = lspWalletT(key, fallback);
+
+      if (property === "textContent") {
+
+        if (element.textContent !== translated) {
+          element.textContent = translated;
+        }
+
+      } else if (
+
+        element.getAttribute(property) !== translated
+
+      ) {
+
+        element.setAttribute(property, translated);
+
+      }
+
+    }
+
+  }
+
+}
+
+function lspWalletStart() {
+
+  lspWalletApply();
+
+  window.addEventListener(
+    "lsp:language-changed",
+    () => lspWalletApply()
+  );
+
+  window.addEventListener(
+    "lsp:account-context-changed",
+    () => lspWalletApply()
+  );
+
+  const observer = new MutationObserver(records => {
+
+    for (const record of records) {
+
+      for (const node of record.addedNodes) {
+
+        if (node.nodeType === 1) {
+          lspWalletApply(node);
+        }
+
+      }
+
+    }
+
+  });
+
+  observer.observe(document.body, {
+    childList: true,
+    subtree: true
+  });
+
+}
+
+
+lspWalletStart();
+
 /* =========================================
    LIVESTREAM PRO - LUXURY TOPUP
    ========================================= */
@@ -126,13 +247,13 @@ async function loadAgents() {
     const response = await fetch("/api/topup-agents");
 
     if (!response.ok) {
-      throw new Error("Failed to load the top-up agents.");
+      throw new Error(lspWalletT("wallet.v10h.loadAgentsFailed", "Failed to load the top-up agents.", {}));
     }
 
     const data = await response.json();
 
     if (!data.ok) {
-      throw new Error("Failed to load the top-up agents.");
+      throw new Error(lspWalletT("wallet.v10h.loadAgentsFailed", "Failed to load the top-up agents.", {}));
     }
 
     agentsCache = Array.isArray(data.agents)
@@ -146,8 +267,8 @@ async function loadAgents() {
 
 agentList.innerHTML = `
   <div class="empty-agent">
-    Unable to load the agent list.
-    Please try again later.
+    <span data-wallet-i18n='wallet.v10h.agentListError'>Unable to load the agent list.
+    Please try again later.</span>
   </div>
 `;
 
@@ -164,7 +285,7 @@ if (!list.length) {
 
   agentList.innerHTML = `
     <div class="empty-agent">
-      No agents available.
+      <span data-wallet-i18n='wallet.v10h.noAgents'>No agents available.</span>
     </div>
   `;
 
@@ -196,14 +317,14 @@ if (!list.length) {
       </div>
     `;
 
-   const name = String(agent.name || "Agent");
+   const name = String(agent.name || lspWalletT("wallet.v10h.agent", "Agent", {}));
 
     card.querySelector(".agent-name").textContent = name;
 
 card.querySelector(".agent-bank").textContent =
   [agent.bank, agent.account]
     .filter(Boolean)
-    .join(" · ") || "Bank unavailable";
+    .join(" · ") || lspWalletT("wallet.v10h.bankUnavailable", "Bank unavailable", {});
 
     setAgentStatus(card, Boolean(agent.online));
 
@@ -271,8 +392,8 @@ function setAgentStatus(card, online) {
   if (!status) return;
 
   status.textContent = online
-    ? "Online"
-    : "Offline";
+    ? lspWalletT("wallet.v10h.online", "Online", {})
+    : lspWalletT("wallet.v10h.offline", "Offline", {});
 
   status.classList.toggle("offline", !online);
 
@@ -372,27 +493,27 @@ function openAgent(agent) {
 sheetBankInfo.replaceChildren(
 
   createBankRow(
-    "Agent",
+    lspWalletT("wallet.v10h.agent", "Agent", {}),
     agent.name || "—"
   ),
 
   createBankRow(
-    "Bank",
+    lspWalletT("wallet.v10h.bank", "Bank", {}),
     agent.bank || "—"
   ),
 
   createBankRow(
-    "Account",
+    lspWalletT("wallet.v10h.account", "Account", {}),
     agent.account || "—"
   ),
 
   createBankRow(
-    "Holder",
+    lspWalletT("wallet.v10h.holder", "Holder", {}),
     agent.owner || "—"
   ),
 
   createBankRow(
-    "Reference",
+    lspWalletT("wallet.v10h.reference", "Reference", {}),
     content,
     true
   )
@@ -408,7 +529,7 @@ sheetBankInfo.replaceChildren(
 
 btnTransferred.innerHTML =
   tpIcon("check") +
-  "<span>I've Transferred</span>";
+  "<span><span data-wallet-i18n='wallet.v10h.transferred'>I've Transferred</span></span>";
 
   transferStatus.classList.add("hidden");
 
@@ -459,17 +580,17 @@ async function copyTransfer() {
       const copied = document.execCommand("copy");
       input.remove();
 
-      if (!copied) throw new Error("Copy failed");
+      if (!copied) throw new Error(lspWalletT("wallet.v10h.copyFailed", "Copy failed", {}));
     }
 
     showToast(
-  "Reference copied.",
+  lspWalletT("wallet.v10h.referenceCopied", "Reference copied.", {}),
   "success"
 );
 
   } catch (error) {
    showToast(
-  "Unable to copy. Please try again.",
+  lspWalletT("wallet.v10h.copyRetry", "Unable to copy. Please try again.", {}),
   "error"
 );
   }
@@ -480,7 +601,7 @@ async function copyTransfer() {
 btnTransferred.addEventListener("click", () => {
   if (!currentAgent) {
     showToast(
-  "Please select a top-up agent first.",
+  lspWalletT("wallet.v10h.selectAgent", "Please select a top-up agent first.", {}),
   "error"
 );
     return;
@@ -488,7 +609,7 @@ btnTransferred.addEventListener("click", () => {
 
   if (!currentAgent.bank || !currentAgent.account) {
     showToast(
-  "The agent's bank details are incomplete.",
+  lspWalletT("wallet.v10h.agentBankIncomplete", "The agent's bank details are incomplete.", {}),
   "error"
 );
     return;
@@ -496,7 +617,7 @@ btnTransferred.addEventListener("click", () => {
 
   if (!socket.connected) {
   showToast(
-  "Connection lost. Please try again.",
+  lspWalletT("wallet.v10h.connectionLost", "Connection lost. Please try again.", {}),
   "error"
 );
     return;
@@ -512,12 +633,12 @@ btnTransferred.addEventListener("click", () => {
 
 btnTransferred.innerHTML =
   tpIcon("clock") +
-  "<span>Pending</span>";
+  "<span><span data-wallet-i18n='wallet.v10h.pending'>Pending</span></span>";
 
   transferStatus.classList.remove("hidden");
 
 showToast(
-  "Notification sent.",
+  lspWalletT("wallet.v10h.notificationSent", "Notification sent.", {}),
   "success"
 );
 });
@@ -542,7 +663,7 @@ function showToast(message, type = "info", duration = 3000) {
       ? type
       : "info");
 
-  toast.textContent = String(message || "Notification");
+  toast.textContent = String(message || lspWalletT("wallet.v10h.notification", "Notification", {}));
 
   document.body.appendChild(toast);
 
@@ -578,13 +699,13 @@ modal.innerHTML = `
     </div>
 
     <div class="fl-title">
-      Session Ended
+      <span data-wallet-i18n='wallet.v10h.sessionEnded'>Session Ended</span>
     </div>
 
     <div class="fl-msg"></div>
 
     <div class="fl-sub">
-      You will be redirected to the login page...
+      <span data-wallet-i18n='wallet.v10h.redirectLogin'>You will be redirected to the login page...</span>
     </div>
 
   </div>
@@ -594,7 +715,7 @@ modal.innerHTML = `
   }
 
 modal.querySelector(".fl-msg").textContent =
-  String(message || "Your login session has ended.");
+  String(message || lspWalletT("wallet.v10h.sessionHasEnded", "Your login session has ended.", {}));
 
   modal.classList.add("show");
 }
@@ -607,7 +728,7 @@ socket.on("force-logout", data => {
 
   const message =
     data?.message ||
-    "You have been signed out.";
+    lspWalletT("wallet.v10h.signedOut", "You have been signed out.", {});
 
   showForceLogoutModal(message);
 
@@ -698,7 +819,7 @@ button.addEventListener("click", () => {
   renderCardPackages();
 
   cardSelectedDiamonds.textContent =
-    formatCardNumber(pkg.diamonds) + " Diamonds";
+    lspWalletT("wallet.v10h.diamondQuantity", "{amount} Diamonds", { amount: formatCardNumber(pkg.diamonds) });
 
   cardSelectedAmount.textContent =
     formatCardVnd(pkg.amountVnd);
@@ -713,8 +834,7 @@ button.addEventListener("click", () => {
   } else {
 
     showCardStatus(
-      "Card payment is not available yet. " +
-      "Please try again later."
+      lspWalletT("wallet.v10h.cardNotReady", "Card payment is not available yet. Please try again later.", {})
     );
 
   }
@@ -739,7 +859,7 @@ async function loadCardPackages() {
 
     if (!response.ok || !data.ok) {
       throw new Error(
-        data.message || "Unable to load packages."
+        data.message || lspWalletT("wallet.v10h.packagesFailed", "Unable to load packages.", {})
       );
     }
 
@@ -757,7 +877,7 @@ cardPayBtn.disabled =
 if (!cardPaymentEnabled) {
 
   showCardStatus(
-    "Card payments are temporarily unavailable."
+    lspWalletT("wallet.v10h.cardUnavailable", "Card payments are temporarily unavailable.", {})
   );
 }
 
@@ -781,7 +901,7 @@ const CHECKOUT_METHODS = [
   {
     id: "CARD",
     name: "Visa / Mastercard / JCB",
-    description: "International card payment"
+    description: lspWalletT("wallet.v10h.internationalCard", "International card payment", {})
   }
 ];
 
@@ -794,7 +914,7 @@ function closeCardCheckout() {
 function openCardCheckout() {
 
   if (!selectedCardPackage) {
-    showToast("Select a package.", "error");
+    showToast(lspWalletT("wallet.v10h.packageRequired", "Select a package.", {}), "error");
     return;
   }
 
@@ -816,13 +936,13 @@ function openCardCheckout() {
           id="lspCheckoutBack"
           class="lsp-checkout-back"
           type="button"
-          aria-label="Back">
+          aria-label="Back" data-wallet-aria-label="wallet.v10h.back">
           &#8592;
         </button>
 
         <div class="lsp-checkout-brand">
           <small>LIVESTREAM PRO</small>
-          <h2>Checkout</h2>
+          <h2><span data-wallet-i18n='wallet.v10h.checkout'>Checkout</span></h2>
         </div>
 
         <span class="lsp-checkout-lock">
@@ -836,8 +956,8 @@ function openCardCheckout() {
         <div class="lsp-order-card">
 
           <div class="lsp-order-heading">
-            <span>Order</span>
-            <small>DIAMOND TOP-UP</small>
+            <span><span data-wallet-i18n='wallet.v10h.order'>Order</span></span>
+            <small><span data-wallet-i18n='wallet.v10h.diamondTopup'>DIAMOND TOP-UP</span></small>
           </div>
 
           <div class="lsp-order-product">
@@ -848,7 +968,7 @@ function openCardCheckout() {
 
             <div class="lsp-order-name">
               <strong id="lspCheckoutDiamonds"></strong>
-              <small>Livestream Pro Wallet</small>
+              <small><span data-wallet-i18n='wallet.v10h.walletBrand'>Livestream Pro Wallet</span></small>
             </div>
 
           </div>
@@ -856,14 +976,14 @@ function openCardCheckout() {
           <div class="lsp-order-divider"></div>
 
           <div class="lsp-order-total">
-            <span>Total</span>
+            <span><span data-wallet-i18n='wallet.v10h.total'>Total</span></span>
             <strong id="lspCheckoutTotal"></strong>
           </div>
 
         </div>
 
         <h3 class="lsp-method-heading">
-          Payment Method
+          <span data-wallet-i18n='wallet.v10h.paymentMethod'>Payment Method</span>
         </h3>
 
         <div id="lspCheckoutMethods"
@@ -873,10 +993,10 @@ function openCardCheckout() {
         <div class="lsp-checkout-security">
           <span>&#128274;</span>
           <div>
-            <strong>Secure payment via SePay</strong>
+            <strong><span data-wallet-i18n='wallet.v10h.secureSePay'>Secure payment via SePay</span></strong>
             <small>
-              Complete payment on the SePay checkout page.
-              Diamonds will be credited after confirmation.
+              <span data-wallet-i18n='wallet.v10h.checkoutNote'>Complete payment on the SePay checkout page.
+              Diamonds will be credited after confirmation.</span>
             </small>
           </div>
         </div>
@@ -886,14 +1006,14 @@ function openCardCheckout() {
       <footer class="lsp-checkout-footer">
 
         <div class="lsp-checkout-footer-total">
-          <span>Total</span>
+          <span><span data-wallet-i18n='wallet.v10h.total'>Total</span></span>
           <strong id="lspCheckoutFooterTotal"></strong>
         </div>
 
         <button
           id="lspCheckoutConfirm"
           type="button">
-          Pay Now
+          <span data-wallet-i18n='wallet.v10h.payNow'>Pay Now</span>
         </button>
 
       </footer>
@@ -908,7 +1028,7 @@ function openCardCheckout() {
 
   checkout.querySelector("#lspCheckoutDiamonds")
     .textContent =
-      formatCardNumber(pkg.diamonds) + " Diamonds";
+      lspWalletT("wallet.v10h.diamondQuantity", "{amount} Diamonds", { amount: formatCardNumber(pkg.diamonds) });
 
   const price = formatCardVnd(pkg.amountVnd);
 
@@ -993,7 +1113,7 @@ async function startCardPayment() {
 
   if (button) {
     button.disabled = true;
-    button.textContent = "Connecting...";
+    button.textContent = lspWalletT("wallet.v10h.connecting", "Connecting...", {});
   }
 
   try {
@@ -1017,7 +1137,7 @@ async function startCardPayment() {
 
     if (!response.ok || !data.ok) {
       throw new Error(
-        data.message || "Payment service unavailable."
+        data.message || lspWalletT("wallet.v10h.serviceUnavailable", "Payment service unavailable.", {})
       );
     }
 
@@ -1028,7 +1148,7 @@ const allowed = [
 ];
 
     if (!allowed.includes(data.checkoutUrl)) {
-      throw new Error("Invalid payment destination.");
+      throw new Error(lspWalletT("wallet.v10h.invalidDestination", "Invalid payment destination.", {}));
     }
 
     // Submit the signed payment form to SePay.
@@ -1057,7 +1177,7 @@ const allowed = [
   } catch (error) {
 
     showToast(
-      error.message || "Unable to start payment.",
+      error.message || lspWalletT("wallet.v10h.startPaymentFailed", "Unable to start payment.", {}),
       "error",
       5000
     );
@@ -1066,7 +1186,7 @@ const allowed = [
 
     if (button) {
       button.disabled = false;
-      button.textContent = "Pay Now";
+      button.textContent = lspWalletT("wallet.v10h.payNow", "Pay Now", {});
     }
   }
 }
@@ -1092,8 +1212,8 @@ async function checkPaymentReturn() {
 
     showToast(
       result === "cancel"
-        ? "Payment cancelled."
-        : "Payment was not completed.",
+        ? lspWalletT("wallet.v10h.paymentCancelled", "Payment cancelled.", {})
+        : lspWalletT("wallet.v10h.paymentIncomplete", "Payment was not completed.", {}),
       "error"
     );
 
@@ -1113,15 +1233,13 @@ async function checkPaymentReturn() {
     const data = await response.json();
 
     if (!response.ok || !data.ok) {
-      throw new Error("Unable to verify payment.");
+      throw new Error(lspWalletT("wallet.v10h.verifyPaymentFailed", "Unable to verify payment.", {}));
     }
 
     if (data.status === "paid") {
 
       showToast(
-        "Payment confirmed! " +
-        formatCardNumber(data.diamonds) +
-        " diamonds added.",
+        lspWalletT("wallet.v10h.paymentConfirmed", "Payment confirmed! {amount} diamonds added.", { amount: formatCardNumber(data.diamonds) }),
         "success",
         6000
       );
@@ -1129,7 +1247,7 @@ async function checkPaymentReturn() {
     } else {
 
       showToast(
-        "Payment verification is pending.",
+        lspWalletT("wallet.v10h.paymentPending", "Payment verification is pending.", {}),
         "info",
         6000
       );
