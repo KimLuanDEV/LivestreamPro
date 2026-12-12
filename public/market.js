@@ -1,10 +1,66 @@
+
+
+/* ==========================================
+   LSP MARKET I18N V1.0J
+========================================== */
+
+function lspMarketT(key, fallback, params = {}) {
+
+  let value = fallback;
+
+  try {
+
+    if (typeof window.LSPi18n?.t === "function") {
+
+      const translated =
+        window.LSPi18n.t(
+          key,
+          params,
+          fallback
+        );
+
+      if (
+        typeof translated === "string" &&
+        translated &&
+        translated !== key
+      ) {
+
+        value = translated;
+
+      }
+
+    }
+
+  } catch (_) {}
+
+  return String(value).replace(
+    /\{([a-zA-Z0-9_]+)\}/g,
+    (all, name) =>
+      Object.hasOwn(params, name)
+        ? String(params[name])
+        : all
+  );
+
+}
+
 // 🔔 SOCKET AUTH + FORCE LOGOUT (MARKET)
 let socket = null;
 
 const floor = document.getElementById("marketFloor");
 
 
-function showModal({ title="Notification", content="", confirm=false }) {
+let lspMarketModalRefresh = null;
+
+function showModal(options) {
+
+  const getOptions =
+    typeof options === "function"
+      ? options
+      : () => options;
+
+  const {
+    confirm = false
+  } = getOptions();
   return new Promise(resolve => {
     const modal = document.getElementById("lpModal");
     const titleEl = document.getElementById("lpModalTitle");
@@ -12,8 +68,24 @@ function showModal({ title="Notification", content="", confirm=false }) {
     const okBtn = document.getElementById("lpModalOk");
     const cancelBtn = document.getElementById("lpModalCancel");
 
-    titleEl.textContent = title;
-    contentEl.innerHTML = content;
+    function renderModalText() {
+
+      const {
+        title = lspMarketT(
+          "market.v10j.notification",
+          "Notification"
+        ),
+        content = ""
+      } = getOptions();
+
+      titleEl.textContent = String(title);
+      contentEl.innerHTML = String(content);
+
+    }
+
+    renderModalText();
+
+    lspMarketModalRefresh = renderModalText;
 
     cancelBtn.classList.toggle("hidden", !confirm);
 
@@ -21,11 +93,13 @@ function showModal({ title="Notification", content="", confirm=false }) {
 
     okBtn.onclick = () => {
       modal.classList.add("hidden");
+      lspMarketModalRefresh = null;
       resolve(true);
     };
 
     cancelBtn.onclick = () => {
       modal.classList.add("hidden");
+      lspMarketModalRefresh = null;
       resolve(false);
     };
   });
@@ -166,7 +240,7 @@ function checkRentAffordable(){
   if(selectedPlan.trial){
   btn.disabled = false;
   btn.classList.remove("disabled");
-  btn.textContent = "Start Trial";
+  btn.textContent = lspMarketT("market.v10j.startTrial", "Start Trial");
   if(topupBtn) topupBtn.classList.add("hidden");
   priceVal.classList.remove("rent-price-over");
   return;
@@ -176,7 +250,7 @@ function checkRentAffordable(){
   if(selectedPlan.price > coin){
     btn.disabled = true;
     btn.classList.add("disabled");
-    btn.textContent = "Insufficient Diamonds";
+    btn.textContent = lspMarketT("market.v10j.insufficientDiamonds", "Insufficient Diamonds");
 
     if(topupBtn){
       topupBtn.classList.remove("hidden");
@@ -185,7 +259,7 @@ function checkRentAffordable(){
   }else{
     btn.disabled = false;
     btn.classList.remove("disabled");
-    btn.textContent = "Rent";
+    btn.textContent = lspMarketT("market.v10j.rent", "Rent");
 
     if(topupBtn){
       topupBtn.classList.add("hidden");
@@ -285,7 +359,7 @@ function renderMarketTabs(totalBooths){
   for(let i = 0; i < totalTabs; i++){
     const btn = document.createElement("button");
     btn.className = "market-tab" + (i === currentTab ? " active" : "");
-   
+
 btn.textContent =
   `${i * BOOTHS_PER_TAB + 1} – ${Math.min(
     (i + 1) * BOOTHS_PER_TAB,
@@ -350,10 +424,10 @@ if (!b.owner) {
 
       <div class="booth-plus">+</div>
 
-     <div class="booth-text">Rent</div>
+     <div class="booth-text">${escapeMarketHtml(lspMarketT("market.v10j.rent", "Rent"))}</div>
 
       <div class="booth-hint">
-        Create your own space
+        ${escapeMarketHtml(lspMarketT("market.v10j.createSpace", "Create your own space"))}
       </div>
 
     </div>
@@ -362,7 +436,7 @@ if (!b.owner) {
   div.onclick = () => rentBooth(b.id);
 }
 
-    
+
     else{
 
   const me = JSON.parse(localStorage.getItem("user_profile"));
@@ -373,7 +447,7 @@ if (b.owner.marketState === "expired") {
 
   expireBadge = `
     <div class="booth-expire-badge danger">
-      EXPIRED
+      ${escapeMarketHtml(lspMarketT("market.v10j.expired", "EXPIRED"))}
     </div>
   `;
 
@@ -381,7 +455,7 @@ if (b.owner.marketState === "expired") {
 
   expireBadge = `
     <div class="booth-expire-badge danger">
-      UNDER REVIEW
+      ${escapeMarketHtml(lspMarketT("market.v10j.underReviewUpper", "UNDER REVIEW"))}
     </div>
   `;
 
@@ -389,9 +463,9 @@ if (b.owner.marketState === "expired") {
 
   const d = daysLeft(b.owner.expireAt);
     if(d <= 1){
-      expireBadge = `<div class="booth-expire-badge danger">EXPIRING SOON</div>`;
+      expireBadge = `<div class="booth-expire-badge danger">${escapeMarketHtml(lspMarketT("market.v10j.expiringSoon", "EXPIRING SOON"))}</div>`;
     }else if(d <= 3){
-      expireBadge = `<div class="booth-expire-badge">NEAR EXPIRY</div>`;
+      expireBadge = `<div class="booth-expire-badge">${escapeMarketHtml(lspMarketT("market.v10j.nearExpiry", "NEAR EXPIRY"))}</div>`;
     }
   }
 
@@ -411,14 +485,14 @@ if (admin) {
           ${b.owner.locked ? "false" : "true"}
         )"
       >
-        ${b.owner.locked ? "Unlock" : "Lock"}
+        ${b.owner.locked ? lspMarketT("market.v10j.unlock", "Unlock") : lspMarketT("market.v10j.lock", "Lock")}
       </button>
 
       <button
         type="button"
         onclick="event.stopPropagation(); revokeBooth(${b.id})"
       >
-        	Revoke
+            ${escapeMarketHtml(lspMarketT("market.v10j.revoke", "Revoke"))}
       </button>
 
     </div>
@@ -435,7 +509,7 @@ div.className =
 
 
 const boothName = escapeMarketHtml(
-  b.owner.name || "Shop"
+  b.owner.name || lspMarketT("market.v10j.shop", "Shop")
 );
 
 const boothLogo = escapeMarketHtml(
@@ -443,19 +517,19 @@ const boothLogo = escapeMarketHtml(
 );
 
 const boothStatus = b.owner.locked
-  ? "Temporarily Locked"
+  ? lspMarketT("market.v10j.temporarilyLocked", "Temporarily Locked")
   : b.owner.marketState === "expired"
-    ? "Existing Orders Only"
+    ? lspMarketT("market.v10j.existingOrdersOnly", "Existing Orders Only")
     : b.owner.marketState === "invalid"
-      ? "Under Review"
+      ? lspMarketT("market.v10j.underReview", "Under Review")
       : isMine
-        ? "Your Booth"
-        : "Tap to Visit";
+        ? lspMarketT("market.v10j.yourBooth", "Your Booth")
+        : lspMarketT("market.v10j.tapVisit", "Tap to Visit");
 
 div.innerHTML = `
   ${isMine ? `
     <div class="booth-mine-badge">
-      	MINE
+          ${escapeMarketHtml(lspMarketT("market.v10j.mine", "MINE"))}
     </div>
   ` : ""}
 
@@ -490,7 +564,7 @@ div.innerHTML = `
     </div>
 
     <div class="booth-hint">
-      ${boothStatus}
+      ${escapeMarketHtml(boothStatus)}
     </div>
 
   </div>
@@ -501,14 +575,14 @@ div.innerHTML = `
 if (!b.owner.locked || isAdmin()) {
   div.onclick = ()=> openBooth(b.id);
 } else {
-div.onclick = () => showModal({
+div.onclick = () => showModal(() => ({
 
-  title: "Booth Locked",
+  title: lspMarketT("market.v10j.boothLocked", "Booth Locked"),
 
   content:
-    "This booth has been locked by an administrator."
+    lspMarketT("market.v10j.lockedByAdmin", "This booth has been locked by an administrator.")
 
-});
+}));
 }
 
 
@@ -580,7 +654,7 @@ function updateMarketStats() {
   if (el) {
 
     el.textContent =
-  `${active} occupied · ${empty} available`;
+  lspMarketT("market.v10j.marketStats", "{active} occupied · {empty} available", { active, empty });
 
   }
 
@@ -604,14 +678,14 @@ function rentBooth(id){
 
 
   if(!me || !me.uid){
-showModal({
+showModal(() => ({
 
-  title: "Sign In Required",
+  title: lspMarketT("market.v10j.signInRequired", "Sign In Required"),
 
   content:
-    "Please sign in to use this feature."
+    lspMarketT("market.v10j.pleaseSignIn", "Please sign in to use this feature.")
 
-});
+}));
 
     return;
   }
@@ -623,14 +697,14 @@ showModal({
 
 
  if(alreadyHaveBooth){
-showModal({
+showModal(() => ({
 
-  title: "Rental Limit Reached",
+  title: lspMarketT("market.v10j.rentalLimit", "Rental Limit Reached"),
 
   content:
-    "You can only rent one booth at a time."
+    lspMarketT("market.v10j.oneBoothOnly", "You can only rent one booth at a time.")
 
-});
+}));
   return;
 }
 
@@ -735,14 +809,14 @@ document.getElementById("confirmRent").onclick = async ()=>{
 
 const me = JSON.parse(localStorage.getItem("user_profile"));
 if(!me || !me.uid){
-showModal({
+showModal(() => ({
 
-  title: "Sign In Required",
+  title: lspMarketT("market.v10j.signInRequired", "Sign In Required"),
 
   content:
-    "Please sign in to use this feature."
+    lspMarketT("market.v10j.pleaseSignIn", "Please sign in to use this feature.")
 
-});
+}));
 
   return;
 }
@@ -761,27 +835,27 @@ const data = await lspMarketPost(api, uid, {
   trial: selectedPlan.trial === true
 });
 
- 
+
 
 if (!data.ok) {
 
-  let msg = "Unable to complete your request.";
+  let msg = lspMarketT("market.v10j.requestError", "Unable to complete your request.");
 
   if (data.error === "already_have_booth") {
 
-    msg = "You can only rent one booth at a time.";
+    msg = lspMarketT("market.v10j.oneBoothOnly", "You can only rent one booth at a time.");
 
   } else if (data.error === "not_enough_coin") {
 
-    msg = "Insufficient diamonds.";
+    msg = lspMarketT("market.v10j.notEnoughCoin", "Insufficient diamonds.");
 
   } else if (data.error === "not_owner") {
 
-    msg = "You are not the owner of this booth.";
+    msg = lspMarketT("market.v10j.notOwner", "You are not the owner of this booth.");
 
   } else if (data.error === "trial_used") {
 
-    msg = "You have already used your free trial.";
+    msg = lspMarketT("market.v10j.trialUsed", "You have already used your free trial.");
 
   }
 
@@ -789,15 +863,15 @@ if (!data.ok) {
 document.getElementById("rentBackdrop")
   ?.classList.add("hidden");
 
-  await showModal({
-    title: "Request Failed",
+  await showModal(() => ({
+    title: lspMarketT("market.v10j.requestFailed", "Request Failed"),
     content: msg
-  });
+  }));
 
   // 🔄 Mở lại modal thuê nếu cần
 document.getElementById("rentBackdrop")
   ?.classList.remove("hidden");
-  
+
   return;
 }
 
@@ -805,27 +879,27 @@ document.getElementById("rentBackdrop")
   document.getElementById("rentBackdrop").classList.add("hidden");
   loadMarketFromServer();
 
-await showModal({
+await showModal(() => ({
 
-  title: "Success",
+  title: lspMarketT("market.v10j.success", "Success"),
 
   content:
     rentMode === "extend"
-      ? "Your booth rental has been extended successfully."
-      : "Your booth has been rented successfully."
+      ? lspMarketT("market.v10j.extendSuccess", "Your booth rental has been extended successfully.")
+      : lspMarketT("market.v10j.rentSuccess", "Your booth has been rented successfully.")
 
-});
+}));
 
 
 }catch(e){
-await showModal({
+await showModal(() => ({
 
-  title: "Connection Error",
+  title: lspMarketT("market.v10j.connectionError", "Connection Error"),
 
   content:
-    "Unable to connect to the server. Please try again."
+    lspMarketT("market.v10j.connectionFailed", "Unable to connect to the server. Please try again.")
 
-});
+}));
 }
 
 
@@ -848,7 +922,7 @@ function openBooth(id) {
   if (window.LSPTransition?.go) {
 
     LSPTransition.go(url, {
-      label: "Opening Booth..."
+      label: lspMarketT("market.v10j.openingBooth", "Opening Booth...")
     });
 
   } else {
@@ -877,15 +951,14 @@ async function marketAdminAction(id, action, lock = false) {
 
   if (!authorized) {
 
-    await showModal({
+    await showModal(() => ({
 
-      title: "Admin Verification Required",
+      title: lspMarketT("market.v10j.adminVerification", "Admin Verification Required"),
 
       content:
-        "Your Admin session is invalid or has expired. " +
-        "Please sign in again through the Admin Dashboard."
+        lspMarketT("market.v10j.adminInvalid", "Your Admin session is invalid or has expired. Please sign in again through the Admin Dashboard.")
 
-    });
+    }));
 
     return;
   }
@@ -895,27 +968,27 @@ async function marketAdminAction(id, action, lock = false) {
 
 
   // ACTION TITLE
-  const title = isRevoke
-    ? "Revoke Booth"
+  const title = () => isRevoke
+    ? lspMarketT("market.v10j.revokeBooth", "Revoke Booth")
     : lock
-      ? "Lock Booth"
-      : "Unlock Booth";
+      ? lspMarketT("market.v10j.lockBooth", "Lock Booth")
+      : lspMarketT("market.v10j.unlockBooth", "Unlock Booth");
 
 
   // CONFIRM ACTION
-  const confirmed = await showModal({
+  const confirmed = await showModal(() => ({
 
-    title,
+    title: title(),
 
     content: isRevoke
-      ? `Are you sure you want to revoke booth #${id}?`
+      ? lspMarketT("market.v10j.confirmRevoke", "Are you sure you want to revoke booth #{id}?", { id })
       : lock
-        ? `Are you sure you want to lock booth #${id}?`
-        : `Are you sure you want to unlock booth #${id}?`,
+        ? lspMarketT("market.v10j.confirmLock", "Are you sure you want to lock booth #{id}?", { id })
+        : lspMarketT("market.v10j.confirmUnlock", "Are you sure you want to unlock booth #{id}?", { id }),
 
     confirm: true
 
-  });
+  }));
 
 
   if (!confirmed) return;
@@ -972,36 +1045,35 @@ async function marketAdminAction(id, action, lock = false) {
     if (!response.ok || data.ok !== true) {
 
       let errorMessage =
-        "Unable to complete this action.";
+        lspMarketT("market.v10j.actionError", "Unable to complete this action.");
 
 
       if (response.status === 401) {
 
         errorMessage =
-          "Your Admin session has expired. " +
-          "Please sign in again using your Admin password.";
+          lspMarketT("market.v10j.adminExpired", "Your Admin session has expired. Please sign in again using your Admin password.");
 
       } else if (response.status === 403) {
 
         errorMessage =
-          "You do not have permission to perform this action.";
+          lspMarketT("market.v10j.permissionDenied", "You do not have permission to perform this action.");
 
       } else if (response.status === 404) {
 
         errorMessage =
-          "The booth or API endpoint could not be found.";
+          lspMarketT("market.v10j.boothNotFound", "The booth or API endpoint could not be found.");
 
       } else if (
   data.error === "BOOTH_HAS_UNSETTLED_ORDERS"
 ) {
 
   errorMessage =
-    "Resolve all outstanding orders and escrow before revoking this booth.";
+    lspMarketT("market.v10j.unsettledOrders", "Resolve all outstanding orders and escrow before revoking this booth.");
 
 } else if (response.status >= 500) {
 
         errorMessage =
-          "A server error occurred while updating the booth.";
+          lspMarketT("market.v10j.serverError", "A server error occurred while updating the booth.");
 
       }
 
@@ -1011,9 +1083,9 @@ async function marketAdminAction(id, action, lock = false) {
       );
 
 
-      await showModal({
+      await showModal(() => ({
 
-        title: "Action Failed",
+        title: lspMarketT("market.v10j.actionFailed", "Action Failed"),
 
         content:
           `${errorMessage}` +
@@ -1021,7 +1093,7 @@ async function marketAdminAction(id, action, lock = false) {
           `HTTP ${response.status} · ${errorCode}` +
           `</div>`
 
-      });
+      }));
 
 
       return;
@@ -1032,17 +1104,17 @@ async function marketAdminAction(id, action, lock = false) {
     await loadMarketFromServer();
 
 
-    await showModal({
+    await showModal(() => ({
 
-      title: "Success",
+      title: lspMarketT("market.v10j.success", "Success"),
 
       content: isRevoke
-        ? `Booth #${id} has been revoked.`
+        ? lspMarketT("market.v10j.revokedSuccess", "Booth #{id} has been revoked.", { id })
         : lock
-          ? `Booth #${id} has been locked.`
-          : `Booth #${id} has been unlocked.`
+          ? lspMarketT("market.v10j.lockedSuccess", "Booth #{id} has been locked.", { id })
+          : lspMarketT("market.v10j.unlockedSuccess", "Booth #{id} has been unlocked.", { id })
 
-    });
+    }));
 
 
   } catch (error) {
@@ -1050,15 +1122,14 @@ async function marketAdminAction(id, action, lock = false) {
     console.error("Market admin error:", error);
 
 
-    await showModal({
+    await showModal(() => ({
 
-      title: "Connection Error",
+      title: lspMarketT("market.v10j.connectionError", "Connection Error"),
 
       content:
-        "Unable to connect to the server. " +
-        "Please try again."
+        lspMarketT("market.v10j.connectionFailed", "Unable to connect to the server. Please try again.")
 
-    });
+    }));
 
   }
 
@@ -1093,22 +1164,22 @@ const routes = {
 
   social: {
     url: "/social.html",
-    label: "Opening News Feed..."
+    label: lspMarketT("market.v10j.openingSocial", "Opening News Feed...")
   },
 
   lobby: {
     url: "/lobby.html",
-    label: "Opening LIVE Lobby..."
+    label: lspMarketT("market.v10j.openingLobby", "Opening LIVE Lobby...")
   },
 
   messages: {
     url: "/messages.html",
-    label: "Opening Messages..."
+    label: lspMarketT("market.v10j.openingChat", "Opening Messages...")
   },
 
   profile: {
     url: "/profile.html",
-    label: "Opening Your Profile..."
+    label: lspMarketT("market.v10j.openingProfile", "Opening Your Profile...")
   }
 
 };
@@ -1200,7 +1271,7 @@ if (topupBtn) {
     if (window.LSPTransition?.go) {
 
 LSPTransition.go("/topup.html", {
-  label: "Opening Diamond Top-Up..."
+  label: lspMarketT("market.v10j.openingTopUp", "Opening Diamond Top-Up...")
 });
 
     } else {
@@ -1238,13 +1309,13 @@ function showForceLogoutModal(message) {
         <div class="fl-icon">🚫</div>
 
         <div class="fl-title">
-          Session Ended
+          ${escapeMarketHtml(lspMarketT("market.v10j.sessionEnded", "Session Ended"))}
         </div>
 
         <div class="fl-msg"></div>
 
         <div class="fl-sub">
-          You will be redirected to the login page...
+          ${escapeMarketHtml(lspMarketT("market.v10j.redirectLogin", "You will be redirected to the login page..."))}
         </div>
 
       </div>
@@ -1254,8 +1325,19 @@ function showForceLogoutModal(message) {
   }
 
 
-  modal.querySelector(".fl-msg").textContent =
-    String(message || "Your login session has ended.");
+  const messageEl =
+    modal.querySelector(".fl-msg");
+
+  const hasServerMessage =
+    typeof message === "string" &&
+    message.length > 0;
+
+  messageEl.dataset.marketDefaultMessage =
+    hasServerMessage ? "" : "loginEnded";
+
+  messageEl.textContent = hasServerMessage
+    ? message
+    : lspMarketT("market.v10j.loginEnded", "Your login session has ended.");
 
 
   modal.classList.add("show");
@@ -1318,10 +1400,31 @@ if (typeof io === "function") {
     socket.on("force-logout", (data) => {
 
 const msg =
-  data?.message ||
-  "You have been signed out.";
+  data?.message || "";
 
-      showForceLogoutModal(msg);
+      if (!msg) {
+
+        showForceLogoutModal("");
+
+        const messageEl = document.querySelector(
+          "#forceLogoutModal .fl-msg"
+        );
+
+        if (messageEl) {
+
+          messageEl.dataset.marketDefaultMessage =
+            "signedOut";
+
+          messageEl.textContent =
+            lspMarketT("market.v10j.signedOut", "You have been signed out.");
+
+        }
+
+      } else {
+
+        showForceLogoutModal(msg);
+
+      }
 
       localStorage.removeItem("user_profile");
       localStorage.removeItem("login_uid");
@@ -1375,4 +1478,170 @@ window.addEventListener("pageshow", (event) => {
 
 });
 
+
+
+
+/* ==========================================
+   MARKET LANGUAGE REFRESH
+========================================== */
+
+function lspMarketRefreshLanguage() {
+
+  document.querySelectorAll(
+    "[data-market-i18n]"
+  ).forEach(el => {
+
+    // These elements also contain runtime state.
+    if (
+      el.id === "marketStats" &&
+      booths.length > 0
+    ) {
+      return;
+    }
+
+    if (
+      el.id === "lpModalTitle" &&
+      lspMarketModalRefresh
+    ) {
+      return;
+    }
+
+    const translationKey =
+      el.getAttribute("data-market-i18n");
+
+    const fallback =
+      el.textContent.trim();
+
+    const value = lspMarketT(
+      translationKey,
+      fallback
+    );
+
+    if (el.textContent !== value) {
+      el.textContent = value;
+    }
+
+  });
+
+  document.querySelectorAll(
+    "[data-market-aria-label]"
+  ).forEach(el => {
+
+    const translationKey =
+      el.getAttribute("data-market-aria-label");
+
+    el.setAttribute(
+      "aria-label",
+      lspMarketT(
+        translationKey,
+        el.getAttribute("aria-label") || ""
+      )
+    );
+
+  });
+
+  if (booths.length > 0) {
+
+    renderMarket();
+
+  }
+
+  const rentBackdrop =
+    document.getElementById("rentBackdrop");
+
+  if (
+    rentBackdrop &&
+    !rentBackdrop.classList.contains("hidden")
+  ) {
+
+    checkRentAffordable();
+
+  }
+
+  const modal =
+    document.getElementById("lpModal");
+
+  if (
+    modal &&
+    !modal.classList.contains("hidden") &&
+    typeof lspMarketModalRefresh === "function"
+  ) {
+
+    lspMarketModalRefresh();
+
+  }
+
+  const logout = document.getElementById(
+    "forceLogoutModal"
+  );
+
+  if (logout) {
+
+    const title = logout.querySelector(".fl-title");
+    const sub = logout.querySelector(".fl-sub");
+    const msg = logout.querySelector(".fl-msg");
+
+    if (title) {
+
+      title.textContent = lspMarketT(
+        "market.v10j.sessionEnded",
+        "Session Ended"
+      );
+
+    }
+
+    if (sub) {
+
+      sub.textContent = lspMarketT(
+        "market.v10j.redirectLogin",
+        "You will be redirected to the login page..."
+      );
+
+    }
+
+    if (
+      msg?.dataset.marketDefaultMessage ===
+      "loginEnded"
+    ) {
+
+      msg.textContent = lspMarketT(
+        "market.v10j.loginEnded",
+        "Your login session has ended."
+      );
+
+    } else if (
+      msg?.dataset.marketDefaultMessage ===
+      "signedOut"
+    ) {
+
+      msg.textContent = lspMarketT(
+        "market.v10j.signedOut",
+        "You have been signed out."
+      );
+
+    }
+
+  }
+
+}
+
+window.addEventListener(
+  "lsp:language-changed",
+  lspMarketRefreshLanguage
+);
+
+window.addEventListener(
+  "lsp:account-context-changed",
+  lspMarketRefreshLanguage
+);
+
+window.addEventListener(
+  "pageshow",
+  lspMarketRefreshLanguage
+);
+
+Promise.resolve()
+  .then(() => window.LSPi18n?.init())
+  .then(lspMarketRefreshLanguage)
+  .catch(() => {});
 
