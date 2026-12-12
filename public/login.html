@@ -13,7 +13,7 @@
      LIVESTREAM PRO - OFFICIAL APP & PWA
 ========================================== -->
 
-<title>Sign In • Livestream Pro</title>
+<title data-i18n="auth.login.pageTitle">Sign In • Livestream Pro</title>
 
 <meta name="theme-color" content="#FAF6E9">
 
@@ -1045,6 +1045,47 @@ html.ios-auth-height-fix .login-status-overlay {
 }
 
 </style>
+
+<style id="lsp-auth-i18n-style">
+
+.lsp-auth-language {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0 0 12px;
+  color: #80652f;
+  font-size: 12px;
+}
+
+.lsp-auth-language select {
+  font: inherit;
+  color: #80652f;
+  background: #fffdf6;
+  border: 1px solid #d9c28e;
+  border-radius: 12px;
+  padding: 7px 10px;
+  max-width: 100%;
+}
+
+.lsp-auth-language select:focus-visible {
+  outline: 2px solid #b9954c;
+  outline-offset: 2px;
+}
+
+#lspAuthLanguageStatus:empty {
+  display: none;
+}
+
+#lspAuthLanguageStatus {
+  flex-basis: 100%;
+  text-align: right;
+  color: #a23b3b;
+}
+
+</style>
+
 </head>
 
 <body class="auth-page">
@@ -1067,6 +1108,27 @@ html.ios-auth-height-fix .login-status-overlay {
 
     <!-- HERO -->
 
+
+<div class="lsp-auth-language">
+
+  <label for="lspAuthLanguage"
+         data-i18n="auth.language">
+    Language
+  </label>
+
+  <select id="lspAuthLanguage"
+          data-i18n-aria-label="auth.language"
+          aria-label="Language">
+    <option value="en">English</option>
+    <option value="vi">Tiếng Việt</option>
+  </select>
+
+  <span id="lspAuthLanguageStatus"
+        role="status"
+        aria-live="polite"></span>
+
+</div>
+
 <header class="auth-hero">
 
   
@@ -1074,10 +1136,10 @@ html.ios-auth-height-fix .login-status-overlay {
   <div
     class="login-avatar"
     role="img"
-    aria-label="Livestream Pro Logo">
+    aria-label="Livestream Pro Logo" data-i18n-aria-label="auth.logo">
   </div>
 
-  <p class="auth-eyebrow">
+  <p class="auth-eyebrow" data-i18n="auth.login.welcome">
   Welcome back
 </p>
 
@@ -1085,7 +1147,7 @@ html.ios-auth-height-fix .login-status-overlay {
     LIVESTREAM PRO
   </h1>
 
-  <p class="login-sub">
+  <p class="login-sub" data-i18n="auth.login.description">
     Connect, interact, and explore
     with our community.
   </p>
@@ -1097,21 +1159,21 @@ html.ios-auth-height-fix .login-status-overlay {
 <form
   id="lspLoginForm"
   class="login-panel"
-  aria-label="Account Sign In"
+  aria-label="Account Sign In" data-i18n-aria-label="auth.login.formLabel"
   method="post"
   action="/api/login"
   autocomplete="on"
   onsubmit="event.preventDefault(); login();">
 
   <div class="panel-top">
-    <h2>Sign In</h2>
-    <span>MEMBER ACCESS</span>
+    <h2 data-i18n="auth.signIn">Sign In</h2>
+    <span data-i18n="auth.login.memberAccess">MEMBER ACCESS</span>
   </div>
 
   <!-- USERNAME -->
   <div class="login-field">
 
-  <label for="username">
+  <label for="username" data-i18n="auth.username">
   Username / UID
 </label>
 
@@ -1119,7 +1181,7 @@ html.ios-auth-height-fix .login-status-overlay {
       id="username"
       name="username"
       type="text"
-      placeholder="Enter your username"
+      placeholder="Enter your username" data-i18n-placeholder="auth.usernamePlaceholder"
       autocomplete="username"
       autocapitalize="none"
       spellcheck="false"
@@ -1130,7 +1192,7 @@ html.ios-auth-height-fix .login-status-overlay {
   <!-- PASSWORD -->
   <div class="login-field">
 
-    <label for="password">
+    <label for="password" data-i18n="security.password">
       Password
     </label>
 
@@ -1140,15 +1202,15 @@ html.ios-auth-height-fix .login-status-overlay {
         id="password"
         name="password"
         type="password"
-        placeholder="Enter your password"
+        placeholder="Enter your password" data-i18n-placeholder="security.passwordPlaceholder"
         autocomplete="current-password"
       >
 
       <button
         type="button"
         class="pass-eye"
-        aria-label="Show password"
-        onclick="togglePass('password',this)">
+        aria-label="Show password" data-i18n-aria-label="auth.showPassword"
+        onclick="togglePass('password',this)" data-i18n="common.show">
         Show
       </button>
 
@@ -1160,14 +1222,14 @@ html.ios-auth-height-fix .login-status-overlay {
   <button
     type="button"
     class="login-forgot"
-    onclick="openForgot()">
+    onclick="openForgot()" data-i18n="auth.login.forgotPassword">
     Forgot Password?
   </button>
 
   <!-- SIGN IN -->
   <button
     type="submit"
-    class="login-btn login-submit">
+    class="login-btn login-submit" data-i18n="auth.signInAction">
     SIGN IN
   </button>
 
@@ -1177,8 +1239,8 @@ html.ios-auth-height-fix .login-status-overlay {
 
     <!-- REGISTER -->
 <div class="register-line">
-  Don't have an account?
-  <a href="/register.html">Sign Up</a>
+  <span data-i18n="auth.login.noAccount">Don't have an account?</span>
+  <a href="/register.html" data-i18n="auth.signUp">Sign Up</a>
 </div>
   </div>
 
@@ -1212,15 +1274,15 @@ html.ios-auth-height-fix .login-status-overlay {
   autocomplete="on"
   onsubmit="event.preventDefault(); submitForgot();">
 
-    <div class="modal-kicker">
+    <div class="modal-kicker" data-i18n="auth.login.recovery">
       ACCOUNT RECOVERY
     </div>
 
-    <h3 id="forgotTitle">
+    <h3 id="forgotTitle" data-i18n="auth.login.resetPassword">
       Reset Password
     </h3>
 
-    <p>
+    <p data-i18n="auth.login.recoveryDescription">
       Verify your account information
       to reset your password.
     </p>
@@ -1228,7 +1290,7 @@ html.ios-auth-height-fix .login-status-overlay {
     <!-- USERNAME -->
     <div class="modal-field">
 
-      <label for="forgotUser">
+      <label for="forgotUser" data-i18n="auth.usernameOnly">
         USERNAME
       </label>
 
@@ -1236,7 +1298,7 @@ html.ios-auth-height-fix .login-status-overlay {
         id="forgotUser"
 name="username"
 type="text"
-        placeholder="Enter your username"
+        placeholder="Enter your username" data-i18n-placeholder="auth.usernamePlaceholder"
         autocomplete="username">
 
     </div>
@@ -1244,7 +1306,7 @@ type="text"
     <!-- NEW PASSWORD -->
     <div class="modal-field">
 
-      <label for="forgotPass">
+      <label for="forgotPass" data-i18n="security.newPassword">
         New Password
       </label>
 
@@ -1252,7 +1314,7 @@ type="text"
 id="forgotPass"
 name="newPassword"
 type="password"
-        placeholder="Enter a new password"
+        placeholder="Enter a new password" data-i18n-placeholder="security.newPasswordPlaceholder"
         autocomplete="new-password">
 
     </div>
@@ -1260,7 +1322,7 @@ type="password"
     <!-- SECURITY CODE -->
     <div class="modal-field">
 
-      <label for="forgotSec">
+      <label for="forgotSec" data-i18n="security.code">
         Security Code
       </label>
 
@@ -1268,7 +1330,7 @@ type="password"
 id="forgotSec"
 name="securityCode"
 type="password"
-        placeholder="Enter your security code"
+        placeholder="Enter your security code" data-i18n-placeholder="security.codePlaceholder"
         autocomplete="off">
 
     </div>
@@ -1279,13 +1341,13 @@ type="password"
       <button
         type="button"
         class="modal-btn quiet"
-        onclick="closeForgot()">
+        onclick="closeForgot()" data-i18n="common.cancel">
         Cancel
       </button>
 
 <button
   type="submit"
-  class="modal-btn">
+  class="modal-btn" data-i18n="auth.login.resetPassword">
   Reset Password
 </button>
 
@@ -1314,11 +1376,11 @@ type="password"
     aria-labelledby="msgTitle"
     aria-describedby="msgText">
 
-    <div class="modal-kicker">
+    <div class="modal-kicker" data-i18n="auth.systemNotification">
       SYSTEM NOTIFICATION
     </div>
 
-    <h3 id="msgTitle">
+    <h3 id="msgTitle" data-i18n="common.notification">
       Notification
     </h3>
 
@@ -1329,14 +1391,14 @@ type="password"
       <button
         id="btnSupport"
         type="button"
-        class="modal-btn quiet hidden">
+        class="modal-btn quiet hidden" data-i18n="auth.login.contactSupport">
         Contact Support
       </button>
 
       <button
         type="button"
         class="modal-btn"
-        onclick="closeMsg()">
+        onclick="closeMsg()" data-i18n="auth.gotIt">
         Got It
       </button>
 
@@ -1377,15 +1439,15 @@ type="password"
     hidden
     readonly>
 
-  <div class="modal-kicker">
+  <div class="modal-kicker" data-i18n="auth.login.secureAccess">
     SECURE ACCESS
   </div>
 
-    <h3 id="secTitle">
+    <h3 id="secTitle" data-i18n="auth.login.verification">
       Security Verification
     </h3>
 
-    <p>
+    <p data-i18n="auth.login.verificationDescription">
       Enter your security code
       to complete the sign-in process.
     </p>
@@ -1393,7 +1455,7 @@ type="password"
     <!-- SECURITY CODE -->
     <div class="modal-field">
 
-      <label for="secInput">
+      <label for="secInput" data-i18n="security.code">
         SECURITY CODE
       </label>
 
@@ -1403,14 +1465,14 @@ type="password"
   id="secInput"
   name="securityCode"
   type="password"
-  placeholder="Enter your security code"
+  placeholder="Enter your security code" data-i18n-placeholder="security.codePlaceholder"
   autocomplete="off">
 
         <button
           type="button"
           class="pass-eye"
-          aria-label="Show security code"
-          onclick="togglePass('secInput',this)">
+          aria-label="Show security code" data-i18n-aria-label="auth.showSecurityCode"
+          onclick="togglePass('secInput',this)" data-i18n="common.show">
           Show
         </button>
 
@@ -1424,13 +1486,13 @@ type="password"
   <button
     type="button"
     class="modal-btn quiet"
-    onclick="closeSec()">
+    onclick="closeSec()" data-i18n="common.cancel">
     Cancel
   </button>
 
   <button
     type="submit"
-    class="modal-btn">
+    class="modal-btn" data-i18n="auth.login.verifyContinue">
     Verify & Continue
   </button>
 
@@ -1465,11 +1527,11 @@ type="password"
       <span class="login-status-spinner"></span>
     </div>
 
-    <h2 id="loginStatusTitle">
+    <h2 id="loginStatusTitle" data-i18n="auth.login.signingIn">
       SIGNING IN
     </h2>
 
-    <p id="loginStatusText">
+    <p id="loginStatusText" data-i18n="auth.login.verifyingAccount">
       Verifying your account. Please wait...
     </p>
 
@@ -1481,7 +1543,7 @@ type="password"
     <button id="loginStatusClose"
             type="button"
             class="login-status-close hidden"
-            onclick="hideLoginStatus()">
+            onclick="hideLoginStatus()" data-i18n="common.retry">
       TRY AGAIN
     </button>
 
@@ -1491,6 +1553,10 @@ type="password"
 
 
 
+
+
+<script src="/lsp-i18n.js?v=20261212-i18n-v10d"></script>
+<script src="/lsp-auth-i18n.js?v=20261212-i18n-v10d"></script>
 
 <script>
 
@@ -1670,11 +1736,10 @@ function showLoginStatus(type, message) {
 
   if (type === "loading") {
 
-    title.textContent = "SIGNING IN";
+    window.LSPAuthI18n.render(title, "SIGNING IN");
 
-    text.textContent =
-      message ||
-      "Verifying your account. Please wait...";
+    window.LSPAuthI18n.render(text, message ||
+      "Verifying your account. Please wait...");
 
     const spinner = document.createElement("span");
     spinner.className = "login-status-spinner";
@@ -1683,19 +1748,17 @@ function showLoginStatus(type, message) {
 
   } else if (type === "success") {
 
-    title.textContent = "LOGIN SUCCESSFUL";
+    window.LSPAuthI18n.render(title, "LOGIN SUCCESSFUL");
 
-    text.textContent =
-      message ||
-      "Welcome back! Redirecting to your account...";
+    window.LSPAuthI18n.render(text, message ||
+      "Welcome back! Redirecting to your account...");
 
   } else {
 
-    title.textContent = "SIGN IN FAILED";
+    window.LSPAuthI18n.render(title, "SIGN IN FAILED");
 
-    text.textContent =
-      message ||
-      "Unable to sign in. Please try again.";
+    window.LSPAuthI18n.render(text, message ||
+      "Unable to sign in. Please try again.");
 
     close.classList.remove("hidden");
 
@@ -1843,11 +1906,101 @@ async function loginPost(url, body) {
   }
 }
 
+
+/* ==========================================
+   I18N V1.0D - ACCOUNT LANGUAGE HANDOFF
+========================================== */
+
+function inheritAuthLanguageForAccount(
+  uid,
+  storage = localStorage
+) {
+
+  try {
+
+    const accountUid = String(uid ?? "");
+
+    if (
+      !/^[a-zA-Z0-9_-]{1,128}$/.test(accountUid) ||
+      accountUid === "guest"
+    ) {
+
+      return {
+        ok: false,
+        reason: "INVALID_UID"
+      };
+
+    }
+
+    const prefix = "lsp_language_v1:";
+
+    const accountKey =
+      prefix + accountUid;
+
+    const guestKey =
+      prefix + "guest";
+
+    const supported = ["en", "vi"];
+
+    const saved =
+      storage.getItem(accountKey);
+
+    // Preserve an existing valid account preference.
+    if (supported.includes(saved)) {
+
+      return {
+        ok: true,
+        inherited: false,
+        language: saved
+      };
+
+    }
+
+    const guestLanguage =
+      storage.getItem(guestKey);
+
+    // Do not write a preference if the guest
+    // has never explicitly selected a language.
+    if (!supported.includes(guestLanguage)) {
+
+      return {
+        ok: true,
+        inherited: false,
+        language: "en"
+      };
+
+    }
+
+    storage.setItem(
+      accountKey,
+      guestLanguage
+    );
+
+    return {
+      ok: true,
+      inherited: true,
+      language: guestLanguage
+    };
+
+  } catch {
+
+    // Storage restrictions must never prevent login.
+    return {
+      ok: false,
+      reason: "LANGUAGE_STORAGE_UNAVAILABLE"
+    };
+
+  }
+
+}
+
 function saveSuccessfulLogin(data, username) {
 
   if (!data?.ok || !data?.profile?.uid) {
     throw new Error("INVALID_LOGIN_RESPONSE");
   }
+
+  inheritAuthLanguageForAccount(data.profile.uid);
 
   localStorage.setItem(
     "user_profile",
@@ -2205,16 +2358,13 @@ function togglePass(id, el) {
   input.type = show ? "text" : "password";
 
   // ENGLISH LABEL
-  el.textContent = show ? "Hide" : "Show";
+  window.LSPAuthI18n.render(el, show ? "Hide" : "Show");
 
   const isSecurity = id === "secInput";
 
-  el.setAttribute(
-    "aria-label",
-    show
+  window.LSPAuthI18n.renderAttribute(el, "aria-label", show
       ? (isSecurity ? "Hide security code" : "Hide password")
-      : (isSecurity ? "Show security code" : "Show password")
-  );
+      : (isSecurity ? "Show security code" : "Show password"));
 
   el.setAttribute(
     "aria-pressed",
@@ -2239,11 +2389,9 @@ function cleanLoginText(value) {
 
 
 function showMsg(text, title="Notification", showSupport=false){
-document.getElementById("msgTitle").textContent =
-  cleanLoginText(title);
+window.LSPAuthI18n.render(document.getElementById("msgTitle"), cleanLoginText(title));
 
-document.getElementById("msgText").textContent =
-  cleanLoginText(text);
+window.LSPAuthI18n.render(document.getElementById("msgText"), cleanLoginText(text));
 
   const btn = document.getElementById("btnSupport");
   if (btn){
