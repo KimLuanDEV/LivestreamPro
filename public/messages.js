@@ -1,3 +1,267 @@
+
+/* ==========================================
+   LIVESTREAM PRO
+   PRIVATE MESSAGES I18N V1.0G
+========================================== */
+
+function lspMessagesT(key, fallback, params = {}) {
+
+  const safeFallback = () =>
+    String(fallback).replace(
+      /\{(\w+)\}/g,
+      (_, name) => String(params[name] ?? "")
+    );
+
+  try {
+
+    if (typeof window.LSPi18n?.t === "function") {
+
+      return window.LSPi18n.t(
+        key,
+        params,
+        fallback
+      );
+
+    }
+
+  } catch {}
+
+  return safeFallback();
+
+}
+
+(function initMessagesLocalization() {
+
+  "use strict";
+
+  const attrs = [
+    "placeholder",
+    "title",
+    "aria-label",
+    "alt"
+  ];
+
+  const selector = [
+
+    "[data-messages-i18n]",
+
+    ...attrs.map(
+      attr => "[data-messages-" + attr + "]"
+    )
+
+  ].join(",");
+
+  function updateElement(el) {
+
+    const key =
+      el.getAttribute("data-messages-i18n");
+
+    if (key) {
+
+      const value = lspMessagesT(
+        key,
+        el.textContent
+      );
+
+      if (el.textContent !== value) {
+
+        el.textContent = value;
+
+      }
+
+    }
+
+    for (const attribute of attrs) {
+
+      const attrKey = el.getAttribute(
+        "data-messages-" + attribute
+      );
+
+      if (!attrKey) continue;
+
+      const value = lspMessagesT(
+        attrKey,
+        el.getAttribute(attribute) || ""
+      );
+
+      if (el.getAttribute(attribute) !== value) {
+
+        el.setAttribute(attribute, value);
+
+      }
+
+    }
+
+  }
+
+  function translate(root) {
+
+    if (!root) return;
+
+    if (
+      root instanceof Element &&
+      root.matches(selector)
+    ) {
+
+      updateElement(root);
+
+    }
+
+    root.querySelectorAll?.(selector)
+      .forEach(updateElement);
+
+  }
+
+  function refresh() {
+
+    translate(document);
+
+    const input =
+      document.getElementById("msgInput");
+
+    if (
+      input &&
+      !input.disabled
+    ) {
+
+      input.placeholder = lspMessagesT(
+        "messages.v10g.messagePlaceholder",
+        "Message..."
+      );
+
+    }
+
+    const title =
+      document.getElementById("chatTitle");
+
+    const modal =
+      document.getElementById("chatModal");
+
+    /*
+     * Only localize the initial title.
+     * Never replace the actual conversation name.
+     */
+
+    if (
+      title &&
+      modal?.classList.contains("hidden") &&
+      !title.children.length &&
+      ["Conversation", "Cuộc trò chuyện"]
+        .includes(title.textContent.trim()) &&
+      !title.dataset.messagesOpened
+    ) {
+
+      title.textContent = lspMessagesT(
+        "messages.v10g.conversation",
+        "Conversation"
+      );
+
+    }
+
+    const ok =
+      document.getElementById("sysOk");
+
+    const cancel =
+      document.getElementById("sysCancel");
+
+    const sysModal =
+      document.getElementById("sysModal");
+
+    if (sysModal?.classList.contains("hidden")) {
+
+      if (ok) {
+
+        ok.textContent = lspMessagesT(
+          "messages.v10g.ok",
+          "OK"
+        );
+
+      }
+
+      if (cancel) {
+
+        cancel.textContent = lspMessagesT(
+          "messages.v10g.cancel",
+          "Cancel"
+        );
+
+      }
+
+    }
+
+  }
+
+  async function start() {
+
+    const engine = window.LSPi18n;
+
+    if (!engine) return;
+
+    await engine.init();
+
+    refresh();
+
+    const observer = new MutationObserver(records => {
+
+      for (const record of records) {
+
+        for (const node of record.addedNodes) {
+
+          if (
+            node.nodeType === Node.ELEMENT_NODE
+          ) {
+
+            translate(node);
+
+          }
+
+        }
+
+      }
+
+    });
+
+    observer.observe(document.body, {
+
+      subtree: true,
+
+      childList: true
+
+    });
+
+    window.addEventListener(
+      "lsp:language-changed",
+      refresh
+    );
+
+    window.addEventListener(
+      "lsp:account-context-changed",
+      refresh
+    );
+
+    window.addEventListener(
+      "pageshow",
+      refresh
+    );
+
+  }
+
+  if (document.readyState === "loading") {
+
+    document.addEventListener(
+      "DOMContentLoaded",
+      () => start().catch(console.error),
+      { once: true }
+    );
+
+  } else {
+
+    start().catch(console.error);
+
+  }
+
+})();
+
 const socket = window.socket || io();
 
 const auth = JSON.parse(localStorage.getItem("user_profile") || "{}");
@@ -1089,7 +1353,7 @@ pushMsg(
 
 
 
-function showModal(text, okText="OK", cancelText=null){
+function showModal(text, okText=lspMessagesT("messages.v10g.ok", "OK"), cancelText=null){
   return new Promise(resolve=>{
     sysText.textContent = text;
     sysOk.textContent = okText;
@@ -1279,7 +1543,7 @@ socket.on("topup-user-waiting", ({ fromUid, time }) => {
 
   // 🔔 toast realtime
 showToast(
-  `💸 ${fromUid} has sent a transfer. Please verify it.`,
+  lspMessagesT("messages.v10g.transferNotice", "💸 {uid} has sent a transfer. Please verify it.", { uid: fromUid }),
   "success",
   6000
 );
@@ -1294,7 +1558,7 @@ showToast(
   if (box) {
     const div = document.createElement("div");
     div.className = "chat-system";
-    div.textContent = `💸 ${fromUid} has sent a transfer`;
+    div.textContent = lspMessagesT("messages.v10g.transferSystem", "💸 {uid} has sent a transfer", { uid: fromUid });
     box.appendChild(div);
     box.scrollTop = box.scrollHeight;
   }
@@ -1355,7 +1619,7 @@ document.getElementById("sendBtn").onclick = () => {
       lspCancelChatReply();
 
       showToast(
-        "Original message is unavailable.",
+        lspMessagesT("messages.v10g.originalUnavailableNotice", "Original message is unavailable."),
         "error"
       );
 
@@ -1366,7 +1630,7 @@ document.getElementById("sendBtn").onclick = () => {
     if (!socket.connected) {
 
       showToast(
-        "Connection unavailable.",
+        lspMessagesT("messages.v10g.connectionUnavailable", "Connection unavailable."),
         "error"
       );
 
@@ -1648,7 +1912,7 @@ socket.on(
     }
 
     showToast(
-      "Unable to reply. Original message is unavailable.",
+      lspMessagesT("messages.v10g.replyUnavailable", "Unable to reply. Original message is unavailable."),
       "error"
     );
 
@@ -1702,23 +1966,23 @@ function lspChatMessagePreview(text) {
   const value = String(text || "");
 
   if (value === "__REVOKED__") {
-    return "This message was unsent";
+    return lspMessagesT("messages.v10g.unsent", "This message was unsent");
   }
 
   if (value.startsWith("/img ")) {
-    return "📷 Photo";
+    return lspMessagesT("messages.v10g.photoPreview", "📷 Photo");
   }
 
   if (value.startsWith("/video ")) {
-    return "🎬 Video";
+    return lspMessagesT("messages.v10g.videoPreview", "🎬 Video");
   }
 
   if (value.startsWith("/album ")) {
-    return "🖼 Photo album";
+    return lspMessagesT("messages.v10g.albumPreview", "🖼 Photo album");
   }
 
   if (value.startsWith("/location ")) {
-    return "📍 Location";
+    return lspMessagesT("messages.v10g.locationPreview", "📍 Location");
   }
 
   return value.slice(0, 180);
@@ -1805,12 +2069,12 @@ function lspStartChatReply(peer, msgId) {
 
   const name =
     message.from === auth.uid
-      ? "You"
-      : currentTarget?.name || "Friend";
+      ? lspMessagesT("messages.v10g.you", "You")
+      : currentTarget?.name || lspMessagesT("messages.v10g.friend", "Friend");
 
   document.getElementById(
     "lspChatReplyName"
-  ).textContent = "Replying to " + name;
+  ).textContent = lspMessagesT("messages.v10g.replyingTo", "Replying to {name}", { name });
 
   document.getElementById(
     "lspChatReplyText"
@@ -1850,7 +2114,7 @@ function lspJumpToMessage(msgId) {
   if (!el) {
 
     showToast(
-      "Original message is unavailable.",
+      lspMessagesT("messages.v10g.originalUnavailableNotice", "Original message is unavailable."),
       "error"
     );
 
@@ -1923,11 +2187,11 @@ function lspRenderMessageQuote(
 
     ? original.from === auth.uid
 
-      ? "You"
+      ? lspMessagesT("messages.v10g.you", "You")
 
-      : currentTarget?.name || "Friend"
+      : currentTarget?.name || lspMessagesT("messages.v10g.friend", "Friend")
 
-    : "Original message";
+    : lspMessagesT("messages.v10g.originalMessage", "Original message");
 
   const content = document.createElement(
     "span"
@@ -1941,7 +2205,7 @@ function lspRenderMessageQuote(
         original.text
       )
 
-    : "Original message is unavailable";
+    : lspMessagesT("messages.v10g.originalUnavailable", "Original message is unavailable");
 
   quote.append(name, content);
 
@@ -2130,8 +2394,8 @@ function lspRenderMessageHeart(
     "aria-label",
 
     isLiked
-      ? "Remove like"
-      : "Like message"
+      ? lspMessagesT("messages.v10g.removeLike", "Remove like")
+      : lspMessagesT("messages.v10g.like", "Like message")
   );
 
   badge.setAttribute(
@@ -2431,7 +2695,7 @@ function lspToggleMessageLike(peer, msgId) {
   if (!socket.connected) {
 
     showToast(
-      "Connection unavailable.",
+      lspMessagesT("messages.v10g.connectionUnavailable", "Connection unavailable."),
       "error"
     );
 
@@ -2492,7 +2756,7 @@ function lspToggleMessageLike(peer, msgId) {
       if (error || !result?.ok) {
 
         showToast(
-          "Unable to update message like.",
+          lspMessagesT("messages.v10g.likeFailed", "Unable to update message like."),
           "error"
         );
 
@@ -2629,7 +2893,7 @@ function lspOpenMessageActions(
 
     "heart",
 
-    liked ? "Remove like" : "Like message",
+    liked ? lspMessagesT("messages.v10g.removeLike", "Remove like") : lspMessagesT("messages.v10g.like", "Like message"),
 
     "lsp-action-heart",
 
@@ -2644,7 +2908,7 @@ function lspOpenMessageActions(
 
     "reply",
 
-    "Reply",
+    lspMessagesT("messages.v10g.reply", "Reply"),
 
     "lsp-action-reply",
 
@@ -2663,7 +2927,7 @@ function lspOpenMessageActions(
 
       "unsend",
 
-      "Unsend",
+      lspMessagesT("messages.v10g.unsend", "Unsend"),
 
       "lsp-action-unsend",
 
@@ -3117,7 +3381,7 @@ function pushMsg(
 if (text === "__REVOKED__") {
   div.innerHTML = `
     <div class="msg-revoked">
-      🚫 This message was unsent
+      <span data-messages-i18n="messages.v10g.unsentBadge">🚫 This message was unsent</span>
     </div>
   `;
 
@@ -3242,7 +3506,7 @@ else if (text?.startsWith("/location ")) {
       <div class="location-card">
         <div class="location-icon">📍</div>
         <div class="location-text">
-          <div class="location-title">Current Location</div>
+          <div class="location-title"><span data-messages-i18n="messages.v10g.currentLocation">Current Location</span></div>
           <div class="location-coords">${lspEscapeHTML(coords)}</div>
         </div>
         <a
@@ -3251,7 +3515,7 @@ else if (text?.startsWith("/location ")) {
   rel="noopener noreferrer"
   class="location-open"
 >
-          Open Map
+          <span data-messages-i18n="messages.v10g.openMap">Open Map</span>
         </a>
       </div>
     </div>
@@ -3433,8 +3697,8 @@ if (!usersToShow.length) {
     <div class="empty">
       ${
         adminMode
-          ? "No users available yet."
-          : "No friends yet.<br><small>Add friends to start chatting.</small>"
+          ? "<span data-messages-i18n=\"messages.v10g.noUsers\">No users available yet.</span>"
+          : "<span data-messages-i18n=\"messages.v10g.noFriends\">No friends yet.</span><br><small><span data-messages-i18n=\"messages.v10g.addFriends\">Add friends to start chatting.</span></small>"
       }
     </div>
   `;
@@ -3467,7 +3731,7 @@ usersToShow.sort((a,b)=>{
         <div class="msg-uname">
           ${lspEscapeHTML(u.name)}
           ${u.role === "admin"
-            ? `<span class="tick-blue" title="Verified Admin">✔︎</span>`
+            ? `<span class="tick-blue" title="Verified Admin" data-messages-title="messages.v10g.verifiedAdmin">✔︎</span>`
             : ""
           }
 
@@ -3481,7 +3745,7 @@ usersToShow.sort((a,b)=>{
 <span
   class="msg-ustatus ${isOnline ? "on" : "off"}"
   role="img"
-  aria-label="${isOnline ? "Online" : "Offline"}">
+  aria-label="${isOnline ? lspMessagesT("messages.v10g.online", "Online") : lspMessagesT("messages.v10g.offline", "Offline")}">
 </span>
 
       </div>
@@ -3491,10 +3755,11 @@ usersToShow.sort((a,b)=>{
       currentTarget = u;
       currentTargetUID = u.uid;
 
+      chatTitle.dataset.messagesOpened = "1";
       chatTitle.innerHTML = `
         ${lspEscapeHTML(u.name)}
         ${u.role === "admin" ? `
-          <span class="tick-blue" title="Verified Admin">
+          <span class="tick-blue" title="Verified Admin" data-messages-title="messages.v10g.verifiedAdmin">
             <svg viewBox="0 0 24 24" width="10" height="10" fill="white">
               <path d="M9 16.2l-3.5-3.5L4 14.2l5 5 12-12-1.4-1.4z"/>
             </svg>
@@ -3534,7 +3799,8 @@ async function openChatByUid(uid) {
   currentTargetUID = u.uid;
 
   // ✅ SET TÊN ĐÚNG THEO HTML
-  chatTitle.innerHTML = `
+  chatTitle.dataset.messagesOpened = "1";
+      chatTitle.innerHTML = `
     ${lspEscapeHTML(u.name)}
     ${u.verified ? `
       <span class="tick-blue">
@@ -3796,7 +4062,7 @@ socket.on("msg-blocked", ({ reason }) => {
     if (currentTarget?.role === "admin") return;
 
     showModal(
-      "You can only send messages to people you are friends with."
+      lspMessagesT("messages.v10g.friendsOnly", "You can only send messages to people you are friends with.")
     );
 
   }
@@ -4031,11 +4297,11 @@ async function confirmRevoke(msgId) {
 
   const ok = await showModal(
 
-    "Unsend this message?",
+    lspMessagesT("messages.v10g.unsendConfirm", "Unsend this message?"),
 
-    "Unsend",
+    lspMessagesT("messages.v10g.unsend", "Unsend"),
 
-    "Cancel"
+    lspMessagesT("messages.v10g.cancel", "Cancel")
 
   );
 
@@ -4199,7 +4465,7 @@ if (el) {
 
     <div class="msg-revoked">
 
-      🚫 This message was unsent
+      <span data-messages-i18n="messages.v10g.unsentBadge">🚫 This message was unsent</span>
 
     </div>
 
@@ -4241,7 +4507,7 @@ chatBox.querySelectorAll(
     if (content) {
 
       content.textContent =
-        "This message was unsent";
+        lspMessagesT("messages.v10g.unsent", "This message was unsent");
 
     }
 
@@ -4299,7 +4565,7 @@ function revokeMessage(
   if (!socket.connected) {
 
     showToast(
-      "Connection unavailable. Please try again.",
+      lspMessagesT("messages.v10g.connectionRetry", "Connection unavailable. Please try again."),
       "error"
     );
 
@@ -4397,7 +4663,7 @@ function revokeMessage(
         }
 
         showToast(
-          "Unable to confirm unsend. Please try again.",
+          lspMessagesT("messages.v10g.unsendFailed", "Unable to confirm unsend. Please try again."),
           "error"
         );
 
@@ -4476,12 +4742,11 @@ async function confirmClearMyMessages() {
 
   const ok = await showModal(
 
-    "Delete this conversation history?\n" +
-    "This action only affects your chat history on this device.",
+    lspMessagesT("messages.v10g.deleteHistoryConfirm", "Delete this conversation history?\nThis action only affects your chat history on this device."),
 
-    "Delete History",
+    lspMessagesT("messages.v10g.deleteHistory", "Delete History"),
 
-    "Cancel"
+    lspMessagesT("messages.v10g.cancel", "Cancel")
 
   );
 
@@ -4590,7 +4855,7 @@ document.getElementById("btnLocation").onclick = async () => {
   if (!currentTarget) return;
 
   if (!navigator.geolocation) {
-    showModal("Your device does not support location services.");
+    showModal(lspMessagesT("messages.v10g.locationUnsupported", "Your device does not support location services."));
     return;
   }
 
@@ -4625,7 +4890,7 @@ document.getElementById("btnLocation").onclick = async () => {
       });
     },
     err => {
-      showModal("Unable to get your current location.");
+      showModal(lspMessagesT("messages.v10g.locationFailed", "Unable to get your current location."));
     },
     {
       enableHighAccuracy: true,
@@ -4645,11 +4910,11 @@ function setTextSendingDisabled(disabled) {
 
   if (disabled) {
 
-    msgInput.placeholder = "Uploading... Please wait";
+    msgInput.placeholder = lspMessagesT("messages.v10g.uploading", "Uploading... Please wait");
 
   } else {
 
-    msgInput.placeholder = "Type a message...";
+    msgInput.placeholder = lspMessagesT("messages.v10g.typeMessage", "Type a message...");
 
   }
 }
@@ -4840,7 +5105,7 @@ btnLocation.onclick = () => {
       saveChat({ id: msgId, from: auth.uid, to: currentTarget.uid, text, time: Date.now(), peer: currentTarget.uid, seen:true });
       socket.emit("private-message", { to: currentTarget.uid, msgId, text });
     },
-    () => showModal("Unable to get your current location."),
+    () => showModal(lspMessagesT("messages.v10g.locationFailed", "Unable to get your current location.")),
     { enableHighAccuracy:true, timeout:10000 }
   );
 
@@ -4861,7 +5126,7 @@ function showToolCancelled(btn) {
     <div style="color:#ff5a5a;font-size:16px;text-shadow:0 0 8px #ff5a5a">
       ✕
     </div>
-    <div class="tool-sub">Cancelled</div>
+    <div class="tool-sub"><span data-messages-i18n="messages.v10g.cancelled">Cancelled</span></div>
   `;
 
   setTimeout(() => {
@@ -4886,7 +5151,7 @@ function updateToolProgress(btn, percent, type, stats = {}) {
   if (percent === 95) {
     icon.innerHTML = `
       <div>95%</div>
-      <div class="tool-sub">Processing...</div>
+      <div class="tool-sub"><span data-messages-i18n="messages.v10g.processing">Processing...</span></div>
     `;
     return;
   }
@@ -4951,7 +5216,7 @@ socket.on("system-notify", data => {
   if (data.type === "topup") {
 
     showToast(
-      data.text || "Coins have been added to your account.",
+      data.text || lspMessagesT("messages.v10g.topup", "Coins have been added to your account."),
       "success"
     );
 
@@ -4967,7 +5232,7 @@ socket.on("system-notify", data => {
   if (data.type === "lock") {
 
     showToast(
-      data.reason || "Your account has been locked.",
+      data.reason || lspMessagesT("messages.v10g.accountLocked", "Your account has been locked."),
       "error"
     );
 
@@ -5011,7 +5276,7 @@ function showToast(text, type = "info", timeout = 3500){
 function showWithdrawNotify(data){
   const text =
     data.text ||
-"Coins have been deducted from your account.";
+lspMessagesT("messages.v10g.withdraw", "Coins have been deducted from your account.");
 
   openSysModal(text);
 }
@@ -5020,7 +5285,7 @@ function showWithdrawNotify(data){
 function notifyWithdraw(data){
   const text =
 data?.text ||
-"Coins have been deducted from your account.";
+lspMessagesT("messages.v10g.withdraw", "Coins have been deducted from your account.");
 
   // ưu tiên modal nếu tồn tại
   if (typeof openSysModal === "function") {
@@ -5064,13 +5329,13 @@ function showForceLogoutModal(message){
   <div class="fl-icon">🚫</div>
 
   <div class="fl-title">
-    Session Ended
+    <span data-messages-i18n="messages.v10g.sessionEnded">Session Ended</span>
   </div>
 
   <div class="fl-msg"></div>
 
   <div class="fl-sub">
-    You will be redirected to the login page...
+    <span data-messages-i18n="messages.v10g.redirectLogin">You will be redirected to the login page...</span>
   </div>
 
 </div>
@@ -5085,7 +5350,7 @@ function showForceLogoutModal(message){
 
 socket.on("force-logout", (data) => {
   const msg =
-  data?.message || "You have been signed out.";
+  data?.message || lspMessagesT("messages.v10g.signedOut", "You have been signed out.");
 
   showForceLogoutModal(msg);
 
