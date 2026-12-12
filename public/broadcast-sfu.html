@@ -30,7 +30,7 @@
 
 
 
-<title>SFU Live Studio | LivestreamPro</title>
+<title data-i18n="sfu.v10m.documentTitle">SFU Live Studio | LivestreamPro</title>
 
 <!-- BROWSER ICON -->
 <link rel="icon"
@@ -14684,12 +14684,12 @@ body.sfu-role-viewer #sfuPkPeerMedia {
 
 <dialog id="sfuPinEditor">
 
-  <strong>PIN CONTENT</strong>
+  <strong data-i18n="sfu.v10m.pinContent">PIN CONTENT</strong>
 
   <textarea
     id="sfuPinText"
     maxlength="200"
-    placeholder="Enter pinned content...">
+    placeholder="Enter pinned content..." data-sfu-placeholder="sfu.v10m.pinPlaceholder">
   </textarea>
 
 
@@ -14698,21 +14698,21 @@ body.sfu-role-viewer #sfuPkPeerMedia {
     <button
       type="button"
       class="control"
-      id="sfuPinCancel">
+      id="sfuPinCancel" data-i18n="sfu.v10m.cancel">
       CANCEL
     </button>
 
     <button
       type="button"
       class="control danger"
-      id="sfuPinRemove">
+      id="sfuPinRemove" data-i18n="sfu.v10m.remove">
       REMOVE
     </button>
 
     <button
       type="button"
       class="control primary"
-      id="sfuPinSave">
+      id="sfuPinSave" data-i18n="sfu.v10m.pin">
       PIN
     </button>
 
@@ -14771,7 +14771,7 @@ body.sfu-role-viewer #sfuPkPeerMedia {
 
   </svg>
 
-  <span>TAP TO ENABLE SOUND</span>
+  <span data-i18n="sfu.v10m.enableSound">TAP TO ENABLE SOUND</span>
 
 </button>
 
@@ -14988,7 +14988,7 @@ body.sfu-role-viewer #sfuPkPeerMedia {
 
   <div class="sfu-pk-top">
 
-    <strong>PK BATTLE</strong>
+    <strong data-i18n="sfu.v10m.pkBattle">PK BATTLE</strong>
 
     <svg class="pk-clock-icon"
       viewBox="0 0 24 24"
@@ -15030,29 +15030,29 @@ body.sfu-role-viewer #sfuPkPeerMedia {
       ✓
     </div>
 
-    <div class="sfu-pk-result-kicker">
+    <div class="sfu-pk-result-kicker" data-i18n="sfu.v10m.pkBrandAlt">
       LIVESTREAM PRO · PK BATTLE
     </div>
 
-    <h2 id="sfuPkResultTitle">
+    <h2 id="sfuPkResultTitle" data-i18n="sfu.v10m.invitationSent">
       INVITATION SENT
     </h2>
 
-    <p id="sfuPkResultText">
+    <p id="sfuPkResultText" data-i18n="sfu.v10m.pkInvitationSent">
       Your PK invitation has been sent.
     </p>
 
     <div
       id="sfuPkResultStatus"
       class="sfu-pk-result-status"
-    >
+     data-i18n="sfu.v10m.waitingHostResponse">
       Waiting for host response...
     </div>
 
     <button
       id="sfuPkResultOK"
       type="button"
-    >
+     data-i18n="sfu.v10m.okGotIt">
       OK, GOT IT
     </button>
 
@@ -15064,7 +15064,7 @@ body.sfu-role-viewer #sfuPkPeerMedia {
 <div id="sfuPkOverlay" class="sfu-pk-overlay hidden">
 
   <div class="sfu-pk-dialog">
-    <small>LIVESTREAMPRO / PK BATTLE</small>
+    <small data-i18n="sfu.v10m.pkBrand">LIVESTREAMPRO / PK BATTLE</small>
     <h2 id="sfuPkDialogTitle">CHALLENGE HOST</h2>
 
     <p id="sfuPkDialogText">
@@ -15077,10 +15077,10 @@ body.sfu-role-viewer #sfuPkPeerMedia {
       inputmode="numeric"
       maxlength="15"
       placeholder="HOST ROOM ID"
-      autocomplete="off">
+      autocomplete="off" data-sfu-placeholder="sfu.v10m.hostRoomPlaceholder">
 
     <div class="sfu-pk-dialog-actions">
-      <button type="button" id="sfuPkCancel">CANCEL</button>
+      <button type="button" id="sfuPkCancel" data-i18n="sfu.v10m.cancel">CANCEL</button>
       <button type="button" id="sfuPkConfirm">SEND INVITE</button>
     </div>
   </div>
@@ -15111,7 +15111,7 @@ body.sfu-role-viewer #sfuPkPeerMedia {
   role="button"
   tabindex="0"
   aria-label="View host profile"
-  title="View host profile">
+  title="View host profile" data-sfu-aria-label="sfu.v10m.viewHostProfile" data-sfu-title="sfu.v10m.viewHostProfile">
 
   <img
     id="sfuHostAvatar"
@@ -15136,7 +15136,7 @@ body.sfu-role-viewer #sfuPkPeerMedia {
     <div
       id="sfuLiveEarnings"
       class="sfu-live-earnings hidden"
-      aria-label="Diamonds received during this live">
+      aria-label="Diamonds received during this live" data-sfu-aria-label="sfu.v10m.liveDiamondsReceived">
 
       <span class="sfu-earnings-diamond">
         <svg
@@ -15220,7 +15220,7 @@ body.sfu-role-viewer #sfuPkPeerMedia {
   aria-label="View people watching"
   aria-controls="sfuViewerOverlay"
   aria-expanded="false"
-  title="View live viewers">
+  title="View live viewers" data-sfu-aria-label="sfu.v10m.viewPeopleWatching" data-sfu-title="sfu.v10m.viewLiveViewers">
 
   <!-- FIRST 3 VIEWERS -->
 
@@ -15242,7 +15242,7 @@ body.sfu-role-viewer #sfuPkPeerMedia {
   id="sfuTopExitBtn"
   class="sfu-top-exit"
   aria-label="Exit room"
-  title="Exit room">
+  title="Exit room" data-sfu-aria-label="sfu.v10m.exitRoomLabel" data-sfu-title="sfu.v10m.exitRoomLabel">
 
   <svg
     viewBox="0 0 24 24"
@@ -15286,11 +15286,11 @@ body.sfu-role-viewer #sfuPkPeerMedia {
     class="sfu-moderation-panel"
     role="dialog"
     aria-modal="true"
-    aria-label="Viewer management">
+    aria-label="Viewer management" data-sfu-aria-label="sfu.v10m.viewerManagementLabel">
 
     <div class="sfu-moderation-handle"></div>
 
-    <div class="sfu-moderation-title">
+    <div class="sfu-moderation-title" data-i18n="sfu.v10m.viewerManagement">
       VIEWER MANAGEMENT
     </div>
 
@@ -15332,8 +15332,8 @@ body.sfu-role-viewer #sfuPkPeerMedia {
         </svg>
 
         <span>
-          <strong>Block Comments</strong>
-          <small>Disable commenting in this room</small>
+          <strong data-i18n="sfu.v10m.blockComments">Block Comments</strong>
+          <small data-i18n="sfu.v10m.blockCommentsDescription">Disable commenting in this room</small>
         </span>
 
       </button>
@@ -15352,8 +15352,8 @@ body.sfu-role-viewer #sfuPkPeerMedia {
         </svg>
 
         <span>
-          <strong>Unblock Comments</strong>
-          <small>Restore commenting permissions</small>
+          <strong data-i18n="sfu.v10m.unblockComments">Unblock Comments</strong>
+          <small data-i18n="sfu.v10m.unblockCommentsDescription">Restore commenting permissions</small>
         </span>
 
       </button>
@@ -15372,8 +15372,8 @@ body.sfu-role-viewer #sfuPkPeerMedia {
         </svg>
 
         <span>
-          <strong>Kick from Room</strong>
-          <small>Remove viewer and prevent rejoining</small>
+          <strong data-i18n="sfu.v10m.kickRoom">Kick from Room</strong>
+          <small data-i18n="sfu.v10m.kickRoomDescription">Remove viewer and prevent rejoining</small>
         </span>
 
       </button>
@@ -15388,7 +15388,7 @@ body.sfu-role-viewer #sfuPkPeerMedia {
     <button
       type="button"
       id="sfuModCancel"
-      class="sfu-mod-cancel">
+      class="sfu-mod-cancel" data-i18n="sfu.v10m.cancel">
       CANCEL
     </button>
 
@@ -15412,8 +15412,8 @@ body.sfu-role-viewer #sfuPkPeerMedia {
     <header class="sfu-viewer-sheet-header">
 
       <div class="sfu-viewer-sheet-heading">
-        <small>LIVESTREAMPRO · LIVE ROOM</small>
-        <h2 id="sfuViewerTitle">LIVE VIEWERS</h2>
+        <small data-i18n="sfu.v10m.liveRoomBrand">LIVESTREAMPRO · LIVE ROOM</small>
+        <h2 id="sfuViewerTitle" data-i18n="sfu.v10m.liveViewers">LIVE VIEWERS</h2>
         <p id="sfuViewerSummary">
           0 people watching
         </p>
@@ -15423,7 +15423,7 @@ body.sfu-role-viewer #sfuPkPeerMedia {
         type="button"
         id="sfuViewerClose"
         class="sfu-viewer-sheet-close"
-        aria-label="Close viewer list">
+        aria-label="Close viewer list" data-sfu-aria-label="sfu.v10m.closeViewerList">
         &times;
       </button>
 
@@ -15482,7 +15482,7 @@ body.sfu-role-viewer #sfuPkPeerMedia {
   class="sfu-gift-toggle hidden"
   type="button"
   aria-label="Send gift to host"
-  title="Send gift">
+  title="Send gift" data-sfu-aria-label="sfu.v10m.sendGiftHost" data-sfu-title="sfu.v10m.sendGift">
 
 
 <img
@@ -15517,18 +15517,18 @@ body.sfu-role-viewer #sfuPkPeerMedia {
 
     <div class="sfu-gift-head">
 
-      <h2 id="sfuGiftTitle">
+      <h2 id="sfuGiftTitle" data-i18n="sfu.v10m.gifts">
         Gifts
       </h2>
 
-      <small>
+      <small data-i18n="sfu.v10m.liveCollection">
         LIVE COLLECTION
       </small>
 
       <button
         type="button"
         id="sfuGiftClose"
-        aria-label="Close gifts">
+        aria-label="Close gifts" data-sfu-aria-label="sfu.v10m.closeGifts">
         ×
       </button>
 
@@ -15614,7 +15614,7 @@ body.sfu-role-viewer #sfuPkPeerMedia {
 
       <div
         class="sfu-gift-balance"
-        aria-label="My diamonds">
+        aria-label="My diamonds" data-sfu-aria-label="sfu.v10m.myDiamonds">
 
         <span>💎</span>
 
@@ -15629,7 +15629,7 @@ body.sfu-role-viewer #sfuPkPeerMedia {
 
       <div class="sfu-combo-total">
 
-        <span>TOTAL</span>
+        <span data-i18n="sfu.v10m.total">TOTAL</span>
 
         <strong id="sfuGiftTotal">
           0 💎
@@ -15644,7 +15644,7 @@ body.sfu-role-viewer #sfuPkPeerMedia {
         id="sfuGiftConfirm"
         type="button"
         class="sfu-gift-confirm"
-        disabled>
+        disabled data-i18n="sfu.v10m.sendUpper">
 
         SEND
 
@@ -15706,7 +15706,7 @@ body.sfu-role-viewer #sfuPkPeerMedia {
   aria-label="Open live comments"
   aria-controls="sfuChatPanel"
   aria-expanded="false"
-  title="Live comments">
+  title="Live comments" data-sfu-aria-label="sfu.v10m.openComments" data-sfu-title="sfu.v10m.liveCommentsLabel">
 
   <svg
     viewBox="0 0 24 24"
@@ -15742,18 +15742,18 @@ body.sfu-role-viewer #sfuPkPeerMedia {
 <section
   id="sfuChatPanel"
   class="sfu-chat-panel hidden"
-  aria-label="Livestream comments">
+  aria-label="Livestream comments" data-sfu-aria-label="sfu.v10m.livestreamComments">
 
   <div class="sfu-chat-header">
     <div>
-      <strong>LIVE COMMENTS</strong>
-      <small>Room conversation</small>
+      <strong data-i18n="sfu.v10m.liveComments">LIVE COMMENTS</strong>
+      <small data-i18n="sfu.v10m.roomConversation">Room conversation</small>
     </div>
 
     <button
       type="button"
       id="sfuChatClose"
-      aria-label="Close live comments">
+      aria-label="Close live comments" data-sfu-aria-label="sfu.v10m.closeComments">
       &times;
     </button>
   </div>
@@ -15780,7 +15780,7 @@ body.sfu-role-viewer #sfuPkPeerMedia {
   enterkeyhint="send"
   placeholder="Write a comment..."
   aria-label="Comment text"
-  required>
+  required data-sfu-placeholder="sfu.v10m.commentPlaceholder" data-sfu-aria-label="sfu.v10m.commentText">
 
  
 <!-- PREMIUM SEND COMMENT BUTTON -->
@@ -15788,7 +15788,7 @@ body.sfu-role-viewer #sfuPkPeerMedia {
   id="sfuChatSend"
   type="submit"
   aria-label="Send comment"
-  title="Send comment">
+  title="Send comment" data-sfu-aria-label="sfu.v10m.sendComment" data-sfu-title="sfu.v10m.sendComment">
 
   <svg
     class="sfu-send-icon"
@@ -15825,7 +15825,7 @@ body.sfu-role-viewer #sfuPkPeerMedia {
       class="studio-settings-button"
       aria-label="Open broadcast controls"
       aria-controls="studioSettingsPanel"
-      aria-expanded="false">
+      aria-expanded="false" data-sfu-aria-label="sfu.v10m.openControls">
 
       <svg class="studio-icon">
         <use href="#ico-settings"></use>
@@ -15842,7 +15842,7 @@ body.sfu-role-viewer #sfuPkPeerMedia {
   id="sfuVoiceToggle"
   type="button"
   class="sfu-voice-toggle hidden"
-  aria-label="Voice chat">
+  aria-label="Voice chat" data-sfu-aria-label="sfu.v10m.voiceChatLabel">
   <svg
     viewBox="0 0 24 24"
     width="22"
@@ -15893,7 +15893,7 @@ body.sfu-role-viewer #sfuPkPeerMedia {
 
       <div class="sfu-voice-heading">
 
-        <h2 id="sfuVoiceModalTitle">
+        <h2 id="sfuVoiceModalTitle" data-i18n="sfu.v10m.voiceChat">
           Voice Chat
         </h2>
 
@@ -15906,7 +15906,7 @@ body.sfu-role-viewer #sfuPkPeerMedia {
       <button
         id="sfuVoiceClose"
         type="button"
-        aria-label="Close voice chat">
+        aria-label="Close voice chat" data-sfu-aria-label="sfu.v10m.closeVoiceChat">
         ×
       </button>
 
@@ -15972,18 +15972,18 @@ body.sfu-role-viewer #sfuPkPeerMedia {
       <div class="sfu-voice-overview">
 
         <div class="sfu-voice-stat">
-          <span>Waiting requests</span>
+          <span data-i18n="sfu.v10m.waitingRequests">Waiting requests</span>
           <strong id="sfuVoicePendingCount">0</strong>
         </div>
 
         <div class="sfu-voice-stat">
-          <span>Approved speakers</span>
+          <span data-i18n="sfu.v10m.approvedSpeakers">Approved speakers</span>
           <strong id="sfuVoiceSpeakerCount">0</strong>
         </div>
 
       </div>
 
-      <h3>Waiting for approval</h3>
+      <h3 data-i18n="sfu.v10m.waitingApproval">Waiting for approval</h3>
 
       <div
         id="sfuVoiceRequests"
@@ -15996,7 +15996,7 @@ body.sfu-role-viewer #sfuPkPeerMedia {
 
     <div class="sfu-voice-section">
 
-      <h3>Approved speakers</h3>
+      <h3 data-i18n="sfu.v10m.approvedSpeakers">Approved speakers</h3>
 
       <div
         id="sfuVoiceSpeakers"
@@ -16022,7 +16022,7 @@ body.sfu-role-viewer #sfuPkPeerMedia {
         <path d="m9 12 2 2 4-4"/>
       </svg>
 
-      <span id="sfuVoicePrivacyText">
+      <span id="sfuVoicePrivacyText" data-i18n="sfu.v10m.voiceMicOffNotice">
         Your microphone is off until you turn it on.
       </span>
 
@@ -16055,22 +16055,22 @@ body.sfu-role-viewer #sfuPkPeerMedia {
       <div>
 <span
   class="studio-sheet-kicker"
-  id="studioControlCenterTitle">
+  id="studioControlCenterTitle" data-i18n="sfu.v10m.controlCenter">
   CONTROL CENTER
 </span>
 
-        <h1 id="pageTitle">
+        <h1 id="pageTitle" data-i18n="sfu.v10m.liveStudio">
           Live Studio
         </h1>
 
-        <p>Broadcast settings & controls</p>
+        <p data-i18n="sfu.v10m.broadcastSettings">Broadcast settings & controls</p>
       </div>
 
       <button
         type="button"
         id="studioSettingsClose"
         class="studio-sheet-close"
-        aria-label="Close settings">
+        aria-label="Close settings" data-sfu-aria-label="sfu.v10m.closeSettings">
         &times;
       </button>
     </div>
@@ -16079,12 +16079,12 @@ body.sfu-role-viewer #sfuPkPeerMedia {
     <section class="info">
 
       <div class="info-card">
-        <small>ROOM ID</small>
+        <small data-i18n="sfu.v10m.roomId">ROOM ID</small>
         <strong id="roomLabel">—</strong>
       </div>
 
       <div class="info-card">
-        <small>CONNECTION</small>
+        <small data-i18n="sfu.v10m.connection">CONNECTION</small>
         <strong id="connectionLabel">
           Not connected
         </strong>
@@ -16140,7 +16140,7 @@ body.sfu-role-viewer #sfuPkPeerMedia {
 
   </svg>
 
-  <span>PIN CONTENT</span>
+  <span data-i18n="sfu.v10m.pinContent">PIN CONTENT</span>
 
 </button>
 
@@ -16151,7 +16151,7 @@ body.sfu-role-viewer #sfuPkPeerMedia {
   class="control"
   id="flipCameraBtn"
   disabled
-  aria-label="Switch front or back camera">
+  aria-label="Switch front or back camera" data-sfu-aria-label="sfu.v10m.switchCamera">
 
   <svg class="studio-icon"
        viewBox="0 0 24 24"
@@ -16171,7 +16171,7 @@ body.sfu-role-viewer #sfuPkPeerMedia {
 
   </svg>
 
-  <span>FLIP CAMERA</span>
+  <span data-i18n="sfu.v10m.flipCamera">FLIP CAMERA</span>
 
 </button>
 
@@ -16239,7 +16239,7 @@ body.sfu-role-viewer #sfuPkPeerMedia {
 
   </svg>
 
-  <span>PK BATTLE</span>
+  <span data-i18n="sfu.v10m.pkBattle">PK BATTLE</span>
 
 </button>
 
@@ -16258,7 +16258,7 @@ body.sfu-role-viewer #sfuPkPeerMedia {
 
   </svg>
 
-  <span>END PK</span>
+  <span data-i18n="sfu.v10m.endPk">END PK</span>
 
 </button>
 
@@ -16273,11 +16273,11 @@ body.sfu-role-viewer #sfuPkPeerMedia {
   id="sfuBeautyPanel"
   class="sfu-beauty-panel hidden">
 
-  <div class="sfu-beauty-heading">
+  <div class="sfu-beauty-heading" data-i18n="sfu.v10m.beautyFilter">
     BEAUTY FILTER
   </div>
 
-  <p class="sfu-beauty-hint">
+  <p class="sfu-beauty-hint" data-i18n="sfu.v10m.beautyDescription">
     Enhance your live camera appearance.
   </p>
 
@@ -16285,27 +16285,27 @@ body.sfu-role-viewer #sfuPkPeerMedia {
 
     <button class="sfu-beauty-preset active"
             type="button"
-            data-beauty="off">OFF</button>
+            data-beauty="off" data-i18n="sfu.v10m.beautyOff">OFF</button>
 
     <button class="sfu-beauty-preset"
             type="button"
-            data-beauty="natural">NATURAL</button>
+            data-beauty="natural" data-i18n="sfu.v10m.beautyNatural">NATURAL</button>
 
     <button class="sfu-beauty-preset"
             type="button"
-            data-beauty="bright">BRIGHT</button>
+            data-beauty="bright" data-i18n="sfu.v10m.beautyBright">BRIGHT</button>
 
     <button class="sfu-beauty-preset"
             type="button"
-            data-beauty="warm">WARM</button>
+            data-beauty="warm" data-i18n="sfu.v10m.beautyWarm">WARM</button>
 
     <button class="sfu-beauty-preset"
             type="button"
-            data-beauty="soft">SOFT</button>
+            data-beauty="soft" data-i18n="sfu.v10m.beautySoft">SOFT</button>
 
     <button class="sfu-beauty-preset"
             type="button"
-            data-beauty="studio">STUDIO</button>
+            data-beauty="studio" data-i18n="sfu.v10m.beautyStudio">STUDIO</button>
 
   </div>
 
@@ -16323,7 +16323,7 @@ body.sfu-role-viewer #sfuPkPeerMedia {
             <use href="#ico-stop"></use>
           </svg>
 
-          <span>END LIVE</span>
+          <span data-i18n="sfu.v10m.endLive">END LIVE</span>
         </button>
 
         <button
@@ -16334,7 +16334,7 @@ body.sfu-role-viewer #sfuPkPeerMedia {
             <use href="#ico-back"></use>
           </svg>
 
-          <span>BACK TO LOBBY</span>
+          <span data-i18n="sfu.v10m.backLobby">BACK TO LOBBY</span>
         </button>
 
       </div>
@@ -16370,7 +16370,7 @@ body.sfu-role-viewer #sfuPkPeerMedia {
 
   </svg>
 
-  <span>WATCH & PLAY</span>
+  <span data-i18n="sfu.v10m.watchPlay">WATCH & PLAY</span>
 
 </button>
 
@@ -16384,7 +16384,7 @@ body.sfu-role-viewer #sfuPkPeerMedia {
           <use href="#ico-back"></use>
         </svg>
 
-        <span>EXIT ROOM</span>
+        <span data-i18n="sfu.v10m.exitRoom">EXIT ROOM</span>
       </button>
 
     </section>
@@ -16398,7 +16398,7 @@ body.sfu-role-viewer #sfuPkPeerMedia {
     type="button"
     id="sfuShareRoomBtn"
     class="control"
-    aria-label="Share live room">
+    aria-label="Share live room" data-sfu-aria-label="sfu.v10m.shareLiveRoomLabel">
 
     <svg
       class="studio-icon"
@@ -16418,7 +16418,7 @@ body.sfu-role-viewer #sfuPkPeerMedia {
 
     </svg>
 
-    <span>Share Room</span>
+    <span data-i18n="sfu.v10m.shareRoom">Share Room</span>
 
   </button>
 
@@ -16449,18 +16449,18 @@ body.sfu-role-viewer #sfuPkPeerMedia {
 
         <small>LIVESTREAM PRO</small>
 
-        <h3 id="sfuShareTitle">
+        <h3 id="sfuShareTitle" data-i18n="sfu.v10m.shareLiveRoom">
           Share Live Room
         </h3>
 
-        <p>Invite your friends to watch live.</p>
+        <p data-i18n="sfu.v10m.inviteFriends">Invite your friends to watch live.</p>
 
       </div>
 
       <button
         type="button"
         id="sfuShareClose"
-        aria-label="Close sharing">
+        aria-label="Close sharing" data-sfu-aria-label="sfu.v10m.closeSharing">
 
         &times;
 
@@ -16474,7 +16474,7 @@ body.sfu-role-viewer #sfuPkPeerMedia {
 
       <div class="sfu-share-room-info">
 
-        <span>ROOM ID</span>
+        <span data-i18n="sfu.v10m.roomId">ROOM ID</span>
 
         <strong id="sfuShareRoomId">—</strong>
 
@@ -16486,7 +16486,7 @@ body.sfu-role-viewer #sfuPkPeerMedia {
           id="sfuShareLink"
           type="text"
           aria-label="Livestream room link"
-          readonly
+          readonly data-sfu-aria-label="sfu.v10m.roomLink"
         />
 
         <button
@@ -16506,7 +16506,7 @@ body.sfu-role-viewer #sfuPkPeerMedia {
 
           </svg>
 
-          <span>Copy</span>
+          <span data-i18n="sfu.v10m.copy">Copy</span>
 
         </button>
 
@@ -16622,7 +16622,7 @@ body.sfu-role-viewer #sfuPkPeerMedia {
 
       </svg>
 
-      <span>More sharing options</span>
+      <span data-i18n="sfu.v10m.sharingOptions">More sharing options</span>
 
     </button>
 
@@ -16666,7 +16666,7 @@ body.sfu-role-viewer #sfuPkPeerMedia {
           MILITARY
         </strong>
 
-        <small>WATCH & PLAY</small>
+        <small data-i18n="sfu.v10m.watchPlay">WATCH & PLAY</small>
       </div>
 
     </div>
@@ -16678,7 +16678,7 @@ body.sfu-role-viewer #sfuPkPeerMedia {
         type="button"
         id="sfuGameSwitch"
         aria-label="Change game"
-        title="Change game">
+        title="Change game" data-sfu-aria-label="sfu.v10m.changeGame" data-sfu-title="sfu.v10m.changeGame">
         ☷
       </button>
 
@@ -16687,7 +16687,7 @@ body.sfu-role-viewer #sfuPkPeerMedia {
         type="button"
         id="sfuGameReload"
         aria-label="Reload game"
-        title="Reload game">
+        title="Reload game" data-sfu-aria-label="sfu.v10m.reloadGame" data-sfu-title="sfu.v10m.reloadGame">
         ↻
       </button>
 
@@ -16696,7 +16696,7 @@ body.sfu-role-viewer #sfuPkPeerMedia {
         type="button"
         id="sfuGameClose"
         aria-label="Close game"
-        title="Close game">
+        title="Close game" data-sfu-aria-label="sfu.v10m.closeGame" data-sfu-title="sfu.v10m.closeGame">
         ✕
       </button>
 
@@ -16769,7 +16769,7 @@ body.sfu-role-viewer #sfuPkPeerMedia {
       <button
         type="button"
         id="sfuGameSelectorClose"
-        aria-label="Close game selection">
+        aria-label="Close game selection" data-sfu-aria-label="sfu.v10m.closeGameSelection">
 
         <svg
           width="18"
@@ -16884,17 +16884,17 @@ body.sfu-role-viewer #sfuPkPeerMedia {
       </svg>
     </div>
 
-    <h2 id="sfuEndTitle">
+    <h2 id="sfuEndTitle" data-i18n="sfu.v10m.liveEnded">
       Live Ended
     </h2>
 
-    <p id="sfuEndDescription">
+    <p id="sfuEndDescription" data-i18n="sfu.v10m.thanksWatching">
       Thank you for watching.
     </p>
 
     <div class="sfu-end-return">
 
-      <span>Returning to lobby in</span>
+      <span data-i18n="sfu.v10m.returningLobby">Returning to lobby in</span>
 
       <strong
         id="sfuEndCountdown"
@@ -16918,6 +16918,55 @@ body.sfu-role-viewer #sfuPkPeerMedia {
 
 
 
+<script src="/lsp-i18n.js?v=20261213-i18n-v10m"></script>
+<script id="lsp-sfu-static-i18n-v10m">
+(function () {
+  "use strict";
+
+  const engine = globalThis.LSPi18n;
+  if (!engine) return;
+
+  function refreshStaticLanguage() {
+    for (const attr of [
+      "placeholder", "aria-label", "title"
+    ]) {
+      document.querySelectorAll(
+        "[data-sfu-" + attr + "]"
+      ).forEach(node => {
+        const key = node.getAttribute(
+          "data-sfu-" + attr
+        );
+        const value = engine.t(key);
+        if (typeof value === "string" &&
+            value !== key && value.trim()) {
+          node.setAttribute(attr, value);
+        }
+      });
+    }
+  }
+
+  async function init() {
+    try {
+      await engine.init();
+      refreshStaticLanguage();
+      globalThis.addEventListener(
+        "lsp:language-changed",
+        refreshStaticLanguage
+      );
+    } catch (error) {
+      console.warn("SFU_STATIC_I18N_INIT", error);
+    }
+  }
+
+  if (document.readyState === "loading") {
+    document.addEventListener(
+      "DOMContentLoaded", init, { once: true }
+    );
+  } else {
+    init();
+  }
+})();
+</script>
 <script src="/socket.io/socket.io.js"></script>
 
 <script type="module">
@@ -16928,6 +16977,423 @@ import {
   VideoPresets,
   VideoQuality
 } from "https://cdn.jsdelivr.net/npm/livekit-client@2.17.0/+esm";
+
+/* SFU DYNAMIC I18N V1.0M.2 */
+
+const lspSfuDynamicDictionary = Object.freeze({
+  "CONNECTED": "sfu.v10m.connected",
+  "DISCONNECTED": "sfu.v10m.disconnected",
+  "LIVE": "sfu.v10m.live",
+  "WATCHING": "sfu.v10m.watching",
+  "OFFLINE": "sfu.v10m.offline",
+  "WAITING": "sfu.v10m.waiting",
+  "ENDED": "sfu.v10m.ended",
+  "REMOVED": "sfu.v10m.removed",
+  "RECONNECTING": "sfu.v10m.reconnectingStatus",
+  "Not connected": "sfu.v10m.notConnected",
+  "CAMERA ON": "sfu.v10m.cameraOn",
+  "CAMERA OFF": "sfu.v10m.cameraOff",
+  "MICROPHONE ON": "sfu.v10m.microphoneOn",
+  "MICROPHONE OFF": "sfu.v10m.microphoneOff",
+  "CHALLENGE HOST": "sfu.v10m.challengeHost",
+  "Enter the Room ID of a host who is currently live.": "sfu.v10m.challengeDescription",
+  "Enter the Room ID of another live host.": "sfu.v10m.challengeDescriptionInitial",
+  "SEND INVITE": "sfu.v10m.sendInvite",
+  "ACCEPT": "sfu.v10m.accept",
+  "DECLINE": "sfu.v10m.decline",
+  "CANCEL": "sfu.v10m.cancel",
+  "PK ROUND {round}": "sfu.v10m.pkRound",
+  "ROUND {round} FINISHED": "sfu.v10m.pkRoundFinished",
+  "Request sent": "sfu.v10m.voiceRequestSent",
+  "Request to speak": "sfu.v10m.voiceRequestSpeak",
+  "Mute microphone": "sfu.v10m.voiceMuteMic",
+  "Turn on microphone": "sfu.v10m.voiceEnableMic",
+  "Cancel request": "sfu.v10m.voiceCancelRequest",
+  "Leave voice chat": "sfu.v10m.voiceLeave",
+  "Join the conversation": "sfu.v10m.voiceJoinConversation",
+  "Send a request to the host to start speaking.": "sfu.v10m.voiceRequestDescription",
+  "Microphone is on": "sfu.v10m.voiceMicActive",
+  "Your microphone is enabled. Others in the live can hear you.": "sfu.v10m.voiceMicActiveDescription",
+  "You're approved!": "sfu.v10m.voiceApproved",
+  "Your microphone is off. Turn it on when you're ready to speak.": "sfu.v10m.voiceApprovedDescription",
+  "Waiting for approval": "sfu.v10m.waitingApproval",
+  "Please wait for the host to accept your request.": "sfu.v10m.voiceWaitingDescription",
+  "PK INVITATION": "sfu.v10m.pkInvitation",
+  "REMATCH INVITATION": "sfu.v10m.pkRematchInvitation",
+  "{name} has invited you to a PK battle.": "sfu.v10m.pkInviteDescription",
+  "{name} invites you to ROUND {round}. Accept the rematch?": "sfu.v10m.pkRematchDescription",
+  "Another host": "sfu.v10m.anotherHost",
+  "Opponent": "sfu.v10m.opponentName",
+  "INVITATION DECLINED": "sfu.v10m.pkInvitationDeclined",
+  "The host has declined your PK challenge.": "sfu.v10m.pkHostDeclined",
+  "You can invite another host.": "sfu.v10m.pkInviteAnother",
+  "NOTIFICATION": "sfu.v10m.notification",
+  "OK, GOT IT": "sfu.v10m.okGotIt",
+  "Decline": "sfu.v10m.voiceDecline",
+  "Approve": "sfu.v10m.voiceApprove",
+  "Remove speaker": "sfu.v10m.voiceRemoveSpeaker",
+  "No comments yet.": "sfu.v10m.noComments",
+  "SYSTEM": "sfu.v10m.systemBadge",
+  "CONNECTION LOST": "sfu.v10m.connectionLost",
+  "CONNECTING...": "sfu.v10m.connectingDots",
+  "LIVE · SFU": "sfu.v10m.liveSfu",
+  "Live Viewer": "sfu.v10m.liveViewer",
+  "Live Studio": "sfu.v10m.liveStudio",
+  "ENDING...": "sfu.v10m.endingDots",
+  "END LIVE": "sfu.v10m.endLive",
+  "WATCH & PLAY": "sfu.v10m.watchPlay",
+  "Insufficient diamonds.": "sfu.v10m.insufficientDiamonds",
+  "Connection unavailable.": "sfu.v10m.connectionUnavailable",
+  "You are already friends.": "sfu.v10m.alreadyFriends",
+  "Friend request sent!": "sfu.v10m.friendRequestSent",
+  "Unable to apply beauty filter.": "sfu.v10m.beautyFailed",
+  "Starting livestream...": "sfu.v10m.startingLive",
+  "Your livestream is now active.": "sfu.v10m.liveActive",
+  "Joining livestream...": "sfu.v10m.joiningLive",
+  "Connected to livestream.": "sfu.v10m.connectedToLive",
+  "Waiting for host to start broadcasting.": "sfu.v10m.waitingHost",
+  "Invalid room ID.": "sfu.v10m.invalidRoomId",
+  "Rematch invitation timed out.": "sfu.v10m.rematchTimeout",
+  "Could not end PK. Please retry.": "sfu.v10m.endPkFailed",
+  "Opponent declined the rematch.": "sfu.v10m.rematchDeclined",
+  "Rematch invitation expired.": "sfu.v10m.rematchExpired",
+  "PK ended.": "sfu.v10m.pkEnded",
+  "SENDING...": "sfu.v10m.giftSending",
+  "SELECT A GIFT": "sfu.v10m.selectGift",
+  "SEND {quantity} {gift} · {total} 💎": "sfu.v10m.sendGiftCombo",
+  "Resolve your previous gift transaction first.": "sfu.v10m.resolvePreviousGift",
+  "Unable to load balance.": "sfu.v10m.giftBalanceFailed",
+  "Retry or resolve your previous gift first.": "sfu.v10m.retryPreviousGift",
+  "Connection uncertain. Retry the same combo to check the transaction.": "sfu.v10m.giftConnectionUncertain",
+  "Unable to send gift combo.": "sfu.v10m.giftComboFailed",
+  "Gift transaction already completed.": "sfu.v10m.giftAlreadyCompleted",
+  "Comments blocked by host": "sfu.v10m.commentsBlocked",
+  "Connecting to room...": "sfu.v10m.connectingRoom",
+  "Write a comment...": "sfu.v10m.commentPlaceholder",
+  "You can watch but cannot comment.": "sfu.v10m.cannotComment",
+  "Your comments have been blocked.": "sfu.v10m.commentsHaveBeenBlocked",
+  "Comment permissions restored.": "sfu.v10m.commentPermissionsRestored",
+  "Unable to send comment.": "sfu.v10m.commentSendFailed",
+  "Friends": "sfu.v10m.friends",
+  "Requested": "sfu.v10m.requested",
+  "Add Friend": "sfu.v10m.addFriend",
+  "Block": "sfu.v10m.blockUser",
+  "Unblock": "sfu.v10m.unblockUser",
+  "Mute Chat": "sfu.v10m.muteChat",
+  "Unmute Chat": "sfu.v10m.unmuteChat",
+  "Kick from Room": "sfu.v10m.kickRoom",
+  "Remove viewer and prevent rejoining": "sfu.v10m.kickRoomDescription",
+  "Confirm Kick": "sfu.v10m.confirmKick",
+  "Tap again to remove this viewer.": "sfu.v10m.confirmKickDescription",
+  "Unable to complete the request.": "sfu.v10m.moderationRequestFailed",
+  "Viewer removed. Media disconnection could not be verified.": "sfu.v10m.moderationMediaWarning",
+  "Viewer updated.": "sfu.v10m.viewerUpdated",
+  "Copy": "sfu.v10m.copy",
+  "Copied": "sfu.v10m.copied",
+  "Please select and copy the link manually.": "sfu.v10m.copyManually",
+  "Link copied successfully.": "sfu.v10m.linkCopied",
+  "Link copied. Paste it into your favorite app.": "sfu.v10m.linkCopiedNative",
+  "Link copied. Open Zalo and paste it into a conversation.": "sfu.v10m.linkCopiedZalo",
+  "Mini Player": "sfu.v10m.miniPlayer",
+  "Restore Video": "sfu.v10m.restoreVideo",
+  "Restore video": "sfu.v10m.restoreVideoLabel",
+  "Minimize livestream": "sfu.v10m.minimizeLive",
+  "Expand livestream": "sfu.v10m.expandLive",
+  "Close mini player": "sfu.v10m.closeMiniPlayer",
+  "Mute livestream audio": "sfu.v10m.muteLiveAudio",
+  "Unmute livestream audio": "sfu.v10m.unmuteLiveAudio",
+  "Resize mini player": "sfu.v10m.resizeMiniPlayer",
+  "Mini player size: small. Tap to resize.": "sfu.v10m.miniSizeSmall",
+  "Mini player size: medium. Tap to resize.": "sfu.v10m.miniSizeMedium",
+  "Mini player size: large. Tap to resize.": "sfu.v10m.miniSizeLarge",
+  "ON": "sfu.v10m.miniAudioOn",
+  "CHANGE GAME": "sfu.v10m.changeGameUpper",
+  "Voice chat is disabled during PK.": "sfu.v10m.voiceDisabledDuringPk",
+  "Speaker approved.": "sfu.v10m.voiceSpeakerApproved",
+  "Request declined.": "sfu.v10m.voiceRequestDeclined",
+  "Speaker removed.": "sfu.v10m.voiceSpeakerRemoved",
+  "Request sent to host.": "sfu.v10m.voiceRequestSentToHost",
+  "Microphone enabled.": "sfu.v10m.voiceMicEnabled",
+  "Microphone muted.": "sfu.v10m.voiceMicMuted",
+  "Microphone unavailable.": "sfu.v10m.voiceMicUnavailable",
+  "You left voice chat.": "sfu.v10m.voiceLeft",
+  "The host approved your request. You can now turn on your microphone.": "sfu.v10m.voiceHostApproved",
+  "Your request was declined.": "sfu.v10m.voiceYourRequestDeclined",
+  "Voice permission was removed.": "sfu.v10m.voicePermissionRemoved",
+  "OFF": "sfu.v10m.beautyOff",
+  "STANDBY": "sfu.v10m.standby",
+  "SESSION ENDED": "sfu.v10m.sessionEnded",
+  "LIVESTREAM ENDED": "sfu.v10m.livestreamEndedUpper",
+  "RETRY NOW": "sfu.v10m.retryNow",
+  "Connection interrupted. Reconnecting automatically...": "sfu.v10m.connectionInterrupted",
+  "Connecting to host": "sfu.v10m.connectingHost",
+  "Waiting for livestream.": "sfu.v10m.waitingLivestream",
+  "Unable to start livestream.": "sfu.v10m.startLiveFailed",
+  "Unable to end livestream.": "sfu.v10m.endLiveFailed",
+  "Unable to exit. Please try again.": "sfu.v10m.exitFailed",
+  "You have been removed by the host.": "sfu.v10m.removedByHost",
+  "Live Host": "sfu.v10m.liveHost",
+  "Viewer": "sfu.v10m.viewer",
+  "Watching now": "sfu.v10m.watchingNow",
+  "Not watching now": "sfu.v10m.notWatchingNow",
+  "Gift value": "sfu.v10m.giftValue",
+  "Comments blocked": "sfu.v10m.commentsBlockedStatus",
+  "DAILY RESET · PLATFORM TIME": "sfu.v10m.dailyReset",
+  "No viewers yet.": "sfu.v10m.noViewers",
+  "0 people watching": "sfu.v10m.zeroWatching",
+  "OPPONENT": "sfu.v10m.opponentUpper",
+  "LIVESTREAM PRO · PK BATTLE": "sfu.v10m.pkBrandAlt",
+  "INVITATION SENT": "sfu.v10m.invitationSent",
+  "Your PK invitation has been sent.": "sfu.v10m.pkInvitationSent",
+  "Waiting for host response...": "sfu.v10m.waitingHostResponse",
+  "Mute opponent": "sfu.v10m.muteOpponent",
+  "Unmute opponent": "sfu.v10m.unmuteOpponent",
+  "Unable to invite rematch.": "sfu.v10m.rematchInviteFailed",
+  "Rematch invitation sent. Waiting for opponent.": "sfu.v10m.rematchInviteWaiting",
+  "PK stop pending. Recheck your connection.": "sfu.v10m.pkStopPending",
+  "Tap again to enable opponent audio.": "sfu.v10m.enableOpponentAudio",
+  "REMATCH ACCEPTED - Preparing the next round.": "sfu.v10m.rematchAccepted",
+  "PK INVITATION ACCEPTED - Starting battle.": "sfu.v10m.pkAccepted",
+  "Unable to respond. Invitation may have expired.": "sfu.v10m.pkResponseFailed",
+  "Opponent video disconnected. Reconnecting...": "sfu.v10m.opponentReconnecting",
+  "Unable to connect opponent video.": "sfu.v10m.opponentConnectionFailed",
+  "TAP TO HEAR VOICE CHAT": "sfu.v10m.voiceHearAudio",
+  "Allowed to speak": "sfu.v10m.voiceAllowed",
+  "Wants to speak": "sfu.v10m.voiceWantsSpeak",
+  "No requests yet. New requests will appear here.": "sfu.v10m.voiceNoRequests",
+  "No approved speakers yet.": "sfu.v10m.voiceNoSpeakers",
+  "Talk with the livestream host": "sfu.v10m.voiceTalkHost",
+  "Manage who can speak in your live": "sfu.v10m.voiceManageSpeakers",
+  "You control when your microphone is on or off.": "sfu.v10m.voicePrivacy",
+  "Only approved viewers can use their microphone.": "sfu.v10m.voiceHostPrivacy",
+  "Your microphone is off until you turn it on.": "sfu.v10m.voiceMicOffNotice",
+  "Already friends": "sfu.v10m.alreadyFriendsLabel",
+  "Friend request pending": "sfu.v10m.friendPending",
+  "Add host as friend": "sfu.v10m.addHostFriend",
+  "Unable to send friend request.": "sfu.v10m.friendRequestFailed",
+  "Request timed out. Please try again.": "sfu.v10m.requestTimeout",
+  "User is blocked": "sfu.v10m.userBlocked",
+  "Profile unavailable.": "sfu.v10m.profileUnavailable",
+  "Connection unavailable. Please try again.": "sfu.v10m.connectionRetry",
+  "Loading profile...": "sfu.v10m.loadingProfile",
+  "Sending request...": "sfu.v10m.sendingRequest",
+  "Updating viewer...": "sfu.v10m.updatingViewer",
+  "Verified account": "sfu.v10m.verifiedAccount",
+  "HOST MODERATION": "sfu.v10m.hostModeration",
+  "Cancel": "sfu.v10m.cancelNormal",
+  "Confirm": "sfu.v10m.confirmNormal",
+  "Video is not ready. Please try again.": "sfu.v10m.videoNotReady",
+  "Beauty disabled. Original camera restored.": "sfu.v10m.beautyDisabled",
+  "Beauty filter unavailable. Original camera restored.": "sfu.v10m.beautyUnavailable",
+  "Back camera enabled.": "sfu.v10m.backCameraEnabled",
+  "Front camera enabled.": "sfu.v10m.frontCameraEnabled",
+  "Unable to switch camera.": "sfu.v10m.cameraSwitchFailed",
+  "End livestream?": "sfu.v10m.endLiveQuestion",
+  "Are you sure you want to end your livestream? All viewers will be disconnected from this room.": "sfu.v10m.endLiveDescription",
+  "SEND": "sfu.v10m.sendUpper",
+  "PIN CONTENT": "sfu.v10m.pinContent",
+  "REMOVE": "sfu.v10m.remove",
+  "PIN": "sfu.v10m.pin",
+  "TAP TO ENABLE SOUND": "sfu.v10m.enableSound",
+  "PK BATTLE": "sfu.v10m.pkBattle",
+  "LIVESTREAMPRO / PK BATTLE": "sfu.v10m.pkBrand",
+  "VIEWER MANAGEMENT": "sfu.v10m.viewerManagement",
+  "Block Comments": "sfu.v10m.blockComments",
+  "Disable commenting in this room": "sfu.v10m.blockCommentsDescription",
+  "Unblock Comments": "sfu.v10m.unblockComments",
+  "Restore commenting permissions": "sfu.v10m.unblockCommentsDescription",
+  "LIVESTREAMPRO · LIVE ROOM": "sfu.v10m.liveRoomBrand",
+  "LIVE VIEWERS": "sfu.v10m.liveViewers",
+  "Gifts": "sfu.v10m.gifts",
+  "LIVE COLLECTION": "sfu.v10m.liveCollection",
+  "TOTAL": "sfu.v10m.total",
+  "LIVE COMMENTS": "sfu.v10m.liveComments",
+  "Room conversation": "sfu.v10m.roomConversation",
+  "Voice Chat": "sfu.v10m.voiceChat",
+  "Waiting requests": "sfu.v10m.waitingRequests",
+  "Approved speakers": "sfu.v10m.approvedSpeakers",
+  "CONTROL CENTER": "sfu.v10m.controlCenter",
+  "Broadcast settings & controls": "sfu.v10m.broadcastSettings",
+  "ROOM ID": "sfu.v10m.roomId",
+  "CONNECTION": "sfu.v10m.connection",
+  "FLIP CAMERA": "sfu.v10m.flipCamera",
+  "END PK": "sfu.v10m.endPk",
+  "BEAUTY FILTER": "sfu.v10m.beautyFilter",
+  "Enhance your live camera appearance.": "sfu.v10m.beautyDescription",
+  "NATURAL": "sfu.v10m.beautyNatural",
+  "BRIGHT": "sfu.v10m.beautyBright",
+  "WARM": "sfu.v10m.beautyWarm",
+  "SOFT": "sfu.v10m.beautySoft",
+  "STUDIO": "sfu.v10m.beautyStudio",
+  "BACK TO LOBBY": "sfu.v10m.backLobby",
+  "EXIT ROOM": "sfu.v10m.exitRoom",
+  "Share Room": "sfu.v10m.shareRoom",
+  "Share Live Room": "sfu.v10m.shareLiveRoom",
+  "Invite your friends to watch live.": "sfu.v10m.inviteFriends",
+  "More sharing options": "sfu.v10m.sharingOptions",
+  "Live Ended": "sfu.v10m.liveEnded",
+  "Thank you for watching.": "sfu.v10m.thanksWatching",
+  "Returning to lobby in": "sfu.v10m.returningLobby",
+  "USER PROFILE": "sfu.v10m.userProfile",
+  "Kick Viewer": "sfu.v10m.kickViewer",
+  "Enter pinned content...": "sfu.v10m.pinPlaceholder",
+  "HOST ROOM ID": "sfu.v10m.hostRoomPlaceholder",
+  "View host profile": "sfu.v10m.viewHostProfile",
+  "Diamonds received during this live": "sfu.v10m.liveDiamondsReceived",
+  "View people watching": "sfu.v10m.viewPeopleWatching",
+  "View live viewers": "sfu.v10m.viewLiveViewers",
+  "Exit room": "sfu.v10m.exitRoomLabel",
+  "Viewer management": "sfu.v10m.viewerManagementLabel",
+  "Close viewer list": "sfu.v10m.closeViewerList",
+  "Send gift to host": "sfu.v10m.sendGiftHost",
+  "Send gift": "sfu.v10m.sendGift",
+  "Close gifts": "sfu.v10m.closeGifts",
+  "My diamonds": "sfu.v10m.myDiamonds",
+  "Open live comments": "sfu.v10m.openComments",
+  "Live comments": "sfu.v10m.liveCommentsLabel",
+  "Livestream comments": "sfu.v10m.livestreamComments",
+  "Close live comments": "sfu.v10m.closeComments",
+  "Comment text": "sfu.v10m.commentText",
+  "Send comment": "sfu.v10m.sendComment",
+  "Open broadcast controls": "sfu.v10m.openControls",
+  "Voice chat": "sfu.v10m.voiceChatLabel",
+  "Close voice chat": "sfu.v10m.closeVoiceChat",
+  "Close settings": "sfu.v10m.closeSettings",
+  "Switch front or back camera": "sfu.v10m.switchCamera",
+  "Share live room": "sfu.v10m.shareLiveRoomLabel",
+  "Close sharing": "sfu.v10m.closeSharing",
+  "Livestream room link": "sfu.v10m.roomLink",
+  "Change game": "sfu.v10m.changeGame",
+  "Reload game": "sfu.v10m.reloadGame",
+  "Close game": "sfu.v10m.closeGame",
+  "Close game selection": "sfu.v10m.closeGameSelection",
+  "Reconnecting automatically": "sfu.v10m.reconnecting",
+  "Close profile": "sfu.v10m.closeProfile",
+  "SFU Live Studio | LivestreamPro": "sfu.v10m.documentTitle"
+});
+const lspSfuDynamicNodes = new Map();
+const lspSfuStudioLabels = new Map();
+
+function lspSfuTranslate(raw, params = {}) {
+  const key = Object.hasOwn(lspSfuDynamicDictionary, raw)
+    ? lspSfuDynamicDictionary[raw] : null;
+  let value = raw;
+  if (key) {
+    try {
+      const translated = globalThis.LSPi18n?.t(key);
+      if (typeof translated === 'string' &&
+          translated !== key && translated.trim()) {
+        value = translated;
+      }
+    } catch {}
+  }
+  return String(value).replace(
+    /\{([a-zA-Z0-9_]+)\}/g,
+    (all, name) => Object.hasOwn(params, name)
+      ? String(params[name]) : all
+  );
+}
+
+function lspSfuSetText(node, raw, translate = true, params = {}) {
+  if (!node) return;
+  node.removeAttribute('data-i18n');
+  if (translate) {
+    const rendered = lspSfuTranslate(raw, params);
+
+    lspSfuDynamicNodes.set(node, { raw, params, rendered });
+
+    node.textContent = rendered;
+  } else {
+    lspSfuDynamicNodes.delete(node);
+    node.textContent = raw;
+  }
+}
+
+function lspSfuStudioButtonText(id, raw) {
+  lspSfuStudioLabels.set(id, raw);
+  setStudioButtonText(id, lspSfuTranslate(raw));
+}
+
+
+const lspSfuDynamicAttributes = new Map();
+
+function lspSfuSetPlaceholder(node, raw) {
+  if (!node) return;
+  node.removeAttribute('data-sfu-placeholder');
+  const rendered = lspSfuTranslate(raw);
+  lspSfuDynamicAttributes.set(node, { raw, rendered });
+  node.placeholder = rendered;
+}
+
+function lspSfuRefreshDynamicAttributes() {
+  for (const [node, state] of lspSfuDynamicAttributes) {
+    if (!node.isConnected ||
+        node.placeholder !== state.rendered) {
+      lspSfuDynamicAttributes.delete(node);
+      continue;
+    }
+    state.rendered = lspSfuTranslate(state.raw);
+    node.placeholder = state.rendered;
+  }
+}
+
+const lspSfuInterfaceAttrs = new Map();
+
+function lspSfuSetInterfaceAttr(node, attr, raw) {
+  if (!node) return;
+  node.removeAttribute('data-sfu-' + attr);
+  let attrs = lspSfuInterfaceAttrs.get(node);
+  if (!attrs) {
+    attrs = new Map();
+    lspSfuInterfaceAttrs.set(node, attrs);
+  }
+  const rendered = lspSfuTranslate(raw);
+  attrs.set(attr, { raw, rendered });
+  node.setAttribute(attr, rendered);
+}
+
+function lspSfuRefreshInterfaceAttrs() {
+  for (const [node, attrs] of lspSfuInterfaceAttrs) {
+    if (!node.isConnected) {
+      lspSfuInterfaceAttrs.delete(node);
+      continue;
+    }
+    for (const [attr, state] of attrs) {
+      if (node.getAttribute(attr) !== state.rendered) {
+        attrs.delete(attr);
+        continue;
+      }
+      state.rendered = lspSfuTranslate(state.raw);
+      node.setAttribute(attr, state.rendered);
+    }
+    if (!attrs.size) {
+      lspSfuInterfaceAttrs.delete(node);
+    }
+  }
+}
+function lspSfuRefreshDynamicLanguage() {
+  lspSfuRefreshInterfaceAttrs();
+  lspSfuRefreshDynamicAttributes();
+  for (const [node, state] of lspSfuDynamicNodes) {
+    if (!node.isConnected) {
+      lspSfuDynamicNodes.delete(node);
+      continue;
+    }
+    if (node.textContent !== state.rendered) {
+      lspSfuDynamicNodes.delete(node);
+      continue;
+    }
+
+    state.rendered = lspSfuTranslate(
+      state.raw, state.params
+    );
+
+    node.textContent = state.rendered;
+  }
+  for (const [id, raw] of lspSfuStudioLabels) {
+    setStudioButtonText(id, lspSfuTranslate(raw));
+  }
+}
 
 const qs = new URLSearchParams(location.search);
 
@@ -17720,13 +18186,7 @@ function renderSfuViewerList() {
     presence.className =
       "sfu-viewer-presence";
 
-    presence.textContent =
-
-      online
-
-        ? "Watching now"
-
-        : "Not watching now";
+    lspSfuSetText(presence, online ? "Watching now" : "Not watching now");
 
 
     if (!online) {
@@ -17767,8 +18227,7 @@ function renderSfuViewerList() {
       const label =
         document.createElement("small");
 
-      label.textContent =
-        "Gift value";
+      lspSfuSetText(label, "Gift value");
 
 
       value.append(total, label);
@@ -17784,8 +18243,7 @@ function renderSfuViewerList() {
 
 if (viewer.commentBlocked) {
 
-  presence.textContent =
-    "Comments blocked";
+  lspSfuSetText(presence, "Comments blocked");
 
   presence.classList.add(
     "sfu-comment-blocked"
@@ -17951,8 +18409,7 @@ if (online && viewer.key) {
   reset.className =
     "sfu-supporter-reset";
 
-  reset.textContent =
-    "DAILY RESET · PLATFORM TIME";
+  lspSfuSetText(reset, "DAILY RESET · PLATFORM TIME");
 
   fragment.appendChild(reset);
 
@@ -18201,7 +18658,7 @@ function openSfuModeration(viewer, amount = 0) {
   );
 
 
-  sfuModError.textContent = "";
+  lspSfuSetText(sfuModError, "");
 
   resetSfuKickConfirm();
 
@@ -18236,14 +18693,9 @@ function resetSfuKickConfirm() {
 
   sfuModConfirmKick = false;
 
-  sfuModKick.querySelector(
-    "strong"
-  ).textContent = "Kick from Room";
+  lspSfuSetText(sfuModKick.querySelector("strong"), "Kick from Room");
 
-  sfuModKick.querySelector(
-    "small"
-  ).textContent =
-    "Remove viewer and prevent rejoining";
+  lspSfuSetText(sfuModKick.querySelector("small"), "Remove viewer and prevent rejoining");
 
 }
 
@@ -18261,8 +18713,7 @@ function sendSfuModeration(action) {
 
   if (!socket.connected) {
 
-    sfuModError.textContent =
-      "Connection unavailable.";
+    lspSfuSetText(sfuModError, "Connection unavailable.");
 
     return;
 
@@ -18271,7 +18722,7 @@ function sendSfuModeration(action) {
 
   sfuModBusy = true;
 
-  sfuModError.textContent = "";
+  lspSfuSetText(sfuModError, "");
 
 
   const buttons = [
@@ -18321,11 +18772,9 @@ function sendSfuModeration(action) {
 
       if (error || !response?.ok) {
 
-        sfuModError.textContent =
+        lspSfuSetText(sfuModError, response?.error ||
 
-          response?.error ||
-
-          "Unable to complete the request.";
+          "Unable to complete the request.");
 
         resetSfuKickConfirm();
 
@@ -18382,16 +18831,10 @@ sfuModKick.onclick = () => {
     sfuModConfirmKick = true;
 
 
-    sfuModKick.querySelector(
-      "strong"
-    ).textContent =
-      "Confirm Kick";
+    lspSfuSetText(sfuModKick.querySelector("strong"), "Confirm Kick");
 
 
-    sfuModKick.querySelector(
-      "small"
-    ).textContent =
-      "Tap again to remove this viewer.";
+    lspSfuSetText(sfuModKick.querySelector("small"), "Tap again to remove this viewer.");
 
 
     return;
@@ -18860,8 +19303,7 @@ giftComboList.addEventListener("click", event => {
   if (!button || !giftComboList.contains(button)) return;
 
   if (liveGiftSending || pendingLiveGiftRequest) {
-    giftFeedback.textContent =
-      "Resolve your previous gift transaction first.";
+    lspSfuSetText(giftFeedback, "Resolve your previous gift transaction first.");
     return;
   }
 
@@ -18871,7 +19313,7 @@ giftComboList.addEventListener("click", event => {
 
   selectedGiftQuantity = quantity;
 
-  giftFeedback.textContent = "";
+  lspSfuSetText(giftFeedback, "");
 
   updateLiveGiftCombo();
   updateLiveGiftButton();
@@ -18902,8 +19344,7 @@ function refreshLiveGiftBalance() {
     (error, result) => {
 
       if (error || !result?.ok) {
-        giftFeedback.textContent =
-          result?.error || "Unable to load balance.";
+        lspSfuSetText(giftFeedback, result?.error || "Unable to load balance.");
         return;
       }
 
@@ -18932,11 +19373,22 @@ function updateLiveGiftButton() {
     !sfuChatLive ||
     !socket.connected;
 
-  giftConfirm.textContent = liveGiftSending
-    ? "SENDING..."
-    : gift
-      ? `SEND ${quantity} ${gift.name.toUpperCase()} · ${total.toLocaleString("en-US")} 💎`
-      : "SELECT A GIFT";
+  if (liveGiftSending) {
+    lspSfuSetText(giftConfirm, "SENDING...");
+  } else if (gift) {
+    lspSfuSetText(
+      giftConfirm,
+      "SEND {quantity} {gift} · {total} 💎",
+      true,
+      {
+        quantity,
+        gift: gift.name.toUpperCase(),
+        total: total.toLocaleString("en-US")
+      }
+    );
+  } else {
+    lspSfuSetText(giftConfirm, "SELECT A GIFT");
+  }
 
   updateLiveGiftCombo();
 }
@@ -18946,7 +19398,7 @@ function openLiveGiftSheet() {
   if (!isViewer || !sfuChatLive) return;
 
   giftOverlay.classList.remove("hidden");
-  giftFeedback.textContent = "";
+  lspSfuSetText(giftFeedback, "");
 
   refreshLiveGiftBalance();
   updateLiveGiftButton();
@@ -18978,8 +19430,7 @@ document.querySelectorAll(".sfu-gift-card").forEach(button => {
     // If a request timed out, preserve its original
     // transaction ID until safely resolved.
 if (pendingLiveGiftRequest) {
-      giftFeedback.textContent =
-        "Retry or resolve your previous gift first.";
+      lspSfuSetText(giftFeedback, "Retry or resolve your previous gift first.");
       return;
     }
 
@@ -18993,7 +19444,7 @@ if (pendingLiveGiftRequest) {
         );
       });
 
-    giftFeedback.textContent = "";
+    lspSfuSetText(giftFeedback, "");
     updateLiveGiftButton();
   });
 
@@ -19026,7 +19477,7 @@ giftConfirm.addEventListener("click", () => {
     liveGiftBalanceValue < totalCost &&
     !pendingLiveGiftRequest
   ) {
-    giftFeedback.textContent = "Insufficient diamonds.";
+    lspSfuSetText(giftFeedback, "Insufficient diamonds.");
     return;
   }
 
@@ -19040,7 +19491,7 @@ giftConfirm.addEventListener("click", () => {
   }
 
   liveGiftSending = true;
-  giftFeedback.textContent = "";
+  lspSfuSetText(giftFeedback, "");
 
   updateLiveGiftButton();
 
@@ -19057,8 +19508,7 @@ giftConfirm.addEventListener("click", () => {
       liveGiftSending = false;
 
       if (error) {
-        giftFeedback.textContent =
-          "Connection uncertain. Retry the same combo to check the transaction.";
+        lspSfuSetText(giftFeedback, "Connection uncertain. Retry the same combo to check the transaction.");
 
         updateLiveGiftButton();
         return;
@@ -19066,8 +19516,7 @@ giftConfirm.addEventListener("click", () => {
 
       if (!response?.ok) {
 
-        giftFeedback.textContent =
-          response?.error || "Unable to send gift combo.";
+        lspSfuSetText(giftFeedback, response?.error || "Unable to send gift combo.");
 
         pendingLiveGiftRequest = null;
 
@@ -19085,7 +19534,7 @@ giftConfirm.addEventListener("click", () => {
 
       setLiveGiftBalance(response.coins);
 
-      giftFeedback.textContent = "";
+      lspSfuSetText(giftFeedback, "");
 
 if (response.duplicate) {
 
@@ -20889,7 +21338,7 @@ setChatReady(false);
 const sfuChatItems = new Map();
 
 function setChatError(message = "") {
-  chatError.textContent = String(message);
+  lspSfuSetText(chatError, String(message));
 }
 
 /* ==========================================
@@ -20914,18 +21363,15 @@ function setChatReady(ready) {
 
   if (blocked) {
 
-    chatInput.placeholder =
-      "Comments blocked by host";
+    lspSfuSetPlaceholder(chatInput, "Comments blocked by host");
 
   } else if (!sfuChatReady) {
 
-    chatInput.placeholder =
-      "Connecting to room...";
+    lspSfuSetPlaceholder(chatInput, "Connecting to room...");
 
   } else {
 
-    chatInput.placeholder =
-      "Write a comment...";
+    lspSfuSetPlaceholder(chatInput, "Write a comment...");
 
   }
 
@@ -21079,18 +21525,16 @@ if (
     profile.isFriend ||
     profile.requested;
 
-  sfuCpElement("sfuCpFriendText").textContent =
-    profile.isFriend
+  lspSfuSetText(sfuCpElement("sfuCpFriendText"), profile.isFriend
       ? "Friends"
       : profile.requested
         ? "Requested"
-        : "Add Friend";
+        : "Add Friend");
 
   sfuCpElement("sfuCpBlock").disabled =
     sfuCpBusy || profile.self;
 
-  sfuCpElement("sfuCpBlockText").textContent =
-    profile.blocked ? "Unblock" : "Block";
+  lspSfuSetText(sfuCpElement("sfuCpBlockText"), profile.blocked ? "Unblock" : "Block");
 
 
     /* SFU HOST MODERATION CONTROLS */
@@ -21125,13 +21569,11 @@ muteButton.classList.toggle(
   profile.commentBlocked === true
 );
 
-sfuCpElement("sfuCpMuteText").textContent =
-
-  profile.commentBlocked
+lspSfuSetText(sfuCpElement("sfuCpMuteText"), profile.commentBlocked
 
     ? "Unmute Chat"
 
-    : "Mute Chat";
+    : "Mute Chat");
 
 
 }
@@ -21224,8 +21666,7 @@ renderSfuCommentProfile(result.profile);
   sfuCpElement("sfuCpModeration")
     .classList.add("hidden");
 
-  sfuCpElement("sfuCpStatus").textContent =
-    "Connection unavailable. Please try again.";
+  lspSfuSetText(sfuCpElement("sfuCpStatus"), "Connection unavailable. Please try again.");
 
 }
 
@@ -21268,8 +21709,7 @@ function openSfuCommentProfile(
   sfuCpElement("sfuCpLevel").textContent =
     "LEVEL —";
 
-  sfuCpElement("sfuCpStatus").textContent =
-    "Loading profile...";
+  lspSfuSetText(sfuCpElement("sfuCpStatus"), "Loading profile...");
 
   sfuCpElement("sfuCpActions")
     .classList.add("hidden");
@@ -21348,8 +21788,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
       renderSfuCommentProfile(profile);
 
-      sfuCpElement("sfuCpStatus").textContent =
-        "Sending request...";
+      lspSfuSetText(sfuCpElement("sfuCpStatus"), "Sending request...");
 
       socket.emit("friend-request", {
         to: profile.uid
@@ -21678,8 +22117,7 @@ if (action === "kick") {
 
   renderSfuCommentProfile(profile);
 
-  sfuCpElement("sfuCpStatus").textContent =
-    "Updating viewer...";
+  lspSfuSetText(sfuCpElement("sfuCpStatus"), "Updating viewer...");
 
   socket.timeout(15000).emit(
 
@@ -21870,7 +22308,7 @@ function renderSfuChat() {
   if (!messages.length) {
     const empty = document.createElement("p");
     empty.className = "sfu-chat-empty";
-    empty.textContent = "No comments yet.";
+    lspSfuSetText(empty, "No comments yet.");
     chatMessages.appendChild(empty);
     return;
   }
@@ -21926,7 +22364,7 @@ if (message.system === true) {
 
   const badge = document.createElement("span");
   badge.className = "sfu-system-badge";
-  badge.textContent = "SYSTEM";
+  lspSfuSetText(badge, "SYSTEM");
 
   author.append(name, badge);
 
@@ -22218,8 +22656,7 @@ socket.on(
 
     if (sfuCommentBlocked) {
 
-      chatInput.placeholder =
-        "Comments blocked by host";
+      lspSfuSetPlaceholder(chatInput, "Comments blocked by host");
 
       setChatError(
         "You can watch but cannot comment."
@@ -22231,8 +22668,7 @@ socket.on(
 
     } else {
 
-      chatInput.placeholder =
-        "Write a comment...";
+      lspSfuSetPlaceholder(chatInput, "Write a comment...");
 
       setChatError("");
 
@@ -22415,8 +22851,7 @@ socket.timeout(8000).emit(
 
 setChatReady(sfuChatReady);
 
-        chatInput.placeholder =
-          "Comments blocked by host";
+        lspSfuSetPlaceholder(chatInput, "Comments blocked by host");
 
       }
 
@@ -22578,10 +23013,9 @@ function openSfuShareDialog() {
 
   sfuShareLink.value = getSfuShareUrl();
 
-  sfuShareStatus.textContent = "";
+  lspSfuSetText(sfuShareStatus, "");
 
-  sfuShareCopy.querySelector("span").textContent =
-    "Copy";
+  lspSfuSetText(sfuShareCopy.querySelector("span"), "Copy");
 
   if (!sfuShareDialog.open) {
 
@@ -22665,8 +23099,7 @@ async function copySfuShareLink(
 
     if (!copied) {
 
-      sfuShareStatus.textContent =
-        "Please select and copy the link manually.";
+      lspSfuSetText(sfuShareStatus, "Please select and copy the link manually.");
 
       return false;
 
@@ -22674,10 +23107,9 @@ async function copySfuShareLink(
 
   }
 
-  sfuShareCopy.querySelector("span").textContent =
-    "Copied";
+  lspSfuSetText(sfuShareCopy.querySelector("span"), "Copied");
 
-  sfuShareStatus.textContent = message;
+  lspSfuSetText(sfuShareStatus, message);
 
   return true;
 
@@ -22880,7 +23312,8 @@ const showMessage = (text, type = "auto") => {
         .test(message)
     );
 
-  element.textContent = message;
+  const localizedMessage = lspSfuTranslate(message);
+  element.textContent = localizedMessage;
 
   element.classList.add(
     isError ? "is-error" : "is-success"
@@ -22888,7 +23321,7 @@ const showMessage = (text, type = "auto") => {
 
   // Trigger transition
   requestAnimationFrame(() => {
-    if (element.textContent === message) {
+    if (element.textContent === localizedMessage) {
       element.classList.add("is-visible");
     }
   });
@@ -22909,10 +23342,11 @@ const showMessage = (text, type = "auto") => {
 
 
 
+
 function setStatus(text, live = false) {
 
   // Keep connection information in Settings.
-  $("connectionLabel").textContent = text;
+  lspSfuSetText($("connectionLabel"), text);
 
   // Show viewer counter when hosting or watching.
   const showViewers =
@@ -23178,8 +23612,7 @@ function terminateSfuRecovery(
 
   $("sfuRecoveryRetry").disabled = true;
 
-  $("sfuRecoveryRetry").textContent =
-    "SESSION ENDED";
+  lspSfuSetText($("sfuRecoveryRetry"), "SESSION ENDED");
 
   $("sfuRecoveryOverlay")?.classList.add("hidden");
   showMessage(message, "error");
@@ -24430,27 +24863,13 @@ function updateSfuMiniAudioButton() {
     : "Mute livestream audio";
 
 
-  button.setAttribute(
-
-    "aria-label",
-
-    description
-
-  );
-
-
-  button.title = description;
+  lspSfuSetInterfaceAttr(button, "aria-label", description);
+  lspSfuSetInterfaceAttr(button, "title", description);
 
 
   if (label) {
 
-    label.textContent =
-
-      sfuViewerMasterMuted
-
-        ? "OFF"
-
-        : "ON";
+    lspSfuSetText(label, sfuViewerMasterMuted ? "OFF" : "ON");
 
   }
 
@@ -24969,12 +25388,8 @@ function updateSfuMiniSizeButton(player) {
 
       ". Tap to resize.";
 
-    button.setAttribute(
-      "aria-label",
-      description
-    );
-
-    button.title = description;
+    lspSfuSetInterfaceAttr(button, "aria-label", description);
+  lspSfuSetInterfaceAttr(button, "title", description);
 
   }
 
@@ -25846,6 +26261,17 @@ function initSfuHybridMiniPlayer() {
   `;
 
   document.body.appendChild(player);
+
+  for (const [id, raw] of [
+    ["sfuHybridMiniExpand", "Expand livestream"],
+    ["sfuHybridMiniClose", "Close mini player"]
+  ]) {
+    lspSfuSetInterfaceAttr(
+      player.querySelector('#' + id),
+      "aria-label",
+      raw
+    );
+  }
 
   document.getElementById(
     "sfuHybridMiniExpand"
@@ -27343,16 +27769,12 @@ function updateSfuPiPButton() {
     String(active)
   );
 
-  button.title = active
-
+  const description = active
     ? "Restore video"
-
     : "Minimize livestream";
 
-  button.setAttribute(
-    "aria-label",
-    button.title
-  );
+  lspSfuSetInterfaceAttr(button, "title", description);
+  lspSfuSetInterfaceAttr(button, "aria-label", description);
 
   const label = document.getElementById(
     "sfuPiPButtonLabel"
@@ -27360,11 +27782,7 @@ function updateSfuPiPButton() {
 
   if (label) {
 
-    label.textContent = active
-
-      ? "Restore Video"
-
-      : "Mini Player";
+    lspSfuSetText(label, active ? "Restore Video" : "Mini Player");
 
   }
 
@@ -31182,8 +31600,7 @@ if (hostLiveKitOK()) {
   $("sfuRecoveryOverlay")
     .classList.remove("hidden");
 
-  $("connectionLabel").textContent =
-    "RECONNECTING";
+  lspSfuSetText($("connectionLabel"), "RECONNECTING");
 
   setChatReady(false);
 
@@ -31196,7 +31613,7 @@ if (hostLiveKitOK()) {
   const title = $("sfuRecoveryTitle");
   const description = $("sfuRecoveryDescription");
 
-  title.textContent = "CONNECTION LOST";
+  lspSfuSetText(title, "CONNECTION LOST");
   description.textContent = message;
 
   overlay.classList.remove("hidden");
@@ -31255,15 +31672,13 @@ function showHostSessionEnded(message) {
   setStatus("ENDED");
   setChatReady(false);
 
-  $("sfuRecoveryTitle").textContent =
-    "LIVESTREAM ENDED";
+  lspSfuSetText($("sfuRecoveryTitle"), "LIVESTREAM ENDED");
 
   $("sfuRecoveryDescription").textContent =
     message;
 
   $("sfuRecoveryRetry").disabled = true;
-  $("sfuRecoveryRetry").textContent =
-    "SESSION ENDED";
+  lspSfuSetText($("sfuRecoveryRetry"), "SESSION ENDED");
 
   const recoveryOverlay = $("sfuRecoveryOverlay");
 
@@ -31294,7 +31709,7 @@ async function recoverHostConnection() {
 
   const retryBtn = $("sfuRecoveryRetry");
   retryBtn.disabled = true;
-  retryBtn.textContent = "CONNECTING...";
+  lspSfuSetText(retryBtn, "CONNECTING...");
 
   try {
 
@@ -31511,9 +31926,7 @@ scheduleHostRecovery(
     hostRecoveryBusy = false;
 
     retryBtn.disabled = hostSessionEnded;
-    retryBtn.textContent = hostSessionEnded
-      ? "SESSION ENDED"
-      : "RETRY NOW";
+    lspSfuSetText(retryBtn, hostSessionEnded ? "SESSION ENDED" : "RETRY NOW");
   }
 }
 
@@ -31771,7 +32184,7 @@ async function toggleCamera() {
     $("flipCameraBtn").disabled =
   !cameraOn || cameraSwitching;
 
-setStudioButtonText(
+lspSfuStudioButtonText(
   "cameraBtn",
   cameraOn ? "CAMERA ON" : "CAMERA OFF"
 );
@@ -31915,7 +32328,7 @@ async function toggleMic() {
 
     micOn = next;
 
-setStudioButtonText(
+lspSfuStudioButtonText(
   "micBtn",
   micOn ? "MICROPHONE ON" : "MICROPHONE OFF"
 );
@@ -32166,8 +32579,7 @@ function showHostVoiceAudioUnlock() {
   const label = button.querySelector("span");
 
   if (label) {
-    label.textContent =
-      "TAP TO HEAR VOICE CHAT";
+    lspSfuSetText(label, "TAP TO HEAR VOICE CHAT");
   }
 
   button.classList.remove("hidden");
@@ -32421,8 +32833,7 @@ if (viewerLiveKitConnected()) {
   $("sfuRecoveryOverlay")
     .classList.remove("hidden");
 
-  $("connectionLabel").textContent =
-    "RECONNECTING";
+  lspSfuSetText($("connectionLabel"), "RECONNECTING");
 
   setChatReady(false);
 
@@ -32518,7 +32929,7 @@ async function recoverViewerConnection(
 
   if (retryButton) {
     retryButton.disabled = true;
-    retryButton.textContent = "CONNECTING...";
+    lspSfuSetText(retryButton, "CONNECTING...");
   }
 
   try {
@@ -32631,7 +33042,7 @@ await joinAsViewer();
 
     if (retryButton) {
       retryButton.disabled = sfuRecoveryTerminated;
-      retryButton.textContent = sfuRecoveryTerminated ? "SESSION ENDED" : "RETRY NOW";
+      lspSfuSetText(retryButton, sfuRecoveryTerminated ? "SESSION ENDED" : "RETRY NOW");
     }
   }
 }
@@ -33672,7 +34083,7 @@ function openSfuHostEndConfirm() {
   overlay.classList.remove("hidden");
 
   $("sfuHostEndConfirm").disabled = false;
-  $("sfuHostEndConfirm").textContent = "END LIVE";
+  lspSfuSetText($("sfuHostEndConfirm"), "END LIVE");
 
   $("sfuHostEndCancel").disabled = false;
   $("sfuHostEndCancel").focus();
@@ -33801,7 +34212,7 @@ function initSfuHostEndConfirm() {
 
     $("sfuTopExitBtn").disabled = true;
 
-    confirmBtn.textContent = "ENDING...";
+    lspSfuSetText(confirmBtn, "ENDING...");
 
     try {
 
@@ -33823,7 +34234,7 @@ function initSfuHostEndConfirm() {
 
       $("sfuTopExitBtn").disabled = false;
 
-      confirmBtn.textContent = "END LIVE";
+      lspSfuSetText(confirmBtn, "END LIVE");
 
       showMessage(
         "Unable to end livestream."
@@ -34103,7 +34514,7 @@ if (sfuRoomIdValue) {
 
   if (isViewer) {
 
-    $("pageTitle").textContent = "Live Viewer";
+    lspSfuSetText($("pageTitle"), "Live Viewer");
 
     $("hostControls").classList.add("hidden");
     $("viewerControls").classList.remove("hidden");
@@ -34114,7 +34525,7 @@ if (sfuRoomIdValue) {
 
   } else {
 
-    $("pageTitle").textContent = "Live Studio";
+    lspSfuSetText($("pageTitle"), "Live Studio");
 
     showMessage("Starting livestream...");
 
@@ -34220,16 +34631,8 @@ function pkUpdateAudioIcon() {
     String(pkAudioEnabled)
   );
 
-  pkAudioBtn.setAttribute(
-    "aria-label",
-    pkAudioEnabled
-      ? "Mute opponent"
-      : "Unmute opponent"
-  );
-
-  pkAudioBtn.title = pkAudioEnabled
-    ? "Mute opponent"
-    : "Unmute opponent";
+  lspSfuSetInterfaceAttr(pkAudioBtn, "aria-label", pkAudioEnabled ? "Mute opponent" : "Unmute opponent");
+  lspSfuSetInterfaceAttr(pkAudioBtn, "title", pkAudioEnabled ? "Mute opponent" : "Unmute opponent");
 
   const onIcon = pkAudioBtn.querySelector(
     ".pk-audio-on"
@@ -34279,9 +34682,9 @@ function showPkResultModal({
   status = ""
 } = {}) {
 
-  pkResultTitle.textContent = title;
-  pkResultText.textContent = message;
-  pkResultStatus.textContent = status;
+  lspSfuSetText(pkResultTitle, title);
+  lspSfuSetText(pkResultText, message);
+  lspSfuSetText(pkResultStatus, status);
 
   pkResultStatus.classList.toggle(
     "hidden",
@@ -34329,7 +34732,7 @@ function showPkResultModal({
 
   pkResultOverlay.classList.remove("hidden");
 
-  pkResultOK.textContent = "OK, GOT IT";
+  lspSfuSetText(pkResultOK, "OK, GOT IT");
 
   pkResultOK.focus();
 }
@@ -35071,22 +35474,24 @@ function pkUpdateRoundUI() {
   );
 
   if (title) {
-    title.textContent = finished
-      ? `ROUND ${round} FINISHED`
-      : `PK ROUND ${round}`;
+    lspSfuSetText(title,
+      finished ? 'ROUND {round} FINISHED' : 'PK ROUND {round}',
+      true, { round });
   }
 }
 
 
 
 
-function pkOpenDialog(title, description, isInvitation = false) {
-  $("sfuPkDialogTitle").textContent = title;
-  $("sfuPkDialogText").textContent = description;
+function pkOpenDialog(title, description, isInvitation = false, i18nParams = null) {
+  lspSfuSetText($("sfuPkDialogTitle"), title, true);
+  lspSfuSetText($("sfuPkDialogText"), description,
+    title === "CHALLENGE HOST" || i18nParams !== null,
+    i18nParams || {});
 
   pkRoomInput.classList.toggle("hidden", isInvitation);
-  pkConfirm.textContent = isInvitation ? "ACCEPT" : "SEND INVITE";
-  pkCancel.textContent = isInvitation ? "DECLINE" : "CANCEL";
+  lspSfuSetText(pkConfirm, isInvitation ? "ACCEPT" : "SEND INVITE");
+  lspSfuSetText(pkCancel, isInvitation ? "DECLINE" : "CANCEL");
 
   pkOverlay.classList.remove("hidden");
 }
@@ -35513,8 +35918,12 @@ socket.on("sfu:pk:rematch-invite", data => {
 
   pkOpenDialog(
     "REMATCH INVITATION",
-    `${data.fromName || "Opponent"} invites you to ROUND ${data.round}. Accept the rematch?`,
-    true
+    "{name} invites you to ROUND {round}. Accept the rematch?",
+    true,
+    {
+      name: data.fromName || lspSfuTranslate("Opponent"),
+      round: data.round
+    }
   );
 });
 
@@ -35541,8 +35950,9 @@ socket.on("sfu:pk:invite", data => {
 
   pkOpenDialog(
     "PK INVITATION",
-    `${data.fromName || "Another host"} has invited you to a PK battle.`,
-    true
+    "{name} has invited you to a PK battle.",
+    true,
+    { name: data.fromName || lspSfuTranslate("Another host") }
   );
 });
 
@@ -36684,8 +37094,7 @@ function restoreSfuVoiceAfterPk() {
 
 
 function voiceFeedback(message) {
-  voiceUI.feedback.textContent =
-    String(message || "");
+  lspSfuSetText(voiceUI.feedback, String(message || ""));
 }
 
 function voiceRequest(event, payload = {}) {
@@ -36775,20 +37184,17 @@ function updateVoiceViewerUI() {
   voiceUI.mic.disabled = sfuVoiceBusy;
   voiceUI.leave.disabled = sfuVoiceBusy;
 
-  voiceUI.request.textContent =
-    sfuVoicePending
+  lspSfuSetText(voiceUI.request, sfuVoicePending
       ? "Request sent"
-      : "Request to speak";
+      : "Request to speak");
 
-  voiceUI.mic.textContent =
-    sfuVoiceMicOn
+  lspSfuSetText(voiceUI.mic, sfuVoiceMicOn
       ? "Mute microphone"
-      : "Turn on microphone";
+      : "Turn on microphone");
 
-  voiceUI.leave.textContent =
-    sfuVoicePending && !sfuVoiceApproved
+  lspSfuSetText(voiceUI.leave, sfuVoicePending && !sfuVoiceApproved
       ? "Cancel request"
-      : "Leave voice chat";
+      : "Leave voice chat");
 
   voiceUI.mic.classList.toggle(
     "active",
@@ -36840,14 +37246,14 @@ function updateVoiceViewerUI() {
   }
 
   if (stateTitle) {
-    stateTitle.textContent = title;
+    lspSfuSetText(stateTitle, title);
   }
 
   if (stateIcon) {
     stateIcon.innerHTML = icon;
   }
 
-  voiceUI.status.textContent = description;
+  lspSfuSetText(voiceUI.status, description);
 
 }
 
@@ -36856,7 +37262,7 @@ function makeVoiceButton(label, handler, reject = false) {
   const button = document.createElement("button");
 
   button.type = "button";
-  button.textContent = label;
+  lspSfuSetText(button, label);
 
   if (reject) {
     button.classList.add("reject");
@@ -36900,10 +37306,7 @@ function makeVoiceRow(name, kind = "request") {
   description.className =
     "sfu-voice-person-description";
 
-  description.textContent =
-    kind === "speaker"
-      ? "Allowed to speak"
-      : "Wants to speak";
+  lspSfuSetText(description, kind === "speaker" ? "Allowed to speak" : "Wants to speak");
 
   const actions = document.createElement("div");
   actions.className = "sfu-voice-actions";
@@ -36972,8 +37375,7 @@ function renderVoiceRequests(list) {
 
     empty.className = "sfu-voice-empty";
 
-    empty.textContent =
-      "No requests yet. New requests will appear here.";
+    lspSfuSetText(empty, "No requests yet. New requests will appear here.");
 
     voiceUI.requests.appendChild(empty);
 
@@ -37024,8 +37426,7 @@ function renderVoiceSpeakers(list) {
 
     empty.className = "sfu-voice-empty";
 
-    empty.textContent =
-      "No approved speakers yet.";
+    lspSfuSetText(empty, "No approved speakers yet.");
 
     voiceUI.speakers.appendChild(empty);
 
@@ -37275,21 +37676,13 @@ voiceUI.toggle.onclick = () => {
 
   if (subtitle) {
 
-    subtitle.textContent = isViewer
-
-      ? "Talk with the livestream host"
-
-      : "Manage who can speak in your live";
+    lspSfuSetText(subtitle, isViewer ? "Talk with the livestream host" : "Manage who can speak in your live");
 
   }
 
   if (privacy) {
 
-    privacy.textContent = isViewer
-
-      ? "You control when your microphone is on or off."
-
-      : "Only approved viewers can use their microphone.";
+    lspSfuSetText(privacy, isViewer ? "You control when your microphone is on or off." : "Only approved viewers can use their microphone.");
 
   }
 
@@ -37699,9 +38092,7 @@ const GAMES = Object.freeze({
     );
 
     if (label) {
-      label.textContent = gameOpened
-        ? "CHANGE GAME"
-        : "WATCH & PLAY";
+      lspSfuSetText(label, gameOpened ? "CHANGE GAME" : "WATCH & PLAY");
     }
 
   }
@@ -37790,7 +38181,7 @@ const GAMES = Object.freeze({
     // Unload embedded game
     gameFrame.src = "about:blank";
 
-    gameTitle.textContent = "WATCH & PLAY";
+    lspSfuSetText(gameTitle, "WATCH & PLAY");
 
     updateGameButton();
 
@@ -37935,6 +38326,15 @@ const GAMES = Object.freeze({
 
 
 
+
+globalThis.addEventListener(
+  "lsp:language-changed",
+  lspSfuRefreshDynamicLanguage
+);
+
+globalThis.LSPi18n?.init()
+  .then(lspSfuRefreshDynamicLanguage)
+  .catch(() => {});
 </script>
 
 
@@ -37951,7 +38351,7 @@ const GAMES = Object.freeze({
   class="sfu-recovery-overlay hidden"
   role="status"
   aria-live="polite"
-  aria-label="Reconnecting automatically"
+  aria-label="Reconnecting automatically" data-sfu-aria-label="sfu.v10m.reconnecting"
 >
   <div class="sfu-recovery-card">
 
@@ -38003,7 +38403,7 @@ const GAMES = Object.freeze({
       <button
         id="sfuRecoveryExit"
         type="button"
-      >
+       data-i18n="sfu.v10m.backLobby">
         BACK TO LOBBY
       </button>
 
@@ -38165,11 +38565,11 @@ if (watchPlayButton) {
       LIVESTREAM PRO
     </div>
 
-    <h2 id="sfuHostEndTitle">
+    <h2 id="sfuHostEndTitle" data-i18n="sfu.v10m.endLiveQuestion">
       End livestream?
     </h2>
 
-    <p>
+    <p data-i18n="sfu.v10m.endLiveDescription">
       Are you sure you want to end your livestream?
       All viewers will be disconnected from this room.
     </p>
@@ -38178,7 +38578,7 @@ if (watchPlayButton) {
 
       <button
         type="button"
-        id="sfuHostEndCancel">
+        id="sfuHostEndCancel" data-i18n="sfu.v10m.cancel">
 
         CANCEL
 
@@ -38186,7 +38586,7 @@ if (watchPlayButton) {
 
       <button
         type="button"
-        id="sfuHostEndConfirm">
+        id="sfuHostEndConfirm" data-i18n="sfu.v10m.endLive">
 
         END LIVE
 
@@ -38509,12 +38909,12 @@ if (watchPlayButton) {
 
   <div class="sfu-cp-header">
 
-    <span>USER PROFILE</span>
+    <span data-i18n="sfu.v10m.userProfile">USER PROFILE</span>
 
     <button
       id="sfuCpClose"
       type="button"
-      aria-label="Close profile">
+      aria-label="Close profile" data-sfu-aria-label="sfu.v10m.closeProfile">
       &times;
     </button>
 
@@ -38580,7 +38980,7 @@ if (watchPlayButton) {
 
 <div id="sfuCpModeration" class="hidden">
 
-  <div class="sfu-cp-moderation-title">
+  <div class="sfu-cp-moderation-title" data-i18n="sfu.v10m.hostModeration">
     HOST MODERATION
   </div>
 
@@ -38615,7 +39015,7 @@ if (watchPlayButton) {
         <path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"/>
       </svg>
 
-      <span>Kick Viewer</span>
+      <span data-i18n="sfu.v10m.kickViewer">Kick Viewer</span>
 
     </button>
 
@@ -38661,14 +39061,14 @@ if (watchPlayButton) {
       <button
         id="sfuPcCancel"
         type="button"
-      >
+       data-i18n="sfu.v10m.cancelNormal">
         Cancel
       </button>
 
       <button
         id="sfuPcAccept"
         type="button"
-      >
+       data-i18n="sfu.v10m.confirmNormal">
         Confirm
       </button>
 
