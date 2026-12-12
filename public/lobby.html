@@ -17,7 +17,7 @@
 
 
 
-  <title>Lobby - Livestream Pro</title>
+  <title data-lobby-i18n="lobby.v10f.pageTitle">Lobby - Livestream Pro</title>
 
   <!-- BROWSER ICON -->
 <link rel="icon"
@@ -6488,7 +6488,7 @@ body.lobby-page #skeleton.lobby-grid {
 
 
       <div class="lobby-brand-copy">
-        <div class="lobby-title">
+        <div class="lobby-title" data-lobby-i18n="lobby.v10f.title">
           LIVESTREAM
         </div>
       </div>
@@ -6503,7 +6503,7 @@ body.lobby-page #skeleton.lobby-grid {
         class="lobby-iconBtn"
         id="btnToggleSearch"
         title="Search"
-        aria-label="Search">
+        aria-label="Search" data-lobby-title="lobby.v10f.search" data-lobby-aria-label="lobby.v10f.search">
 
         <svg class="lb-icon">
           <use href="#lb-search"></use>
@@ -6516,7 +6516,7 @@ body.lobby-page #skeleton.lobby-grid {
         class="lobby-iconBtn"
         id="btnPlayerLobby"
         title="Friends"
-        aria-label="Friends">
+        aria-label="Friends" data-lobby-title="lobby.v10f.friends" data-lobby-aria-label="lobby.v10f.friends">
 
         <svg class="lb-icon">
           <use href="#lb-users"></use>
@@ -6529,7 +6529,7 @@ body.lobby-page #skeleton.lobby-grid {
         class="lobby-iconBtn lobby-create-desktop"
         id="btnCreateRoomDesktop"
         title="Go Live"
-        aria-label="Go Live">
+        aria-label="Go Live" data-lobby-title="lobby.v10f.goLive" data-lobby-aria-label="lobby.v10f.goLive">
 
         <svg class="lb-icon">
           <use href="#lb-video"></use>
@@ -6545,7 +6545,7 @@ body.lobby-page #skeleton.lobby-grid {
           style="display:none"
           onclick="location.href='/profile.html'">
 
-          <img id="userAva" alt="Avatar">
+          <img id="userAva" alt="Avatar" data-lobby-alt="lobby.v10f.avatar">
 
           <div class="user-info">
             <div id="userName"></div>
@@ -6576,14 +6576,14 @@ body.lobby-page #skeleton.lobby-grid {
   class="lobby-search"
   placeholder="Search live or Room ID"
   autocomplete="off"
-  aria-label="Search live rooms">
+  aria-label="Search live rooms" data-lobby-placeholder="lobby.v10f.searchPlaceholder" data-lobby-aria-label="lobby.v10f.searchRooms">
 
       <button
         type="button"
         id="clearQ"
         class="lobby-clear"
         title="Clear search"
-        aria-label="Clear search">
+        aria-label="Clear search" data-lobby-title="lobby.v10f.clearSearch" data-lobby-aria-label="lobby.v10f.clearSearch">
 
         <svg class="lb-icon">
           <use href="#lb-close"></use>
@@ -6609,7 +6609,7 @@ body.lobby-page #skeleton.lobby-grid {
     <button
       type="button"
       class="lobby-chipBtn is-active"
-      data-filter="all">
+      data-filter="all" data-lobby-i18n="lobby.v10f.all">
       All
     </button>
 
@@ -6623,21 +6623,21 @@ body.lobby-page #skeleton.lobby-grid {
     <button
       type="button"
       class="lobby-chipBtn"
-      data-filter="hot">
+      data-filter="hot" data-lobby-i18n="lobby.v10f.hot">
       Hot
     </button>
 
     <button
       type="button"
       class="lobby-chipBtn"
-      data-filter="new">
+      data-filter="new" data-lobby-i18n="lobby.v10f.new">
       New
     </button>
 
     <button
       type="button"
       class="lobby-chipBtn"
-      data-filter="long">
+      data-filter="long" data-lobby-i18n="lobby.v10f.long">
       Long
     </button>
 
@@ -6660,11 +6660,11 @@ body.lobby-page #skeleton.lobby-grid {
       <select
         id="sort"
         class="lobby-select lobby-select-inline"
-        aria-label="Sort live rooms">
+        aria-label="Sort live rooms" data-lobby-aria-label="lobby.v10f.sort">
 
-        <option value="viewers">Popular</option>
-        <option value="new">Newest</option>
-        <option value="old">Oldest</option>
+        <option value="viewers" data-lobby-i18n="lobby.v10f.popular">Popular</option>
+        <option value="new" data-lobby-i18n="lobby.v10f.newest">Newest</option>
+        <option value="old" data-lobby-i18n="lobby.v10f.oldest">Oldest</option>
 
       </select>
 
@@ -6711,9 +6711,9 @@ body.lobby-page #skeleton.lobby-grid {
 
   </div>
 
-  <strong>No live rooms</strong>
+  <strong data-lobby-i18n="lobby.v10f.noRooms">No live rooms</strong>
 
-<p>Follow someone to watch their live.</p>
+<p data-lobby-i18n="lobby.v10f.noRoomsHint">Follow someone to watch their live.</p>
 
 
 </div>
@@ -6730,17 +6730,17 @@ body.lobby-page #skeleton.lobby-grid {
     <div class="hero-right">
       <div class="hero-stat">
         <div class="hero-statVal" id="statRooms">0</div>
-        <div class="hero-statLabel">Phòng live</div>
+        <div class="hero-statLabel" data-lobby-i18n="lobby.v10f.rooms">Live Rooms</div>
       </div>
 
       <div class="hero-stat">
         <div class="hero-statVal" id="statViewers">0</div>
-        <div class="hero-statLabel">Viewers</div>
+        <div class="hero-statLabel" data-lobby-i18n="lobby.v10f.viewers">Viewers</div>
       </div>
 
       <div class="hero-stat hero-stat--time">
         <div class="hero-statVal" id="statTs">--:--:--</div>
-        <div class="hero-statLabel">Cập nhật</div>
+        <div class="hero-statLabel" data-lobby-i18n="lobby.v10f.updated">Updated</div>
       </div>
     </div>
   </div>
@@ -6756,9 +6756,9 @@ body.lobby-page #skeleton.lobby-grid {
   <div class="modal-backdrop"></div>
 
   <div class="modal-card">
-   <h3>Create Room</h3>
+   <h3 data-lobby-i18n="lobby.v10f.createRoom">Create Room</h3>
 
-<label>Room ID</label>
+<label data-lobby-i18n="lobby.v10f.roomId">Room ID</label>
 
 <input
   id="roomInput"
@@ -6767,20 +6767,20 @@ body.lobby-page #skeleton.lobby-grid {
   autocomplete="off"
   maxlength="6"
   readonly
-  tabindex="-1"
+  tabindex="-1" data-lobby-placeholder="lobby.v10f.generatingId"
 />
 
 
 
   <!-- LIVE TOPIC -->
-<label for="hostNameInput">Live Topic</label>
+<label for="hostNameInput" data-lobby-i18n="lobby.v10f.topic">Live Topic</label>
 
 <input
   id="hostNameInput"
   type="text"
   placeholder="What is your live about?"
   maxlength="60"
-  autocomplete="off"
+  autocomplete="off" data-lobby-placeholder="lobby.v10f.topicPlaceholder"
 />
 
 <div class="live-topic-counter">
@@ -6792,7 +6792,7 @@ body.lobby-page #skeleton.lobby-grid {
 
 <div class="live-room-privacy">
 
-  <label>Room Privacy</label>
+  <label data-lobby-i18n="lobby.v10f.privacy">Room Privacy</label>
 
   <div class="room-privacy-grid">
 
@@ -6815,9 +6815,9 @@ body.lobby-page #skeleton.lobby-grid {
 
       </svg>
 
-      <strong>Public Room</strong>
+      <strong data-lobby-i18n="lobby.v10f.publicRoom">Public Room</strong>
 
-      <small>Open access</small>
+      <small data-lobby-i18n="lobby.v10f.openAccess">Open access</small>
 
     </button>
 
@@ -6841,9 +6841,9 @@ body.lobby-page #skeleton.lobby-grid {
 
       </svg>
 
-      <strong>Private Room</strong>
+      <strong data-lobby-i18n="lobby.v10f.privateRoom">Private Room</strong>
 
-      <small>Password required</small>
+      <small data-lobby-i18n="lobby.v10f.passwordRequired">Password required</small>
 
     </button>
 
@@ -6867,7 +6867,7 @@ body.lobby-page #skeleton.lobby-grid {
     hidden
   />
 
-  <label for="roomPasswordInput">
+  <label for="roomPasswordInput" data-lobby-i18n="lobby.v10f.roomPassword">
     Room Password
   </label>
 
@@ -6879,13 +6879,13 @@ body.lobby-page #skeleton.lobby-grid {
       placeholder="Enter 6–32 characters"
       minlength="6"
       maxlength="32"
-      autocomplete="new-password"
+      autocomplete="new-password" data-lobby-placeholder="lobby.v10f.passwordHint"
     />
 
     <button
       type="button"
       id="toggleRoomPassword"
-      aria-label="Show or hide password">
+      aria-label="Show or hide password" data-lobby-aria-label="lobby.v10f.passwordToggle">
 
       <svg
         viewBox="0 0 24 24"
@@ -6908,13 +6908,13 @@ body.lobby-page #skeleton.lobby-grid {
 
   <button
     id="btnCancelRoom"
-    type="button">
+    type="button" data-lobby-i18n="lobby.v10f.cancel">
     Cancel
   </button>
 
   <button
     id="btnConfirmRoom"
-    type="button">
+    type="button" data-lobby-i18n="lobby.v10f.goLive">
     Go Live
   </button>
 
@@ -6964,17 +6964,17 @@ body.lobby-page #skeleton.lobby-grid {
 
     </div>
 
-    <h3 id="privateRoomTitle">
+    <h3 id="privateRoomTitle" data-lobby-i18n="lobby.v10f.privateLiveRoom">
       Private Live Room
     </h3>
 
-    <p>
+    <p data-lobby-i18n="lobby.v10f.privateJoinHint">
       Enter the password to join this livestream.
     </p>
 
     <div class="private-room-number">
 
-      ROOM ID
+      <span data-lobby-i18n="lobby.v10f.roomIdUpper">ROOM ID</span>
 
       <strong id="privateJoinRoomId">—</strong>
 
@@ -6985,7 +6985,7 @@ body.lobby-page #skeleton.lobby-grid {
       type="password"
       maxlength="32"
       placeholder="Enter room password"
-      autocomplete="off"
+      autocomplete="off" data-lobby-placeholder="lobby.v10f.enterPassword"
     />
 
     <p id="privateJoinError" role="status"></p>
@@ -6994,7 +6994,7 @@ body.lobby-page #skeleton.lobby-grid {
 
       <button
         type="button"
-        id="privateJoinCancel">
+        id="privateJoinCancel" data-lobby-i18n="lobby.v10f.cancel">
 
         Cancel
 
@@ -7002,7 +7002,7 @@ body.lobby-page #skeleton.lobby-grid {
 
       <button
         type="button"
-        id="privateJoinConfirm">
+        id="privateJoinConfirm" data-lobby-i18n="lobby.v10f.unlockRoom">
 
         Unlock Room
 
@@ -7045,7 +7045,7 @@ body.lobby-page #skeleton.lobby-grid {
         id="errX"
         class="lsp-error-close"
         type="button"
-        aria-label="Close">
+        aria-label="Close" data-lobby-aria-label="lobby.v10f.close">
 
         <svg viewBox="0 0 24 24"
              width="19"
@@ -7084,11 +7084,11 @@ body.lobby-page #skeleton.lobby-grid {
     <!-- CONTENT -->
     <div class="lsp-error-content">
 
-      <span class="lsp-error-kicker">
+      <span class="lsp-error-kicker" data-lobby-i18n="lobby.v10f.creationFailed">
         ROOM CREATION FAILED
       </span>
 
-      <h3 id="errTitle">
+      <h3 id="errTitle" data-lobby-i18n="lobby.v10f.unableCreate">
         Unable to Create Room
       </h3>
 
@@ -7102,14 +7102,14 @@ body.lobby-page #skeleton.lobby-grid {
       <button
         id="errOk"
         class="lsp-error-confirm"
-        type="button">
+        type="button" data-lobby-i18n="lobby.v10f.gotIt">
         GOT IT
       </button>
 
       <div class="lsp-error-footer-note">
         LIVESTREAM PRO
         <span></span>
-        SECURE PLATFORM
+        <span data-lobby-i18n="lobby.v10f.securePlatform">SECURE PLATFORM</span>
       </div>
 
     </div>
@@ -7133,12 +7133,12 @@ body.lobby-page #skeleton.lobby-grid {
       <div class="welcome-logo">🎥</div>
 
       <h3 id="welcomeTitle" class="welcome-title">
-        Chào mừng đến <span>Livestream Pro</span>
+        <span data-lobby-i18n="lobby.v10f.welcome">Welcome to</span> <span>Livestream Pro</span>
       </h3>
 
       <div class="welcome-sub">
-        Nơi host lên LIVE chỉ trong vài giây<br>
-        Viewer vào xem realtime – chat – reaction
+        <span data-lobby-i18n="lobby.v10f.welcomeDescription">Start broadcasting LIVE in seconds</span><br>
+        <span data-lobby-i18n="lobby.v10f.welcomeViewer">Watch in real time · Chat · React</span>
       </div>
 
     </div>
@@ -7147,15 +7147,15 @@ body.lobby-page #skeleton.lobby-grid {
     <div class="neon-actions welcome-actions">
       <label class="neon-check">
         <input type="checkbox" id="welcomeDontShow" />
-        <span>Không hiện lại</span>
+        <span data-lobby-i18n="lobby.v10f.dontShow">Don't Show Again</span>
       </label>
 
       <div class="neon-btns">
-        <button id="btnWelcomeClose" class="neon-btn neon-btn--ghost" type="button">
-          Để sau
+        <button id="btnWelcomeClose" class="neon-btn neon-btn--ghost" type="button" data-lobby-i18n="lobby.v10f.later">
+          Maybe Later
         </button>
-        <button id="btnWelcomeCreate" class="neon-btn neon-btn--main" type="button">
-          ➕ Tạo phòng LIVE
+        <button id="btnWelcomeCreate" class="neon-btn neon-btn--main" type="button" data-lobby-i18n="lobby.v10f.welcomeCreate">
+          ➕ Create Live Room
         </button>
       </div>
     </div>
@@ -7176,10 +7176,10 @@ body.lobby-page #skeleton.lobby-grid {
 
     <div class="cd-brand">
       <span class="cd-live-dot"></span>
-      <span>LIVE STUDIO</span>
+      <span data-lobby-i18n="lobby.v10f.studio">LIVE STUDIO</span>
     </div>
 
-    <h2 class="cd-title">
+    <h2 class="cd-title" data-lobby-i18n="lobby.v10f.goingLive">
       Going Live
     </h2>
 
@@ -7211,7 +7211,7 @@ body.lobby-page #skeleton.lobby-grid {
 
     <div class="cd-status">
       <span class="cd-status-dot"></span>
-      <span class="cd-hint">
+      <span class="cd-hint" data-lobby-i18n="lobby.v10f.connecting">
         Connecting...
       </span>
     </div>
@@ -7228,7 +7228,7 @@ body.lobby-page #skeleton.lobby-grid {
 
 <!-- ===== LUXURY BOTTOM NAVIGATION ===== -->
 
-<nav class="mobile-tabbar" aria-label="Điều hướng chính">
+<nav class="mobile-tabbar" aria-label="Main Navigation" data-lobby-aria-label="lobby.v10f.navigation">
 
   <!-- LOBBY -->
   <button type="button"
@@ -7241,7 +7241,7 @@ body.lobby-page #skeleton.lobby-grid {
       </svg>
     </span>
 
-    <span class="tab-text">Lobby</span>
+    <span class="tab-text" data-lobby-i18n="lobby.v10f.lobby">Lobby</span>
   </button>
 
   <!-- SOCIAL: GIỮ data-tab="hot" -->
@@ -7255,14 +7255,14 @@ body.lobby-page #skeleton.lobby-grid {
       </svg>
     </span>
 
-    <span class="tab-text">Social</span>
+    <span class="tab-text" data-lobby-i18n="lobby.v10f.social">Social</span>
   </button>
 
   <!-- TẠO PHÒNG -->
   <button type="button"
           class="tab-item tab-main"
           id="tabCreate"
-          aria-label="Tạo phòng LIVE">
+          aria-label="Create Live Room" data-lobby-aria-label="lobby.v10f.createNavigationAria">
 
     <span class="tab-plus">
       <svg class="lb-icon">
@@ -7270,7 +7270,7 @@ body.lobby-page #skeleton.lobby-grid {
       </svg>
     </span>
 
-    <span class="tab-main-label">Tạo LIVE</span>
+    <span class="tab-main-label" data-lobby-i18n="lobby.v10f.createNavigation">Go Live</span>
   </button>
 
   <!-- CHAT -->
@@ -7284,7 +7284,7 @@ body.lobby-page #skeleton.lobby-grid {
       </svg>
     </span>
 
-    <span class="tab-text">Chat</span>
+    <span class="tab-text" data-lobby-i18n="lobby.v10f.chat">Chat</span>
   </button>
 
   <!-- PROFILE -->
@@ -7298,7 +7298,7 @@ body.lobby-page #skeleton.lobby-grid {
       </svg>
     </span>
 
-    <span class="tab-text">Profile</span>
+    <span class="tab-text" data-lobby-i18n="lobby.v10f.profile">Profile</span>
   </button>
 
 </nav>
@@ -7310,7 +7310,7 @@ body.lobby-page #skeleton.lobby-grid {
   <div class="modal-backdrop"></div>
 
   <div class="modal-card inbox-card">
-    <h3>📩 Thông báo</h3>
+    <h3 data-lobby-i18n="lobby.v10f.notifications">📩 Notifications</h3>
     <div id="inboxList" class="inbox-list"></div>
   </div>
 </div>
@@ -7321,11 +7321,11 @@ body.lobby-page #skeleton.lobby-grid {
 <div id="msgModal" class="modal hidden">
   <div class="modal-backdrop" onclick="closeMsg()"></div>
   <div class="modal-card">
-    <h3 id="msgTitle">Thông báo</h3>
+    <h3 id="msgTitle" data-lobby-i18n="lobby.v10f.notification">Notification</h3>
     <div id="msgText"></div>
 
     <div style="display:flex;gap:10px;margin-top:14px">
-      <button id="msgCancel" onclick="closeMsg()">Hủy</button>
+      <button id="msgCancel" onclick="closeMsg()" data-lobby-i18n="lobby.v10f.cancelLegacy">Cancel</button>
       <button id="msgOk">OK</button>
     </div>
   </div>
@@ -7350,15 +7350,15 @@ body.lobby-page #skeleton.lobby-grid {
 
       <div class="player-lobby-heading">
 
-        <div class="player-lobby-kicker">
+        <div class="player-lobby-kicker" data-lobby-i18n="lobby.v10f.community">
           LIVESTREAM PRO · COMMUNITY
         </div>
 
-<h2 id="playerLobbyTitle" class="title">
+<h2 id="playerLobbyTitle" class="title" data-lobby-i18n="lobby.v10f.memberDirectory">
   Member Directory
 </h2>
 
-<p class="player-lobby-description">
+<p class="player-lobby-description" data-lobby-i18n="lobby.v10f.memberDescription">
   Connect with your friends
 </p>
 
@@ -7368,7 +7368,7 @@ body.lobby-page #skeleton.lobby-grid {
         type="button"
         id="closePlayerLobby"
         class="player-lobby-close"
-        aria-label="Đóng sảnh thành viên"
+        aria-label="Close Member Directory" data-lobby-aria-label="lobby.v10f.closeMembers"
       >
         &times;
       </button>
@@ -7385,14 +7385,14 @@ body.lobby-page #skeleton.lobby-grid {
     autocomplete="off"
     autocorrect="off"
     spellcheck="false"
-    aria-label="Search players by exact name or UID"
+    aria-label="Search players by exact name or UID" data-lobby-placeholder="lobby.v10f.memberSearch" data-lobby-aria-label="lobby.v10f.memberSearchAria"
   >
 </div>
 
     <!-- LIST HEADING -->
 
 <div class="player-list-heading">
-  <span>My Friends</span>
+  <span data-lobby-i18n="lobby.v10f.myFriends">My Friends</span>
   <span id="playerResultCount"></span>
 </div>
 
@@ -7402,8 +7402,8 @@ body.lobby-page #skeleton.lobby-grid {
       id="playerList"
       class="player-lobby-list"
     >
-      <div class="player-lobby-empty">
-        Đang tải danh sách thành viên...
+      <div class="player-lobby-empty" data-lobby-i18n="lobby.v10f.loadingMembers">
+        Loading members...
       </div>
     </div>
 
@@ -7411,7 +7411,7 @@ body.lobby-page #skeleton.lobby-grid {
     <div class="player-lobby-footer">
       LIVESTREAM PRO
       <span class="player-footer-separator"></span>
-      PRIVATE COMMUNITY
+      <span data-lobby-i18n="lobby.v10f.privateCommunity">PRIVATE COMMUNITY</span>
     </div>
 
   </section>
@@ -7424,6 +7424,170 @@ body.lobby-page #skeleton.lobby-grid {
 
 <div id="toast-container"></div>
 
+
+
+<script src="/lsp-i18n.js?v=20261212-i18n-v10f"></script>
+<script>
+/* LIVESTREAM PRO - LOBBY I18N V1.0F */
+
+function lspLobbyT(key, fallback, params = {}) {
+
+  try {
+
+    return typeof window.LSPi18n?.t === "function"
+      ? window.LSPi18n.t(key, params, fallback)
+      : fallback.replace(/\{(\w+)\}/g,
+          (_, name) => String(params[name] ?? ""));
+
+  } catch {
+
+    return fallback.replace(/\{(\w+)\}/g,
+      (_, name) => String(params[name] ?? ""));
+
+  }
+
+}
+
+(function initLobbyLocalization() {
+
+  "use strict";
+
+  const attrs = [
+    "placeholder",
+    "title",
+    "aria-label",
+    "alt"
+  ];
+
+  const selector = [
+    "[data-lobby-i18n]",
+    ...attrs.map(attr => "[data-lobby-" + attr + "]")
+  ].join(",");
+
+  function updateElement(element) {
+
+    if (!(element instanceof Element)) return;
+
+    const key =
+      element.getAttribute("data-lobby-i18n");
+
+    if (key) {
+
+      const value = lspLobbyT(
+        key,
+        element.textContent
+      );
+
+      if (element.textContent !== value) {
+        element.textContent = value;
+      }
+
+    }
+
+    for (const attr of attrs) {
+
+      const attrKey =
+        element.getAttribute("data-lobby-" + attr);
+
+      if (!attrKey) continue;
+
+      const value = lspLobbyT(
+        attrKey,
+        element.getAttribute(attr) || ""
+      );
+
+      if (element.getAttribute(attr) !== value) {
+        element.setAttribute(attr, value);
+      }
+
+    }
+
+  }
+
+  function translate(root) {
+
+    if (!root) return;
+
+    if (
+      root instanceof Element &&
+      root.matches(selector)
+    ) {
+      updateElement(root);
+    }
+
+    root.querySelectorAll?.(selector)
+      .forEach(updateElement);
+
+  }
+
+  function refresh() {
+
+    translate(document);
+
+  }
+
+  async function start() {
+
+    if (!window.LSPi18n) return;
+
+    await window.LSPi18n.init();
+
+    refresh();
+
+    const observer = new MutationObserver(records => {
+
+      for (const record of records) {
+
+        for (const node of record.addedNodes) {
+
+          if (node.nodeType === Node.ELEMENT_NODE) {
+            translate(node);
+          }
+
+        }
+
+      }
+
+    });
+
+    observer.observe(document.body, {
+      subtree: true,
+      childList: true
+    });
+
+    window.addEventListener(
+      "lsp:language-changed",
+      refresh
+    );
+
+    window.addEventListener(
+      "lsp:account-context-changed",
+      refresh
+    );
+
+    window.addEventListener(
+      "pageshow",
+      refresh
+    );
+
+  }
+
+  if (document.readyState === "loading") {
+
+    document.addEventListener(
+      "DOMContentLoaded",
+      () => start().catch(console.error),
+      { once: true }
+    );
+
+  } else {
+
+    start().catch(console.error);
+
+  }
+
+})();
+</script>
 
 <script src="/socket.io/socket.io.js"></script>
 <script src="/chat-global.js?v=20261207-v12f2"></script>
@@ -7860,7 +8024,7 @@ let roomRequestVersion = 0;
 function openCreateRoom() {
 
   if (isGuest) {
-    openErr("Please sign in to create a live room.");
+    openErr(lspLobbyT("lobby.v10f.loginCreate", "Please sign in to create a live room."));
     return;
   }
 
@@ -7872,7 +8036,7 @@ function openCreateRoom() {
 
   roomInput.value = "";
   roomInput.readOnly = true;
-  roomInput.placeholder = "Generating Room ID...";
+  roomInput.placeholder = lspLobbyT("lobby.v10f.generatingId", "Generating Room ID...");
 
 hostNameInput.value = "";
 hostNameInput.disabled = false;
@@ -7905,7 +8069,7 @@ if (
 ) {
 
   openErr(
-    "Room password must contain 6–32 characters."
+    lspLobbyT("lobby.v10f.passwordLength", "Room password must contain 6–32 characters.")
   );
 
   return;
@@ -7937,7 +8101,7 @@ if (
         modal.classList.add("hidden");
 
         openErr(
-          "Unable to generate Room ID. Please try again."
+          lspLobbyT("lobby.v10f.generateFailed", "Unable to generate Room ID. Please try again.")
         );
 
         return;
@@ -7977,7 +8141,7 @@ const errOk = document.getElementById("errOk");
 const errX = document.getElementById("errX");
 
 function openErr(msg){
-  if (errText) errText.textContent = String(msg || "Có lỗi xảy ra.");
+  if (errText) errText.textContent = String(msg || lspLobbyT("lobby.v10f.error", "An error occurred."));
   errModal?.classList.remove("hidden");
   setTimeout(()=> errOk?.focus?.(), 0);
 }
@@ -8001,7 +8165,7 @@ const cdRoomText = document.getElementById("cdRoomText");
 
 function showCountdownOverlay(room){
   if (!countdownOverlay) return;
-  cdRoomText && (cdRoomText.textContent = `Room: ${room}`);
+  cdRoomText && (cdRoomText.textContent = lspLobbyT("lobby.v10f.countdownRoom", "Room: {room}", { room }));
   cdNumber && (cdNumber.textContent = "3");
   countdownOverlay.classList.remove("hidden");
   countdownOverlay.setAttribute("aria-hidden","false");
@@ -8025,7 +8189,7 @@ btnConfirmRoom?.addEventListener("click", () => {
 
   if (!/^[0-9]{6}$/.test(room)) {
 
-    openErr("Invalid Room ID. Please try again.");
+    openErr(lspLobbyT("lobby.v10f.invalidRoomId", "Invalid Room ID. Please try again."));
     return;
 
   }
@@ -8045,7 +8209,7 @@ if (
 ) {
 
   openErr(
-    "Room password must contain 6–32 characters."
+    lspLobbyT("lobby.v10f.passwordLength", "Room password must contain 6–32 characters.")
   );
 
   return;
@@ -8085,7 +8249,7 @@ socket.timeout(8000).emit(
         openCreateRoom();
 
         openErr(
-          "Room ID unavailable. Please try again."
+          lspLobbyT("lobby.v10f.roomIdUnavailable", "Room ID unavailable. Please try again.")
         );
 
         return;
@@ -8267,8 +8431,8 @@ async function unregisterCurrentPush() {
 function confirmLogout() {
 
   showMsg(
-    "Are you sure you want to sign out of all devices?",
-    "Confirm Logout"
+    lspLobbyT("lobby.v10f.logoutConfirm", "Are you sure you want to sign out of all devices?"),
+    lspLobbyT("lobby.v10f.logoutTitle", "Confirm Logout")
   );
 
   const modal =
@@ -8327,8 +8491,8 @@ function confirmLogout() {
       modal.onclick = null;
 
       showMsg(
-        "Unable to sign out. Please try again.",
-        "Logout Failed"
+        lspLobbyT("lobby.v10f.logoutFailed", "Unable to sign out. Please try again."),
+        lspLobbyT("lobby.v10f.logoutFailedTitle", "Logout Failed")
       );
 
     }
@@ -8397,7 +8561,7 @@ function openPrivateRoomDialog(roomId) {
   if (isGuest || !profile.uid) {
 
     openErr(
-      "Please sign in to join this livestream."
+      lspLobbyT("lobby.v10f.loginToJoin", "Please sign in to join this livestream.")
     );
 
     return;
@@ -8480,7 +8644,7 @@ privateJoinConfirm.addEventListener("click", () => {
   ) {
 
     privateJoinError.textContent =
-      "Please enter a valid room password.";
+      lspLobbyT("lobby.v10f.invalidPassword", "Please enter a valid room password.");
 
     return;
 
@@ -8491,8 +8655,8 @@ privateJoinConfirm.addEventListener("click", () => {
 
   privateJoinConfirm.disabled = true;
 
-  privateJoinConfirm.textContent =
-    "Verifying...";
+  privateJoinConfirm.removeAttribute("data-lobby-i18n");
+  privateJoinConfirm.textContent = lspLobbyT("lobby.v10f.verifying", "Verifying...");
 
   privateJoinError.textContent = "";
 
@@ -8512,8 +8676,8 @@ privateJoinConfirm.addEventListener("click", () => {
 
       privateJoinConfirm.disabled = false;
 
-      privateJoinConfirm.textContent =
-        "Unlock Room";
+      privateJoinConfirm.setAttribute("data-lobby-i18n", "lobby.v10f.unlockRoom");
+      privateJoinConfirm.textContent = lspLobbyT("lobby.v10f.unlockRoom", "Unlock Room");
 
 
       if (err || !response?.ok) {
@@ -8521,28 +8685,28 @@ privateJoinConfirm.addEventListener("click", () => {
         const messages = {
 
           LOGIN_REQUIRED:
-            "Please sign in again.",
+            lspLobbyT("lobby.v10f.loginAgain", "Please sign in again."),
 
           ACCESS_DENIED:
-  "You cannot access this livestream.",
+  lspLobbyT("lobby.v10f.accessDenied", "You cannot access this livestream."),
 
 FRIENDS_ONLY:
-  "Only friends of the host can access this feature.",
+  lspLobbyT("lobby.v10f.friendsOnly", "Only friends of the host can access this feature."),
 
           INCORRECT_PASSWORD:
-            "Incorrect room password.",
+            lspLobbyT("lobby.v10f.incorrectPassword", "Incorrect room password."),
 
           TOO_MANY_ATTEMPTS:
-            "Too many attempts. Please try again later.",
+            lspLobbyT("lobby.v10f.tooManyAttempts", "Too many attempts. Please try again later."),
 
           ROOM_NOT_AVAILABLE:
-            "This livestream is no longer available.",
+            lspLobbyT("lobby.v10f.roomUnavailable", "This livestream is no longer available."),
 
           VIEWER_KICKED:
-            "You cannot rejoin this livestream.",
+            lspLobbyT("lobby.v10f.rejoinDenied", "You cannot rejoin this livestream."),
 
           ACCOUNT_BLOCKED:
-            "Your account is unavailable."
+            lspLobbyT("lobby.v10f.accountUnavailable", "Your account is unavailable.")
 
         };
 
@@ -8550,7 +8714,7 @@ FRIENDS_ONLY:
 
           messages[response?.error] ||
 
-          "Unable to unlock room. Please try again.";
+          lspLobbyT("lobby.v10f.unlockFailed", "Unable to unlock room. Please try again.");
 
         return;
 
@@ -8679,7 +8843,7 @@ const youtubeRoomStatus =
 
     </svg>
 
-    PRIVATE
+    <span data-lobby-i18n="lobby.v10f.privateBadge">PRIVATE</span>
 
   </span>
 
@@ -8698,21 +8862,21 @@ r.roomId === "Youtube3"
 youtubeRoomStatus === "live"
   ? "● YOUTUBE LIVE"
               : youtubeRoomStatus === "offline"
-                ? "OFFLINE"
+                ? "<span data-lobby-i18n=\"lobby.v10f.offlineBadge\">OFFLINE</span>"
                 : youtubeRoomStatus === "unconfigured"
-                  ? "SETUP REQUIRED"
+                  ? "<span data-lobby-i18n=\"lobby.v10f.setupRequired\">SETUP REQUIRED</span>"
                   : youtubeRoomStatus === "error"
-                    ? "UNAVAILABLE"
-                    : "CHECKING"
+                    ? "<span data-lobby-i18n=\"lobby.v10f.unavailable\">UNAVAILABLE</span>"
+                    : "<span data-lobby-i18n=\"lobby.v10f.checking\">CHECKING</span>"
           )
         : "YOUTUBE"
     }</span>`
-  : `<span class="lobby-livePill"><span class="lobby-liveDot"></span>LIVE</span>`
+  : `<span class="lobby-livePill"><span class="lobby-liveDot"></span><span data-lobby-i18n="lobby.v10f.liveBadge">LIVE</span></span>`
 
 
 
       }
-      ${(!r.__virtual && r.hasGuest) ? `<span class="badge badge--info">Co-host</span>` : ``}
+      ${(!r.__virtual && r.hasGuest) ? `<span class="badge badge--info"><span data-lobby-i18n="lobby.v10f.cohost">Co-host</span></span>` : ``}
     </div>
   </div>
 
@@ -8737,7 +8901,7 @@ ${!r.__virtual && r.liveTopic ? `
 
 ${r.__virtual ? `
   <div class="lobby-linked-label">
-    EXTERNAL BROADCAST
+    <span data-lobby-i18n="lobby.v10f.externalBroadcast">EXTERNAL BROADCAST</span>
   </div>
 ` : ""}
 
@@ -8754,8 +8918,8 @@ ${r.__virtual ? `
      <span class="lobby-cta">
 
   ${!r.__virtual && r.isPrivate
-    ? "Unlock"
-    : "Watch now"}
+    ? "<span data-lobby-i18n=\"lobby.v10f.unlock\">Unlock</span>"
+    : "<span data-lobby-i18n=\"lobby.v10f.watchNow\">Watch now</span>"}
 
 </span>
     </div>
@@ -9138,7 +9302,7 @@ socket.emit("lobby-get", {
     if (!targetRoom) {
 
       openErr(
-        "This livestream is no longer available."
+        lspLobbyT("lobby.v10f.roomUnavailable", "This livestream is no longer available.")
       );
 
       return;
@@ -9270,7 +9434,7 @@ document.querySelectorAll(".tab-item").forEach(tab => {
     if (type === "profile") {
 
       if (isGuest) {
-        showMsg("🔒 Đăng nhập để xem hồ sơ");
+        showMsg(lspLobbyT("lobby.v10f.guestProfile", "🔒 Please log in to view profiles."));
         return;
       }
 
@@ -9285,7 +9449,7 @@ document.querySelectorAll(".tab-item").forEach(tab => {
     if (type === "chat") {
 
       if (isGuest) {
-        showMsg("🔒 Đăng nhập để sử dụng");
+        showMsg(lspLobbyT("lobby.v10f.guestFeature", "🔒 Please log in to use this feature."));
         return;
       }
 
@@ -9301,7 +9465,7 @@ document.querySelectorAll(".tab-item").forEach(tab => {
     if (type === "hot") {
 
       if (isGuest) {
-        showMsg("🔒 Đăng nhập để sử dụng");
+        showMsg(lspLobbyT("lobby.v10f.guestFeature", "🔒 Please log in to use this feature."));
         return;
       }
 
@@ -9320,7 +9484,7 @@ document.querySelectorAll(".tab-item").forEach(tab => {
 
 document.getElementById("tabCreate").onclick = ()=>{
   if(isGuest){
-     showMsg("🔒 Đăng nhập để tạo phòng livestream");
+     showMsg(lspLobbyT("lobby.v10f.guestCreate", "🔒 Please log in to create a live room."));
     return;
   }
   openCreateRoom();
@@ -9330,7 +9494,7 @@ document.getElementById("tabCreate").onclick = ()=>{
 document.getElementById("btnCreateRoomDesktop")
   ?.addEventListener("click", () => {
     if(isGuest){
-      showMsg("🔒 Đăng nhập để tạo phòng livestream");
+      showMsg(lspLobbyT("lobby.v10f.guestCreate", "🔒 Please log in to create a live room."));
       return;
     }
     openCreateRoom();
@@ -9344,7 +9508,7 @@ const inboxList = document.getElementById("inboxList");
 
 function openInbox(){
   if(isGuest){
-     showMsg("🔒 Đăng nhập để xem thông báo");
+     showMsg(lspLobbyT("lobby.v10f.guestNotifications", "🔒 Please log in to view notifications."));
     return;
   }
   inboxModal.classList.remove("hidden");
@@ -9364,7 +9528,7 @@ socket.on("inbox-data", list=>{
   inboxList.innerHTML = "";
 
   if(!list || !list.length){
-    inboxList.innerHTML = "<div style='padding:14px;opacity:.6'>Chưa có thông báo</div>";
+    inboxList.innerHTML = `<div style='padding:14px;opacity:.6'><span data-lobby-i18n="lobby.v10f.noNotifications">No notifications yet.</span></div>`;
     return;
   }
 
@@ -9436,11 +9600,11 @@ const guestNotice = document.getElementById("guestNotice");
 if (isGuest && guestNotice) {
   guestNotice.querySelector(".guest-notice-inner").innerHTML = `
     <div class="badge badge--info">
-      👀 Đang xem với tư cách Guest
+      <span data-lobby-i18n="lobby.v10f.guest">👀 You are browsing as a Guest</span>
     </div>
 
     <button class="lobby-btn" id="btnLogin">
-  🔐 Đăng nhập
+  <span data-lobby-i18n="lobby.v10f.login">🔐 Log In</span>
 </button>
   `;
   guestNotice.classList.remove("hidden");
@@ -9450,7 +9614,8 @@ if (isGuest && guestNotice) {
 
 let __msgOkAction = null;
 
-function showMsg(text, title="Thông báo", onOk=null){
+function showMsg(text, title=lspLobbyT("lobby.v10f.notification", "Notification"), onOk=null){
+  document.getElementById("msgTitle").removeAttribute("data-lobby-i18n");
   document.getElementById("msgTitle").textContent = title;
   document.getElementById("msgText").textContent = text;
   document.getElementById("msgModal").classList.remove("hidden");
@@ -9501,7 +9666,7 @@ btnPlayerLobby.onclick = async () => {
   if (box) {
     box.innerHTML = `
       <div class="player-lobby-empty">
-        Loading your friends...
+        <span data-lobby-i18n="lobby.v10f.loadingFriends">Loading your friends...</span>
       </div>
     `;
   }
@@ -9545,7 +9710,7 @@ btnPlayerLobby.onclick = async () => {
     if (box) {
       box.innerHTML = `
         <div class="player-lobby-empty">
-          Unable to load friends. Please try again.
+          <span data-lobby-i18n="lobby.v10f.loadFriendsFailed">Unable to load friends. Please try again.</span>
         </div>
       `;
     }
@@ -9637,8 +9802,8 @@ if (!list.length) {
     <div class="player-lobby-empty">
       ${
         PLAYER_SEARCH.trim()
-          ? "No players found."
-          : "You haven't added any friends yet."
+          ? "<span data-lobby-i18n=\"lobby.v10f.noPlayers\">No players found.</span>"
+          : "<span data-lobby-i18n=\"lobby.v10f.noFriends\">You haven't added any friends yet.</span>"
       }
     </div>
   `;
@@ -9733,7 +9898,7 @@ ${u.role === "admin" ? `
               </span>
 
               <span class="player-status ${isOn ? "on" : ""}">
-                ${isOn ? "Online" : "Offline"}
+                ${isOn ? "<span data-lobby-i18n=\"lobby.v10f.online\">Online</span>" : "<span data-lobby-i18n=\"lobby.v10f.offline\">Offline</span>"}
               </span>
 
             </div>
@@ -9753,7 +9918,7 @@ ${u.role === "admin" ? `
                 class="btn-friend ok"
                 disabled
               >
-                Bạn bè
+                <span data-lobby-i18n="lobby.v10f.friend">Friends</span>
               </button>
 
             ` : isPending ? `
@@ -9763,7 +9928,7 @@ ${u.role === "admin" ? `
                 class="btn-friend pending"
                 disabled
               >
-                Đã gửi
+                <span data-lobby-i18n="lobby.v10f.requestSent">Request Sent</span>
               </button>
 
             ` : `
@@ -9774,7 +9939,7 @@ ${u.role === "admin" ? `
                 data-action="friend"
                 data-uid="${escapeHtml(uid)}"
               >
-                Kết bạn
+                <span data-lobby-i18n="lobby.v10f.addFriend">Add Friend</span>
               </button>
 
             `}
@@ -9787,7 +9952,7 @@ ${u.role === "admin" ? `
                 data-action="chat"
                 data-uid="${escapeHtml(uid)}"
               >
-                Nhắn tin
+                <span data-lobby-i18n="lobby.v10f.message">Message</span>
               </button>
 
             ` : `
@@ -9798,7 +9963,7 @@ ${u.role === "admin" ? `
                 disabled
                 title="Chỉ nhắn tin với bạn bè"
               >
-                Nhắn tin
+                <span data-lobby-i18n="lobby.v10f.message">Message</span>
               </button>
 
             `}
@@ -9809,7 +9974,7 @@ ${u.role === "admin" ? `
               data-action="block"
               data-uid="${escapeHtml(uid)}"
             >
-              Chặn
+              <span data-lobby-i18n="lobby.v10f.block">Block</span>
             </button>
 
           </div>
@@ -9817,7 +9982,7 @@ ${u.role === "admin" ? `
         ` : `
 
           <div class="pme">
-            Tài khoản của bạn
+            <span data-lobby-i18n="lobby.v10f.ownAccount">Your Account</span>
           </div>
 
         `}
@@ -9917,7 +10082,7 @@ document.addEventListener("visibilitychange", () => {
 
 function addFriend(uid){
   if(isGuest){
-    showMsg("🔒 Vui lòng đăng nhập để kết bạn");
+    showMsg(lspLobbyT("lobby.v10f.guestFriend", "🔒 Please log in to add friends."));
     return;
   }
 
@@ -9928,7 +10093,7 @@ function addFriend(uid){
   }
 
   renderPlayerLobbyAll(); // 🔥 đổi nút ngay
-  showMsg("📨 Đã gửi lời mời kết bạn");
+  showMsg(lspLobbyT("lobby.v10f.friendSuccess", "📨 Friend request sent successfully."));
 }
 
 
@@ -9936,8 +10101,8 @@ function addFriend(uid){
 
 socket.on("friend-request", ({ from, name }) => {
   showMsg(
-    `👤 ${name} muốn kết bạn`,
-    "Lời mời kết bạn",
+    lspLobbyT("lobby.v10f.incomingFriend", "👤 {name} sent you a friend request.", { name }),
+    lspLobbyT("lobby.v10f.friendRequest", "Friend Request"),
     () => {
       socket.emit("friend-respond", {
         from,
@@ -9956,7 +10121,7 @@ socket.on("friend-removed", ({ uid }) => {
 
 function openPrivateChat(uid, name){
   if(isGuest){
-    showMsg("🔒 Vui lòng đăng nhập để nhắn tin");
+    showMsg(lspLobbyT("lobby.v10f.guestChat", "🔒 Please log in to send messages."));
     return;
   }
 
@@ -10102,8 +10267,8 @@ document.getElementById("btnLogin")?.addEventListener("click", () => {
 
 function blockUser(uid, name){
   showMsg(
-    `Bạn có chắc muốn chặn ${name}?\nNgười này sẽ không thể nhắn tin hay kết bạn với bạn.`,
-    "Chặn user",
+    lspLobbyT("lobby.v10f.blockConfirm", "Are you sure you want to block {name}? This user will no longer be able to message you or send you friend requests.", { name }),
+    lspLobbyT("lobby.v10f.blockUser", "Block User"),
     () => {
       socket.emit("user-block", { uid });
 
@@ -10116,7 +10281,7 @@ function blockUser(uid, name){
       MY_REQUESTS = MY_REQUESTS.filter(x => x !== uid);
 
       renderPlayerLobbyAll();
-      showMsg(`🚫 Đã chặn ${name}`);
+      showMsg(lspLobbyT("lobby.v10f.blocked", "🚫 Blocked {name}", { name }));
     }
   );
 }
@@ -10189,7 +10354,7 @@ socket.on("system-notify", data => {
 
   // 💰 NẠP COIN
   if (data.type === "topup") {
-    showToast(data.text || "💰 Bạn vừa được nạp coin", "success");
+    showToast(data.text || lspLobbyT("lobby.v10f.topup", "💰 Coins have been added to your account."), "success");
     return;
   }
 
@@ -10201,7 +10366,7 @@ socket.on("system-notify", data => {
   // 🚫 KHOÁ TÀI KHOẢN
   if (data.type === "lock") {
     showToast(
-      data.reason || "🚫 Tài khoản của bạn đã bị khoá",
+      data.reason || lspLobbyT("lobby.v10f.accountLocked", "🚫 Your account has been locked."),
       "error"
     );
 
@@ -10243,7 +10408,7 @@ function showToast(text, type = "info", timeout = 3500){
 function showWithdrawNotify(data){
   const text =
     data.text ||
-    "Tài khoản của bạn vừa bị trừ coin";
+    lspLobbyT("lobby.v10f.withdraw", "Coins have been deducted from your account.");
 
   openSysModal(text);
 }
@@ -10259,9 +10424,9 @@ function showForceLogoutModal(message){
       <div class="fl-backdrop"></div>
       <div class="fl-box">
         <div class="fl-icon">🚫</div>
-        <div class="fl-title">Phiên đăng nhập kết thúc</div>
+        <div class="fl-title"><span data-lobby-i18n="lobby.v10f.sessionEnded">Session Ended</span></div>
         <div class="fl-msg"></div>
-        <div class="fl-sub">Bạn sẽ được chuyển về trang đăng nhập…</div>
+        <div class="fl-sub"><span data-lobby-i18n="lobby.v10f.redirectLogin">You will be redirected to the login page.</span></div>
       </div>
     `;
     document.body.appendChild(modal);
@@ -10309,588 +10474,7 @@ playerSearch?.addEventListener("input", e=>{
 
 
 
-<script>
-/* =====================================================
-   LIVESTREAM PRO - LOBBY ENGLISH LANGUAGE
-   Translate UI only - preserve existing functionality
-===================================================== */
 
-(function () {
-  "use strict";
-
-  const EN = new Map(Object.entries({
-
-    // =====================================
-    // HEADER & SEARCH
-    // =====================================
-
-    "Tìm kiếm phòng": "Search Rooms",
-    "Sảnh người dùng": "Member Lounge",
-    "Tạo phòng LIVE": "Create LIVE Room",
-    "Tìm Room ID hoặc tên Host...": "Search Room ID or Host...",
-    "Tìm kiếm phòng LIVE": "Search LIVE Rooms",
-    "Xóa tìm kiếm": "Clear Search",
-
-    // =====================================
-    // FILTER & SORT
-    // =====================================
-
-    "Tất cả": "All",
-    "Mới live": "Newly Live",
-    "Live lâu": "Longest Live",
-    "Đông người xem": "Most Viewers",
-
-    // =====================================
-    // LIVE ROOM SECTION
-    // =====================================
-
-
-
-    "Phòng live": "LIVE Rooms",
-    "Cập nhật": "Updated",
-    "Vào xem ➜": "Watch LIVE ➜",
-    "Room Ảo": "Virtual Room",
-
-    // =====================================
-    // CREATE LIVE ROOM
-    // =====================================
-
-    "Tạo phòng livestream": "Create LIVE Room",
-    "Room ID (viết liền không dấu)":
-      "Room ID (no spaces or special characters)",
-
-    "vd: abc123": "e.g. abc123",
-    "Tên Host": "Host Name",
-    "Tên hiển thị": "Display Name",
-    "Hủy": "Cancel",
-    "Huỷ": "Cancel",
-    "Vào phòng": "Enter Room",
-
-    // =====================================
-    // CREATE ROOM ERRORS
-    // =====================================
-
-    "LỖI TẠO PHÒNG": "ROOM CREATION ERROR",
-    "Không tạo được": "Unable to Create Room",
-    "Đóng": "Close",
-    "Có lỗi xảy ra.": "An error occurred.",
-
-    "Vui lòng nhập Room ID.":
-      "Please enter a Room ID.",
-
-    "Không kiểm tra được Room ID. Thử lại nhé.":
-      "Unable to verify the Room ID. Please try again.",
-
-    "🔒 Chỉ tài khoản đăng nhập mới được tạo phòng livestream.":
-      "🔒 Please log in to create a LIVE room.",
-
-    // =====================================
-    // WELCOME MODAL
-    // =====================================
-
-    "Chào mừng đến": "Welcome to",
-
-    "Nơi host lên LIVE chỉ trong vài giây":
-      "Start broadcasting LIVE in seconds",
-
-    "Viewer vào xem realtime – chat – reaction":
-      "Watch in real time · Chat · React",
-
-    "Không hiện lại": "Don't Show Again",
-    "Để sau": "Maybe Later",
-    "➕ Tạo phòng LIVE": "➕ Create LIVE Room",
-
-    // =====================================
-    // COUNTDOWN OVERLAY
-    // =====================================
-
-    "Chuẩn bị lên LIVE": "Preparing Your LIVE",
-
-    "Phòng phát sóng đang được khởi tạo":
-      "Your LIVE room is being prepared",
-
-    "PHÒNG PHÁT SÓNG": "BROADCAST ROOM",
-    "GIÂY": "SECONDS",
-
-    "Đang kết nối tới phòng phát sóng":
-      "Connecting to your LIVE room...",
-
-    "Thiết lập phòng": "Setting Up",
-    "Kết nối": "Connecting",
-    "Phát sóng": "Go LIVE",
-
-    // =====================================
-    // BOTTOM NAVIGATION
-    // =====================================
-
-    "Điều hướng chính": "Main Navigation",
-    "Tạo LIVE": "Go LIVE",
-
-    // =====================================
-    // NOTIFICATIONS
-    // =====================================
-
-    "📩 Thông báo": "📩 Notifications",
-    "Thông báo": "Notification",
-    "Chưa có thông báo": "No notifications yet.",
-
-    "Bạn có chắc muốn đăng xuất?":
-      "Are you sure you want to log out?",
-
-    "Xác nhận": "Confirmation",
-
-    // =====================================
-    // MEMBER LOUNGE
-    // =====================================
-
-    "Sảnh thành viên": "Member Lounge",
-
-    "Khám phá và kết nối cộng đồng":
-      "Discover and connect with the community",
-
-    "Đóng sảnh thành viên": "Close Member Lounge",
-
-    "Tìm theo tên hoặc UID...":
-      "Search by name or UID...",
-
-    "Tìm thành viên": "Search Members",
-
-    "Danh sách thành viên": "Member Directory",
-
-    "Đang tải danh sách thành viên...":
-      "Loading members...",
-
-    "Chưa có người dùng nào.":
-      "No members available.",
-
-    "Không tìm thấy thành viên phù hợp.":
-      "No matching members found.",
-
-    "Người dùng": "User",
-
-    // =====================================
-    // MEMBER ACCOUNT
-    // =====================================
-
-    "Tài khoản Admin": "Verified Admin",
-
-    "Bạn bè": "Friends",
-    "Đã gửi": "Request Sent",
-    "Kết bạn": "Add Friend",
-    "Nhắn tin": "Message",
-
-    "Chỉ nhắn tin với bạn bè":
-      "You can only message friends",
-
-    "Chặn": "Block",
-    "Tài khoản của bạn": "Your Account",
-
-    // =====================================
-    // FRIEND REQUESTS
-    // =====================================
-
-    "🔒 Vui lòng đăng nhập để kết bạn":
-      "🔒 Please log in to add friends.",
-
-    "📨 Đã gửi lời mời kết bạn":
-      "📨 Friend request sent successfully.",
-
-    "Lời mời kết bạn": "Friend Request",
-
-    "🔒 Vui lòng đăng nhập để nhắn tin":
-      "🔒 Please log in to send messages.",
-
-    // =====================================
-    // GUEST ACCOUNT
-    // =====================================
-
-    "👀 Đang xem với tư cách Guest":
-      "👀 You are browsing as a Guest",
-
-    "🔐 Đăng nhập": "🔐 Log In",
-
-    "🔒 Đăng nhập để xem hồ sơ":
-      "🔒 Please log in to view profiles.",
-
-    "🔒 Đăng nhập để sử dụng":
-      "🔒 Please log in to use this feature.",
-
-    "🔒 Đăng nhập để tạo phòng livestream":
-      "🔒 Please log in to create a LIVE room.",
-
-    "🔒 Đăng nhập để xem thông báo":
-      "🔒 Please log in to view notifications.",
-
-    // =====================================
-    // PAGE TRANSITIONS
-    // =====================================
-
-    "Đang mở Hồ sơ cá nhân...":
-      "Opening your profile...",
-
-    "Đang mở Tin nhắn...":
-      "Opening Messages...",
-
-    "Đang mở Bảng tin...":
-      "Opening News Feed...",
-
-    "Đang mở cuộc trò chuyện...":
-      "Opening conversation...",
-
-    "Đang mở hồ sơ người chơi...":
-      "Opening member profile...",
-
-    // =====================================
-    // BLOCK USER
-    // =====================================
-
-    "Chặn user": "Block User",
-
-    // =====================================
-    // COIN NOTIFICATIONS
-    // =====================================
-
-    "💰 Bạn vừa được nạp coin":
-      "💰 Coins have been added to your account.",
-
-    "🚫 Tài khoản của bạn đã bị khoá":
-      "🚫 Your account has been locked.",
-
-    "Tài khoản của bạn vừa bị trừ coin":
-      "Coins have been deducted from your account.",
-
-    // =====================================
-    // LOGOUT
-    // =====================================
-
-    "Phiên đăng nhập kết thúc":
-      "Session Ended",
-
-    "Bạn sẽ được chuyển về trang đăng nhập…":
-      "You will be redirected to the login page...",
-
-    "Tài khoản của bạn đã bị đăng xuất":
-      "You have been signed out."
-
-  }));
-
-
-  /* =====================================
-     TRANSLATE TEXT
-  ===================================== */
-
-  function translateLobbyText(value) {
-
-    if (typeof value !== "string") {
-      return value;
-    }
-
-    const original = value;
-
-    const clean = original
-      .replace(/\s+/g, " ")
-      .trim();
-
-    if (!clean) return original;
-
-    let translated = EN.get(clean);
-
-
-    // ROOM ID ALREADY TAKEN
-    if (!translated) {
-
-      const match = clean.match(
-        /^Room ID "(.+)" đang có host sử dụng\. Vui lòng chọn ID khác\.$/
-      );
-
-      if (match) {
-        translated =
-          `Room ID "${match[1]}" is already in use. ` +
-          "Please choose another ID.";
-      }
-
-    }
-
-
-    // INCOMING FRIEND REQUEST
-    if (!translated) {
-
-      const match = clean.match(
-        /^👤 (.+) muốn kết bạn$/
-      );
-
-      if (match) {
-        translated =
-          `👤 ${match[1]} sent you a friend request.`;
-      }
-
-    }
-
-
-    // BLOCK USER CONFIRMATION
-    if (!translated) {
-
-      const match = clean.match(
-        /^Bạn có chắc muốn chặn (.+)\? Người này sẽ không thể nhắn tin hay kết bạn với bạn\.$/
-      );
-
-      if (match) {
-        translated =
-          `Are you sure you want to block ${match[1]}? ` +
-          "This user will no longer be able to message you " +
-          "or send you friend requests.";
-      }
-
-    }
-
-
-    // USER BLOCKED
-    if (!translated) {
-
-      const match = clean.match(
-        /^🚫 Đã chặn (.+)$/
-      );
-
-      if (match) {
-        translated = `🚫 Blocked ${match[1]}`;
-      }
-
-    }
-
-
-    if (!translated) {
-      return original;
-    }
-
-    const leading =
-      original.match(/^\s*/)?.[0] || "";
-
-    const trailing =
-      original.match(/\s*$/)?.[0] || "";
-
-    return leading + translated + trailing;
-
-  }
-
-
-  /* =====================================
-     PROTECT USER CONTENT
-  ===================================== */
-
-  function isUserContent(element) {
-
-    if (!(element instanceof Element)) {
-      return false;
-    }
-
-    return !!element.closest([
-      "script",
-      "style",
-      "noscript",
-      "textarea",
-      "[contenteditable]",
-      ".lobby-hostname",
-      ".lobby-room",
-      ".pname",
-      ".inbox-item",
-      ".chat-bubble"
-    ].join(","));
-
-  }
-
-
-  /* =====================================
-     TRANSLATE ELEMENT ATTRIBUTES
-  ===================================== */
-
-  function translateLobbyAttributes(element) {
-
-    if (!(element instanceof Element)) {
-      return;
-    }
-
-    if (isUserContent(element)) {
-      return;
-    }
-
-    const attributes = [
-      "placeholder",
-      "title",
-      "aria-label",
-      "alt",
-      "data-lsp-label"
-    ];
-
-    for (const attr of attributes) {
-
-      if (!element.hasAttribute(attr)) continue;
-
-      const oldValue =
-        element.getAttribute(attr);
-
-      const newValue =
-        translateLobbyText(oldValue);
-
-      if (oldValue !== newValue) {
-        element.setAttribute(attr, newValue);
-      }
-
-    }
-
-  }
-
-
-  /* =====================================
-     TRANSLATE TEXT NODES
-  ===================================== */
-
-  function translateLobbyNode(node) {
-
-    if (!node || node.nodeType !== Node.TEXT_NODE) {
-      return;
-    }
-
-    const parent = node.parentElement;
-
-    if (!parent || isUserContent(parent)) {
-      return;
-    }
-
-    const oldValue = node.nodeValue;
-    const newValue = translateLobbyText(oldValue);
-
-    if (oldValue !== newValue) {
-      node.nodeValue = newValue;
-    }
-
-  }
-
-
-  /* =====================================
-     TRANSLATE A DOM TREE
-  ===================================== */
-
-  function translateLobbyTree(root) {
-
-    if (!root) return;
-
-    if (root.nodeType === Node.TEXT_NODE) {
-      translateLobbyNode(root);
-      return;
-    }
-
-    if (root.nodeType !== Node.ELEMENT_NODE) {
-      return;
-    }
-
-    if (isUserContent(root)) {
-      return;
-    }
-
-    translateLobbyAttributes(root);
-
-    root.querySelectorAll("*").forEach(element => {
-      translateLobbyAttributes(element);
-    });
-
-    const walker = document.createTreeWalker(
-      root,
-      NodeFilter.SHOW_TEXT
-    );
-
-    let node;
-
-    while ((node = walker.nextNode())) {
-      translateLobbyNode(node);
-    }
-
-  }
-
-
-  /* =====================================
-     INITIALIZE ENGLISH INTERFACE
-  ===================================== */
-
-  function initializeLobbyEnglish() {
-
-    document.documentElement.lang = "en";
-
-    translateLobbyTree(document.body);
-
-
-    // Watch new content from Socket.IO,
-    // member list, modals and notifications.
-
-    const observer = new MutationObserver(records => {
-
-      for (const record of records) {
-
-        if (record.type === "characterData") {
-
-          translateLobbyNode(record.target);
-          continue;
-
-        }
-
-        if (record.type === "attributes") {
-
-          translateLobbyAttributes(record.target);
-          continue;
-
-        }
-
-        if (record.type === "childList") {
-
-          record.addedNodes.forEach(node => {
-            translateLobbyTree(node);
-          });
-
-        }
-
-      }
-
-    });
-
-
-    observer.observe(document.body, {
-
-      subtree: true,
-
-      childList: true,
-
-      characterData: true,
-
-      attributes: true,
-
-      attributeFilter: [
-        "placeholder",
-        "title",
-        "aria-label",
-        "alt",
-        "data-lsp-label"
-      ]
-
-    });
-
-  }
-
-
-  if (document.readyState === "loading") {
-
-    document.addEventListener(
-      "DOMContentLoaded",
-      initializeLobbyEnglish,
-      { once: true }
-    );
-
-  } else {
-
-    initializeLobbyEnglish();
-
-  }
-
-})();
-</script>
 
 <script>
 /* ==========================================
