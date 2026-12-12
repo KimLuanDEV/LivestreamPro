@@ -1,3 +1,448 @@
+
+/* ==========================================
+   LSP BOOTH I18N V1.0L
+========================================== */
+
+function lspBoothT(key, fallback, params = {}) {
+  let value = fallback;
+
+  try {
+    const translated = globalThis.LSPi18n?.t(key);
+
+    if (
+      typeof translated === "string" &&
+      translated.trim() &&
+      translated !== key
+    ) {
+      value = translated;
+    }
+  } catch {}
+
+  return String(value).replace(
+    /\{([a-zA-Z0-9_]+)\}/g,
+    (all, name) =>
+      Object.hasOwn(params, name)
+        ? String(params[name])
+        : all
+  );
+}
+
+
+/* ==========================================
+   V1.0L DYNAMIC LANGUAGE STATE
+========================================== */
+
+const lspBoothEnglish = {
+  "booth.v10l.title": "Booth | Livestream Pro",
+  "booth.v10l.booth": "Booth",
+  "booth.v10l.back": "Back to Marketplace",
+  "booth.v10l.logo": "Booth Logo",
+  "booth.v10l.extend": "Extend",
+  "booth.v10l.collection": "EXCLUSIVE COLLECTION",
+  "booth.v10l.productCollection": "Product Collection",
+  "booth.v10l.collectionDescription": "Discover the products available in this booth.",
+  "booth.v10l.products": "Products",
+  "booth.v10l.orders": "Orders",
+  "booth.v10l.myOrders": "My Orders",
+  "booth.v10l.noOrders": "No orders yet.",
+  "booth.v10l.noProducts": "No products yet.",
+  "booth.v10l.addProductAction": "Add product",
+  "booth.v10l.addProduct": "Add Product",
+  "booth.v10l.name": "Name",
+  "booth.v10l.price": "Price (💎)",
+  "booth.v10l.description": "Description",
+  "booth.v10l.stock": "Stock",
+  "booth.v10l.publishProduct": "Publish Product",
+  "booth.v10l.editProduct": "Edit Product",
+  "booth.v10l.editProductAction": "Edit product",
+  "booth.v10l.deleteProductAction": "Delete product",
+  "booth.v10l.deleteProduct": "Delete Product",
+  "booth.v10l.saveChanges": "Save Changes",
+  "booth.v10l.remove": "Remove",
+  "booth.v10l.notification": "Notification",
+  "booth.v10l.cancel": "Cancel",
+  "booth.v10l.ok": "OK",
+  "booth.v10l.securePurchase": "SECURE PURCHASE",
+  "booth.v10l.checkout": "Checkout",
+  "booth.v10l.checkoutDescription": "Please provide your details so the seller can contact you and confirm your order.",
+  "booth.v10l.fullName": "FULL NAME",
+  "booth.v10l.enterName": "Enter your full name",
+  "booth.v10l.phoneNumber": "PHONE NUMBER",
+  "booth.v10l.enterPhone": "Enter your phone number",
+  "booth.v10l.deliveryAddress": "DELIVERY ADDRESS",
+  "booth.v10l.enterAddress": "Enter your delivery address",
+  "booth.v10l.quantity": "QUANTITY",
+  "booth.v10l.orderNotes": "ORDER NOTES",
+  "booth.v10l.enterNotes": "Additional instructions for the seller",
+  "booth.v10l.confirmOrder": "Confirm Order",
+  "booth.v10l.photos": "Photos",
+  "booth.v10l.uploadProgress": "Uploading image {current}/{total}... {percent}%",
+  "booth.v10l.product": "Product",
+  "booth.v10l.diamondsUpper": "Diamonds",
+  "booth.v10l.diamonds": "diamonds",
+  "booth.v10l.outOfStock": "Out of Stock",
+  "booth.v10l.inStock": "{count} in stock",
+  "booth.v10l.soldOut": "Sold Out",
+  "booth.v10l.buy": "Buy",
+  "booth.v10l.inactive": "Purchases are unavailable. Existing orders can still be managed.",
+  "booth.v10l.underReview": "Booth under review. Existing orders only.",
+  "booth.v10l.expired": "Booth expired. Renew or complete existing orders.",
+  "booth.v10l.expiresToday": "Your booth expires today.",
+  "booth.v10l.expiringSoon": "Your booth is expiring soon.",
+  "booth.v10l.expirationDate": "Expiration Date:",
+  "booth.v10l.daysRemaining": "{days} days remaining",
+  "booth.v10l.extensionIntro": "Choose a rental extension plan that best suits your needs.",
+  "booth.v10l.days7": "7 Days",
+  "booth.v10l.days30": "30 Days",
+  "booth.v10l.days90": "90 Days",
+  "booth.v10l.signInRequired": "Sign In Required",
+  "booth.v10l.signInContinue": "Please sign in to continue.",
+  "booth.v10l.accessDenied": "Access Denied",
+  "booth.v10l.notOwner": "You are not the owner of this booth.",
+  "booth.v10l.insufficientDiamonds": "Insufficient Diamonds",
+  "booth.v10l.insufficientBalance": "Your diamond balance is insufficient.",
+  "booth.v10l.extensionFailed": "Extension Failed",
+  "booth.v10l.extensionFailedDescription": "Unable to extend the booth rental. Please try again.",
+  "booth.v10l.extensionSuccessful": "Extension Successful",
+  "booth.v10l.extensionSuccessfulDescription": "Your booth rental has been extended successfully.",
+  "booth.v10l.connectionError": "Connection Error",
+  "booth.v10l.connectFailedRetry": "Unable to connect to the server. Please try again.",
+  "booth.v10l.connectFailed": "Unable to connect to the server.",
+  "booth.v10l.imagesRequired": "Images Required",
+  "booth.v10l.selectImages": "Please select at least one product image.",
+  "booth.v10l.uploadFailed": "Upload Failed",
+  "booth.v10l.uploadFailedDescription": "Unable to upload images. Please try again.",
+  "booth.v10l.operationFailed": "Operation Failed",
+  "booth.v10l.publishFailed": "Unable to publish the product.",
+  "booth.v10l.updateFailed": "Unable to update the product.",
+  "booth.v10l.deleteFailed": "Unable to delete the product.",
+  "booth.v10l.confirmDelete": "Are you sure you want to delete this product?",
+  "booth.v10l.lockedScreen": "This Booth Is Locked",
+  "booth.v10l.contactAdmin": "Please contact an administrator.",
+  "booth.v10l.locked": "Booth Locked",
+  "booth.v10l.lockedByAdmin": "This booth has been locked by an administrator.",
+  "booth.v10l.lockedEditing": "This booth is locked. Product editing is unavailable.",
+  "booth.v10l.purchaseUnavailable": "Purchases are currently unavailable.",
+  "booth.v10l.productOutOfStock": "This product is currently out of stock.",
+  "booth.v10l.signInPurchase": "Please sign in to purchase this product.",
+  "booth.v10l.missingInformation": "Missing Information",
+  "booth.v10l.requiredPurchaseDetails": "Please complete all required purchase details.",
+  "booth.v10l.requestPending": "Request Pending",
+  "booth.v10l.checkOrdersRetry": "Please check your orders and retry the same details.",
+  "booth.v10l.orderFailed": "Unable to place your order.",
+  "booth.v10l.orderSuccessful": "Order Placed Successfully",
+  "booth.v10l.sellerContact": "The seller will contact you as soon as possible.",
+  "booth.v10l.pending": "Pending",
+  "booth.v10l.contacted": "Contacted",
+  "booth.v10l.buyerReceived": "Buyer Received",
+  "booth.v10l.underDispute": "Under Dispute",
+  "booth.v10l.completed": "Completed",
+  "booth.v10l.refunded": "Refunded",
+  "booth.v10l.cancelled": "Cancelled",
+  "booth.v10l.processing": "Processing",
+  "booth.v10l.processingDots": "Processing...",
+  "booth.v10l.buyer": "Buyer:",
+  "booth.v10l.phone": "Phone:",
+  "booth.v10l.address": "Address:",
+  "booth.v10l.notes": "Notes:",
+  "booth.v10l.adminCompleted": "This order has been completed by an administrator.",
+  "booth.v10l.refundProcessed": "A refund has been processed for this order.",
+  "booth.v10l.markContacted": "Mark Contacted",
+  "booth.v10l.completeOrder": "Complete Order",
+  "booth.v10l.awaitingBuyer": "Awaiting Buyer Confirmation",
+  "booth.v10l.removeHistory": "Remove History",
+  "booth.v10l.adminReviewRequired": "History removal requires Admin review",
+  "booth.v10l.cancelOrder": "Cancel Order",
+  "booth.v10l.confirmReceipt": "Confirm Receipt",
+  "booth.v10l.disputeRefund": "Dispute / Refund",
+  "booth.v10l.signInOrders": "Please sign in to view your orders.",
+  "booth.v10l.orderStatus": "Order Status",
+  "booth.v10l.statusComingSoon": "Order status updates will be available soon.",
+  "booth.v10l.newOrder": "New Order",
+  "booth.v10l.confirmCancel": "Are you sure you want to cancel this order?",
+  "booth.v10l.refundNotice": "Your payment will be refunded.",
+  "booth.v10l.cancellationFailed": "Cancellation Failed",
+  "booth.v10l.cancelFailed": "Unable to cancel this order.",
+  "booth.v10l.orderCancelled": "Order Cancelled",
+  "booth.v10l.cancelledRefunded": "Your order has been cancelled and refunded.",
+  "booth.v10l.error": "Error",
+  "booth.v10l.retryError": "Something went wrong. Please try again.",
+  "booth.v10l.confirmContact": "Confirm Customer Contact",
+  "booth.v10l.contactQuestion": "Have you contacted the customer about this order?",
+  "booth.v10l.confirmationFailed": "Confirmation Failed",
+  "booth.v10l.actionFailed": "Unable to complete this action.",
+  "booth.v10l.success": "Success",
+  "booth.v10l.contactUpdated": "Order status updated to Contacted.",
+  "booth.v10l.completeQuestion": "Confirm that this order has been completed?",
+  "booth.v10l.completeFailed": "Unable to Complete Order",
+  "booth.v10l.markedCompleted": "This order has been marked as completed.",
+  "booth.v10l.historyUnavailable": "History Removal Unavailable",
+  "booth.v10l.historyPolicy": "Order history can only be removed after the order is completed or cancelled.",
+  "booth.v10l.removeOrderHistory": "Remove Order History",
+  "booth.v10l.removeHistoryQuestion": "Are you sure you want to remove this order from your history?",
+  "booth.v10l.removeHistoryFailed": "Unable to Remove History",
+  "booth.v10l.removeHistoryFailedDescription": "Unable to remove this order from your history.",
+  "booth.v10l.historyRemoved": "History Removed",
+  "booth.v10l.historyRemovedDescription": "The order has been removed from your history.",
+  "booth.v10l.confirmDelivery": "Confirm Delivery",
+  "booth.v10l.receivedQuestion": "Have you received your order?",
+  "booth.v10l.receiptFailed": "Unable to confirm receipt.",
+  "booth.v10l.orderDispute": "Order Dispute",
+  "booth.v10l.describeIssue": "Describe the issue...",
+  "booth.v10l.reasonRequired": "Reason Required",
+  "booth.v10l.describeBeforeSubmit": "Please describe the issue before submitting.",
+  "booth.v10l.invalidDispute": "Invalid Dispute",
+  "booth.v10l.disputeLimits": "Sign in, enter up to 1000 characters and attach at most 5 files.",
+  "booth.v10l.unableSubmit": "Unable to Submit",
+  "booth.v10l.checkOrderStatus": "Please check your order status before trying again.",
+  "booth.v10l.disputeSubmitted": "Dispute Submitted",
+  "booth.v10l.disputeReview": "Your dispute has been submitted and is awaiting administrator review.",
+  "booth.v10l.sessionEnded": "Session Ended",
+  "booth.v10l.redirectLogin": "You will be redirected to the login page...",
+  "booth.v10l.signedOut": "You have been signed out."
+};
+
+let lspBoothModalTitleFactory = null;
+let lspBoothModalMessageFactory = null;
+
+let lspBoothUploadState = null;
+
+function lspBoothLabel(key) {
+
+  return lspBoothT(
+    key,
+    lspBoothEnglish[key] || key
+  );
+
+}
+
+function lspBoothSetUploadState(
+  element,
+  current,
+  total,
+  percent
+) {
+
+  lspBoothUploadState = {
+    current,
+    total,
+    percent
+  };
+
+  if(element) {
+
+    element.textContent = lspBoothT(
+      "booth.v10l.uploadProgress",
+      lspBoothEnglish["booth.v10l.uploadProgress"],
+      lspBoothUploadState
+    );
+
+  }
+
+}
+
+function lspBoothSetLabel(element, key) {
+
+  if(!element) return;
+
+  element.setAttribute(
+    "data-booth-live-key",
+    key
+  );
+
+  element.textContent = lspBoothLabel(key);
+
+}
+
+function lspBoothRefreshDynamicLabels() {
+
+  document.querySelectorAll(
+    "[data-booth-live-key]"
+  ).forEach(element => {
+
+    element.textContent = lspBoothLabel(
+      element.getAttribute("data-booth-live-key")
+    );
+
+  });
+
+  document.querySelectorAll(
+    "[data-booth-live-placeholder]"
+  ).forEach(element => {
+
+    element.placeholder = lspBoothLabel(
+      element.getAttribute(
+        "data-booth-live-placeholder"
+      )
+    );
+
+  });
+
+  const modal = document.getElementById("globalModal");
+
+  if(modal && !modal.classList.contains("hidden")) {
+
+    const title =
+      document.getElementById("globalModalTitle");
+
+    const content =
+      document.getElementById("globalModalContent");
+
+    if(title && lspBoothModalTitleFactory) {
+
+      title.textContent = cleanBoothModalTitle(
+        lspBoothModalTitleFactory()
+      );
+
+    }
+
+    if(
+      content &&
+      lspBoothModalMessageFactory &&
+      !content.querySelector("input, textarea, select")
+    ) {
+
+      content.innerHTML =
+        lspBoothModalMessageFactory();
+
+    }
+
+  }
+
+  if(lspBoothUploadState) {
+
+    const text = document.getElementById(
+      "uploadProgressText"
+    );
+
+    const state = lspBoothUploadState;
+
+    lspBoothSetUploadState(
+      text,
+      state.current,
+      state.total,
+      state.percent
+    );
+
+  }
+
+}
+
+
+function lspBoothRefreshLanguage() {
+
+  const engine = globalThis.LSPi18n;
+
+  if (!engine) return;
+
+  const language = engine.getLanguage();
+
+  document.documentElement.lang = language;
+
+  for (const attr of [
+    "placeholder",
+    "aria-label",
+    "alt"
+  ]) {
+    document.querySelectorAll(
+      "[data-booth-" + attr + "]"
+    ).forEach(el => {
+      const key = el.getAttribute(
+        "data-booth-" + attr
+      );
+
+      el.setAttribute(
+        attr,
+        lspBoothT(key, el.getAttribute(attr) || "")
+      );
+    });
+  }
+
+  const labels = [
+    ["productModalTitle", editingProductId
+      ? "editProduct" : "addProduct"],
+    ["btnSubmitProduct", isSubmittingProduct
+      ? "processingDots"
+      : editingProductId
+        ? "saveChanges" : "publishProduct"]
+  ];
+
+  for (const [id, suffix] of labels) {
+    const el = document.getElementById(id);
+
+    if (el) {
+      el.textContent = lspBoothT(
+        "booth.v10l." + suffix,
+        el.textContent
+      );
+    }
+  }
+
+  const booth = window.__lastBooth;
+
+  if (booth) {
+
+    const inactive =
+      booth.marketState === "expired" ||
+      booth.marketState === "invalid";
+
+    if (typeof renderProducts === "function") {
+      renderProducts(inactive ? [] : (booth.products || []));
+    }
+
+    const profile = JSON.parse(
+      localStorage.getItem("user_profile") || "{}"
+    );
+
+    if(profile.uid && profile.uid === booth.ownerUid) {
+
+      renderOrders(booth.orders || []);
+
+      lspBoothRenderExpiry(booth, inactive);
+
+    } else if(profile.uid) {
+
+      renderMyOrders(booth.orders || []);
+
+    }
+
+    const empty = document.getElementById("emptyText");
+
+    if(empty) {
+
+      empty.textContent = inactive
+        ? lspBoothLabel("booth.v10l.inactive")
+        : lspBoothLabel("booth.v10l.noProducts");
+
+    }
+  }
+
+  lspBoothRefreshDynamicLabels();
+}
+
+async function lspBoothInitLanguage() {
+
+  const engine = globalThis.LSPi18n;
+
+  if (!engine) return;
+
+  try {
+
+    await engine.init();
+
+    lspBoothRefreshLanguage();
+
+    globalThis.addEventListener(
+      "lsp:language-changed",
+      lspBoothRefreshLanguage
+    );
+
+  } catch (error) {
+    console.warn("BOOTH_I18N_INIT", error);
+  }
+}
+
+
 const socket = typeof io !== "undefined" ? io() : null;
 
 
@@ -196,7 +641,7 @@ function renderProducts(products) {
         ${images.length ? `
           <img
             class="product-photo"
-            alt="${escapeBoothHtml(p.name || "Product")}"
+            alt="${escapeBoothHtml(p.name || lspBoothT("booth.v10l.product", "Product"))}"
             loading="lazy"
           >
         ` : `
@@ -211,12 +656,12 @@ function renderProducts(products) {
       <div class="product-content">
 
         <div class="product-name">
-          ${escapeBoothHtml(p.name || "Product")}
+          ${escapeBoothHtml(p.name || lspBoothT("booth.v10l.product", "Product"))}
         </div>
 
         <div class="product-price">
           ${price.toLocaleString("en-US")}
-          <small title="Diamonds">💎</small>
+          <small title="${lspBoothT("booth.v10l.diamondsUpper", "Diamonds")}">💎</small>
         </div>
 
 ${p.desc?.trim() ? `
@@ -227,8 +672,8 @@ ${p.desc?.trim() ? `
 
 <div class="product-stock ${out ? "out" : "in"}">
   ${out
-    ? "Out of Stock"
-    : `${stock.toLocaleString("en-US")} in stock`
+    ? lspBoothT("booth.v10l.outOfStock", "Out of Stock")
+    : lspBoothT("booth.v10l.inStock", "{count} in stock", {count:stock.toLocaleString("en-US")})
   }
 </div>
 
@@ -237,8 +682,8 @@ ${p.desc?.trim() ? `
 
 <button type="button"
         class="product-edit"
-        title="Edit product"
-        aria-label="Edit product">
+        title="${lspBoothT("booth.v10l.editProductAction", "Edit product")}"
+        aria-label="${lspBoothT("booth.v10l.editProductAction", "Edit product")}">
 
   <svg viewBox="0 0 24 24">
 
@@ -252,8 +697,8 @@ ${p.desc?.trim() ? `
 
 <button type="button"
         class="product-delete"
-        title="Delete product"
-        aria-label="Delete product">
+        title="${lspBoothT("booth.v10l.deleteProductAction", "Delete product")}"
+        aria-label="${lspBoothT("booth.v10l.deleteProductAction", "Delete product")}">
 
   <svg viewBox="0 0 24 24">
 
@@ -272,7 +717,7 @@ ${p.desc?.trim() ? `
           <button type="button"
                   class="product-buy"
                   ${out ? "disabled" : ""}>
-            ${out ? "Sold Out" : "Buy"}
+            ${out ? lspBoothT("booth.v10l.soldOut", "Sold Out") : lspBoothT("booth.v10l.buy", "Buy")}
           </button>
         `}
 
@@ -350,6 +795,67 @@ ${p.desc?.trim() ? `
 
 
 
+
+function lspBoothRenderExpiry(booth, inactive) {
+
+  if(!expireBox || !booth) return;
+
+  if (inactive) {
+
+  expireBox.className = "booth-expire danger";
+
+  expireBox.textContent =
+    booth.marketState === "invalid"
+
+      ? lspBoothT("booth.v10l.underReview", "Booth under review. Existing orders only.")
+
+      : lspBoothT("booth.v10l.expired", "Booth expired. Renew or complete existing orders.");
+
+} else if(booth.expireAt){
+
+  const daysLeft = diffDays(booth.expireAt);
+        expireBox.classList.remove("hidden");
+
+
+if (daysLeft <= 1) {
+
+  expireBox.className = "booth-expire danger";
+
+expireBox.innerHTML = `
+  ${lspBoothT("booth.v10l.expiresToday", "Your booth expires today.")}
+  <div>
+    ${lspBoothT("booth.v10l.expirationDate", "Expiration Date:")} ${formatDate(booth.expireAt)}
+  </div>
+`;
+
+} else if (daysLeft <= 3) {
+
+  expireBox.className = "booth-expire warn";
+
+expireBox.innerHTML = `
+  ${lspBoothT("booth.v10l.expiringSoon", "Your booth is expiring soon.")}
+  <div>
+    ${lspBoothT("booth.v10l.expirationDate", "Expiration Date:")} ${formatDate(booth.expireAt)}
+    — ${lspBoothT("booth.v10l.daysRemaining", "{days} days remaining", {days:daysLeft})}
+  </div>
+`;
+
+} else {
+
+  expireBox.className = "booth-expire";
+
+expireBox.innerHTML = `
+  ${lspBoothT("booth.v10l.expirationDate", "Expiration Date:")} ${formatDate(booth.expireAt)}
+  — ${lspBoothT("booth.v10l.daysRemaining", "{days} days remaining", {days:daysLeft})}
+`;
+
+}
+
+      }
+
+}
+
+
 async function loadBooth(){
   try{
     const me = JSON.parse(localStorage.getItem("user_profile"));
@@ -375,6 +881,8 @@ async function loadBooth(){
     // =========================
     // INFO
     // =========================
+    boothNameEl.removeAttribute("data-booth-text");
+    boothNameEl.setAttribute("data-i18n-ignore", "");
     boothNameEl.textContent = booth.name;
     boothLogoEl.src = booth.logo;
 
@@ -390,8 +898,8 @@ const empty = document.getElementById("emptyText");
 if (empty) {
 
   empty.textContent = inactive
-    ? "Purchases are unavailable. Existing orders can still be managed."
-    : "No products yet.";
+    ? lspBoothT("booth.v10l.inactive", "Purchases are unavailable. Existing orders can still be managed.")
+    : lspBoothT("booth.v10l.noProducts", "No products yet.");
 }
 
 renderProducts(
@@ -426,59 +934,8 @@ btnAddProduct?.classList.toggle(
       // 👉 RENDER ĐƠN HÀNG
       renderOrders(booth.orders || []);
 
-      // expire info
-     if (inactive) {
+      lspBoothRenderExpiry(booth, inactive);
 
-  expireBox.className = "booth-expire danger";
-
-  expireBox.textContent =
-    booth.marketState === "invalid"
-
-      ? "Booth under review. Existing orders only."
-
-      : "Booth expired. Renew or complete existing orders.";
-
-} else if(booth.expireAt){
-
-  const daysLeft = diffDays(booth.expireAt);
-        expireBox.classList.remove("hidden");
-
-
-if (daysLeft <= 1) {
-
-  expireBox.className = "booth-expire danger";
-
-expireBox.innerHTML = `
-  Your booth <b>expires today</b>.
-  <div>
-    Expiration Date: ${formatDate(booth.expireAt)}
-  </div>
-`;
-
-} else if (daysLeft <= 3) {
-
-  expireBox.className = "booth-expire warn";
-
-expireBox.innerHTML = `
-  Your booth is expiring soon.
-  <div>
-    Expiration Date: ${formatDate(booth.expireAt)}
-    — ${daysLeft} days remaining
-  </div>
-`;
-
-} else {
-
-  expireBox.className = "booth-expire";
-
-expireBox.innerHTML = `
-  Expiration Date: ${formatDate(booth.expireAt)}
-  — ${daysLeft} days remaining
-`;
-
-}
-
-      }
     }
 
     /* =========================
@@ -544,15 +1001,15 @@ btnAddProduct.onclick = ()=>{
   const me = JSON.parse(localStorage.getItem("user_profile"));
   if(!me?.uid){
     showModal({
-      title: "Sign In Required",
-      message: "Please sign in to continue."
+      title: () => lspBoothT("booth.v10l.signInRequired", "Sign In Required"),
+      message: () => lspBoothT("booth.v10l.signInContinue", "Please sign in to continue.")
     });
     return;
   }
   if(me.uid !== currentBoothOwnerUid){
     showModal({
-      title: 	"Access Denied",
-      message: "You are not the owner of this booth."
+      title: 	() => lspBoothT("booth.v10l.accessDenied", "Access Denied"),
+      message: () => lspBoothT("booth.v10l.notOwner", "You are not the owner of this booth.")
     });
     return;
   }
@@ -562,8 +1019,8 @@ btnAddProduct.onclick = ()=>{
   editingImages = [];
   pGalleryPreview.innerHTML = "";
 
-  productModalTitle.textContent = "Add Product";
-  btnSubmitProduct.textContent = 	"Publish Product";
+  productModalTitle.textContent = lspBoothT("booth.v10l.addProduct", "Add Product");
+  btnSubmitProduct.textContent = 	lspBoothT("booth.v10l.publishProduct", "Publish Product");
 
   // reset form
   pName.value = "";
@@ -595,13 +1052,12 @@ function openExtendModalInBooth() {
 
   showModal({
 
-    title: "Extend",
+    title: () => lspBoothT("booth.v10l.extend", "Extend"),
 
-    message: `
+    message: () => `
 
       <div class="bt-extend-intro">
-        Choose a rental extension plan
-        that best suits your needs.
+        ${lspBoothT("booth.v10l.extensionIntro", "Choose a rental extension plan that best suits your needs.")}
       </div>
 
       <div class="bt-extend-options">
@@ -612,9 +1068,9 @@ function openExtendModalInBooth() {
           class="bt-extend-plan"
           onclick="confirmExtendBooth(7,1000)"
         >
-          <span>7 Days</span>
+          <span>${lspBoothT("booth.v10l.days7", "7 Days")}</span>
           <strong>1,000</strong>
-          <small>diamonds</small>
+          <small>${lspBoothT("booth.v10l.diamonds", "diamonds")}</small>
         </button>
 
         <!-- 30 DAYS -->
@@ -623,9 +1079,9 @@ function openExtendModalInBooth() {
           class="bt-extend-plan"
           onclick="confirmExtendBooth(30,3500)"
         >
-          <span>30 Days</span>
+          <span>${lspBoothT("booth.v10l.days30", "30 Days")}</span>
           <strong>3,500</strong>
-          <small>diamonds</small>
+          <small>${lspBoothT("booth.v10l.diamonds", "diamonds")}</small>
         </button>
 
         <!-- 90 DAYS -->
@@ -634,9 +1090,9 @@ function openExtendModalInBooth() {
           class="bt-extend-plan"
           onclick="confirmExtendBooth(90,9000)"
         >
-          <span>90 Days</span>
+          <span>${lspBoothT("booth.v10l.days90", "90 Days")}</span>
           <strong>9,000</strong>
-          <small>diamonds</small>
+          <small>${lspBoothT("booth.v10l.diamonds", "diamonds")}</small>
         </button>
 
       </div>
@@ -650,8 +1106,8 @@ async function confirmExtendBooth(days, price){
   const me = JSON.parse(localStorage.getItem("user_profile"));
   if(!me || !me.uid){
     showModal({
-  title: "Sign In Required",
-  message: "Please sign in to continue."
+  title: () => lspBoothT("booth.v10l.signInRequired", "Sign In Required"),
+  message: () => lspBoothT("booth.v10l.signInContinue", "Please sign in to continue.")
 });
 
     return;
@@ -673,15 +1129,15 @@ if (!data.ok) {
 
   if (data.error === "not_enough_coin") {
     showModal({
-      title: "Insufficient Diamonds",
-      message: "Your diamond balance is insufficient."
+      title: () => lspBoothT("booth.v10l.insufficientDiamonds", "Insufficient Diamonds"),
+      message: () => lspBoothT("booth.v10l.insufficientBalance", "Your diamond balance is insufficient.")
     });
     return;
   }
 
   showModal({
-    title: "Extension Failed",
-    message: "Unable to extend the booth rental. Please try again."
+    title: () => lspBoothT("booth.v10l.extensionFailed", "Extension Failed"),
+    message: () => lspBoothT("booth.v10l.extensionFailedDescription", "Unable to extend the booth rental. Please try again.")
   });
 
   return;
@@ -689,8 +1145,8 @@ if (!data.ok) {
 
 // Chỉ báo thành công khi server trả về ok
 showModal({
-  title: "Extension Successful",
-  message: "Your booth rental has been extended successfully."
+  title: () => lspBoothT("booth.v10l.extensionSuccessful", "Extension Successful"),
+  message: () => lspBoothT("booth.v10l.extensionSuccessfulDescription", "Your booth rental has been extended successfully.")
 });
 
 
@@ -699,8 +1155,8 @@ showModal({
 
   }catch(e){
     showModal({
-  title:"Connection Error",
-  message:"Unable to connect to the server. Please try again."
+  title:() => lspBoothT("booth.v10l.connectionError", "Connection Error"),
+  message:() => lspBoothT("booth.v10l.connectFailedRetry", "Unable to connect to the server. Please try again.")
 });
 
   }
@@ -715,8 +1171,8 @@ async function submitProduct(){
 
   if(!me?.uid){
     showModal({
-      title:"Sign In Required",
-      message:"Please sign in to continue."
+      title:() => lspBoothT("booth.v10l.signInRequired", "Sign In Required"),
+      message:() => lspBoothT("booth.v10l.signInContinue", "Please sign in to continue.")
     });
     setProductSubmitting(false);
     return;
@@ -725,8 +1181,8 @@ async function submitProduct(){
   const files = Array.from(pImageFile.files);
   if(files.length === 0){
     showModal({
-      title:"Images Required",
-      message:"Please select at least one product image."
+      title:() => lspBoothT("booth.v10l.imagesRequired", "Images Required"),
+      message:() => lspBoothT("booth.v10l.selectImages", "Please select at least one product image.")
     });
     setProductSubmitting(false);
     return;
@@ -739,7 +1195,7 @@ async function submitProduct(){
   if(wrap){
     wrap.classList.remove("hidden");
     if(bar) bar.style.width = "0%";
-    if(text) text.textContent = `Uploading image 1/${files.length}... 0%`;
+    if(text) lspBoothSetUploadState(text, 1, files.length, 0);
   }
 
   const imageUrls = [];
@@ -749,7 +1205,7 @@ async function submitProduct(){
       const form = new FormData();
       form.append("image", files[i]);
 
-      if(text) text.textContent = `Uploading image ${i+1}/${files.length}... 0%`;
+      if(text) lspBoothSetUploadState(text, i+1, files.length, 0);
       if(bar) bar.style.width = "0%";
 
       const upData = await new Promise((resolve, reject)=>{
@@ -761,8 +1217,7 @@ async function submitProduct(){
           if(e.lengthComputable){
             const percent = Math.round((e.loaded / e.total) * 100);
             if(bar) bar.style.width = percent + "%";
-            if(text) text.textContent =
-              `Uploading image ${i+1}/${files.length}... ${percent}%`;
+            if(text) lspBoothSetUploadState(text, i+1, files.length, percent);
           }
         };
 
@@ -783,8 +1238,8 @@ async function submitProduct(){
     }
   }catch(err){
     showModal({
-      title:"Upload Failed",
-      message:"Unable to upload images. Please try again."
+      title:() => lspBoothT("booth.v10l.uploadFailed", "Upload Failed"),
+      message:() => lspBoothT("booth.v10l.uploadFailedDescription", "Unable to upload images. Please try again.")
     });
     setProductSubmitting(false);
     resetUploadProgress();
@@ -811,8 +1266,8 @@ async function submitProduct(){
 
   if(!res.ok){
     showModal({
-      title:"Operation Failed",
-      message:"Unable to publish the product."
+      title:() => lspBoothT("booth.v10l.operationFailed", "Operation Failed"),
+      message:() => lspBoothT("booth.v10l.publishFailed", "Unable to publish the product.")
     });
     setProductSubmitting(false);
     resetUploadProgress();
@@ -838,8 +1293,8 @@ function closeAddProduct(){
 
   // ✅ RESET STATE
   editingProductId = null;
-  productModalTitle.textContent = "Add Product";
-  btnSubmitProduct.textContent = 	"Publish Product";
+  productModalTitle.textContent = lspBoothT("booth.v10l.addProduct", "Add Product");
+  btnSubmitProduct.textContent = 	lspBoothT("booth.v10l.publishProduct", "Publish Product");
 
   // reset form
   pName.value = "";
@@ -879,8 +1334,8 @@ async function guardBoothAccess() {
         color:#fff;
         text-align:center;
       ">
-        <h2>This Booth Is Locked</h2>
-        <p>${data.message || "Please contact an administrator."}</p>
+        <h2>${lspBoothT("booth.v10l.lockedScreen", "This Booth Is Locked")}</h2>
+        <p>${escapeBoothHtml(data.message || lspBoothT("booth.v10l.contactAdmin", "Please contact an administrator."))}</p>
         <button onclick="location.href='/market.html'"
           style="
             margin-top:16px;
@@ -892,7 +1347,7 @@ async function guardBoothAccess() {
             font-weight:900;
             cursor:pointer;
           ">
-          Back to Marketplace
+          ${lspBoothT("booth.v10l.back", "Back to Marketplace")}
         </button>
       </div>
     `;
@@ -910,8 +1365,8 @@ if (socket) {
     const cur = new URLSearchParams(location.search).get("booth");
     if (String(cur) === String(boothId)) {
       showModal({
-  title: "Booth Locked",
-  message: "This booth has been locked by an administrator.",
+  title: () => lspBoothT("booth.v10l.locked", "Booth Locked"),
+  message: () => lspBoothT("booth.v10l.lockedByAdmin", "This booth has been locked by an administrator."),
   onOk: () => location.href = "/market.html"
 });
 
@@ -969,8 +1424,8 @@ function openEditProduct(productId){
 
   if (!booth || booth.locked) {
     showModal({
-      title:"Booth Locked",
-      message:"This booth is locked. Product editing is unavailable."
+      title:() => lspBoothT("booth.v10l.locked", "Booth Locked"),
+      message:() => lspBoothT("booth.v10l.lockedEditing", "This booth is locked. Product editing is unavailable.")
     });
     return;
   }
@@ -980,8 +1435,8 @@ function openEditProduct(productId){
 
   editingProductId = productId;
 
-  productModalTitle.textContent = "Edit Product";
-  btnSubmitProduct.textContent = "Save Changes";
+  productModalTitle.textContent = lspBoothT("booth.v10l.editProduct", "Edit Product");
+  btnSubmitProduct.textContent = lspBoothT("booth.v10l.saveChanges", "Save Changes");
 
   pName.value  = p.name;
   pPrice.value = p.price;
@@ -1020,7 +1475,7 @@ function renderEditGallery(){
 const del = document.createElement("button");
 
 del.type = "button";
-del.textContent = "Remove";
+del.textContent = lspBoothT("booth.v10l.remove", "Remove");
 
 del.style.position = "absolute";
 del.style.top = "6px";
@@ -1125,8 +1580,8 @@ async function submitEditProduct(){
   const data = await res.json();
   if(!data.ok){
     showModal({
-      title:"Operation Failed",
-      message:"Unable to update the product."
+      title:() => lspBoothT("booth.v10l.operationFailed", "Operation Failed"),
+      message:() => lspBoothT("booth.v10l.updateFailed", "Unable to update the product.")
     });
     setProductSubmitting(false);
     return;
@@ -1155,8 +1610,8 @@ async function deleteProductConfirmed(productId) {
   const data = await res.json();
   if(!data.ok){
     showModal({
-      title:"Operation Failed",
-      message:"Unable to delete the product."
+      title:() => lspBoothT("booth.v10l.operationFailed", "Operation Failed"),
+      message:() => lspBoothT("booth.v10l.deleteFailed", "Unable to delete the product.")
     });
     return;
   }
@@ -1166,8 +1621,8 @@ async function deleteProductConfirmed(productId) {
 
 async function deleteProduct(productId){
   showModal({
-  title: "Delete Product",
-  message: 	"Are you sure you want to delete this product?",
+  title: () => lspBoothT("booth.v10l.deleteProduct", "Delete Product"),
+  message: 	() => lspBoothT("booth.v10l.confirmDelete", "Are you sure you want to delete this product?"),
   confirm: true,
   onOk: () => deleteProductConfirmed(productId)
 });
@@ -1182,8 +1637,8 @@ function buyProduct(productId){
 
     if (window.__lastBooth?.locked) {
   showModal({
-    title:"Booth Locked",
-    message:"Purchases are currently unavailable."
+    title:() => lspBoothT("booth.v10l.locked", "Booth Locked"),
+    message:() => lspBoothT("booth.v10l.purchaseUnavailable", "Purchases are currently unavailable.")
   });
   return;
 }
@@ -1193,8 +1648,8 @@ function buyProduct(productId){
 
   if (!p || p.stock <= 0) {
     showModal({
-      title:"Out of Stock",
-      message:"This product is currently out of stock."
+      title:() => lspBoothT("booth.v10l.outOfStock", "Out of Stock"),
+      message:() => lspBoothT("booth.v10l.productOutOfStock", "This product is currently out of stock.")
     });
     return;
   }
@@ -1202,8 +1657,8 @@ function buyProduct(productId){
   const me = JSON.parse(localStorage.getItem("user_profile"));
   if(!me?.uid){
     showModal({
-      title:"Sign In Required",
-      message:"Please sign in to purchase this product."
+      title:() => lspBoothT("booth.v10l.signInRequired", "Sign In Required"),
+      message:() => lspBoothT("booth.v10l.signInPurchase", "Please sign in to purchase this product.")
     });
     return;
   }
@@ -1252,7 +1707,7 @@ function cleanBoothModalTitle(value) {
 
 
 function showModal({
-  title = "Notification",
+  title = lspBoothT("booth.v10l.notification", "Notification"),
   message = "",
   confirm = false,
   onOk = null,
@@ -1264,8 +1719,22 @@ function showModal({
   const okBtn = document.getElementById("globalOkBtn");
   const cancelBtn = document.getElementById("globalCancelBtn");
 
-  titleEl.textContent = cleanBoothModalTitle(title);
-  contentEl.innerHTML = message;
+  lspBoothModalTitleFactory =
+    typeof title === "function" ? title : null;
+
+  lspBoothModalMessageFactory =
+    typeof message === "function" ? message : null;
+
+  titleEl.textContent = cleanBoothModalTitle(
+    lspBoothModalTitleFactory
+      ? lspBoothModalTitleFactory()
+      : title
+  );
+
+  contentEl.innerHTML =
+    lspBoothModalMessageFactory
+      ? lspBoothModalMessageFactory()
+      : message;
 
   cancelBtn.style.display = confirm ? "block" : "none";
 
@@ -1285,6 +1754,9 @@ function showModal({
 
 
 function closeGlobalModal() {
+
+  lspBoothModalTitleFactory = null;
+  lspBoothModalMessageFactory = null;
   document.getElementById("globalModal").classList.add("hidden");
 }
 
@@ -1308,8 +1780,8 @@ async function submitBuyForm(){
 
   if(!info.name || !info.phone || !info.address || info.qty <= 0){
     showModal({
-      title:"Missing Information",
-      message:"Please complete all required purchase details."
+      title:() => lspBoothT("booth.v10l.missingInformation", "Missing Information"),
+      message:() => lspBoothT("booth.v10l.requiredPurchaseDetails", "Please complete all required purchase details.")
     });
     return;
   }
@@ -1331,9 +1803,9 @@ try {
 } catch (error) {
 
   showModal({
-    title: "Request Pending",
+    title: () => lspBoothT("booth.v10l.requestPending", "Request Pending"),
     message:
-      "Please check your orders and retry the same details."
+      () => lspBoothT("booth.v10l.checkOrdersRetry", "Please check your orders and retry the same details.")
   });
 
   return;
@@ -1342,8 +1814,8 @@ try {
 
   if(!data.ok){
     showModal({
-      title:"Operation Failed",
-      message:"Unable to place your order."
+      title:() => lspBoothT("booth.v10l.operationFailed", "Operation Failed"),
+      message:() => lspBoothT("booth.v10l.orderFailed", "Unable to place your order.")
     });
     return;
   }
@@ -1358,8 +1830,8 @@ buyNote.value = "";
 
 
   showModal({
-    title:"Order Placed Successfully",
-    message:	"The seller will contact you as soon as possible."
+    title:() => lspBoothT("booth.v10l.orderSuccessful", "Order Placed Successfully"),
+    message:	() => lspBoothT("booth.v10l.sellerContact", "The seller will contact you as soon as possible.")
   });
 
   syncMyCoin();
@@ -1417,19 +1889,19 @@ function createLuxuryOrderCard(o, isSeller) {
 
 const statusLabels = {
 
-  pending: "Pending",
+  pending: lspBoothT("booth.v10l.pending", "Pending"),
 
-  contacted: "Contacted",
+  contacted: lspBoothT("booth.v10l.contacted", "Contacted"),
 
-  buyer_received: "Buyer Received",
+  buyer_received: lspBoothT("booth.v10l.buyerReceived", "Buyer Received"),
 
-  dispute: "Under Dispute",
+  dispute: lspBoothT("booth.v10l.underDispute", "Under Dispute"),
 
-  done: "Completed",
+  done: lspBoothT("booth.v10l.completed", "Completed"),
 
-  refunded: "Refunded",
+  refunded: lspBoothT("booth.v10l.refunded", "Refunded"),
 
-  cancelled: "Cancelled"
+  cancelled: lspBoothT("booth.v10l.cancelled", "Cancelled")
 
 };
 
@@ -1449,7 +1921,7 @@ const statusLabels = {
     <div class="${isSeller ? "order-top" : "my-order-top"}">
 
       <div>
-        ${escapeBoothHtml(o.productName || "Product")}
+        ${escapeBoothHtml(o.productName || lspBoothT("booth.v10l.product", "Product"))}
         <span class="qty">
           × ${quantity}
         </span>
@@ -1457,7 +1929,7 @@ const statusLabels = {
 
       <div class="${isSeller ? "order-price" : "my-order-price"}">
         ${amount.toLocaleString("en-US")}
-        <small>diamonds</small>
+        <small>${lspBoothT("booth.v10l.diamonds", "diamonds")}</small>
       </div>
 
     </div>
@@ -1470,23 +1942,23 @@ const statusLabels = {
       <div class="order-buyer">
 
         <div>
-          <b>Buyer:</b>
+          <b>${lspBoothT("booth.v10l.buyer", "Buyer:")}</b>
           ${escapeBoothHtml(buyer.name || "—")}
         </div>
 
         <div>
-          <b>Phone:</b>
+          <b>${lspBoothT("booth.v10l.phone", "Phone:")}</b>
           ${escapeBoothHtml(buyer.phone || "—")}
         </div>
 
         <div>
-          <b>Address:</b>
+          <b>${lspBoothT("booth.v10l.address", "Address:")}</b>
           ${escapeBoothHtml(buyer.address || "—")}
         </div>
 
         ${buyer.note ? `
           <div>
-            <b>Notes:</b>
+            <b>${lspBoothT("booth.v10l.notes", "Notes:")}</b>
             ${escapeBoothHtml(buyer.note)}
           </div>
         ` : ""}
@@ -1495,18 +1967,18 @@ const statusLabels = {
     ` : ""}
 
     <div class="${isSeller ? "order-status" : "my-order-status"} ${statusClass}">
-      ${statusLabels[status] || "Processing"}
+      ${statusLabels[status] || lspBoothT("booth.v10l.processing", "Processing")}
     </div>
 
     ${status === "done" && o.adminApproved ? `
       <div class="order-admin-note">
-        This order has been completed by an administrator.
+        ${lspBoothT("booth.v10l.adminCompleted", "This order has been completed by an administrator.")}
       </div>
     ` : ""}
 
     ${status === "refunded" ? `
       <div class="order-admin-note">
-        A refund has been processed for this order.
+        ${lspBoothT("booth.v10l.refundProcessed", "A refund has been processed for this order.")}
       </div>
     ` : ""}
 
@@ -1536,7 +2008,7 @@ if (isSeller) {
   if (status === "pending") {
 
     addButton(
-      "Mark Contacted",
+      lspBoothT("booth.v10l.markContacted", "Mark Contacted"),
       () => contactOrder(o.id)
     );
 
@@ -1545,7 +2017,7 @@ if (isSeller) {
   if (status === "buyer_received") {
 
     addButton(
-      "Complete Order",
+      lspBoothT("booth.v10l.completeOrder", "Complete Order"),
       () => completeOrder(o.id)
     );
 
@@ -1553,7 +2025,7 @@ if (isSeller) {
 
   if (status === "contacted") {
 
-    addNote("Awaiting Buyer Confirmation");
+    addNote(lspBoothT("booth.v10l.awaitingBuyer", "Awaiting Buyer Confirmation"));
 
   }
 
@@ -1564,13 +2036,13 @@ if (isSeller) {
   ) {
 
     addButton(
-      "Remove History",
+      lspBoothT("booth.v10l.removeHistory", "Remove History"),
       () => hideOrder(o.id, "seller")
     );
 
   } else {
 
-    addNote("History removal requires Admin review");
+    addNote(lspBoothT("booth.v10l.adminReviewRequired", "History removal requires Admin review"));
 
   }
 
@@ -1582,7 +2054,7 @@ else {
   if (status === "pending") {
 
     addButton(
-      "Cancel Order",
+      lspBoothT("booth.v10l.cancelOrder", "Cancel Order"),
       () => cancelMyOrder(o.id)
     );
 
@@ -1591,7 +2063,7 @@ else {
   if (status === "contacted") {
 
     addButton(
-      "Confirm Receipt",
+      lspBoothT("booth.v10l.confirmReceipt", "Confirm Receipt"),
       () => markOrderReceived(o.id)
     );
 
@@ -1600,7 +2072,7 @@ else {
   if (["contacted", "buyer_received"].includes(status)) {
 
     addButton(
-      "Dispute / Refund",
+      lspBoothT("booth.v10l.disputeRefund", "Dispute / Refund"),
       () => openDispute(o.id)
     );
 
@@ -1609,7 +2081,7 @@ else {
   if (["done", "cancelled", "refunded"].includes(status)) {
 
     addButton(
-      "Remove History",
+      lspBoothT("booth.v10l.removeHistory", "Remove History"),
       () => hideOrder(o.id, "buyer")
     );
 
@@ -1642,7 +2114,7 @@ function renderMyOrders(orders) {
 
   if (!me.uid) {
     empty.classList.remove("hidden");
-    empty.textContent = "Please sign in to view your orders.";
+    empty.textContent = lspBoothT("booth.v10l.signInOrders", "Please sign in to view your orders.");
     list.innerHTML = "";
     return;
   }
@@ -1701,8 +2173,8 @@ function renderOrders(orders) {
 
 function markOrder(orderId, status){
   showModal({
-title: "Order Status",
-message: "Order status updates will be available soon."
+title: () => lspBoothT("booth.v10l.orderStatus", "Order Status"),
+message: () => lspBoothT("booth.v10l.statusComingSoon", "Order status updates will be available soon.")
   });
 }
 
@@ -1721,26 +2193,33 @@ if(addModal){
 
 
 function setProductSubmitting(loading){
+
   isSubmittingProduct = loading;
 
   if(!btnSubmitProduct) return;
 
-  if(loading){
-    btnSubmitProduct.disabled = true;
-    btnSubmitProduct.dataset._text =
-      btnSubmitProduct.textContent;
-    btnSubmitProduct.textContent = "Processing...";
-    btnSubmitProduct.style.opacity = ".6";
-  }else{
-    btnSubmitProduct.disabled = false;
-    btnSubmitProduct.textContent =
-      btnSubmitProduct.dataset._text || 	"Publish Product";
-    btnSubmitProduct.style.opacity = "1";
-  }
+  btnSubmitProduct.disabled = Boolean(loading);
+
+  btnSubmitProduct.style.opacity =
+    loading ? ".6" : "1";
+
+  delete btnSubmitProduct.dataset._text;
+
+  btnSubmitProduct.textContent = loading
+    ? lspBoothT(
+        "booth.v10l.processingDots",
+        "Processing..."
+      )
+    : editingProductId
+      ? lspBoothT(
+          "booth.v10l.saveChanges",
+          "Save Changes"
+        )
+      : lspBoothT(
+          "booth.v10l.publishProduct",
+          "Publish Product"
+        );
 }
-
-
-
 
 
 let galleryImages = [];
@@ -1839,6 +2318,7 @@ if(galleryImg){
 
 
 function resetUploadProgress(){
+  lspBoothUploadState = null;
   const wrap = document.getElementById("uploadProgressWrap");
   const bar  = document.getElementById("uploadProgressBar");
   const text = document.getElementById("uploadProgressText");
@@ -1854,8 +2334,8 @@ if (socket) {
   socket.on("system-notify", data => {
     if (data.type === "market-order") {
       showModal({
-        title: "New Order",
-        message: data.text
+        title: () => lspBoothT("booth.v10l.newOrder", "New Order"),
+        message: escapeBoothHtml(data.text)
       });
 
       // 🔔 reload booth để thấy đơn hàng mới
@@ -1869,8 +2349,8 @@ if (socket) {
 
 async function cancelMyOrder(orderId){
   showModal({
-    title: "Cancel Order",
-    message: "Are you sure you want to cancel this order?<br><small style='opacity:.7'>Your payment will be refunded.</small>",
+    title: () => lspBoothT("booth.v10l.cancelOrder", "Cancel Order"),
+    message: lspBoothT("booth.v10l.confirmCancel", "Are you sure you want to cancel this order?") + "<br><small style='opacity:.7'>" + lspBoothT("booth.v10l.refundNotice", "Your payment will be refunded.") + "</small>",
     confirm: true,
     onOk: async ()=>{
       const me = JSON.parse(localStorage.getItem("user_profile"));
@@ -1890,15 +2370,15 @@ async function cancelMyOrder(orderId){
 
         if(!data.ok){
           showModal({
-            title:"Cancellation Failed",
-            message: data.message || "Unable to cancel this order."
+            title:() => lspBoothT("booth.v10l.cancellationFailed", "Cancellation Failed"),
+            message: escapeBoothHtml(data.message || lspBoothT("booth.v10l.cancelFailed", "Unable to cancel this order."))
           });
           return;
         }
 
         showModal({
-          title:"Order Cancelled",
-          message:"Your order has been cancelled and refunded."
+          title:() => lspBoothT("booth.v10l.orderCancelled", "Order Cancelled"),
+          message:() => lspBoothT("booth.v10l.cancelledRefunded", "Your order has been cancelled and refunded.")
         });
 
         // ❌ KHÔNG cần loadBooth
@@ -1906,8 +2386,8 @@ async function cancelMyOrder(orderId){
 
       }catch(err){
         showModal({
-          title:"Error",
-          message:"Something went wrong. Please try again."
+          title:() => lspBoothT("booth.v10l.error", "Error"),
+          message:() => lspBoothT("booth.v10l.retryError", "Something went wrong. Please try again.")
         });
       }
     }
@@ -1919,15 +2399,15 @@ async function cancelMyOrder(orderId){
 
 async function contactOrder(orderId){
   showModal({
-    title: "Confirm Customer Contact",
-    message: "Have you contacted the customer about this order?",
+    title: () => lspBoothT("booth.v10l.confirmContact", "Confirm Customer Contact"),
+    message: () => lspBoothT("booth.v10l.contactQuestion", "Have you contacted the customer about this order?"),
     confirm: true,          // ✅ BẮT BUỘC
     onOk: async ()=>{       // ✅ ĐÚNG TÊN CALLBACK
       const me = JSON.parse(localStorage.getItem("user_profile"));
       if(!me?.uid){
         showModal({
-          title:"Sign In Required",
-          message:"Please sign in to continue."
+          title:() => lspBoothT("booth.v10l.signInRequired", "Sign In Required"),
+          message:() => lspBoothT("booth.v10l.signInContinue", "Please sign in to continue.")
         });
         return;
       }
@@ -1946,22 +2426,22 @@ async function contactOrder(orderId){
 
         if(!data.ok){
           showModal({
-            title:"Confirmation Failed",
-            message: data.message || "Unable to complete this action."
+            title:() => lspBoothT("booth.v10l.confirmationFailed", "Confirmation Failed"),
+            message: escapeBoothHtml(data.message || lspBoothT("booth.v10l.actionFailed", "Unable to complete this action."))
           });
           return;
         }
 
         showModal({
-          title:"Success",
-          message:"Order status updated to Contacted."
+          title:() => lspBoothT("booth.v10l.success", "Success"),
+          message:() => lspBoothT("booth.v10l.contactUpdated", "Order status updated to Contacted.")
         });
 
-        
+
       }catch(err){
         showModal({
-          title:"Connection Error",
-          message:	"Unable to connect to the server."
+          title:() => lspBoothT("booth.v10l.connectionError", "Connection Error"),
+          message:	() => lspBoothT("booth.v10l.connectFailed", "Unable to connect to the server.")
         });
       }
     }
@@ -1973,15 +2453,15 @@ async function contactOrder(orderId){
 
 async function completeOrder(orderId){
   showModal({
-    title: "Complete Order",
-    message: "Confirm that this order has been completed?",
+    title: () => lspBoothT("booth.v10l.completeOrder", "Complete Order"),
+    message: () => lspBoothT("booth.v10l.completeQuestion", "Confirm that this order has been completed?"),
     confirm: true,
     onOk: async ()=>{
       const me = JSON.parse(localStorage.getItem("user_profile"));
       if(!me?.uid){
         showModal({
-          title:"Sign In Required",
-          message:"Please sign in to continue."
+          title:() => lspBoothT("booth.v10l.signInRequired", "Sign In Required"),
+          message:() => lspBoothT("booth.v10l.signInContinue", "Please sign in to continue.")
         });
         return;
       }
@@ -1999,22 +2479,22 @@ async function completeOrder(orderId){
         const data = await res.json();
         if(!data.ok){
           showModal({
-            title:	"Unable to Complete Order",
-            message: data.message || "Unable to complete this action."
+            title:	() => lspBoothT("booth.v10l.completeFailed", "Unable to Complete Order"),
+            message: escapeBoothHtml(data.message || lspBoothT("booth.v10l.actionFailed", "Unable to complete this action."))
           });
           return;
         }
 
         showModal({
-          title:"Success",
-          message:"This order has been marked as completed."
+          title:() => lspBoothT("booth.v10l.success", "Success"),
+          message:() => lspBoothT("booth.v10l.markedCompleted", "This order has been marked as completed.")
         });
 
-        
+
       }catch(e){
         showModal({
-          title:"Connection Error",
-          message:	"Unable to connect to the server."
+          title:() => lspBoothT("booth.v10l.connectionError", "Connection Error"),
+          message:	() => lspBoothT("booth.v10l.connectFailed", "Unable to connect to the server.")
         });
       }
     }
@@ -2042,8 +2522,8 @@ if (
   // ✅ cho phép xoá
 } else {
   showModal({
-    title: 	"History Removal Unavailable",
-    message: "Order history can only be removed after the order is completed or cancelled."
+    title: 	() => lspBoothT("booth.v10l.historyUnavailable", "History Removal Unavailable"),
+    message: () => lspBoothT("booth.v10l.historyPolicy", "Order history can only be removed after the order is completed or cancelled.")
   });
   return;
 }
@@ -2051,8 +2531,8 @@ if (
 
 
   showModal({
-    title: "Remove Order History",
-    message: "Are you sure you want to remove this order from your history?",
+    title: () => lspBoothT("booth.v10l.removeOrderHistory", "Remove Order History"),
+    message: () => lspBoothT("booth.v10l.removeHistoryQuestion", "Are you sure you want to remove this order from your history?"),
     confirm: true,
     onOk: async ()=>{
 
@@ -2072,15 +2552,15 @@ if (
 
       if(!data.ok){
         showModal({
-          title:"Unable to Remove History",
-          message: data.message || "Unable to remove this order from your history."
+          title:() => lspBoothT("booth.v10l.removeHistoryFailed", "Unable to Remove History"),
+          message: escapeBoothHtml(data.message || lspBoothT("booth.v10l.removeHistoryFailedDescription", "Unable to remove this order from your history."))
         });
         return;
       }
 
       showModal({
-        title:"History Removed",
-        message:"The order has been removed from your history."
+        title:() => lspBoothT("booth.v10l.historyRemoved", "History Removed"),
+        message:() => lspBoothT("booth.v10l.historyRemovedDescription", "The order has been removed from your history.")
       });
 
       // ❌ không cần loadBooth
@@ -2093,8 +2573,8 @@ if (
 
 async function markOrderReceived(orderId){
   showModal({
-    title:"Confirm Delivery",
-    message:"Have you received your order?",
+    title:() => lspBoothT("booth.v10l.confirmDelivery", "Confirm Delivery"),
+    message:() => lspBoothT("booth.v10l.receivedQuestion", "Have you received your order?"),
     confirm:true,
     onOk: async ()=>{
       const me = JSON.parse(localStorage.getItem("user_profile"));
@@ -2108,7 +2588,7 @@ async function markOrderReceived(orderId){
       });
       const data = await res.json();
       if(!data.ok){
-        showModal({ title:"Error", message:data.message || "Unable to confirm receipt." });
+        showModal({ title:() => lspBoothT("booth.v10l.error", "Error"), message: escapeBoothHtml(data.message || lspBoothT("booth.v10l.receiptFailed", "Unable to confirm receipt.")) });
       }
     }
   });
@@ -2118,11 +2598,12 @@ async function markOrderReceived(orderId){
 
 function openDispute(orderId){
   showModal({
-    title:"Order Dispute",
+    title:() => lspBoothT("booth.v10l.orderDispute", "Order Dispute"),
 
   message: `
   <textarea id="disputeReason"
-    placeholder="Describe the issue..."
+    data-booth-live-placeholder="booth.v10l.describeIssue"
+    placeholder="${lspBoothT("booth.v10l.describeIssue", "Describe the issue...")}"
     style="width:100%;height:80px;margin-bottom:8px"></textarea>
 
   <input type="file"
@@ -2149,8 +2630,8 @@ function openDispute(orderId){
 
       if(!reason){
         showModal({
-  title: "Reason Required",
-  message: "Please describe the issue before submitting."
+  title: () => lspBoothT("booth.v10l.reasonRequired", "Reason Required"),
+  message: () => lspBoothT("booth.v10l.describeBeforeSubmit", "Please describe the issue before submitting.")
 });
         return;
       }
@@ -2178,9 +2659,9 @@ if (
 
   showModal({
 
-    title: "Invalid Dispute",
+    title: () => lspBoothT("booth.v10l.invalidDispute", "Invalid Dispute"),
 
-    message: "Sign in, enter up to 1000 characters and attach at most 5 files."
+    message: () => lspBoothT("booth.v10l.disputeLimits", "Sign in, enter up to 1000 characters and attach at most 5 files.")
 
   });
 
@@ -2298,9 +2779,9 @@ try {
 
   showModal({
 
-    title: "Unable to Submit",
+    title: () => lspBoothT("booth.v10l.unableSubmit", "Unable to Submit"),
 
-    message: "Please check your order status before trying again."
+    message: () => lspBoothT("booth.v10l.checkOrderStatus", "Please check your order status before trying again.")
 
   });
 
@@ -2309,8 +2790,8 @@ try {
 }
 
 showModal({
-  title: "Dispute Submitted",
-  message: "Your dispute has been submitted and is awaiting administrator review."
+  title: () => lspBoothT("booth.v10l.disputeSubmitted", "Dispute Submitted"),
+  message: () => lspBoothT("booth.v10l.disputeReview", "Your dispute has been submitted and is awaiting administrator review.")
 });
     }
   });
@@ -2348,9 +2829,9 @@ function showForceLogoutModal(message){
       <div class="fl-backdrop"></div>
       <div class="fl-box">
         <div class="fl-kicker">LIVESTREAM PRO · SECURITY</div>
-        <div class="fl-title">Session Ended</div>
+        <div class="fl-title">${lspBoothT("booth.v10l.sessionEnded", "Session Ended")}</div>
         <div class="fl-msg"></div>
-        <div class="fl-sub">You will be redirected to the login page...</div>
+        <div class="fl-sub">${lspBoothT("booth.v10l.redirectLogin", "You will be redirected to the login page...")}</div>
       </div>
     `;
     document.body.appendChild(modal);
@@ -2363,7 +2844,7 @@ function showForceLogoutModal(message){
 
 socket.on("force-logout", (data) => {
   const msg =
-  data?.message || "You have been signed out.";
+  data?.message || lspBoothT("booth.v10l.signedOut", "You have been signed out.");
 
   showForceLogoutModal(msg);
 
@@ -2377,3 +2858,6 @@ socket.on("force-logout", (data) => {
     location.href = "/login.html";
   }, 3000);
 });
+
+
+lspBoothInitLanguage();

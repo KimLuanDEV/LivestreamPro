@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport"
       content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>Booth | Livestream Pro</title>
+<title data-i18n="booth.v10l.title">Booth | Livestream Pro</title>
 
 <!-- BROWSER ICON -->
 <link rel="icon"
@@ -80,7 +80,7 @@ button,input,textarea{font:inherit}button{cursor:pointer;-webkit-tap-highlight-c
 <button type="button"
         class="booth-back"
         id="btnBack"
-        aria-label="Back to Marketplace">
+        aria-label="Back to Marketplace" data-booth-aria-label="booth.v10l.back">
 
   <svg width="24" height="24"
        viewBox="0 0 24 24"
@@ -101,7 +101,7 @@ button,input,textarea{font:inherit}button{cursor:pointer;-webkit-tap-highlight-c
       <div class="booth-logo-frame">
         <img id="boothLogo"
              class="booth-logo"
-             alt="Booth Logo">
+             alt="Booth Logo" data-booth-alt="booth.v10l.logo">
       </div>
 
       <div class="booth-identity">
@@ -112,7 +112,7 @@ button,input,textarea{font:inherit}button{cursor:pointer;-webkit-tap-highlight-c
           MARKETPLACE
         </div>
 
-        <div id="boothName" class="booth-name">
+        <div id="boothName" class="booth-name" data-booth-text="booth.v10l.booth">
           Booth
         </div>
 
@@ -122,7 +122,7 @@ button,input,textarea{font:inherit}button{cursor:pointer;-webkit-tap-highlight-c
 
     <button type="button"
             id="btnExtendBooth"
-            class="booth-extend hidden">
+            class="booth-extend hidden" data-i18n="booth.v10l.extend">
       Extend
     </button>
 
@@ -140,13 +140,13 @@ button,input,textarea{font:inherit}button{cursor:pointer;-webkit-tap-highlight-c
 
     <div class="booth-section-head">
 
-      <div class="booth-section-kicker">
+      <div class="booth-section-kicker" data-i18n="booth.v10l.collection">
         EXCLUSIVE COLLECTION
       </div>
 
-<h1>Product Collection</h1>
+<h1 data-i18n="booth.v10l.productCollection">Product Collection</h1>
 
-<p>
+<p data-i18n="booth.v10l.collectionDescription">
   Discover the products available
   in this booth.
 </p>
@@ -158,21 +158,21 @@ button,input,textarea{font:inherit}button{cursor:pointer;-webkit-tap-highlight-c
 
       <button type="button"
               class="tab active"
-              data-tab="products">
+              data-tab="products" data-i18n="booth.v10l.products">
         Products
       </button>
 
       <button type="button"
               class="tab hidden"
               data-tab="orders"
-              id="tabOrders">
+              id="tabOrders" data-i18n="booth.v10l.orders">
         Orders
       </button>
 
       <button type="button"
               class="tab hidden"
               data-tab="myOrders"
-              id="tabMyOrders">
+              id="tabMyOrders" data-i18n="booth.v10l.myOrders">
         My Orders
       </button>
 
@@ -192,7 +192,7 @@ button,input,textarea{font:inherit}button{cursor:pointer;-webkit-tap-highlight-c
            class="order-list"></div>
 
       <div id="orderEmpty"
-           class="empty-text hidden">
+           class="empty-text hidden" data-i18n="booth.v10l.noOrders">
         No orders yet.
       </div>
 
@@ -224,7 +224,7 @@ button,input,textarea{font:inherit}button{cursor:pointer;-webkit-tap-highlight-c
 <button type="button"
         class="add-product hidden"
         id="btnAddProduct"
-        aria-label="Add product">
+        aria-label="Add product" data-booth-aria-label="booth.v10l.addProductAction">
 
   <svg viewBox="0 0 24 24">
     <path d="M12 5v14M5 12h14"/>
@@ -251,11 +251,11 @@ button,input,textarea{font:inherit}button{cursor:pointer;-webkit-tap-highlight-c
     </div>
 
     <div class="rent-body">
-      <input id="pName" placeholder="Name">
+      <input id="pName" placeholder="Name" data-booth-placeholder="booth.v10l.name">
     <input id="pPrice"
        type="number"
        min="0"
-       placeholder="Price (💎)">
+       placeholder="Price (💎)" data-booth-placeholder="booth.v10l.price">
       <input type="file" id="pImageFile" accept="image/*" multiple>
 
 <img id="pImagePreview"
@@ -276,8 +276,8 @@ button,input,textarea{font:inherit}button{cursor:pointer;-webkit-tap-highlight-c
 </div>
 
 
-      <textarea id="pDesc" placeholder="Description"></textarea>
-      <input id="pStock" type="number"placeholder="Stock">
+      <textarea id="pDesc" placeholder="Description" data-booth-placeholder="booth.v10l.description"></textarea>
+      <input id="pStock" type="number"placeholder="Stock" data-booth-placeholder="booth.v10l.stock">
 
 
 
@@ -322,12 +322,12 @@ button,input,textarea{font:inherit}button{cursor:pointer;-webkit-tap-highlight-c
     <div class="rent-actions" style="display:flex;gap:10px;margin-top:14px">
 <button id="globalCancelBtn"
         class="rent-confirm"
-        style="flex:1;background:#333;display:none">
+        style="flex:1;background:#333;display:none" data-i18n="booth.v10l.cancel">
   Cancel
 </button>
       <button id="globalOkBtn"
         class="rent-confirm"
-        style="flex:1">
+        style="flex:1" data-i18n="booth.v10l.ok">
         OK
       </button>
     </div>
@@ -350,10 +350,10 @@ button,input,textarea{font:inherit}button{cursor:pointer;-webkit-tap-highlight-c
     <div class="rent-header">
 
       <div class="booth-modal-heading">
-        <div class="booth-modal-kicker">
+        <div class="booth-modal-kicker" data-i18n="booth.v10l.securePurchase">
           SECURE PURCHASE
         </div>
-       <b>Checkout</b>
+       <b data-i18n="booth.v10l.checkout">Checkout</b>
       </div>
 
 <button type="button"
@@ -366,43 +366,43 @@ button,input,textarea{font:inherit}button{cursor:pointer;-webkit-tap-highlight-c
 
     <div class="rent-body booth-buy-form">
 
-<p class="booth-form-intro">
+<p class="booth-form-intro" data-i18n="booth.v10l.checkoutDescription">
   Please provide your details so the seller
   can contact you and confirm your order.
 </p>
 
-      <label for="buyName">FULL NAME</label>
+      <label for="buyName" data-i18n="booth.v10l.fullName">FULL NAME</label>
       <input id="buyName"
              type="text"
              autocomplete="name"
-             placeholder="Enter your full name">
+             placeholder="Enter your full name" data-booth-placeholder="booth.v10l.enterName">
 
-      <label for="buyPhone">PHONE NUMBER</label>
+      <label for="buyPhone" data-i18n="booth.v10l.phoneNumber">PHONE NUMBER</label>
       <input id="buyPhone"
              type="tel"
              autocomplete="tel"
-             placeholder="Enter your phone number">
+             placeholder="Enter your phone number" data-booth-placeholder="booth.v10l.enterPhone">
 
-      <label for="buyAddress">DELIVERY ADDRESS</label>
+      <label for="buyAddress" data-i18n="booth.v10l.deliveryAddress">DELIVERY ADDRESS</label>
       <input id="buyAddress"
              type="text"
              autocomplete="street-address"
-             placeholder="Enter your delivery address">
+             placeholder="Enter your delivery address" data-booth-placeholder="booth.v10l.enterAddress">
 
-      <label for="buyQty">QUANTITY</label>
+      <label for="buyQty" data-i18n="booth.v10l.quantity">QUANTITY</label>
       <input id="buyQty"
              type="number"
              min="1"
              step="1"
              value="1">
 
-      <label for="buyNote">ORDER NOTES</label>
+      <label for="buyNote" data-i18n="booth.v10l.orderNotes">ORDER NOTES</label>
       <textarea id="buyNote"
-                placeholder="Additional instructions for the seller"></textarea>
+                placeholder="Additional instructions for the seller" data-booth-placeholder="booth.v10l.enterNotes"></textarea>
 
       <button type="button"
               class="rent-confirm"
-              onclick="submitBuyForm()">
+              onclick="submitBuyForm()" data-i18n="booth.v10l.confirmOrder">
         Confirm Order
       </button>
 
@@ -419,7 +419,7 @@ button,input,textarea{font:inherit}button{cursor:pointer;-webkit-tap-highlight-c
 <div id="galleryModal" class="modal-backdrop hidden">
   <div class="rent-modal" style="max-width:none;width:100%;height:100%;border-radius:0;background:#000">
     <div class="rent-header">
-      <b id="galleryTitle">Photos</b>
+      <b id="galleryTitle" data-i18n="booth.v10l.photos">Photos</b>
       <button type="button"
         class="bt-text-close"
         onclick="closeGallery()">
@@ -513,7 +513,8 @@ button,input,textarea{font:inherit}button{cursor:pointer;-webkit-tap-highlight-c
 
 <script src="/socket.io/socket.io.js"></script>
 <script src="/lsp-market-request.js?v=20261207-01"></script>
-<script src="/booth.js?v=20261207-02"></script>
+<script src="/lsp-i18n.js?v=20261212-i18n-v10l"></script>
+<script src="/booth.js?v=20261212-i18n-v10l"></script>
 <script src="/push-init.js?v=20261207-v12f3"></script>
 <script src="/app-entry-guard.js"></script>
 
