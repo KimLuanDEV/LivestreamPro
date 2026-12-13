@@ -14,6 +14,10 @@ const nativeUploadPolicy = require(
 );
 
 
+const nativePushPolicy = require(
+    "./lsp-native-push-policy"
+);
+
 const NATIVE_ORIGIN =
     "https://app.livestreampro.tv";
 
@@ -58,7 +62,20 @@ function isScopedNativeOrigin(req, options = {}) {
             ? req.headers["access-control-request-method"]
             : req.method;
 
-    const path = req.path;
+ const path = req.path;
+
+/* NATIVE PUSH FIREWALL V1.0 */
+
+const pushMethod =
+    nativePushPolicy.resolveRoute(path);
+
+if (pushMethod) {
+
+    return (
+        options.pushEnabled === true &&
+        pushMethod === method
+    );
+}
 
     if (ROUTES.has(path)) {
         return ROUTES.get(path) === method;
@@ -103,7 +120,22 @@ function isScopedNativeOrigin(req, options = {}) {
 
 function createNativeCors(options = {}) {
 
-    const routes = new Map(ROUTES);
+   const routes = new Map(ROUTES);
+
+/* NATIVE PUSH CORS V1.0 */
+
+if (options.pushEnabled === true) {
+
+    routes.set(
+        "/api/native-push/register",
+        "POST"
+    );
+
+    routes.set(
+        "/api/native-push/unregister",
+        "POST"
+    );
+}
 
     if (options.sfuEnabled === true) {
         for (const [path, method] of SFU_ROUTES) {

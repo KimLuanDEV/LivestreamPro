@@ -3022,6 +3022,19 @@ console.log(
 
 
 
+/* ==========================================
+   NATIVE PUSH FEATURE FLAG V1.0
+========================================== */
+
+const lspNativePushPolicy = require(
+    "./lsp-native-push-policy"
+);
+
+const LSP_NATIVE_PUSH_ENABLED =
+    LSP_NATIVE_AUTH_ENABLED === true &&
+    process.env.LSP_NATIVE_PUSH_ENABLED === "true";
+
+
 securityFirewall.installHttp(app, {
   allowedOrigins: [...LSP_ALLOWED_ORIGINS],
   getClientIp: lspGetClientIp,
@@ -3032,7 +3045,8 @@ securityFirewall.installHttp(app, {
       sfuEnabled: LSP_NATIVE_SFU_ENABLED,
       apiEnabled: LSP_NATIVE_API_ENABLED,
       accountEnabled: LSP_NATIVE_ACCOUNT_ENABLED,
-      uploadEnabled: LSP_NATIVE_UPLOAD_ENABLED
+      uploadEnabled: LSP_NATIVE_UPLOAD_ENABLED,
+      pushEnabled: LSP_NATIVE_PUSH_ENABLED
     });
   }
 });
@@ -3068,6 +3082,7 @@ if (LSP_NATIVE_AUTH_ENABLED) {
 
 accountEnabled: LSP_NATIVE_ACCOUNT_ENABLED,
 uploadEnabled: LSP_NATIVE_UPLOAD_ENABLED,
+pushEnabled: LSP_NATIVE_PUSH_ENABLED,
 
       requireAuth(req, res, next) {
         return securityAuth.requireAuth(
@@ -12938,6 +12953,10 @@ lspNativeAccountPolicy.isScopedWriteRequest(
 lspNativeUploadPolicy.isAllowedRequest(
     req,
     LSP_NATIVE_UPLOAD_ENABLED
+) ||
+lspNativePushPolicy.isAllowedRequest(
+    req,
+    LSP_NATIVE_PUSH_ENABLED
 )
 
   });
@@ -12983,6 +13002,8 @@ saveUsers(db);
 // Remove all push subscriptions
 // because all account sessions were revoked
 pushSubs.delete(String(uid));
+lspNativePushStore.revokeAccount(String(uid));
+lspNativePushChallenge.revokeAccount(String(uid));
 
       // Disconnect authenticated connections
       for (const client of io.sockets.sockets.values()) {
@@ -26657,6 +26678,76 @@ webpush.setVapidDetails(
 // uid -> Set<subscription>
 const pushSubs = new Map();
 
+/* NATIVE PUSH STORE V1.0 */
+
+const {
+    createNativePushStore
+} = require("./lsp-native-push-store");
+
+const lspNativePushStore =
+    createNativePushStore();
+
+/* NATIVE PUSH VERIFICATION ENGINE V1.0 */
+
+const {
+    createNativePushEngine
+} = require("./lsp-native-push-engine");
+
+const {
+    createNativePushChallenge
+} = require("./lsp-native-push-challenge");
+
+const {
+    createNativePushApi
+} = require("./lsp-native-push-api");
+
+const lspNativePushEngine =
+    createNativePushEngine({
+        enabled: LSP_NATIVE_PUSH_ENABLED
+    });
+
+const lspNativePushChallenge =
+    createNativePushChallenge();
+
+const lspNativePushApi =
+    createNativePushApi({
+
+        enabled: LSP_NATIVE_PUSH_ENABLED,
+
+        store: lspNativePushStore,
+
+        engine: lspNativePushEngine,
+
+        challenge: lspNativePushChallenge,
+
+        verifySession(req) {
+
+            try {
+
+                const identity =
+                    securityAuth.getIdentity(
+                        req.headers.cookie
+                    );
+
+                return Boolean(
+                    identity &&
+                    req.auth &&
+                    identity.uid === req.auth.uid &&
+                    identity.sessionId ===
+                        req.auth.sessionId &&
+                    Number.isSafeInteger(
+                        identity.expiresAt
+                    ) &&
+                    identity.expiresAt > Date.now()
+                );
+
+            } catch {
+
+                return false;
+            }
+        }
+    });
+
 
 
 // ===== ADMIN TOPUP COIN =====
@@ -31232,6 +31323,11 @@ app.post(
 
         pushSubs.delete(uid);
 
+        // Revoke native Android push bindings
+
+       lspNativePushStore.revokeAccount(String(uid));
+lspNativePushChallenge.revokeAccount(String(uid));
+
 
         /* ==================================
            DISCONNECT ALL USER SOCKETS
@@ -31432,6 +31528,8 @@ function lspRunDeletionQueue() {
     function afterCommit() {
       lspDeletionTombstones.add(uid);
       pushSubs.delete(uid);
+      lspNativePushStore.revokeAccount(String(uid));
+lspNativePushChallenge.revokeAccount(String(uid));
       activeUsers.delete(uid);
       securityAuth.invalidateCache();
     }
@@ -32345,6 +32443,12 @@ securityAuth.revokeAccount(acc);
 saveUsers(db, true);
 
 
+/* ==========================================
+   NATIVE PUSH PASSWORD REVOCATION V1.0
+========================================== */
+
+lspNativePushStore.revokeAccount(String(username));
+lspNativePushChallenge.revokeAccount(String(username));
   // Disconnect existing authenticated sockets
 for (const client of io.sockets.sockets.values()) {
 
@@ -32491,6 +32595,24 @@ function lspPushCurrentBindings(uid) {
     .filter(Boolean);
 }
 
+
+/* ==========================================
+   NATIVE ANDROID PUSH API V1.0
+========================================== */
+
+app.post(
+    "/api/native-push/register",
+    securityAuth.requireAuth,
+    lspNativePushApi.register
+);
+
+app.post(
+    "/api/native-push/unregister",
+    securityAuth.requireAuth,
+    lspNativePushApi.unregister
+);
+
+/* EXISTING WEB PUSH */
 
 app.post(
   "/api/push-subscribe",
