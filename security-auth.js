@@ -384,10 +384,14 @@ function verifyAccount(session) {
           .includes(req.method)
       ) {
 
-        if (!allowedOrigins.has(
-          req.headers.origin
-        )) {
+const allowedWriteOrigin =
+  allowedOrigins.has(req.headers.origin) ||
+  (
+    typeof options.allowScopedWriteOrigin === "function" &&
+    options.allowScopedWriteOrigin(req) === true
+  );
 
+if (!allowedWriteOrigin) {
           return res.status(403).json({
             ok: false,
             error: "INVALID_ORIGIN"

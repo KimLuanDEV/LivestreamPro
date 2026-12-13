@@ -2787,6 +2787,10 @@ const LSP_NATIVE_SOCKET_ENABLED =
   LSP_NATIVE_AUTH_ENABLED &&
   process.env.LSP_NATIVE_SOCKET_ENABLED === "true";
 
+const LSP_NATIVE_SFU_ENABLED =
+  LSP_NATIVE_SOCKET_ENABLED &&
+  process.env.LSP_NATIVE_SFU_ENABLED === "true";
+
 function lspIsNativeSocketOrigin(origin) {
   return origin === lspNativeCors.NATIVE_ORIGIN;
 }
@@ -3027,7 +3031,11 @@ console.log("[FIREWALL] HTTP protection enabled");
 ========================================== */
 
 if (LSP_NATIVE_AUTH_ENABLED) {
-  app.use(lspNativeCors.createNativeCors());
+  app.use(
+  lspNativeCors.createNativeCors({
+    sfuEnabled: LSP_NATIVE_SFU_ENABLED
+  })
+);
 }
 
 
@@ -12872,9 +12880,15 @@ const securityAuth = require("./security-auth")
 
     loadUsers: () => loadUsers(),
 
-    allowedOrigins: [
-      ...LSP_ALLOWED_ORIGINS
-    ]
+allowedOrigins: [
+  ...LSP_ALLOWED_ORIGINS
+],
+
+allowScopedWriteOrigin: req =>
+  lspNativeCors.isNativeSfuRequest(
+    req,
+    LSP_NATIVE_SFU_ENABLED
+  )
 
   });
 

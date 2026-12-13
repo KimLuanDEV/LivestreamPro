@@ -11,11 +11,35 @@ const ROUTES = new Map([
     ["/api/push-current-account", "GET"]
 ]);
 
-function createNativeCors() {
+const SFU_ROUTES = new Map([
+    ["/api/sfu/token", "POST"],
+    ["/api/sfu/pk-token", "POST"]
+]);
+
+function isNativeSfuRequest(req, enabled) {
+
+    return (
+        enabled === true &&
+        req.headers.origin === NATIVE_ORIGIN &&
+        req.method === "POST" &&
+        SFU_ROUTES.has(req.path) &&
+        Boolean(req.is("application/json"))
+    );
+}
+
+function createNativeCors(options = {}) {
+
+    const routes = new Map(ROUTES);
+
+    if (options.sfuEnabled === true) {
+        for (const [path, method] of SFU_ROUTES) {
+            routes.set(path, method);
+        }
+    }
 
     return function nativeCors(req, res, next) {
 
-        const method = ROUTES.get(req.path);
+        const method = routes.get(req.path);
 
         if (method) {
             res.vary("Origin");
@@ -113,5 +137,6 @@ function createNativeCors() {
 
 module.exports = {
     NATIVE_ORIGIN,
-    createNativeCors
+    createNativeCors,
+    isNativeSfuRequest
 };
