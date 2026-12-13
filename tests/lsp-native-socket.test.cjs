@@ -23,10 +23,24 @@ const policyEnd = source.indexOf(
 assert(policyStart >= 0);
 assert(policyEnd > policyStart);
 
-const policySource = source.slice(
-    policyStart,
-    policyEnd
+const socketFlagEnd = source.indexOf(
+    ";",
+    policyStart
 );
+
+const socketFunctionsStart = source.indexOf(
+    "function lspIsNativeSocketOrigin(",
+    socketFlagEnd
+);
+
+assert(socketFlagEnd > policyStart);
+assert(socketFunctionsStart > socketFlagEnd);
+assert(policyEnd > socketFunctionsStart);
+
+const policySource =
+    source.slice(policyStart, socketFlagEnd + 1) +
+    "\n" +
+    source.slice(socketFunctionsStart, policyEnd);
 
 const guardStart = source.indexOf(
     "io.use((socket, next) => {",

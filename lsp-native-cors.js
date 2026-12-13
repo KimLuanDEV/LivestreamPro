@@ -9,6 +9,10 @@ const nativeAccountPolicy = require(
     "./lsp-native-account-policy"
 );
 
+const nativeUploadPolicy = require(
+    "./lsp-native-upload-policy"
+);
+
 
 const NATIVE_ORIGIN =
     "https://app.livestreampro.tv";
@@ -46,7 +50,117 @@ function createNativeCors(options = {}) {
         }
     }
 
-    return function nativeCors(req, res, next) {
+        return function nativeCors(req, res, next) {
+
+        /* ==========================================
+           NATIVE UPLOAD CORS V1.0
+        ========================================== */
+
+        const uploadPolicy =
+            nativeUploadPolicy.resolveRoute(req.path);
+
+        if (uploadPolicy) {
+
+            res.vary("Origin");
+
+            if (req.headers.origin === NATIVE_ORIGIN) {
+
+                res.setHeader("Cache-Control", "no-store");
+
+                if (options.uploadEnabled !== true) {
+
+                    return res.status(403).json({
+                        ok: false,
+                        error: "NATIVE_UPLOAD_DISABLED"
+                    });
+                }
+
+                if (req.method === "OPTIONS") {
+
+                    res.vary("Access-Control-Request-Method");
+                    res.vary("Access-Control-Request-Headers");
+
+                    const requestedMethod =
+                        req.headers["access-control-request-method"];
+
+                    const requestedHeaders = String(
+                        req.headers["access-control-request-headers"] || ""
+                    )
+                        .split(",")
+                        .map(value => value.trim().toLowerCase())
+                        .filter(Boolean);
+
+                    if (
+                        requestedMethod !== "POST" ||
+                        requestedHeaders.some(
+                            header => !uploadPolicy.headers.includes(header)
+                        )
+                    ) {
+                        return res.sendStatus(403);
+                    }
+
+                } else if (req.method !== "POST") {
+
+                    return res.status(405).json({
+                        ok: false,
+                        error: "NATIVE_METHOD_DENIED"
+                    });
+                }
+
+                res.setHeader(
+                    "Access-Control-Allow-Origin",
+                    NATIVE_ORIGIN
+                );
+
+                res.setHeader(
+                    "Access-Control-Allow-Credentials",
+                    "true"
+                );
+
+                if (req.method === "OPTIONS") {
+
+                    res.setHeader(
+                        "Access-Control-Allow-Methods",
+                        "POST"
+                    );
+
+                    res.setHeader(
+                        "Access-Control-Allow-Headers",
+                        uploadPolicy.headers.join(", ")
+                    );
+
+                    res.setHeader(
+                        "Access-Control-Max-Age",
+                        "300"
+                    );
+
+                    return res.status(204).end();
+                }
+
+                if (
+                    !nativeUploadPolicy.isAllowedRequest(
+                        req,
+                        options.uploadEnabled
+                    )
+                ) {
+
+                    return res.status(415).json({
+                        ok: false,
+                        error: "NATIVE_CONTENT_TYPE_DENIED"
+                    });
+                }
+
+                if (typeof options.requireAuth !== "function") {
+
+                    return res.status(503).json({
+                        ok: false,
+                        error: "NATIVE_AUTH_UNAVAILABLE"
+                    });
+                }
+
+                return options.requireAuth(req, res, next);
+            }
+        }
 
     /* ==========================================
        NATIVE ACCOUNT CORS V1.0

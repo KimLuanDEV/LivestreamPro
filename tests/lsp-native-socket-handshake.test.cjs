@@ -13,10 +13,34 @@ const source = fs.readFileSync("server.js", "utf8");
 const NATIVE = "https://app.livestreampro.tv";
 const WEBSITE = "https://livestreampro.tv";
 
-const policy = source.slice(
-    source.indexOf("const LSP_NATIVE_SOCKET_ENABLED ="),
-    source.indexOf('console.log("[LSP DOMAIN] Primary:"')
+const policyStart = source.indexOf(
+    "const LSP_NATIVE_SOCKET_ENABLED ="
 );
+
+const socketFlagEnd = source.indexOf(
+    ";",
+    policyStart
+);
+
+const socketFunctionsStart = source.indexOf(
+    "function lspIsNativeSocketOrigin(",
+    socketFlagEnd
+);
+
+const policyEnd = source.indexOf(
+    'console.log("[LSP DOMAIN] Primary:"',
+    socketFunctionsStart
+);
+
+assert(policyStart >= 0);
+assert(socketFlagEnd > policyStart);
+assert(socketFunctionsStart > socketFlagEnd);
+assert(policyEnd > socketFunctionsStart);
+
+const policy =
+    source.slice(policyStart, socketFlagEnd + 1) +
+    "\n" +
+    source.slice(socketFunctionsStart, policyEnd);
 
 const guardStart = source.indexOf(
     "io.use((socket, next) => {",

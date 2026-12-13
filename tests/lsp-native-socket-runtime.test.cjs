@@ -37,7 +37,24 @@ assert(policyEnd > policyStart);
 assert(middlewareStart >= 0);
 assert(middlewareEnd > middlewareStart);
 
-const policy = source.slice(policyStart, policyEnd);
+const socketFlagEnd = source.indexOf(
+    ";",
+    policyStart
+);
+
+const socketFunctionsStart = source.indexOf(
+    "function lspIsNativeSocketOrigin(",
+    socketFlagEnd
+);
+
+assert(socketFlagEnd > policyStart);
+assert(socketFunctionsStart > socketFlagEnd);
+assert(policyEnd > socketFunctionsStart);
+
+const policy =
+    source.slice(policyStart, socketFlagEnd + 1) +
+    "\n" +
+    source.slice(socketFunctionsStart, policyEnd);
 
 const middleware = source.slice(
     middlewareStart,

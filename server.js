@@ -2803,6 +2803,14 @@ const lspNativeAccountPolicy = require(
     "./lsp-native-account-policy"
 );
 
+const lspNativeUploadPolicy = require(
+    "./lsp-native-upload-policy"
+);
+
+const LSP_NATIVE_UPLOAD_ENABLED =
+    LSP_NATIVE_AUTH_ENABLED &&
+    process.env.LSP_NATIVE_UPLOAD_ENABLED === "true";
+
 function lspIsNativeSocketOrigin(origin) {
   return origin === lspNativeCors.NATIVE_ORIGIN;
 }
@@ -3050,6 +3058,7 @@ if (LSP_NATIVE_AUTH_ENABLED) {
       apiEnabled: LSP_NATIVE_API_ENABLED,
 
 accountEnabled: LSP_NATIVE_ACCOUNT_ENABLED,
+uploadEnabled: LSP_NATIVE_UPLOAD_ENABLED,
 
       requireAuth(req, res, next) {
         return securityAuth.requireAuth(
@@ -12913,10 +12922,14 @@ allowScopedWriteOrigin: req =>
         req,
         LSP_NATIVE_SFU_ENABLED
     ) ||
-    lspNativeAccountPolicy.isScopedWriteRequest(
-        req,
-        LSP_NATIVE_ACCOUNT_ENABLED
-    )
+lspNativeAccountPolicy.isScopedWriteRequest(
+    req,
+    LSP_NATIVE_ACCOUNT_ENABLED
+) ||
+lspNativeUploadPolicy.isAllowedRequest(
+    req,
+    LSP_NATIVE_UPLOAD_ENABLED
+)
 
   });
 
@@ -13456,6 +13469,29 @@ function lspSocialPayloadError(
   if (!lspIsSocketObjectPayload(body)) {
     return "INVALID_SOCIAL_PAYLOAD";
   }
+
+
+
+  /* SOCIAL POST REQUEST ID V1.0 */
+
+if (
+  event === "lp-post" &&
+  body.clientRequestId !== undefined
+) {
+
+  if (
+    typeof body.clientRequestId !== "string" ||
+    !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(
+      body.clientRequestId
+    )
+  ) {
+
+    return "INVALID_POST_REQUEST_ID";
+
+  }
+
+}
+
 
 
   /* ===== OPTIONAL COMMENT ID V1.7 ===== */
@@ -19659,6 +19695,53 @@ function lspOwnedMediaHandler(kind) {
 
       }
 
+
+      /* NATIVE UPLOAD SECURITY V1.0 */
+
+      if (
+        req.headers.origin ===
+        lspNativeUploadPolicy.NATIVE_ORIGIN
+      ) {
+
+        if (
+          !lspNativeUploadPolicy.isAllowedRequest(
+            req,
+            LSP_NATIVE_UPLOAD_ENABLED
+          )
+        ) {
+
+          return res.status(403).json({
+            error: "NATIVE_UPLOAD_DENIED"
+          });
+        }
+
+        if (
+          !req.auth?.uid ||
+          req.auth.uid !== uid
+        ) {
+
+          return res.status(403).json({
+            error: "ACCESS_DENIED"
+          });
+        }
+
+        const uploadError =
+          lspNativeUploadPolicy.validateFile(
+            req.path,
+            req.file
+          );
+
+        if (uploadError) {
+
+          return res.status(
+            uploadError === "FILE_TOO_LARGE"
+              ? 413
+              : 400
+          ).json({
+            error: uploadError
+          });
+        }
+      }
 
       /* UPLOAD WITH OWNER METADATA */
 
@@ -37556,13 +37639,20 @@ lspSocialOn(socket, "lp-edit-post", (payload, ack) => {
 
 
 
-lspSocialOn(socket, "lp-post", post => {
+lspSocialOn(socket, "lp-post", (post, ack) => {
   const uid = socket.data.uid;
 
   const db = loadUsers();
   const user = db[uid];
 
-  if (!uid || !user || !post) return;
+  if (!uid || !user || !post) {
+  return lspSocialReject(
+    socket,
+    "lp-post",
+    "POST_ACCESS_DENIED",
+    ack
+  );
+}
 
   const text = String(post.text || "").trim();
 
@@ -37572,11 +37662,53 @@ lspSocialOn(socket, "lp-post", post => {
 
   const video = String(post.video || "");
 
-  if (!text && !images.length && !video) return;
+  if (!text && !images.length && !video) {
+  return lspSocialReject(
+    socket,
+    "lp-post",
+    "EMPTY_POST",
+    ack
+  );
+}
 
-  const clean = {
-    id: Date.now() + "_" +
-      Math.random().toString(36).slice(2),
+/* SOCIAL POST IDEMPOTENCY V1.0 */
+
+const clientRequestId =
+  post.clientRequestId || "";
+
+if (clientRequestId) {
+
+  const existing = lpPosts.find(item =>
+    String(item.uid) === String(uid) &&
+    item.clientRequestId === clientRequestId
+  );
+
+  if (existing) {
+
+    if (typeof ack === "function") {
+
+      ack({
+        ok: true,
+        event: "lp-post",
+        postId: existing.id,
+        duplicate: true
+      });
+
+    }
+
+    return;
+
+  }
+
+}
+
+const clean = {
+  id: Date.now() + "_" +
+    Math.random().toString(36).slice(2),
+
+  ...(clientRequestId
+    ? { clientRequestId }
+    : {}),
 
     uid: String(uid),
 
@@ -37606,30 +37738,77 @@ lspSocialOn(socket, "lp-post", post => {
 
 
 
-// Chỉ tiếp tục nếu bài viết đã được lưu.
+/* ==========================================
+   SOCIAL POST COMMITTED ACK V1.0
+========================================== */
+
 if (!saveSocial()) {
 
-  throw new Error(
-    "SOCIAL_SAVE_FAILED"
+  return lspSocialReject(
+    socket,
+    "lp-post",
+    "SOCIAL_SAVE_FAILED",
+    ack
   );
 
 }
 
+/* ACK ONLY AFTER SUCCESSFUL COMMIT */
 
-// Chỉ phát bài mới tới người có quyền xem.
-emitSocialPostToAllowedUsers(
-  "lp-post",
-  clean,
-  clean
-);
+if (typeof ack === "function") {
 
+  try {
 
-/* ==========================================
-   SOCIAL NOTIFICATION V1.0C
-   NEW POST
-========================================== */
+    ack({
+      ok: true,
+      event: "lp-post",
+      postId: clean.id
+    });
 
-lspNotifyNewSocialPost(clean);
+  } catch (error) {
+
+    console.warn(
+      "[SOCIAL POST ACK]",
+      error?.name
+    );
+
+  }
+
+}
+
+/* REALTIME DELIVERY */
+
+try {
+
+  emitSocialPostToAllowedUsers(
+    "lp-post",
+    clean,
+    clean
+  );
+
+} catch (error) {
+
+  console.error(
+    "[SOCIAL POST DELIVERY]",
+    error?.name
+  );
+
+}
+
+/* SOCIAL NOTIFICATION */
+
+try {
+
+  lspNotifyNewSocialPost(clean);
+
+} catch (error) {
+
+  console.error(
+    "[SOCIAL POST NOTIFICATION]",
+    error?.name
+  );
+
+}
 
 
 });
