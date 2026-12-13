@@ -2791,6 +2791,18 @@ const LSP_NATIVE_SFU_ENABLED =
   LSP_NATIVE_SOCKET_ENABLED &&
   process.env.LSP_NATIVE_SFU_ENABLED === "true";
 
+const LSP_NATIVE_API_ENABLED =
+    LSP_NATIVE_AUTH_ENABLED &&
+    process.env.LSP_NATIVE_API_ENABLED === "true";
+
+const LSP_NATIVE_ACCOUNT_ENABLED =
+    LSP_NATIVE_AUTH_ENABLED &&
+    process.env.LSP_NATIVE_ACCOUNT_ENABLED === "true";
+
+const lspNativeAccountPolicy = require(
+    "./lsp-native-account-policy"
+);
+
 function lspIsNativeSocketOrigin(origin) {
   return origin === lspNativeCors.NATIVE_ORIGIN;
 }
@@ -3032,10 +3044,22 @@ console.log("[FIREWALL] HTTP protection enabled");
 
 if (LSP_NATIVE_AUTH_ENABLED) {
   app.use(
-  lspNativeCors.createNativeCors({
-    sfuEnabled: LSP_NATIVE_SFU_ENABLED
-  })
-);
+    lspNativeCors.createNativeCors({
+      sfuEnabled: LSP_NATIVE_SFU_ENABLED,
+
+      apiEnabled: LSP_NATIVE_API_ENABLED,
+
+accountEnabled: LSP_NATIVE_ACCOUNT_ENABLED,
+
+      requireAuth(req, res, next) {
+        return securityAuth.requireAuth(
+          req,
+          res,
+          next
+        );
+      }
+    })
+  );
 }
 
 
@@ -12885,10 +12909,14 @@ allowedOrigins: [
 ],
 
 allowScopedWriteOrigin: req =>
-  lspNativeCors.isNativeSfuRequest(
-    req,
-    LSP_NATIVE_SFU_ENABLED
-  )
+    lspNativeCors.isNativeSfuRequest(
+        req,
+        LSP_NATIVE_SFU_ENABLED
+    ) ||
+    lspNativeAccountPolicy.isScopedWriteRequest(
+        req,
+        LSP_NATIVE_ACCOUNT_ENABLED
+    )
 
   });
 
@@ -27424,7 +27452,13 @@ app.post("/api/register-device", (req, res) => {
 
   res.set("Cache-Control", "no-store");
 
-  if (!isLspAllowedOrigin(req.get("origin"))) {
+if (
+    !isLspAllowedOrigin(req.get("origin")) &&
+    !lspNativeAccountPolicy.isRegistrationRequest(
+        req,
+        LSP_NATIVE_ACCOUNT_ENABLED
+    )
+) {
     return res.status(403).json({
       error: "invalid"
     });
@@ -27486,7 +27520,13 @@ app.post("/api/register", async (req, res) => {
        01. VERIFY REQUEST ORIGIN
     ================================ */
 
-    if (!isLspAllowedOrigin(req.get("origin"))) {
+   if (
+    !isLspAllowedOrigin(req.get("origin")) &&
+    !lspNativeAccountPolicy.isRegistrationRequest(
+        req,
+        LSP_NATIVE_ACCOUNT_ENABLED
+    )
+) {
 
       return res.status(403).json({
         error: "invalid"
@@ -29002,11 +29042,13 @@ app.post(
        DOMAIN SECURITY
     ====================================== */
 
-    if (
-      !isLspAllowedOrigin(
-        req.get("origin") || ""
-      )
-    ) {
+if (
+    !isLspAllowedOrigin(req.get("origin") || "") &&
+    !lspNativeAccountPolicy.isScopedWriteRequest(
+        req,
+        LSP_NATIVE_ACCOUNT_ENABLED
+    )
+) {
 
       return res.status(403).json({
         ok: false,
@@ -29750,13 +29792,13 @@ app.post(
        VERIFY REQUEST ORIGIN
     ====================================== */
 
-    if (
-
-      !isLspAllowedOrigin(
-        req.get("origin") || ""
-      )
-
-    ) {
+if (
+    !isLspAllowedOrigin(req.get("origin") || "") &&
+    !lspNativeAccountPolicy.isScopedWriteRequest(
+        req,
+        LSP_NATIVE_ACCOUNT_ENABLED
+    )
+) {
 
       return fail(
         403,
@@ -32020,7 +32062,52 @@ const {
 
 
 
-app.post("/api/change-password", async (req,res)=>{
+/* ==========================================
+   NATIVE PASSWORD SELF PROTECTION V1.0
+========================================== */
+
+function lspNativePasswordGuard(req, res, next) {
+
+    if (
+        req.headers.origin !==
+        lspNativeAccountPolicy.NATIVE_ORIGIN
+    ) {
+        return next();
+    }
+
+    res.setHeader("Cache-Control", "no-store");
+
+    if (
+        !lspNativeAccountPolicy.isAllowedRequest(
+            req,
+            LSP_NATIVE_ACCOUNT_ENABLED
+        )
+    ) {
+        return res.status(403).json({
+            ok: false,
+            error: "NATIVE_PASSWORD_DENIED"
+        });
+    }
+
+    return securityAuth.requireAuth(req, res, () => {
+
+        if (
+            !lspNativeAccountPolicy.isSelfPasswordRequest(req)
+        ) {
+            return res.status(403).json({
+                ok: false,
+                error: "ACCESS_DENIED"
+            });
+        }
+
+        return next();
+    });
+}
+
+app.post(
+    "/api/change-password",
+    lspNativePasswordGuard,
+    async (req,res)=>{
   lspDeletionAsyncInFlight++;
   try {
 

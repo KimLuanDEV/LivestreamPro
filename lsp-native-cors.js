@@ -1,6 +1,15 @@
 
 "use strict";
 
+const nativeApiPolicy = require(
+    "./lsp-native-api-policy"
+);
+
+const nativeAccountPolicy = require(
+    "./lsp-native-account-policy"
+);
+
+
 const NATIVE_ORIGIN =
     "https://app.livestreampro.tv";
 
@@ -39,7 +48,141 @@ function createNativeCors(options = {}) {
 
     return function nativeCors(req, res, next) {
 
-        const method = routes.get(req.path);
+    /* ==========================================
+       NATIVE ACCOUNT CORS V1.0
+    ========================================== */
+
+    const accountMethod =
+        req.method === "OPTIONS"
+            ? req.headers["access-control-request-method"]
+            : req.method;
+
+    const accountPolicy =
+        options.accountEnabled === true
+            ? nativeAccountPolicy.resolveRoute(
+                req.path,
+                accountMethod
+            )
+            : null;
+
+    if (
+        nativeAccountPolicy.resolveRoute(req.path, "GET") ||
+        nativeAccountPolicy.resolveRoute(req.path, "POST")
+    ) {
+        res.vary("Origin");
+    }
+
+    if (
+        req.headers.origin === NATIVE_ORIGIN &&
+        accountPolicy
+    ) {
+
+        res.setHeader("Cache-Control", "no-store");
+
+        const allowedHeaders =
+            accountPolicy.contentType
+                ? ["content-type"]
+                : [];
+
+        if (req.method === "OPTIONS") {
+
+            res.vary("Access-Control-Request-Method");
+            res.vary("Access-Control-Request-Headers");
+
+            const requestedHeaders = String(
+                req.headers["access-control-request-headers"] || ""
+            )
+                .split(",")
+                .map(value => value.trim().toLowerCase())
+                .filter(Boolean);
+
+            if (
+                requestedHeaders.some(
+                    header => !allowedHeaders.includes(header)
+                )
+            ) {
+                return res.sendStatus(403);
+            }
+        }
+
+        res.setHeader(
+            "Access-Control-Allow-Origin",
+            NATIVE_ORIGIN
+        );
+
+        res.setHeader(
+            "Access-Control-Allow-Credentials",
+            "true"
+        );
+
+        if (req.method === "OPTIONS") {
+
+            res.setHeader(
+                "Access-Control-Allow-Methods",
+                accountMethod
+            );
+
+            if (allowedHeaders.length) {
+
+                res.setHeader(
+                    "Access-Control-Allow-Headers",
+                    allowedHeaders.join(", ")
+                );
+            }
+
+            res.setHeader(
+                "Access-Control-Max-Age",
+                "300"
+            );
+
+            return res.status(204).end();
+        }
+
+        if (
+            !nativeAccountPolicy.isAllowedRequest(
+                req,
+                options.accountEnabled
+            )
+        ) {
+
+            return res.status(415).json({
+                ok: false,
+                error: "NATIVE_CONTENT_TYPE_DENIED"
+            });
+        }
+
+        if (accountPolicy.authenticated) {
+
+            if (
+                typeof options.requireAuth !== "function"
+            ) {
+
+                return res.status(503).json({
+                    ok: false,
+                    error: "NATIVE_AUTH_UNAVAILABLE"
+                });
+            }
+
+            return options.requireAuth(req, res, next);
+        }
+
+        return next();
+    }
+
+    /* ===== EXISTING NATIVE CORS ENGINE ===== */
+
+        const apiPolicy =
+    options.apiEnabled === true
+        ? nativeApiPolicy.resolveRoute(req.path)
+        : null;
+
+const method =
+    routes.get(req.path) ||
+    apiPolicy?.method;
+
+const allowedHeaders = apiPolicy
+    ? apiPolicy.headers
+    : ["content-type"];
 
         if (method) {
             res.vary("Origin");
@@ -77,7 +220,7 @@ function createNativeCors(options = {}) {
             if (
                 requestedMethod !== method ||
                 requestedHeaders.some(
-                    header => header !== "content-type"
+                    header => !allowedHeaders.includes(header)
                 )
             ) {
                 return res.sendStatus(403);
@@ -108,10 +251,10 @@ function createNativeCors(options = {}) {
                 method
             );
 
-            res.setHeader(
-                "Access-Control-Allow-Headers",
-                "Content-Type"
-            );
+res.setHeader(
+    "Access-Control-Allow-Headers",
+    allowedHeaders.join(", ")
+);
 
             res.setHeader(
                 "Access-Control-Max-Age",
@@ -131,7 +274,25 @@ function createNativeCors(options = {}) {
             });
         }
 
-        return next();
+if (apiPolicy) {
+
+    if (
+        typeof options.requireAuth !== "function"
+    ) {
+        return res.status(503).json({
+            ok: false,
+            error: "NATIVE_AUTH_UNAVAILABLE"
+        });
+    }
+
+    return options.requireAuth(
+        req,
+        res,
+        next
+    );
+}
+
+return next();
     };
 }
 
