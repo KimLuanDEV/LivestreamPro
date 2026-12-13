@@ -2783,7 +2783,21 @@ const lspNativeCors = require("./lsp-native-cors");
 const LSP_NATIVE_AUTH_ENABLED =
   process.env.LSP_NATIVE_AUTH_ENABLED === "true";
 
+const LSP_NATIVE_SOCKET_ENABLED =
+  LSP_NATIVE_AUTH_ENABLED &&
+  process.env.LSP_NATIVE_SOCKET_ENABLED === "true";
 
+function lspIsNativeSocketOrigin(origin) {
+  return origin === lspNativeCors.NATIVE_ORIGIN;
+}
+
+function lspIsAllowedSocketOrigin(origin) {
+  if (lspIsNativeSocketOrigin(origin)) {
+    return LSP_NATIVE_SOCKET_ENABLED;
+  }
+
+  return !origin || isLspAllowedOrigin(origin);
+}
 
 console.log("[LSP DOMAIN] Primary:", LSP_PUBLIC_URL);
 console.log("[LSP DOMAIN] Allowed:", [...LSP_ALLOWED_ORIGINS]);
@@ -3023,10 +3037,10 @@ if (LSP_NATIVE_AUTH_ENABLED) {
 
 const io = new Server(server, {
 
-  cors: {
-    origin: [...LSP_ALLOWED_ORIGINS],
-    methods: ["GET", "POST"]
-  },
+
+cors: false,
+
+
 
   // Maximum incoming message: 1 MB
   maxHttpBufferSize: 1024 * 1024,
@@ -3050,9 +3064,8 @@ allowRequest: (req, callback) => {
   // Origin validation
   const origin = req.headers.origin;
 
-  const allowed =
-    !origin ||
-    isLspAllowedOrigin(origin);
+const allowed =
+  lspIsAllowedSocketOrigin(origin);
 
   return callback(null, allowed);
 
@@ -3077,9 +3090,86 @@ io.engine.use((req, res, next) => {
 
   }
 
+
+  // LSP NATIVE SOCKET REQUEST ORIGIN GUARD V1.0
+
+  const origin = req.headers.origin;
+
+  if (!lspIsAllowedSocketOrigin(origin)) {
+    return next(
+      new Error("SOCKET_ORIGIN_DENIED")
+    );
+  }
+
+
+
+  const sid = req._query?.sid;
+
+  if (sid) {
+
+    const client = io.engine.clients[sid];
+
+    if (client) {
+
+      const initialOrigin =
+        client.request?.headers?.origin;
+
+      const nativeSession =
+        lspIsNativeSocketOrigin(initialOrigin);
+
+      const nativeRequest =
+        lspIsNativeSocketOrigin(origin);
+
+      if (
+        (nativeSession || nativeRequest) &&
+        initialOrigin !== origin
+      ) {
+        return next(
+          new Error("SOCKET_ORIGIN_MISMATCH")
+        );
+      }
+    }
+  }
+
+
   next();
 
 });
+
+
+/* ==========================================
+   LSP SOCKET SCOPED CORS V1.0
+========================================== */
+
+const lspSocketCors = require("cors");
+
+io.engine.use(
+  lspSocketCors((req, callback) => {
+
+    const origin = req.headers.origin;
+
+    const allowed =
+      Boolean(origin) &&
+      lspIsAllowedSocketOrigin(origin);
+
+    callback(null, {
+
+      origin: allowed ? origin : false,
+
+      methods: ["GET", "POST"],
+
+      credentials:
+        allowed &&
+        LSP_NATIVE_SOCKET_ENABLED &&
+        lspIsNativeSocketOrigin(origin),
+
+      optionsSuccessStatus: 204
+
+    });
+
+  })
+);
+
 
 
 /* ==========================================
@@ -13113,6 +13203,38 @@ socket.data.sessionId = crypto
   }
 });
 
+
+/* ==========================================
+   LSP NATIVE SOCKET SESSION GUARD V1.0
+========================================== */
+
+io.use((socket, next) => {
+
+  const origin =
+    socket.handshake.headers.origin;
+
+  if (!lspIsNativeSocketOrigin(origin)) {
+    return next();
+  }
+
+  if (!LSP_NATIVE_SOCKET_ENABLED) {
+    return next(
+      new Error("NATIVE_SOCKET_DISABLED")
+    );
+  }
+
+  if (
+    socket.data.authenticated !== true ||
+    !socket.data.uid ||
+    !socket.data.sessionId
+  ) {
+    return next(
+      new Error("AUTH_REQUIRED")
+    );
+  }
+
+  return next();
+});
 
 
 /* ==========================================
