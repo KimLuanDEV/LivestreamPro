@@ -330,10 +330,20 @@ const ip = normalizeIP(
 
     const origin = req.get("origin");
 
+    /* ==========================================
+       SCOPED NATIVE ORIGIN AUTHORIZATION V1.0
+    ========================================== */
+
+    const scopedOriginAllowed =
+      Boolean(origin) &&
+      typeof options.allowScopedOrigin === "function" &&
+      options.allowScopedOrigin(req) === true;
+
     // Reject requests from untrusted origins
     if (
       origin &&
-      !allowedOrigins.has(origin)
+      !allowedOrigins.has(origin) &&
+      !scopedOriginAllowed
     ) {
 
       stats.originBlocked++;

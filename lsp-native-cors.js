@@ -40,6 +40,67 @@ function isNativeSfuRequest(req, enabled) {
     );
 }
 
+/* ==========================================
+   NATIVE FIREWALL ROUTE POLICY V1.0
+========================================== */
+
+function isScopedNativeOrigin(req, options = {}) {
+
+    if (
+        options.authEnabled !== true ||
+        req.headers.origin !== NATIVE_ORIGIN
+    ) {
+        return false;
+    }
+
+    const method =
+        req.method === "OPTIONS"
+            ? req.headers["access-control-request-method"]
+            : req.method;
+
+    const path = req.path;
+
+    if (ROUTES.has(path)) {
+        return ROUTES.get(path) === method;
+    }
+
+    if (SFU_ROUTES.has(path)) {
+        return (
+            options.sfuEnabled === true &&
+            SFU_ROUTES.get(path) === method
+        );
+    }
+
+    const uploadPolicy =
+        nativeUploadPolicy.resolveRoute(path);
+
+    if (uploadPolicy) {
+        return (
+            options.uploadEnabled === true &&
+            method === "POST"
+        );
+    }
+
+    const accountPolicy =
+        nativeAccountPolicy.resolveRoute(path, method);
+
+    if (accountPolicy) {
+        return options.accountEnabled === true;
+    }
+
+    const apiPolicy =
+        nativeApiPolicy.resolveRoute(path);
+
+    if (apiPolicy) {
+        return (
+            options.apiEnabled === true &&
+            apiPolicy.method === method
+        );
+    }
+
+    return false;
+}
+
 function createNativeCors(options = {}) {
 
     const routes = new Map(ROUTES);
@@ -413,5 +474,6 @@ return next();
 module.exports = {
     NATIVE_ORIGIN,
     createNativeCors,
-    isNativeSfuRequest
+    isNativeSfuRequest,
+    isScopedNativeOrigin
 };

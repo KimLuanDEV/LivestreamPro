@@ -3024,9 +3024,18 @@ console.log(
 
 securityFirewall.installHttp(app, {
   allowedOrigins: [...LSP_ALLOWED_ORIGINS],
-  getClientIp: lspGetClientIp
-});
+  getClientIp: lspGetClientIp,
 
+  allowScopedOrigin(req) {
+    return lspNativeCors.isScopedNativeOrigin(req, {
+      authEnabled: LSP_NATIVE_AUTH_ENABLED,
+      sfuEnabled: LSP_NATIVE_SFU_ENABLED,
+      apiEnabled: LSP_NATIVE_API_ENABLED,
+      accountEnabled: LSP_NATIVE_ACCOUNT_ENABLED,
+      uploadEnabled: LSP_NATIVE_UPLOAD_ENABLED
+    });
+  }
+});
 
 
 
