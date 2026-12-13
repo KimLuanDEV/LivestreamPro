@@ -11,11 +11,12 @@ const allowed = [
     "/api/all-users",
     "/api/inbox",
     "/api/me/user123",
-    "/api/me/123456"
+    "/api/me/123456",
+    "/api/deposit-history"
 ];
 
 const denied = [
-    "/api/deposit-history",
+    "/api/deposit-history/extra",
     "/api/admin/delete-comment",
     "/api/social/admin/delete-post",
     "/api/change-password",
@@ -144,7 +145,7 @@ test("Unknown route denied", () => {
     assert.equal(
         policy.isAllowedRequest(
             request({
-                path: "/api/deposit-history"
+                path: "/api/deposit-history/extra"
             }),
             true
         ),

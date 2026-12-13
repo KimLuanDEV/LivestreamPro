@@ -18,7 +18,8 @@ const SECRET = crypto.randomBytes(48).toString("hex");
 const ROUTES = [
     "/api/all-users",
     "/api/inbox",
-    "/api/me/10001"
+    "/api/me/10001",
+    "/api/deposit-history"
 ];
 
 function createCookie(overrides = {}, secret = SECRET) {
@@ -93,6 +94,7 @@ async function runLab(enabled, callback, authAvailable = true) {
     app.get("/api/all-users", handler);
     app.get("/api/inbox", handler);
     app.get("/api/me/:uid", handler);
+    app.get("/api/deposit-history", handler);
 
     const server = await new Promise(resolve => {
 
@@ -338,9 +340,9 @@ test("Native API Signed Cookie LAB", async t => {
             });
         }
 
-        for (const path of [
-            "/api/deposit-history",
-            "/api/admin/delete-comment",
+for (const path of [
+    "/api/deposit-history/extra",
+    "/api/admin/delete-comment",
             "/api/withdraw",
             "/api/upload-avatar",
             "/api/me/user/extra"
@@ -378,6 +380,85 @@ test("Native API Signed Cookie LAB", async t => {
                 );
             });
         }
+
+
+        /* DEPOSIT HISTORY SECURITY LAB */
+
+for (const [name, cookie] of invalid) {
+
+    await t.test(
+        "Deposit History: " + name,
+        async () => {
+
+            const r = await request({
+                path: "/api/deposit-history",
+                cookie
+            });
+
+            assert.equal(r.status, 401);
+            assert.equal(r.handlerCalls, 0);
+        }
+    );
+}
+
+await t.test("Deposit History forged UID denied", async () => {
+
+    const r = await request({
+        path: "/api/deposit-history",
+        uid: "10002"
+    });
+
+    assert.equal(r.status, 403);
+    assert.equal(r.handlerCalls, 0);
+});
+
+await t.test("Deposit History matching UID accepted", async () => {
+
+    const r = await request({
+        path: "/api/deposit-history",
+        uid: "10001"
+    });
+
+    assert.equal(r.status, 200);
+    assert.equal(r.data.uid, "10001");
+    assert.equal(r.handlerCalls, 1);
+});
+
+for (const method of [
+    "POST", "PUT", "PATCH", "DELETE"
+]) {
+
+    await t.test(
+        "Deposit History denies " + method,
+        async () => {
+
+            const r = await request({
+                path: "/api/deposit-history",
+                method
+            });
+
+            assert.equal(r.status, 405);
+            assert.equal(r.handlerCalls, 0);
+        }
+    );
+}
+
+await t.test("Deposit History preflight", async () => {
+
+    const r = await request({
+        path: "/api/deposit-history",
+        method: "OPTIONS",
+        cookie: null,
+        extraHeaders: {
+            "Access-Control-Request-Method": "GET",
+            "Access-Control-Request-Headers": "x-uid"
+        }
+    });
+
+    assert.equal(r.status, 204);
+    assert.equal(r.handlerCalls, 0);
+});
+
 
         await t.test("Website behavior preserved", async () => {
 
