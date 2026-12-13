@@ -2774,6 +2774,17 @@ function isLspAllowedOrigin(origin) {
   );
 }
 
+/* ==========================================
+   LSP NATIVE AUTHENTICATION V1.0
+========================================== */
+
+const lspNativeCors = require("./lsp-native-cors");
+
+const LSP_NATIVE_AUTH_ENABLED =
+  process.env.LSP_NATIVE_AUTH_ENABLED === "true";
+
+
+
 console.log("[LSP DOMAIN] Primary:", LSP_PUBLIC_URL);
 console.log("[LSP DOMAIN] Allowed:", [...LSP_ALLOWED_ORIGINS]);
 
@@ -2996,6 +3007,15 @@ console.log("[FIREWALL] HTTP protection enabled");
 /* ==========================================
    SOCKET.IO - DOMAIN CONFIGURATION
 ========================================== */
+
+/* ==========================================
+   NATIVE AUTHENTICATION CORS
+========================================== */
+
+if (LSP_NATIVE_AUTH_ENABLED) {
+  app.use(lspNativeCors.createNativeCors());
+}
+
 
 /* ==========================================
    SECURE SOCKET.IO SERVER
