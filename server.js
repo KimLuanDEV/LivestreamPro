@@ -15133,10 +15133,17 @@ app.get("/admin-time-race.html",(req,res)=>{
 
 app.get("/api/deposit-history",(req,res)=>{
 
-  const uid = req.headers["x-uid"];
+  res.set("Cache-Control", "no-store");
 
-  if(!uid) return res.json({history:[]});
+  const uid = req.auth?.uid;
 
+  if (!uid) {
+
+    return res.status(401).json({
+      ok: false,
+      error: "AUTH_REQUIRED"
+    });
+  }
   const users = loadUsers();
   const user = users[uid];
 

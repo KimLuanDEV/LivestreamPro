@@ -1,13 +1,14 @@
 "use strict";
 
-const VERSION = "1.0B.2.7C.3.5B";
+const VERSION = "1.0B.2.7C.3.8D.4";
 
 const NATIVE_ORIGIN =
     "https://app.livestreampro.tv";
 
 const EXACT_ROUTES = Object.freeze([
     "/api/all-users",
-    "/api/inbox"
+    "/api/inbox",
+    "/api/deposit-history"
 ]);
 
 const PARAMETER_ROUTES = Object.freeze([
