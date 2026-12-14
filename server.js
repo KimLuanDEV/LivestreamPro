@@ -34229,14 +34229,49 @@ client.emit("lobby-update", {
 
 async function sendPushToUser(uid, payload) {
   lspDeletionAsyncInFlight++;
+
   try {
 
+    uid = String(uid);
 
-  uid = String(uid);
+    /* NATIVE FCM DELIVERY V1.0 */
 
-  const subscriptions = [
-    ...(pushSubs.get(uid) || [])
-  ];
+    if (LSP_NATIVE_PUSH_ENABLED === true) {
+
+      try {
+
+        const devices = lspNativePushStore.list(uid);
+
+        for (const device of devices) {
+
+          if (!lspNativePushStore.isCurrent(device)) {
+            continue;
+          }
+
+          const delivery =
+            await lspNativePushEngine.send(device.token);
+
+          if (delivery.removeToken === true) {
+
+            lspNativePushStore.removeIfCurrent(device);
+
+          }
+
+        }
+
+      } catch {
+
+        console.warn("[FCM] NATIVE_DELIVERY_FAILED");
+
+      }
+
+    }
+
+    /* EXISTING WEB PUSH DELIVERY */
+
+    const subscriptions = [
+      ...(pushSubs.get(uid) || [])
+    ];
 
   for (const sub of subscriptions) {
 
