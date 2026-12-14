@@ -1930,6 +1930,45 @@ img {
   color: #70531D;
 }
 
+/* ==========================================
+   HOME DOWNLOAD BUTTON V1.0
+========================================== */
+
+.hero-v4 .hero-actions .hero-download {
+  background: #FFF9ED;
+  border: 1px solid #D7B76E;
+  color: #8D6822;
+
+  white-space: nowrap;
+
+  transition:
+    background .18s,
+    border-color .18s;
+}
+
+.hero-v4 .hero-actions .hero-download:hover {
+  background: #F2E8D1;
+  border-color: #8D6822;
+}
+
+.hero-v4 .hero-download svg {
+  flex-shrink: 0;
+
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+@media (max-width: 620px) {
+
+  .hero-v4 .hero-actions .hero-download {
+    flex: 1 0 100%;
+    min-height: 46px;
+  }
+
+}
+
+
+
 .hero-v4 .hero-actions svg {
   width: 18px;
   height: 18px;
@@ -2213,6 +2252,7 @@ img {
             <a href="#scan-qr">Scan QR</a>
             <a href="#how-it-works">How It Works</a>
             <a href="#faq">FAQs</a>
+            <a href="/download.html">Download App</a>
             <div class="actions">
               <a class="btn" href="/login.html">Sign In</a>
               <a class="btn btn-primary" href="/register.html">Join Now</a>
@@ -2279,6 +2319,25 @@ img {
             href="/login.html">
 
             Sign In
+
+          </a>
+
+          <!-- HOME DOWNLOAD BUTTON V1.0 -->
+
+          <a
+            class="btn hero-download"
+            href="/download.html">
+
+            <svg viewBox="0 0 24 24"
+                 aria-hidden="true">
+
+              <path d="M12 3v12"/>
+              <path d="M7 10l5 5 5-5"/>
+              <path d="M4 16v4a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-4"/>
+
+            </svg>
+
+            Download App
 
           </a>
 
