@@ -29024,6 +29024,122 @@ app.get("/api/card-topup/packages", (req, res) => {
 
 const pgCreateAttempts = new Map();
 
+/* ==========================================
+   NATIVE PAYMENT CHECKOUT TICKET V1.0
+========================================== */
+
+const pgNativeTickets = new Map();
+
+const PG_NATIVE_TICKET_TTL = 120000;
+const PG_NATIVE_TICKET_LIMIT = 2000;
+
+function pgNativePruneTickets() {
+
+  const now = Date.now();
+
+  for (const [key, entry] of pgNativeTickets) {
+
+    if (entry.expiresAt <= now) {
+      pgNativeTickets.delete(key);
+    }
+
+  }
+}
+
+function pgNativeTicketHash(ticket) {
+
+  return crypto
+    .createHash("sha256")
+    .update(ticket)
+    .digest("hex");
+}
+
+function pgNativeCreateTicket(
+  uid,
+  invoice,
+  checkoutUrl,
+  fields
+) {
+
+  pgNativePruneTickets();
+
+  const allowed = [
+    "https://pay.sepay.vn/v1/init",
+    "https://sandbox.pay.sepay.vn/v1/init"
+  ];
+
+  if (
+    !uid ||
+    !/^LSP[A-F0-9]{20}$/.test(invoice) ||
+    !allowed.includes(checkoutUrl) ||
+    !fields ||
+    typeof fields !== "object" ||
+    Array.isArray(fields)
+  ) {
+    throw new Error("INVALID_NATIVE_CHECKOUT");
+  }
+
+  if (
+    pgNativeTickets.size >= PG_NATIVE_TICKET_LIMIT
+  ) {
+    throw new Error("NATIVE_CHECKOUT_CAPACITY");
+  }
+
+  const ticket =
+    crypto.randomBytes(32).toString("hex");
+
+  pgNativeTickets.set(
+    pgNativeTicketHash(ticket),
+    Object.freeze({
+      uid,
+      invoice,
+      checkoutUrl,
+      fields: Object.freeze({ ...fields }),
+      expiresAt:
+        Date.now() + PG_NATIVE_TICKET_TTL
+    })
+  );
+
+  return (
+    "https://livestreampro.tv" +
+    "/api/card-topup/native-checkout?ticket=" +
+    ticket
+  );
+}
+
+function pgNativeConsumeTicket(ticket) {
+
+  if (
+    typeof ticket !== "string" ||
+    !/^[a-f0-9]{64}$/.test(ticket)
+  ) {
+    return null;
+  }
+
+  const key = pgNativeTicketHash(ticket);
+  const entry = pgNativeTickets.get(key);
+
+  if (!entry) return null;
+
+  pgNativeTickets.delete(key);
+
+  if (entry.expiresAt <= Date.now()) {
+    return null;
+  }
+
+  return entry;
+}
+
+function pgNativeEscapeHTML(value) {
+
+  return String(value)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
 app.post(
   "/api/card-topup/create",
   spiritAuth,
@@ -29047,7 +29163,16 @@ app.post(
 
 const origin = req.get("origin") || "";
 
-if (!isLspAllowedOrigin(origin)) {
+const nativePayment =
+  lspNativeApiPolicy.isScopedWriteRequest(
+    req,
+    LSP_NATIVE_API_ENABLED
+  );
+
+if (
+  !isLspAllowedOrigin(origin) &&
+  !nativePayment
+) {
 
   console.warn("[PAYMENT] Origin rejected", {
     origin: origin || "(missing)"
@@ -29151,13 +29276,32 @@ if (
             returnUrl + "?result=cancel&invoice=" + invoice
         });
 
-      return res.json({
-        ok: true,
-        invoice,
-        checkoutUrl: client.checkout.initCheckoutUrl(),
-        fields
-      });
+const checkoutUrl =
+  client.checkout.initCheckoutUrl();
 
+if (nativePayment) {
+
+  const nativeCheckoutUrl =
+    pgNativeCreateTicket(
+      uid,
+      invoice,
+      checkoutUrl,
+      fields
+    );
+
+  return res.json({
+    ok: true,
+    invoice,
+    nativeCheckoutUrl
+  });
+}
+
+return res.json({
+  ok: true,
+  invoice,
+  checkoutUrl,
+  fields
+});
     } catch (error) {
 
       console.error("[PAYMENT CREATE]", error.message);
@@ -29172,6 +29316,146 @@ if (
   } finally { lspDeletionAsyncInFlight--; }
 }
 );
+
+
+
+/* ==========================================
+   NATIVE PAYMENT - EXTERNAL CHECKOUT
+========================================== */
+
+app.get(
+  "/api/card-topup/native-checkout",
+  (req, res) => {
+
+    res.set({
+      "Cache-Control": "no-store, private",
+      "Pragma": "no-cache",
+      "Referrer-Policy": "no-referrer",
+      "X-Content-Type-Options": "nosniff",
+      "X-Frame-Options": "DENY",
+      "X-Robots-Tag": "noindex, nofollow",
+      "Content-Security-Policy":
+        "default-src 'none'; " +
+        "form-action https://pay.sepay.vn " +
+        "https://sandbox.pay.sepay.vn; " +
+        "base-uri 'none'; " +
+        "frame-ancestors 'none'"
+    });
+
+
+    /* Prevent automatic ticket consumption */
+
+if (req.method === "HEAD") {
+  return res.status(405).send("");
+}
+
+const purpose = [
+  req.headers?.["purpose"],
+  req.headers?.["sec-purpose"],
+  req.headers?.["x-purpose"],
+  req.headers?.["x-moz"]
+].filter(Boolean).join(" ").toLowerCase();
+
+if (/prefetch|prerender|preview/.test(purpose)) {
+  return res.status(403).send(
+    "Automatic checkout preview denied."
+  );
+}
+
+
+    const entry =
+      pgNativeConsumeTicket(req.query.ticket);
+
+    if (!entry) {
+
+      return res.status(410).send(
+        "Payment link expired or already used. " +
+        "Please return to LivestreamPro."
+      );
+
+    }
+
+    try {
+
+      const order =
+        pgLoadOrders()[entry.invoice];
+
+      const users = loadUsersReadOnly();
+
+      const account = users[entry.uid];
+
+      if (
+        !order ||
+        order.uid !== entry.uid ||
+        order.status !== "pending" ||
+        !account?.profile ||
+        account.profile.accountBlocked ||
+        lspDeletionTombstones.has(entry.uid)
+      ) {
+
+        return res.status(403).send(
+          "Payment unavailable."
+        );
+
+      }
+
+      const inputs = Object.entries(
+        entry.fields
+      ).map(([name, value]) => {
+
+        return (
+          '<input type="hidden" name="' +
+          pgNativeEscapeHTML(name) +
+          '" value="' +
+          pgNativeEscapeHTML(value) +
+          '">'
+        );
+
+      }).join("");
+
+      return res.status(200).type("html").send(
+        '<!doctype html>' +
+        '<html lang="en">' +
+        '<head>' +
+        '<meta charset="utf-8">' +
+        '<meta name="viewport" ' +
+        'content="width=device-width,initial-scale=1">' +
+        '<title>LivestreamPro Payment</title>' +
+        '</head>' +
+        '<body>' +
+        '<h2>LivestreamPro Secure Payment</h2>' +
+        '<p>Invoice: ' +
+        pgNativeEscapeHTML(entry.invoice) +
+        '</p>' +
+        '<p>Amount: ' +
+        pgNativeEscapeHTML(order.amountVnd) +
+        ' VND</p>' +
+        '<form method="POST" action="' +
+        pgNativeEscapeHTML(entry.checkoutUrl) +
+        '">' +
+        inputs +
+        '<button type="submit">' +
+        'Continue to SePay' +
+        '</button>' +
+        '</form>' +
+        '</body></html>'
+      );
+
+    } catch (error) {
+
+      console.warn(
+        "[NATIVE PAYMENT CHECKOUT]",
+        error.message
+      );
+
+      return res.status(503).send(
+        "Payment temporarily unavailable."
+      );
+
+    }
+  }
+);
+
 
 /* ==========================================
    PAYMENT IPN - SEPAY

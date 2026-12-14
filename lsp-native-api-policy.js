@@ -9,6 +9,8 @@ const EXACT_ROUTES = Object.freeze([
     "/api/all-users",
     "/api/inbox",
     "/api/deposit-history",
+    "/api/topup-agents",
+    "/api/card-topup/packages",
     "/api/virtual-live/rooms/Youtube1",
     "/api/virtual-live/rooms/Youtube2",
     "/api/virtual-live/rooms/Youtube3",
@@ -19,7 +21,8 @@ const PARAMETER_ROUTES = Object.freeze([
     /^\/api\/me\/[a-zA-Z0-9_]{1,128}$/,
     /^\/api\/friends\/[a-zA-Z0-9_]{1,128}$/,
     /^\/api\/blocked\/[a-zA-Z0-9_]{1,128}$/,
-    /^\/api\/market\/booth\/[1-9][0-9]{0,8}$/
+    /^\/api\/market\/booth\/[1-9][0-9]{0,8}$/,
+    /^\/api\/card-topup\/status\/LSP[A-F0-9]{20}$/
 ]);
 
 
@@ -64,6 +67,21 @@ function resolveRoute(pathname) {
     ) {
         return null;
     }
+
+    if (pathname === "/api/card-topup/create") {
+
+    return Object.freeze({
+        method: "POST",
+        authenticated: true,
+        contentType: "application/json",
+        headers: Object.freeze([
+            "content-type",
+            "x-uid"
+        ])
+    });
+
+}
+
 
 
 if (pathname === "/api/w8share/sfu-token") {
