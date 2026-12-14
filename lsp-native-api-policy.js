@@ -12,7 +12,8 @@ const EXACT_ROUTES = Object.freeze([
     "/api/virtual-live/rooms/Youtube1",
     "/api/virtual-live/rooms/Youtube2",
     "/api/virtual-live/rooms/Youtube3",
-    "/api/market"
+    "/api/market",
+    "/api/spirit/state"
 ]);
 const PARAMETER_ROUTES = Object.freeze([
     /^\/api\/me\/[a-zA-Z0-9_]{1,128}$/,
@@ -37,6 +38,15 @@ const MARKET_POST_ROUTES = Object.freeze([
     "/api/market/order/dispute"
 ]);
 
+
+const SPIRIT_POST_ROUTES = Object.freeze([
+    "/api/spirit/buy",
+    "/api/spirit/care",
+    "/api/spirit/release",
+    "/api/spirit/receipts"
+]);
+
+
 const MARKET_TRANSACTION_ROUTES = Object.freeze([
     "/api/market/rent",
     "/api/market/extend",
@@ -55,6 +65,20 @@ function resolveRoute(pathname) {
         return null;
     }
 
+
+if (SPIRIT_POST_ROUTES.includes(pathname)) {
+
+    return Object.freeze({
+        method: "POST",
+        authenticated: true,
+        contentType: "application/json",
+        headers: Object.freeze([
+            "content-type",
+            "x-uid"
+        ])
+    });
+
+}
 
 
     if (MARKET_POST_ROUTES.includes(pathname)) {
