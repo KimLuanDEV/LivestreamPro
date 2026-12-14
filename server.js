@@ -431,7 +431,7 @@ const {
 
 } = require("./r2");
 
-
+const lspAndroidRelease = require("./lsp-android-release");
 /* ==========================================
    R2 MEDIA CLEANUP V3.1
 ========================================== */
@@ -14931,6 +14931,123 @@ app.get("/broadcast-sfu.html", (req, res, next) => {
 });
 
 
+
+/* ==========================================
+   ANDROID RELEASE DISTRIBUTION V1.0B.10.5
+========================================== */
+
+app.get("/api/download/android", (req, res) => {
+
+  res.setHeader("Cache-Control", "no-store");
+
+  res.setHeader(
+    "X-Content-Type-Options",
+    "nosniff"
+  );
+
+  return res.json(
+    lspAndroidRelease.getReleaseMetadata()
+  );
+
+});
+
+app.head("/api/download/android/apk", (req, res) => {
+
+  res.setHeader("Cache-Control", "no-store");
+
+  return res.status(405).end();
+
+});
+
+let lspAndroidActiveDownloads = 0;
+
+const LSP_ANDROID_MAX_DOWNLOADS = 3;
+
+app.get("/api/download/android/apk", async (req, res) => {
+
+  res.setHeader("Cache-Control", "no-store");
+
+  if (!lspAndroidRelease.isEnabled()) {
+
+    return res.status(404).json({
+      ok: false,
+      code: "RELEASE_NOT_AVAILABLE"
+    });
+
+  }
+
+  if (
+    lspAndroidActiveDownloads >=
+    LSP_ANDROID_MAX_DOWNLOADS
+  ) {
+
+    res.setHeader("Retry-After", "10");
+
+    return res.status(503).json({
+      ok: false,
+      code: "DOWNLOAD_BUSY"
+    });
+
+  }
+
+  lspAndroidActiveDownloads++;
+
+  let released = false;
+
+  function releaseDownloadSlot() {
+
+    if (released) return;
+
+    released = true;
+
+    lspAndroidActiveDownloads = Math.max(
+      0,
+      lspAndroidActiveDownloads - 1
+    );
+
+    res.removeListener(
+      "finish",
+      releaseDownloadSlot
+    );
+
+    res.removeListener(
+      "close",
+      releaseDownloadSlot
+    );
+
+  }
+
+  res.once("finish", releaseDownloadSlot);
+  res.once("close", releaseDownloadSlot);
+
+  res.setTimeout(120000, () => {
+    res.destroy();
+  });
+
+  try {
+
+    await lspAndroidRelease.downloadAPK(req, res);
+
+  } catch {
+
+    if (!res.headersSent && !res.destroyed) {
+
+      return res.status(503).json({
+        ok: false,
+        code: "RELEASE_TEMPORARILY_UNAVAILABLE"
+      });
+
+    }
+
+    if (!res.destroyed) {
+      res.destroy();
+    }
+
+  }
+
+});
+
+/* END ANDROID RELEASE DISTRIBUTION */
 
 app.use(express.static(path.join(__dirname, "public")));
 
