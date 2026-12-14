@@ -104,8 +104,8 @@ async function readVerifiedRelease() {
       throw new Error("RELEASE_SIZE_MISMATCH");
     }
 
-    const chunks = [];
-    const hash = crypto.createHash("sha256");
+const output = Buffer.alloc(RELEASE.size);
+const hash = crypto.createHash("sha256");
 
     let total = 0;
 
@@ -113,16 +113,21 @@ async function readVerifiedRelease() {
 
       signal.throwIfAborted();
 
-      const buffer = Buffer.from(chunk);
+const buffer = Buffer.isBuffer(chunk)
+  ? chunk
+  : Buffer.from(chunk);
 
-      total += buffer.length;
+const nextTotal = total + buffer.length;
 
-      if (total > RELEASE.size) {
-        throw new Error("RELEASE_SIZE_LIMIT");
-      }
+if (nextTotal > RELEASE.size) {
+  throw new Error("RELEASE_SIZE_LIMIT");
+}
 
-      hash.update(buffer);
-      chunks.push(buffer);
+buffer.copy(output, total);
+
+hash.update(buffer);
+
+total = nextTotal;
 
     }
 
@@ -136,7 +141,7 @@ async function readVerifiedRelease() {
       throw new Error("RELEASE_SHA256_MISMATCH");
     }
 
-    return Buffer.concat(chunks, total);
+    return output;
 
   } finally {
 
