@@ -17,6 +17,53 @@ const MAX_TRACKED_ACCOUNTS = 20000;
 const attempts = new Map();
 const activeChecks = new Set();
 
+/* ==========================================
+   SHARED FINANCIAL UID LOCK V1.0
+========================================== */
+
+const activeFinancialTransactions = new Map();
+
+const MAX_ACTIVE_FINANCIAL_TRANSACTIONS = 100;
+
+function acquireFinancialLock(uid) {
+
+  if (
+    typeof uid !== "string" ||
+    !uid ||
+    uid.length > 128
+  ) {
+    return null;
+  }
+
+  if (
+    activeFinancialTransactions.has(uid) ||
+    activeFinancialTransactions.size >=
+      MAX_ACTIVE_FINANCIAL_TRANSACTIONS
+  ) {
+    record("concurrentBlocked", uid);
+    return null;
+  }
+
+  const lease = Symbol("financial-transaction");
+
+  activeFinancialTransactions.set(uid, lease);
+
+  return function releaseFinancialLock() {
+
+    if (
+      activeFinancialTransactions.get(uid) !== lease
+    ) {
+      return false;
+    }
+
+    activeFinancialTransactions.delete(uid);
+
+    return true;
+
+  };
+
+}
+
 const recentEvents = [];
 
 const stats = {
@@ -415,6 +462,8 @@ module.exports = {
   isValidRequestId,
 
   verifySecurityCode,
+
+  acquireFinancialLock,
 
   record,
   getStats

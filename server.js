@@ -20240,6 +20240,8 @@ app.post(
   "/api/diamonds/convert",
   spiritAuth,
   async (req, res) => {
+  let releaseFinancialLock = null;
+
   lspDeletionAsyncInFlight++;
   try {
 
@@ -20282,9 +20284,9 @@ if (
     const uid = req.spiritUid;
 
     const amount = req.body?.amount;
-    const requestId = String(
-      req.body?.requestId || ""
-    );
+const requestId = String(
+  req.body?.requestId || ""
+).toLowerCase();
 
     const securityCode = req.body?.securityCode;
 
@@ -20313,6 +20315,17 @@ if (
       return res.status(400).json({
         ok: false,
         message: "Security code required."
+      });
+    }
+
+    releaseFinancialLock =
+      securityTransaction.acquireFinancialLock(uid);
+
+    if (!releaseFinancialLock) {
+      return res.status(429).json({
+        ok: false,
+        error: "TRANSACTION_BUSY",
+        message: "Another financial transaction is in progress."
       });
     }
 
@@ -20447,9 +20460,11 @@ if (
         : [];
 
       // Step 4: Idempotency.
-      const previous = history.find(
-        item => item.id === requestId
-      );
+const previous = history.find(
+  item =>
+    typeof item?.id === "string" &&
+    item.id.toLowerCase() === requestId
+);
 
       if (previous) {
 
@@ -20467,10 +20482,11 @@ if (
 );
 
 
-        return res.json({
-          ok: true,
-          duplicate: true,
-          received: previous.received,
+return res.json({
+  ok: true,
+  duplicate: true,
+  requestId,
+  received: previous.received,
           fee: previous.fee,
           walletDiamonds:
             Number(profile.coinReceived),
@@ -20552,14 +20568,14 @@ saveUsers(db, true);
       // Step 7: Notify the user's clients.
       emitCoinUpdate(uid);
 
-      return res.json({
-        ok: true,
-        received: result.received,
-        fee: result.fee,
-        walletDiamonds: profile.coinReceived,
-        gameDiamonds: profile.coins
-      });
-
+return res.json({
+  ok: true,
+  requestId,
+  received: result.received,
+  fee: result.fee,
+  walletDiamonds: profile.coinReceived,
+  gameDiamonds: profile.coins
+});
 } catch (error) {
 
   /* ==========================================
@@ -20607,7 +20623,15 @@ saveUsers(db, true);
 }
 
   
-  } finally { lspDeletionAsyncInFlight--; }
+  } finally {
+
+    if (releaseFinancialLock) {
+      releaseFinancialLock();
+    }
+
+    lspDeletionAsyncInFlight--;
+
+  }
 }
 );
 
@@ -20616,6 +20640,8 @@ saveUsers(db, true);
 ========================================== */
 
 app.post("/api/withdraw-request", async (req, res) => {
+  let releaseFinancialLock = null;
+
   lspDeletionAsyncInFlight++;
   try {
 
@@ -20681,6 +20707,17 @@ if (
   });
 
 }
+
+  releaseFinancialLock =
+    securityTransaction.acquireFinancialLock(uid);
+
+  if (!releaseFinancialLock) {
+    return res.status(429).json({
+      ok: false,
+      error: "TRANSACTION_BUSY",
+      message: "Another financial transaction is in progress."
+    });
+  }
 
   try {
 
@@ -21111,7 +21148,15 @@ saveUsers(db, true);
   }
 
 
-  } finally { lspDeletionAsyncInFlight--; }
+  } finally {
+
+    if (releaseFinancialLock) {
+      releaseFinancialLock();
+    }
+
+    lspDeletionAsyncInFlight--;
+
+  }
 });
 
 
