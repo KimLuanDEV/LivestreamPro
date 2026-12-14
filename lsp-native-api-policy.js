@@ -8,7 +8,10 @@ const NATIVE_ORIGIN =
 const EXACT_ROUTES = Object.freeze([
     "/api/all-users",
     "/api/inbox",
-    "/api/deposit-history"
+    "/api/deposit-history",
+    "/api/virtual-live/rooms/Youtube1",
+    "/api/virtual-live/rooms/Youtube2",
+    "/api/virtual-live/rooms/Youtube3"
 ]);
 
 const PARAMETER_ROUTES = Object.freeze([

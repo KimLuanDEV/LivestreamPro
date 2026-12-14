@@ -44660,6 +44660,8 @@ socket.on("virtual-live:gift:catalog", (data, ack) => {
 
       authenticated,
 
+      viewerUid: authenticated ? uid : null,
+
       enabled: Boolean(
         authenticated &&
         owner &&
@@ -44730,6 +44732,15 @@ socket.on("virtual-live:gift:send", (data, ack) => {
       return fail("Please sign in first.");
     }
 
+
+        /* NATIVE GIFT ACCOUNT ISOLATION V1.0 */
+
+    if (
+      lspIsNativeSocketOrigin(socket.handshake.headers.origin) &&
+      data?.expectedSenderUid !== uid
+    ) {
+      return fail("ACCOUNT_CHANGED");
+    }
 
     /* VALIDATE ROOM */
 
