@@ -422,6 +422,96 @@ body {
 }
 
 
+/* ANDROID APK DOWNLOAD V1.0B.10.7 */
+
+.apk-release[hidden] {
+  display: none !important;
+}
+
+.apk-release {
+  margin-top: 24px;
+  padding: 20px;
+  border: 1px solid #dce9df;
+  border-radius: 22px;
+  background: #f5faf6;
+}
+
+.apk-release-header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.apk-platform-icon {
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  flex-shrink: 0;
+  border-radius: 15px;
+  background: #e1f1e5;
+  color: #16803d;
+}
+
+.apk-release-header h2 {
+  margin: 0 0 5px;
+  font-size: 18px;
+}
+
+.apk-release-meta {
+  color: #68756c;
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.apk-download-btn {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  min-height: 48px;
+  margin-top: 18px;
+  padding: 12px 18px;
+  border-radius: 26px;
+  background: #16803d;
+  color: #fff;
+  text-decoration: none;
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.apk-download-btn:hover {
+  background: #126b33;
+}
+
+.apk-release-note {
+  margin: 12px 0 0;
+  color: #68756c;
+  font-size: 12px;
+  line-height: 1.7;
+}
+
+.apk-integrity {
+  margin-top: 14px;
+  padding-top: 14px;
+  border-top: 1px solid #dce9df;
+  font-size: 11px;
+  color: #68756c;
+}
+
+.apk-integrity summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.apk-integrity code {
+  display: block;
+  margin-top: 10px;
+  overflow-wrap: anywhere;
+  line-height: 1.6;
+  user-select: all;
+}
+
+
   </style>
 </head>
 
@@ -484,6 +574,91 @@ body {
   <p class="install-note" id="installNote" data-i18n="download.available">
     Available for iPhone, Android and Desktop.
   </p>
+
+
+    <!-- ANDROID APK RELEASE V1.0B.10.7 -->
+
+  <section id="apkRelease"
+           class="apk-release"
+           hidden>
+
+    <div class="apk-release-header">
+
+      <div class="apk-platform-icon">
+
+        <svg width="28"
+             height="28"
+             viewBox="0 0 24 24"
+             fill="none"
+             stroke="currentColor"
+             stroke-width="1.8"
+             stroke-linecap="round"
+             stroke-linejoin="round"
+             aria-hidden="true">
+
+          <rect x="6" y="3"
+                width="12" height="18"
+                rx="3"/>
+
+          <path d="M10 17h4"/>
+          <path d="M9 10l3 3 3-3"/>
+          <path d="M12 7v6"/>
+
+        </svg>
+
+      </div>
+
+      <div>
+
+        <h2 data-i18n="download.apkTitle">
+          Android Native App
+        </h2>
+
+        <div id="apkReleaseMeta"
+             class="apk-release-meta"></div>
+
+      </div>
+
+    </div>
+
+    <a id="apkDownloadBtn"
+       class="apk-download-btn"
+       data-i18n="download.apkDownload">
+
+      Download Android APK
+
+    </a>
+
+    <p class="apk-release-note"
+       data-i18n="download.apkNote">
+
+      Official signed Android application.
+      Android 8.0 or later required.
+
+    </p>
+
+    <p class="apk-release-note"
+       data-i18n="download.apkInstallGuide">
+
+      Open the downloaded APK and follow
+      Android's installation instructions.
+
+    </p>
+
+    <details class="apk-integrity">
+
+      <summary data-i18n="download.apkIntegrity">
+        File integrity (SHA-256)
+      </summary>
+
+      <code id="apkReleaseSHA256"></code>
+
+    </details>
+
+  </section>
+
+  <!-- END ANDROID APK RELEASE -->
+
 
   <section class="app-stats">
 
@@ -606,8 +781,8 @@ body {
 
 </dialog>
 
-<script src="/lsp-i18n.js?v=20261212-i18n-v10d"></script>
-<script src="/lsp-download.js?v=1.0a6"></script>
+<script src="/lsp-i18n.js?v=20261214-download-v10b"></script>
+<script src="/lsp-download.js?v=1.0b1011"></script>
 
 
 </body>

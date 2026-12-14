@@ -1671,5 +1671,11 @@
   "download.desktopTitle": "Cài đặt trên máy tính",
   "download.desktopMenu": "Tìm biểu tượng cài đặt hoặc menu Ứng dụng.",
   "download.desktopInstall": "Chọn Cài đặt Livestream Pro nếu có.",
-  "download.desktopFallback": "Nếu không, tiếp tục sử dụng trang web."
+  "download.desktopFallback": "Nếu không, tiếp tục sử dụng trang web.",
+  "download.apkTitle": "Ứng dụng Android",
+  "download.apkDownload": "Tải ứng dụng Android APK",
+  "download.apkVersion": "Phiên bản",
+  "download.apkNote": "Ứng dụng Android chính thức đã được ký số. Yêu cầu Android 8.0 trở lên.",
+  "download.apkInstallGuide": "Mở tệp APK đã tải xuống và làm theo hướng dẫn cài đặt của Android.",
+  "download.apkIntegrity": "Mã kiểm tra toàn vẹn (SHA-256)"
 }

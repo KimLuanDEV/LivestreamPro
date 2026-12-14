@@ -63,7 +63,7 @@
     }
 
     return Object.freeze({
-      version: "1.0A.6",
+      version: "1.0B.10.11",
       device,
       browser,
       isIOS,
@@ -102,6 +102,166 @@
     );
   }
 
+
+    /* ANDROID RELEASE CONTROLLER V1.0B.10.7 */
+
+  let apkReleaseMetadata = null;
+  let apkReleasePending = null;
+
+  function validateAPKMetadata(data) {
+
+    return Boolean(
+      data &&
+      data.ok === true &&
+      data.available === true &&
+      data.platform === "android" &&
+      data.packageName === "tv.livestreampro.app" &&
+      typeof data.versionName === "string" &&
+      /^\d+(?:\.\d+){1,3}$/.test(data.versionName) &&
+      Number.isSafeInteger(data.versionCode) &&
+      data.versionCode > 0 &&
+      Number.isSafeInteger(data.minSdk) &&
+      data.minSdk >= 26 &&
+      typeof data.minAndroid === "string" &&
+      /^\d+(?:\.\d+){0,2}$/.test(data.minAndroid) &&
+      Number.isSafeInteger(data.size) &&
+      data.size > 0 &&
+      data.size <= 250 * 1024 * 1024 &&
+      typeof data.sha256 === "string" &&
+      /^[a-f0-9]{64}$/.test(data.sha256) &&
+      data.downloadUrl === "/api/download/android/apk"
+    );
+
+  }
+
+  function renderAPKRelease() {
+
+    const section =
+      document.getElementById("apkRelease");
+
+    const button =
+      document.getElementById("apkDownloadBtn");
+
+    const meta =
+      document.getElementById("apkReleaseMeta");
+
+    const hash =
+      document.getElementById("apkReleaseSHA256");
+
+    if (!section || !button || !meta || !hash) {
+      return;
+    }
+
+    const device = detectDevice();
+    const release = apkReleaseMetadata;
+
+    if (
+      !release ||
+      device.isIOS ||
+      device.isInAppBrowser
+    ) {
+
+      section.hidden = true;
+      button.removeAttribute("href");
+      meta.textContent = "";
+      hash.textContent = "";
+
+      return;
+
+    }
+
+    const size =
+      (release.size / 1024 / 1024).toFixed(2);
+
+    meta.textContent =
+      downloadT("apkVersion", "Version") +
+      " " + release.versionName +
+      " · " + size + " MiB" +
+      " · Android " + release.minAndroid + "+";
+
+    hash.textContent = release.sha256;
+
+    button.href = "/api/download/android/apk";
+
+    section.hidden = false;
+
+  }
+
+  async function refreshAPKRelease() {
+
+    if (apkReleasePending) {
+      return apkReleasePending;
+    }
+
+    apkReleasePending = (async () => {
+
+      apkReleaseMetadata = null;
+
+      renderAPKRelease();
+
+      try {
+
+        const response = await fetch(
+          "/api/download/android",
+          {
+            method: "GET",
+            credentials: "omit",
+            cache: "no-store",
+            redirect: "error",
+            signal: AbortSignal.timeout(10000)
+          }
+        );
+
+        if (!response.ok) return;
+
+        const data = await response.json();
+
+        if (!validateAPKMetadata(data)) {
+          return;
+        }
+
+        apkReleaseMetadata =
+          Object.freeze({ ...data });
+
+      } catch {
+
+        apkReleaseMetadata = null;
+
+      } finally {
+
+        renderAPKRelease();
+
+      }
+
+    })().finally(() => {
+
+      apkReleasePending = null;
+
+    });
+
+    return apkReleasePending;
+
+  }
+
+  window.addEventListener("pageshow", () => {
+    void refreshAPKRelease();
+  });
+
+  window.addEventListener("online", () => {
+    void refreshAPKRelease();
+  });
+
+  document.addEventListener("visibilitychange", () => {
+
+    if (document.visibilityState === "visible") {
+      void refreshAPKRelease();
+    }
+
+  });
+
+  void refreshAPKRelease();
+
+
   function renderDevice() {
 
     const state = detectDevice();
@@ -127,11 +287,7 @@
     "Livestream Pro is ready to use."
   );
 
-} else if (installBusy) {
 
-      button.textContent = downloadT("openApp", "Open App");
-      note.textContent =
-        downloadT("ready", "Livestream Pro is ready to use.");
 
     } else if (installBusy) {
 
@@ -383,6 +539,7 @@ window.addEventListener("appinstalled", () => {
     engine.apply(document);
 
     renderDevice();
+    renderAPKRelease();
 
     const dialog =
       document.getElementById("installGuide");
@@ -490,7 +647,7 @@ window.addEventListener("appinstalled", () => {
 
 
   window.LSPDownload = Object.freeze({
-    version: "1.0A.6",
+    version: "1.0B.10.11",
     getDevice: detectDevice,
     refresh: renderDevice
   });
@@ -507,7 +664,7 @@ window.addEventListener("appinstalled", () => {
   }
 
   console.info(
-    "[LSP DOWNLOAD] DEVICE ENGINE V1.0A.6 READY",
+    "[LSP DOWNLOAD] DEVICE ENGINE V1.0B.10.11 READY",
     detectDevice()
   );
 

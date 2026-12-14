@@ -316,7 +316,7 @@ function getAccountContext() {
         ".json?v=20261210-b44",
         {
           credentials: "same-origin",
-          cache: "default"
+          cache: "no-cache"
         }
       );
 

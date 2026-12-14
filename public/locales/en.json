@@ -1671,5 +1671,11 @@
   "download.desktopTitle": "Install on Desktop",
   "download.desktopMenu": "Look for the install icon or Apps menu.",
   "download.desktopInstall": "Select Install Livestream Pro if available.",
-  "download.desktopFallback": "Otherwise, continue using the website."
+  "download.desktopFallback": "Otherwise, continue using the website.",
+  "download.apkTitle": "Android Native App",
+  "download.apkDownload": "Download Android APK",
+  "download.apkVersion": "Version",
+  "download.apkNote": "Official signed Android application. Android 8.0 or later required.",
+  "download.apkInstallGuide": "Open the downloaded APK and follow Android's installation instructions.",
+  "download.apkIntegrity": "File integrity (SHA-256)"
 }
