@@ -42147,6 +42147,31 @@ app.post("/api/w8share/sfu-token", async (req, res) => {
       });
     }
 
+
+/* ==========================================
+   NATIVE WHEEL8 SFU ACCOUNT BINDING
+========================================== */
+
+if (
+  req.headers.origin ===
+  lspNativeApiPolicy.NATIVE_ORIGIN
+) {
+
+  if (
+    !req.auth?.uid ||
+    client.data.authenticated !== true ||
+    !client.data.uid ||
+    String(req.auth.uid) !== String(client.data.uid)
+  ) {
+    return res.status(403).json({
+      ok: false,
+      error: "NATIVE_SHARE_ACCOUNT_MISMATCH"
+    });
+  }
+
+}
+
+
     const expected = client.data.w8SfuProof;
 
     if (

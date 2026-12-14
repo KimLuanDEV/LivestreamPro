@@ -66,6 +66,22 @@ function resolveRoute(pathname) {
     }
 
 
+if (pathname === "/api/w8share/sfu-token") {
+
+    return Object.freeze({
+        method: "POST",
+        authenticated: true,
+        contentType: "application/json",
+        headers: Object.freeze([
+            "content-type",
+            "x-uid"
+        ])
+    });
+
+}
+
+
+
 if (SPIRIT_POST_ROUTES.includes(pathname)) {
 
     return Object.freeze({
