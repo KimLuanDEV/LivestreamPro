@@ -114,8 +114,6 @@ for (const [path, field, limit, mime] of routes) {
 }
 
 for (const path of [
-    "/api/upload-product-image",
-    "/api/upload-dispute-media",
     "/api/admin/upload",
     "/api/upload-avatar/",
     "/api/upload-avatar?uid=other",
@@ -230,3 +228,96 @@ test("Policy immutable", () => {
     assert.ok(Object.isFrozen(route.types));
     assert.ok(Object.isFrozen(route.headers));
 });
+
+
+/* ===== MARKET UPLOAD POLICY LAB ===== */
+
+for (const [endpoint, field, types] of [
+    [
+        "/api/upload-product-image",
+        "image",
+        ["image/jpeg", "image/png", "image/webp", "image/gif"]
+    ],
+    [
+        "/api/upload-dispute-media",
+        "file",
+        [
+            "image/jpeg", "image/png",
+            "image/webp", "image/gif",
+            "video/mp4", "video/webm", "video/quicktime"
+        ]
+    ]
+]) {
+
+    test(`Market policy ${endpoint}`, () => {
+        const route = policy.resolveRoute(endpoint);
+
+        assert.equal(route.field, field);
+        assert.equal(route.method, "POST");
+        assert.equal(route.authenticated, true);
+        assert.equal(route.maxBytes, 30 * 1024 * 1024);
+        assert.deepEqual(route.types, types);
+    });
+
+    test(`Market allowed ${endpoint}`, () => {
+        assert.equal(
+            policy.isAllowedRequest(request(endpoint), true),
+            true
+        );
+    });
+
+    test(`Market disabled ${endpoint}`, () => {
+        assert.equal(
+            policy.isAllowedRequest(request(endpoint), false),
+            false
+        );
+    });
+
+    for (const mime of types) {
+
+        test(`Market valid ${endpoint} ${mime}`, () => {
+            assert.equal(
+                policy.validateFile(
+                    endpoint,
+                    file(field, mime)
+                ),
+                null
+            );
+        });
+    }
+
+    test(`Market wrong MIME ${endpoint}`, () => {
+        assert.equal(
+            policy.validateFile(
+                endpoint,
+                file(field, "text/html")
+            ),
+            "INVALID_MEDIA_TYPE"
+        );
+    });
+
+    test(`Market wrong field ${endpoint}`, () => {
+        assert.equal(
+            policy.validateFile(
+                endpoint,
+                file("invalid", types[0])
+            ),
+            "INVALID_UPLOAD_FIELD"
+        );
+    });
+
+    test(`Market oversized ${endpoint}`, () => {
+        const size = 30 * 1024 * 1024 + 1;
+
+        assert.equal(
+            policy.validateFile(
+                endpoint,
+                file(field, types[0], {
+                    size,
+                    buffer: Buffer.alloc(size)
+                })
+            ),
+            "FILE_TOO_LARGE"
+        );
+    });
+}

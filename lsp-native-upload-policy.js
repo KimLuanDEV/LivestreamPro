@@ -51,8 +51,17 @@ const ROUTES = Object.freeze({
     "/api/upload-post-image":
         policy("image", 30, IMAGE_TYPES),
 
-    "/api/upload-post-video":
-        policy("video", 30, VIDEO_TYPES)
+"/api/upload-post-video":
+    policy("video", 30, VIDEO_TYPES),
+
+"/api/upload-product-image":
+    policy("image", 30, IMAGE_TYPES),
+
+"/api/upload-dispute-media":
+    policy("file", 30, Object.freeze([
+        ...IMAGE_TYPES,
+        ...VIDEO_TYPES
+    ]))
 });
 
 function resolveRoute(pathname) {

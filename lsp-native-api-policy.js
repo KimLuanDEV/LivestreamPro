@@ -11,13 +11,36 @@ const EXACT_ROUTES = Object.freeze([
     "/api/deposit-history",
     "/api/virtual-live/rooms/Youtube1",
     "/api/virtual-live/rooms/Youtube2",
-    "/api/virtual-live/rooms/Youtube3"
+    "/api/virtual-live/rooms/Youtube3",
+    "/api/market"
 ]);
-
 const PARAMETER_ROUTES = Object.freeze([
     /^\/api\/me\/[a-zA-Z0-9_]{1,128}$/,
     /^\/api\/friends\/[a-zA-Z0-9_]{1,128}$/,
-    /^\/api\/blocked\/[a-zA-Z0-9_]{1,128}$/
+    /^\/api\/blocked\/[a-zA-Z0-9_]{1,128}$/,
+    /^\/api\/market\/booth\/[1-9][0-9]{0,8}$/
+]);
+
+
+const MARKET_POST_ROUTES = Object.freeze([
+    "/api/market/rent",
+    "/api/market/extend",
+    "/api/market/product/add",
+    "/api/market/product/update",
+    "/api/market/product/delete",
+    "/api/market/product/buy",
+    "/api/market/order/cancel",
+    "/api/market/order/contact",
+    "/api/market/order/done",
+    "/api/market/order/hide",
+    "/api/market/order/received",
+    "/api/market/order/dispute"
+]);
+
+const MARKET_TRANSACTION_ROUTES = Object.freeze([
+    "/api/market/rent",
+    "/api/market/extend",
+    "/api/market/product/buy"
 ]);
 
 
@@ -31,6 +54,34 @@ function resolveRoute(pathname) {
     ) {
         return null;
     }
+
+
+
+    if (MARKET_POST_ROUTES.includes(pathname)) {
+
+    const transaction =
+        MARKET_TRANSACTION_ROUTES.includes(pathname);
+
+    return Object.freeze({
+        method: "POST",
+        authenticated: true,
+        contentType: "application/json",
+        headers: Object.freeze(
+            transaction
+                ? [
+                    "content-type",
+                    "x-uid",
+                    "x-market-actor",
+                    "x-market-request-id"
+                ]
+                : [
+                    "content-type",
+                    "x-uid"
+                ]
+        )
+    });
+}
+
 
     const allowed =
         EXACT_ROUTES.includes(pathname) ||
@@ -68,9 +119,30 @@ function isAllowedRequest(req, enabled) {
     );
 }
 
+
+function isScopedWriteRequest(req, enabled) {
+
+    if (
+        req?.method !== "POST" ||
+        !isAllowedRequest(req, enabled)
+    ) {
+        return false;
+    }
+
+    const policy = resolveRoute(req.path);
+
+    return (
+        policy?.authenticated === true &&
+        policy.contentType === "application/json" &&
+        typeof req.is === "function" &&
+        Boolean(req.is("application/json"))
+    );
+}
+
 module.exports = Object.freeze({
     VERSION,
     NATIVE_ORIGIN,
-    resolveRoute,
-    isAllowedRequest
+resolveRoute,
+isAllowedRequest,
+isScopedWriteRequest
 });

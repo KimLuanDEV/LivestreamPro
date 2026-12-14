@@ -12930,6 +12930,10 @@ const SPIRIT_SECRET = process.env.SPIRIT_SESSION_SECRET;
    LIVESTREAM PRO - AUTH SECURITY
 ========================================== */
 
+
+const lspNativeApiPolicy = require("./lsp-native-api-policy");
+
+
 const securityAuth = require("./security-auth")
   .createAuth({
 
@@ -12957,6 +12961,10 @@ lspNativeUploadPolicy.isAllowedRequest(
 lspNativePushPolicy.isAllowedRequest(
     req,
     LSP_NATIVE_PUSH_ENABLED
+) ||
+lspNativeApiPolicy.isScopedWriteRequest(
+    req,
+    LSP_NATIVE_API_ENABLED
 )
 
   });
@@ -17404,11 +17412,89 @@ lspMarketEmitOrderUpdate(
    PRIVATE DISPUTE EVIDENCE UPLOAD
 ========================================== */
 
+
+/* ===== NATIVE MARKET UPLOAD SECURITY ===== */
+
+function lspNativeMarketUploadGuard(req, res, next) {
+
+  if (
+    req.headers.origin !==
+    lspNativeUploadPolicy.NATIVE_ORIGIN
+  ) {
+    return next();
+  }
+
+  if (
+    !lspNativeUploadPolicy.isAllowedRequest(
+      req,
+      LSP_NATIVE_UPLOAD_ENABLED
+    )
+  ) {
+    return res.status(403).json({
+      ok: false,
+      error: "NATIVE_UPLOAD_DENIED"
+    });
+  }
+
+  if (!req.auth?.uid) {
+    return res.status(401).json({
+      ok: false,
+      error: "AUTH_REQUIRED"
+    });
+  }
+
+  const uploadError =
+    lspNativeUploadPolicy.validateFile(
+      req.path,
+      req.file
+    );
+
+  if (uploadError) {
+    return res.status(
+      uploadError === "FILE_TOO_LARGE"
+        ? 413
+        : 400
+    ).json({
+      ok: false,
+      error: uploadError
+    });
+  }
+
+  const fields = Object.keys(req.body || {});
+
+  if (req.path === "/api/upload-dispute-media") {
+
+    if (
+      fields.length !== 1 ||
+      fields[0] !== "orderId" ||
+      typeof req.body.orderId !== "string" ||
+      !lspEvidenceOrderId(req.body.orderId)
+    ) {
+      return res.status(400).json({
+        ok: false,
+        error: "INVALID_EVIDENCE"
+      });
+    }
+
+  } else if (fields.length !== 0) {
+
+    return res.status(400).json({
+      ok: false,
+      error: "INVALID_UPLOAD_FIELD"
+    });
+  }
+
+  return next();
+}
+
+
 app.post("/api/upload-dispute-media",
 
   spiritAuth,
 
   postMediaUpload.single("file"),
+
+  lspNativeMarketUploadGuard,
 
   async (req, res) => {
 
@@ -17884,6 +17970,7 @@ app.post("/api/market/order/cancel", (req, res) => {
 app.post("/api/upload-product-image",
   spiritAuth,
   postMediaUpload.single("image"),
+  lspNativeMarketUploadGuard,
   async (req, res) => {
   lspDeletionAsyncInFlight++;
   try {
