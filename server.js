@@ -26729,17 +26729,30 @@ const lspNativePushApi =
                         req.headers.cookie
                     );
 
-                return Boolean(
-                    identity &&
-                    req.auth &&
-                    identity.uid === req.auth.uid &&
-                    identity.sessionId ===
-                        req.auth.sessionId &&
-                    Number.isSafeInteger(
-                        identity.expiresAt
-                    ) &&
-                    identity.expiresAt > Date.now()
-                );
+const session = securityAuth.verifySession(
+    req.headers.cookie
+);
+
+if (
+    !identity ||
+    !session ||
+    !req.auth ||
+    identity.uid !== req.auth.uid ||
+    identity.sessionId !== req.auth.sessionId ||
+    session.uid !== identity.uid ||
+    session.sessionId !== identity.sessionId ||
+    !Number.isSafeInteger(identity.expiresAt) ||
+    identity.expiresAt <= Date.now()
+) {
+    return false;
+}
+
+req.auth = Object.freeze({
+    ...req.auth,
+    sessionVersion: session.sessionVersion || "legacy"
+});
+
+return true;
 
             } catch {
 
@@ -34244,12 +34257,36 @@ async function sendPushToUser(uid, payload) {
 
         for (const device of devices) {
 
-          if (!lspNativePushStore.isCurrent(device)) {
-            continue;
-          }
+if (!lspNativePushStore.isCurrent(device)) {
+  continue;
+}
 
-          const delivery =
-            await lspNativePushEngine.send(device.token);
+/* FCM ACCOUNT VERSION GUARD V1.0 */
+
+const users = loadUsers();
+
+const account = Object.hasOwn(users, uid)
+    ? users[uid]
+    : null;
+
+if (
+    !account?.profile ||
+    account.profile.accountBlocked ||
+    (account.authVersion || "legacy") !==
+        device.authVersion
+) {
+
+    lspNativePushStore.removeIfCurrent(device);
+
+    continue;
+}
+
+if (!lspNativePushStore.isCurrent(device)) {
+    continue;
+}
+
+const delivery =
+  await lspNativePushEngine.send(device.token);
 
           if (delivery.removeToken === true) {
 

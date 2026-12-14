@@ -57,12 +57,21 @@ ts >= record.expiresAt
         return removed;
     }
 
-    function bind(uid, sessionId, token, expiresAt) {
+    function bind(
+    uid,
+    sessionId,
+    token,
+    expiresAt,
+    authVersion = "legacy"
+) {
 
         if (
 !validUid(uid) ||
 !validSession(sessionId) ||
 !isValidToken(token) ||
+typeof authVersion !== "string" ||
+!authVersion ||
+authVersion.length > 128 ||
 !Number.isSafeInteger(expiresAt) ||
 expiresAt <= now()
         ) {
@@ -111,6 +120,7 @@ const record = Object.freeze({
     sessionId,
     token,
     expiresAt,
+    authVersion,
     updatedAt: now()
 });
 

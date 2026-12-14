@@ -174,7 +174,8 @@ const result = store.bind(
     uid,
     sessionId,
     token,
-    req.auth.expiresAt
+    req.auth.expiresAt,
+    req.auth.sessionVersion || "legacy"
 );
 
         if (!result.ok) {
