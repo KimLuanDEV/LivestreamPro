@@ -13002,7 +13002,7 @@ saveUsers(db);
 // Remove all push subscriptions
 // because all account sessions were revoked
 pushSubs.delete(String(uid));
-lspNativePushStore.revokeAccount(String(uid));
+lspRevokeNativePushAccount(String(uid));
 lspNativePushChallenge.revokeAccount(String(uid));
 
       // Disconnect authenticated connections
@@ -26801,8 +26801,106 @@ const {
     createNativePushStore
 } = require("./lsp-native-push-store");
 
+/* NATIVE PUSH PERSISTENCE V1.0B.11.5C.5C */
+
+const {
+    createNativePushPersistence
+} = require("./lsp-native-push-persistence");
+
+const LSP_NATIVE_PUSH_PERSISTENCE_ENABLED =
+    process.env.LSP_NATIVE_PUSH_PERSISTENCE_ENABLED === "true";
+
+const LSP_NATIVE_PUSH_FILE = path.join(
+    "/opt/render/project/data",
+    "native_push_devices.json"
+);
+
+let lspNativePushPersistence = null;
+
+
+function lspInitializeNativePushStore() {
+
+    try {
+
+if (LSP_NATIVE_PUSH_PERSISTENCE_ENABLED) {
+
+    lspNativePushPersistence =
+        createNativePushPersistence(
+            LSP_NATIVE_PUSH_FILE
+        );
+
+    lspNativePushPersistence.startRuntime();
+}
+
+const store = createNativePushStore({
+
+    persistence: lspNativePushPersistence
+
+});
+
+        console.log(
+            "[NATIVE PUSH] STORE_READY",
+            "PERSISTENCE=" +
+                LSP_NATIVE_PUSH_PERSISTENCE_ENABLED,
+            "DEVICES=" + store.size()
+        );
+
+        return store;
+
+    } catch {
+
+        console.error(
+            "[NATIVE PUSH] STORE_RECOVERY_FAILED"
+        );
+
+        const unavailable = () => ({
+            ok: false,
+            code: "STORAGE_UNAVAILABLE"
+        });
+
+        // Never fall back to an active RAM store
+        // after persistent recovery failure.
+
+        return Object.freeze({
+            version: "UNAVAILABLE",
+            bind: unavailable,
+            unbind: unavailable,
+            list: () => [],
+            isCurrent: () => false,
+            removeIfCurrent: () => false,
+            revokeAccount: () => {
+                throw new Error(
+                    "PUSH_STORAGE_UNAVAILABLE"
+                );
+            },
+            cleanupExpired: () => 0,
+            size: () => 0,
+            isHealthy: () => false,
+sealForShutdown: () => false
+        });
+    }
+}
+
 const lspNativePushStore =
-    createNativePushStore();
+    lspInitializeNativePushStore();
+
+function lspRevokeNativePushAccount(uid) {
+
+    try {
+
+        return lspNativePushStore.revokeAccount(
+            String(uid)
+        );
+
+    } catch {
+
+        console.error(
+            "[NATIVE PUSH] ACCOUNT_REVOCATION_FAILED"
+        );
+
+        return 0;
+    }
+}
 
 /* NATIVE PUSH VERIFICATION ENGINE V1.0 */
 
@@ -31455,7 +31553,7 @@ app.post(
 
         // Revoke native Android push bindings
 
-       lspNativePushStore.revokeAccount(String(uid));
+       lspRevokeNativePushAccount(String(uid));
 lspNativePushChallenge.revokeAccount(String(uid));
 
 
@@ -31658,7 +31756,7 @@ function lspRunDeletionQueue() {
     function afterCommit() {
       lspDeletionTombstones.add(uid);
       pushSubs.delete(uid);
-      lspNativePushStore.revokeAccount(String(uid));
+      lspRevokeNativePushAccount(String(uid));
 lspNativePushChallenge.revokeAccount(String(uid));
       activeUsers.delete(uid);
       securityAuth.invalidateCache();
@@ -32577,7 +32675,7 @@ saveUsers(db, true);
    NATIVE PUSH PASSWORD REVOCATION V1.0
 ========================================== */
 
-lspNativePushStore.revokeAccount(String(username));
+lspRevokeNativePushAccount(String(username));
 lspNativePushChallenge.revokeAccount(String(username));
   // Disconnect existing authenticated sockets
 for (const client of io.sockets.sockets.values()) {
@@ -48771,6 +48869,59 @@ setInterval(
 
 
 const PORT = process.env.PORT || 3000;
+
+
+/* NATIVE PUSH SAFE SHUTDOWN V1.0 */
+
+function lspFinalizeNativePushRuntime() {
+
+    if (!lspNativePushPersistence) return;
+
+    try {
+
+        if (!lspNativePushStore.sealForShutdown()) {
+
+            console.warn(
+                "[NATIVE PUSH] UNSAFE_SHUTDOWN"
+            );
+
+            return;
+        }
+
+        lspNativePushPersistence.finishRuntime();
+
+        console.log(
+            "[NATIVE PUSH] CLEAN_SHUTDOWN"
+        );
+
+    } catch {
+
+        console.error(
+            "[NATIVE PUSH] SHUTDOWN_STORAGE_FAILED"
+        );
+
+    }
+}
+
+if (LSP_NATIVE_PUSH_PERSISTENCE_ENABLED) {
+
+    process.once("SIGTERM", () => {
+
+        lspFinalizeNativePushRuntime();
+
+        process.exit(143);
+
+    });
+
+    process.once("SIGINT", () => {
+
+        lspFinalizeNativePushRuntime();
+
+        process.exit(130);
+
+    });
+}
+
 
 server.listen(PORT, () => {
 

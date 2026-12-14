@@ -2,7 +2,7 @@
 
 const policy = require("./lsp-native-push-policy");
 
-const VERSION = "1.0B.6.5D.4C.2";
+const VERSION = "1.0B.11.5C.5C";
 
 function createNativePushApi(options = {}) {
 
@@ -131,9 +131,21 @@ if (
             );
         }
 
-        const token = req.body.token;
+const token = req.body.token;
 
-        try {
+try {
+
+    if (
+        typeof store.isHealthy === "function" &&
+        !store.isHealthy()
+    ) {
+
+        return reject(
+            res,
+            503,
+            "NATIVE_PUSH_UNAVAILABLE"
+        );
+    }
 
 if (operation === "register") {
 
@@ -178,13 +190,19 @@ const result = store.bind(
     req.auth.sessionVersion || "legacy"
 );
 
-        if (!result.ok) {
+if (!result.ok) {
 
-            return reject(
-                res, 409, "DEVICE_BIND_FAILED"
-            );
-        }
+    if (result.code === "STORAGE_UNAVAILABLE") {
 
+        return reject(
+            res, 503, "NATIVE_PUSH_UNAVAILABLE"
+        );
+    }
+
+    return reject(
+        res, 409, "DEVICE_BIND_FAILED"
+    );
+}
 challenge.revokeToken(token);
 
 return res.json({
@@ -258,12 +276,19 @@ const result = store.unbind(
     token
 );
 
-            if (!result.ok) {
+if (!result.ok) {
 
-                return reject(
-                    res, 400, "UNBIND_FAILED"
-                );
-            }
+    if (result.code === "STORAGE_UNAVAILABLE") {
+
+        return reject(
+            res, 503, "NATIVE_PUSH_UNAVAILABLE"
+        );
+    }
+
+    return reject(
+        res, 400, "UNBIND_FAILED"
+    );
+}
 
             return res.json({ ok: true });
 
