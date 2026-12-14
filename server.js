@@ -20255,7 +20255,16 @@ app.post(
 
 const requestOrigin = req.get("origin") || "";
 
-if (!isLspAllowedOrigin(requestOrigin)) {
+const nativeDiamondConversion =
+  lspNativeApiPolicy.isScopedWriteRequest(
+    req,
+    LSP_NATIVE_API_ENABLED
+  );
+
+if (
+  !isLspAllowedOrigin(requestOrigin) &&
+  !nativeDiamondConversion
+) {
 
   console.warn("[DIAMOND CONVERT] Origin rejected", {
     origin: requestOrigin || "(missing)",
@@ -22015,8 +22024,16 @@ app.post("/api/profile/bank-default", (req, res) => {
 });
 
 app.get("/api/profile/bank-default", (req, res) => {
-  const uid = req.headers["x-uid"];
-  if (!uid) return res.status(403).json({ error: "no_auth" });
+  res.set("Cache-Control", "no-store");
+
+  const uid = req.auth?.uid;
+
+  if (!uid) {
+    return res.status(401).json({
+      ok: false,
+      error: "AUTH_REQUIRED"
+    });
+  }
 
   const db = loadUsers();
   const user = db[uid];

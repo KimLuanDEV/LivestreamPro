@@ -9,6 +9,9 @@ const EXACT_ROUTES = Object.freeze([
     "/api/all-users",
     "/api/inbox",
     "/api/deposit-history",
+    "/api/withdraw-history",
+    "/api/profile/bank-default",
+    "/api/diamonds/convert/state",
     "/api/topup-agents",
     "/api/card-topup/packages",
     "/api/virtual-live/rooms/Youtube1",
@@ -67,6 +70,26 @@ function resolveRoute(pathname) {
     ) {
         return null;
     }
+
+/* ==========================================
+   NATIVE WITHDRAW API V1.0
+========================================== */
+
+if (
+    pathname === "/api/withdraw-request" ||
+    pathname === "/api/diamonds/convert"
+) {
+    return Object.freeze({
+        method: "POST",
+        authenticated: true,
+        contentType: "application/json",
+        headers: Object.freeze([
+            "content-type",
+            "x-uid"
+        ])
+    });
+}
+
 
     if (pathname === "/api/card-topup/create") {
 
