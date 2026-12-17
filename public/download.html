@@ -512,6 +512,892 @@ body {
 }
 
 
+
+
+/* ==========================================
+   DOWNLOAD CENTER V1.1A.1
+   APP STORE DESIGN SYSTEM
+========================================== */
+
+:root {
+  --store-blue: #007aff;
+  --store-text: #1d1d1f;
+  --store-secondary: #86868b;
+  --store-border: #e5e5ea;
+  --store-surface: #f2f2f7;
+}
+
+body {
+  background: #ffffff;
+  color: var(--store-text);
+  font-family: -apple-system, BlinkMacSystemFont,
+    "SF Pro Display", "Segoe UI", sans-serif;
+}
+
+.download-page {
+  max-width: 780px;
+  padding: 20px 24px;
+  padding-top: calc(20px + env(safe-area-inset-top));
+  padding-bottom: calc(24px + env(safe-area-inset-bottom));
+}
+
+/* HEADER */
+
+.download-header {
+  min-height: 44px;
+  margin-bottom: 26px;
+}
+
+.brand {
+  color: var(--store-blue);
+  font-size: 16px;
+  font-weight: 600;
+  letter-spacing: -.3px;
+}
+
+.official {
+  color: var(--store-secondary);
+  font-size: 10px;
+  font-weight: 500;
+  letter-spacing: .2px;
+}
+
+.download-language {
+  min-height: 34px;
+  border: 0;
+  border-radius: 20px;
+  padding: 6px 12px;
+  background: var(--store-surface);
+  color: var(--store-blue);
+}
+
+/* APP HERO */
+
+.app-hero {
+  display: grid;
+  grid-template-columns: 132px minmax(0, 1fr);
+  align-items: start;
+  gap: 22px;
+}
+
+.app-icon {
+  width: 132px;
+  height: 132px;
+  border-radius: 30px;
+  border: 1px solid rgba(0, 0, 0, .07);
+  box-shadow: none;
+}
+
+.app-info {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  min-width: 0;
+}
+
+.app-info h1 {
+  margin: 0 0 5px;
+  font-size: 29px;
+  line-height: 1.15;
+  font-weight: 750;
+  letter-spacing: -.9px;
+}
+
+.app-info p {
+  margin: 0 0 6px;
+  color: var(--store-secondary);
+  font-size: 15px;
+  line-height: 1.4;
+}
+
+.verified {
+  color: var(--store-secondary);
+  font-size: 12px;
+  font-weight: 400;
+}
+
+/* APP STORE ACTIONS */
+
+.install-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-top: 16px;
+  width: 100%;
+}
+
+.install-btn,
+.open-btn {
+  min-height: 36px;
+  padding: 8px 18px;
+  border: 0;
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.3;
+  transition: background .18s ease,
+              opacity .18s ease;
+}
+
+.install-btn {
+  background: var(--store-blue);
+  color: #ffffff;
+}
+
+.install-btn:hover:not(:disabled) {
+  background: #0066d6;
+}
+
+.open-btn {
+  background: var(--store-surface);
+  color: var(--store-blue);
+}
+
+.open-btn:hover {
+  background: #e5e5ea;
+}
+
+.install-btn:active,
+.open-btn:active,
+.apk-download-btn:active {
+  opacity: .75;
+}
+
+.install-note {
+  margin: 16px 0 0;
+  color: var(--store-secondary);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+/* APP INFORMATION STRIP */
+
+.app-stats {
+  margin: 24px 0 0;
+  padding: 18px 0;
+  border-top: 1px solid var(--store-border);
+  border-bottom: 1px solid var(--store-border);
+}
+
+.app-stats div {
+  min-width: 0;
+  gap: 5px;
+  padding: 0 6px;
+}
+
+.app-stats div + div {
+  border-color: var(--store-border);
+}
+
+.app-stats small {
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--store-secondary);
+  letter-spacing: .3px;
+}
+
+.app-stats strong {
+  color: #636366;
+  font-size: 23px;
+  font-weight: 700;
+}
+
+.app-stats span {
+  color: var(--store-secondary);
+  font-size: 11px;
+}
+
+/* CONTENT SECTIONS */
+
+.content-section {
+  margin-top: 26px;
+  padding-bottom: 26px;
+  border-bottom: 1px solid var(--store-border);
+}
+
+.content-section h2 {
+  margin: 0 0 14px;
+  color: var(--store-text);
+  font-size: 23px;
+  font-weight: 750;
+  letter-spacing: -.6px;
+}
+
+.content-section > p {
+  margin: 0;
+  color: var(--store-text);
+  font-size: 14px;
+  line-height: 1.7;
+}
+
+/* FEATURE CARDS */
+
+.feature-grid {
+  gap: 12px;
+  margin-top: 20px;
+}
+
+.feature-card {
+  padding: 18px;
+  border: 0;
+  border-radius: 20px;
+  background: var(--store-surface);
+}
+
+.feature-icon {
+  width: 42px;
+  height: 42px;
+  border-radius: 13px;
+  background: #ffffff;
+  color: var(--store-blue);
+}
+
+.feature-card h3 {
+  color: var(--store-text);
+  font-size: 15px;
+  font-weight: 650;
+}
+
+.feature-card p {
+  color: #6e6e73;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+/* INFORMATION ROWS */
+
+.info-row {
+  padding: 16px 0;
+  border-color: var(--store-border);
+  font-size: 14px;
+}
+
+.info-row span {
+  color: var(--store-secondary);
+}
+
+.info-row strong {
+  color: var(--store-text);
+  font-weight: 400;
+  overflow-wrap: anywhere;
+}
+
+.info-row:last-child {
+  border-bottom: 0;
+}
+
+/* ANDROID NATIVE RELEASE */
+
+.apk-release {
+  margin-top: 24px;
+  padding: 20px;
+  border: 0;
+  border-radius: 22px;
+  background: var(--store-surface);
+}
+
+.apk-platform-icon {
+  background: #ffffff;
+  color: var(--store-blue);
+}
+
+.apk-release-header h2 {
+  color: var(--store-text);
+  font-size: 18px;
+  font-weight: 700;
+}
+
+.apk-release-meta,
+.apk-release-note,
+.apk-integrity {
+  color: #6e6e73;
+}
+
+.apk-download-btn {
+  min-height: 42px;
+  background: var(--store-blue);
+  border-radius: 999px;
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.apk-download-btn:hover {
+  background: #0066d6;
+}
+
+.apk-integrity {
+  border-color: #d1d1d6;
+}
+
+.apk-integrity summary {
+  color: var(--store-blue);
+}
+
+/* INSTALLATION SHEET */
+
+.install-guide {
+  border-radius: 28px;
+  padding: 24px;
+  background: #ffffff;
+}
+
+.install-guide::backdrop {
+  background: rgba(0, 0, 0, .38);
+  backdrop-filter: blur(6px);
+}
+
+.guide-app-icon {
+  width: 80px;
+  height: 80px;
+  border-radius: 20px;
+}
+
+.install-guide h2 {
+  font-size: 23px;
+  font-weight: 750;
+  letter-spacing: -.5px;
+}
+
+.install-guide li {
+  border-color: var(--store-border);
+}
+
+.install-guide li::before {
+  background: var(--store-surface);
+  color: var(--store-blue);
+}
+
+.guide-close {
+  background: var(--store-blue);
+  border-radius: 999px;
+}
+
+/* FOOTER */
+
+.download-footer {
+  padding: 26px 0 12px;
+  color: var(--store-secondary);
+  font-size: 12px;
+}
+
+/* KEYBOARD ACCESSIBILITY */
+
+.install-btn:focus-visible,
+.open-btn:focus-visible,
+.apk-download-btn:focus-visible,
+.download-language:focus-visible,
+.guide-close:focus-visible {
+  outline: 3px solid #80baff;
+  outline-offset: 3px;
+}
+
+/* MOBILE RESPONSIVE */
+
+@media (max-width: 600px) {
+
+  .download-page {
+    padding-left: 20px;
+    padding-right: 20px;
+  }
+
+  .download-header {
+    margin-bottom: 22px;
+  }
+
+  .app-hero {
+    grid-template-columns: 116px minmax(0, 1fr);
+    gap: 16px;
+  }
+
+  .app-icon {
+    width: 116px;
+    height: 116px;
+    border-radius: 27px;
+  }
+
+  .app-info h1 {
+    font-size: 24px;
+  }
+
+  .app-info p {
+    font-size: 13px;
+  }
+
+  .install-actions {
+    margin-top: 12px;
+    gap: 8px;
+  }
+
+  .install-btn,
+  .open-btn {
+    padding: 8px 14px;
+    font-size: 12px;
+  }
+
+  .install-guide {
+    border-radius: 28px 28px 0 0;
+    padding-bottom:
+      calc(24px + env(safe-area-inset-bottom));
+  }
+
+}
+
+@media (max-width: 380px) {
+
+  .download-page {
+    padding-left: 16px;
+    padding-right: 16px;
+  }
+
+  .app-hero {
+    grid-template-columns: 96px minmax(0, 1fr);
+    gap: 14px;
+  }
+
+  .app-icon {
+    width: 96px;
+    height: 96px;
+    border-radius: 23px;
+  }
+
+  .app-info h1 {
+    font-size: 22px;
+  }
+
+  .brand {
+    font-size: 13px;
+  }
+
+  .official {
+    font-size: 9px;
+  }
+
+  .app-stats strong {
+    font-size: 20px;
+  }
+
+  .feature-card {
+    padding: 14px;
+  }
+
+}
+
+@media (prefers-reduced-motion: reduce) {
+
+  .install-btn,
+  .open-btn,
+  .apk-download-btn {
+    transition: none;
+  }
+
+}
+
+/* END DOWNLOAD CENTER V1.1A.1 */
+
+
+/* ==========================================
+   DOWNLOAD CENTER V1.1B.1
+   APP STORE SCREENSHOT GALLERY
+========================================== */
+
+.store-preview {
+  margin-top: 26px;
+  padding-bottom: 24px;
+  border-bottom: 1px solid var(--store-border);
+}
+
+.store-preview h2 {
+  margin: 0 0 16px;
+  font-size: 23px;
+  font-weight: 750;
+  letter-spacing: -.6px;
+  color: var(--store-text);
+}
+
+.store-preview-track {
+  display: flex;
+  gap: 12px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scroll-snap-type: x mandatory;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+  padding-bottom: 4px;
+}
+
+.store-preview-track::-webkit-scrollbar {
+  display: none;
+}
+
+.store-preview-card {
+  position: relative;
+  flex: 0 0 230px;
+  aspect-ratio: 9 / 19.5;
+  overflow: hidden;
+  border-radius: 22px;
+  scroll-snap-align: start;
+  color: #ffffff;
+  background: #14213d;
+}
+
+.store-preview-card:nth-child(2) {
+  background: linear-gradient(160deg, #6d28d9, #211044);
+}
+
+.store-preview-card:nth-child(3) {
+  background: linear-gradient(160deg, #007aff, #10264c);
+}
+
+.store-preview-card:nth-child(4) {
+  background: linear-gradient(160deg, #db2777, #501137);
+}
+
+.store-preview-card:nth-child(5) {
+  background: linear-gradient(160deg, #0891b2, #083344);
+}
+
+.store-preview-card:nth-child(6) {
+  background: linear-gradient(160deg, #059669, #052e26);
+}
+
+.store-preview-placeholder {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  padding: 20px;
+  text-align: center;
+}
+
+.store-preview-placeholder svg {
+  width: 64px;
+  height: 64px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.store-preview-placeholder strong {
+  font-size: 25px;
+  font-weight: 750;
+  letter-spacing: -.6px;
+}
+
+.store-preview-placeholder small {
+  font-size: 12px;
+  opacity: .75;
+}
+
+.store-preview-card > img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.store-preview-track:focus-visible {
+  outline: 3px solid #80baff;
+  outline-offset: 4px;
+  border-radius: 12px;
+}
+
+@media (max-width: 600px) {
+  .store-preview-card {
+    flex-basis: 58%;
+    max-width: 230px;
+  }
+
+  .store-preview-track {
+    gap: 10px;
+  }
+
+  .store-preview-placeholder strong {
+    font-size: 21px;
+  }
+}
+
+/* END DOWNLOAD CENTER V1.1B.1 */
+
+
+/* DOWNLOAD CENTER V1.1D.1 - INSTALLATION SHEET */
+
+#installGuide {
+  position: fixed;
+  box-sizing: border-box;
+  inset: auto 0 0;
+  margin: 0 auto;
+  width: 100%;
+  max-width: 520px;
+  max-height: 88vh;
+  max-height: 88dvh;
+  padding: 32px 24px 24px;
+  padding-bottom: calc(24px + env(safe-area-inset-bottom, 0px));
+  border: 0;
+  border-radius: 28px 28px 0 0;
+  background: #ffffff;
+  color: #1d1d1f;
+  box-shadow: 0 -12px 60px rgba(0, 0, 0, 0.16);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+#installGuide[open] {
+  animation: lspGuideSlideUp 0.28s ease-out;
+}
+
+#installGuide::backdrop {
+  background: rgba(0, 0, 0, 0.42);
+  backdrop-filter: blur(5px);
+  -webkit-backdrop-filter: blur(5px);
+}
+
+#installGuide::before {
+  content: "";
+  position: absolute;
+  top: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 36px;
+  height: 5px;
+  border-radius: 10px;
+  background: #d1d1d6;
+}
+
+#installGuide #guideTitle {
+  margin: 16px 0 20px;
+  color: #1d1d1f;
+  font-size: 24px;
+  font-weight: 750;
+  line-height: 1.25;
+  letter-spacing: -0.6px;
+  text-align: center;
+}
+
+#installGuide #guideSteps {
+  margin: 0 0 24px;
+  padding: 0 0 0 24px;
+  color: #3a3a3c;
+  font-size: 15px;
+  line-height: 1.65;
+}
+
+#installGuide #guideSteps li {
+  margin-bottom: 14px;
+  padding-left: 4px;
+}
+
+#installGuide #closeInstallGuide {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  min-height: 50px;
+  padding: 12px 20px;
+  border: 0;
+  border-radius: 15px;
+  background: #007aff;
+  color: #ffffff;
+  font-size: 16px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+#installGuide #closeInstallGuide:active {
+  background: #0062cc;
+}
+
+#installGuide #closeInstallGuide:focus-visible {
+  outline: 3px solid #8ec5ff;
+  outline-offset: 3px;
+}
+
+@keyframes lspGuideSlideUp {
+  from {
+    transform: translateY(100%);
+    opacity: 0.6;
+  }
+
+  to {
+    transform: translateY(0);
+    opacity: 1;
+  }
+}
+
+@media (min-width: 768px) {
+  #installGuide {
+    inset: 0;
+    margin: auto;
+    width: calc(100% - 48px);
+    border-radius: 28px;
+  }
+
+  #installGuide::before {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #installGuide[open] {
+    animation: none;
+  }
+}
+
+/* END DOWNLOAD CENTER V1.1D.1 */
+
+/* DOWNLOAD CENTER V1.1D.2 - INSTALLATION STEPS */
+
+#installGuide #guideSteps {
+  display: grid;
+  gap: 12px;
+  padding: 0;
+  margin: 0 0 24px;
+  list-style: none;
+  counter-reset: lsp-guide-step;
+}
+
+#installGuide #guideSteps li {
+  position: relative;
+  display: flex;
+  align-items: center;
+  box-sizing: border-box;
+  min-height: 76px;
+  margin: 0;
+  padding: 16px 16px 16px 68px;
+  border: 1px solid #e8e8ed;
+  border-radius: 18px;
+  background: #f5f5f7;
+  color: #1d1d1f;
+  font-size: 15px;
+  font-weight: 500;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+  counter-increment: lsp-guide-step;
+}
+
+#installGuide #guideSteps li::before {
+  content: counter(lsp-guide-step);
+  position: absolute;
+  left: 16px;
+  top: 50%;
+  transform: translateY(-50%);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 12px;
+  background: #e1efff;
+  color: #0066cc;
+  font-size: 17px;
+  font-weight: 750;
+}
+
+@media (max-width: 380px) {
+
+  #installGuide {
+    padding-left: 16px;
+    padding-right: 16px;
+  }
+
+  #installGuide #guideSteps li {
+    padding-left: 60px;
+    padding-right: 12px;
+    font-size: 14px;
+  }
+
+  #installGuide #guideSteps li::before {
+    left: 12px;
+    width: 32px;
+    height: 32px;
+  }
+
+}
+
+/* END DOWNLOAD CENTER V1.1D.2 */
+
+
+/* DOWNLOAD CENTER V1.1D.3B - GUIDE ICONS */
+
+#installGuide #guideSteps li {
+  gap: 14px;
+  padding: 16px 16px 16px 72px;
+  min-height: 82px;
+}
+
+#installGuide #guideSteps li::before {
+  top: 10px;
+  left: 10px;
+  transform: none;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: #007aff;
+  color: #ffffff;
+  font-size: 11px;
+  z-index: 1;
+}
+
+#installGuide .guide-step-icon {
+  position: absolute;
+  top: 50%;
+  left: 16px;
+  transform: translateY(-50%);
+  box-sizing: border-box;
+  width: 42px;
+  height: 42px;
+  padding: 9px;
+  border-radius: 13px;
+  background: #e1efff;
+  color: #007aff;
+  pointer-events: none;
+}
+
+#installGuide .guide-step-text {
+  display: block;
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 380px) {
+
+  #installGuide #guideSteps li {
+    padding-left: 64px;
+    padding-right: 12px;
+  }
+
+  #installGuide .guide-step-icon {
+    left: 12px;
+    width: 38px;
+    height: 38px;
+    padding: 8px;
+  }
+
+}
+
+/* END DOWNLOAD CENTER V1.1D.3B */
+
+
+/* ==========================================
+   DOWNLOAD CENTER V1.1F.4A.2
+   ACCESSIBLE TOUCH TARGETS
+========================================== */
+
+.install-actions #installBtn,
+.install-actions .open-btn {
+  min-height: 44px;
+  box-sizing: border-box;
+}
+
+/* END DOWNLOAD CENTER V1.1F.4A.2 */
+
   </style>
 </head>
 
@@ -542,34 +1428,52 @@ body {
 </div>
   </header>
 
+  <!-- APP STORE HERO V1.1A.1 -->
+
   <section class="app-hero">
 
     <img class="app-icon"
          src="/icons/icon-512.png"
-         alt="Livestream Pro">
+         alt="Livestream Pro"
+         width="132"
+         height="132">
 
     <div class="app-info">
+
       <h1>Livestream Pro</h1>
-      <p data-i18n="download.description">Live Streaming & Social Entertainment</p>
-      <span class="verified" data-i18n="download.verified">✓ Official Application</span>
+
+      <p data-i18n="download.description">
+        Live Streaming & Social Entertainment
+      </p>
+
+      <span class="verified"
+            data-i18n="download.verified">
+        ✓ Official Application
+      </span>
+
+      <div class="install-actions">
+
+        <button id="installBtn"
+                class="install-btn"
+                type="button"
+                disabled
+                data-i18n="download.install">
+          Install App
+        </button>
+
+        <a class="open-btn"
+           href="/index.html"
+           data-i18n="download.openWebsite">
+          Open Website
+        </a>
+
+      </div>
+
     </div>
 
   </section>
 
-  <section class="install-actions">
-
-    <button id="installBtn"
-            class="install-btn"
-            type="button"
-            disabled data-i18n="download.install">
-      Install App
-    </button>
-
-    <a class="open-btn" href="/index.html" data-i18n="download.openWebsite">
-      Open Website
-    </a>
-
-  </section>
+  <!-- END APP STORE HERO -->
 
   <p class="install-note" id="installNote" data-i18n="download.available">
     Available for iPhone, Android and Desktop.
@@ -682,6 +1586,137 @@ body {
 
   </section>
 
+
+
+  <!-- APP STORE SCREENSHOT GALLERY V1.1B.1 -->
+
+<section class="store-preview"
+         aria-labelledby="storePreviewTitle">
+
+  <h2 id="storePreviewTitle" data-i18n="download.preview">Preview</h2>
+
+  <div class="store-preview-track"
+       tabindex="0"
+       role="region"
+       aria-labelledby="storePreviewTitle">
+
+    <!-- 01 LIVESTREAM -->
+
+    <article class="store-preview-card">
+
+      <div class="store-preview-placeholder">
+
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <rect x="2" y="5" width="14" height="14" rx="3"/>
+          <path d="m16 10 6-4v12l-6-4"/>
+        </svg>
+
+        <strong data-i18n="download.previewLiveHD">Livestream HD</strong>
+        <small>Livestream Pro</small>
+
+      </div>
+
+    </article>
+
+    <!-- 02 PK BATTLE -->
+
+    <article class="store-preview-card">
+
+      <div class="store-preview-placeholder">
+
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="m13 2-9 12h7l-1 8 10-12h-7z"/>
+        </svg>
+
+        <strong data-i18n="download.pkBattle">PK Battle</strong>
+        <small>Livestream Pro</small>
+
+      </div>
+
+    </article>
+
+    <!-- 03 LOBBY -->
+
+    <article class="store-preview-card">
+
+      <div class="store-preview-placeholder">
+
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <rect x="3" y="3" width="7" height="7" rx="2"/>
+          <rect x="14" y="3" width="7" height="7" rx="2"/>
+          <rect x="3" y="14" width="7" height="7" rx="2"/>
+          <rect x="14" y="14" width="7" height="7" rx="2"/>
+        </svg>
+
+        <strong data-i18n="download.previewLobby">Live Lobby</strong>
+        <small>Livestream Pro</small>
+
+      </div>
+
+    </article>
+
+    <!-- 04 SOCIAL -->
+
+    <article class="store-preview-card">
+
+      <div class="store-preview-placeholder">
+
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1.1-1.1a5.5 5.5 0 0 0-7.8 7.8L12 21l8.8-8.6a5.5 5.5 0 0 0 0-7.8z"/>
+        </svg>
+
+        <strong data-i18n="download.social">Social Network</strong>
+        <small>Livestream Pro</small>
+
+      </div>
+
+    </article>
+
+    <!-- 05 MESSAGES -->
+
+    <article class="store-preview-card">
+
+      <div class="store-preview-placeholder">
+
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M21 11.5a8.5 8.5 0 0 1-8.5 8.5H4l2-4a8.5 8.5 0 1 1 15-4.5z"/>
+          <path d="M8 11h8M8 14h5"/>
+        </svg>
+
+        <strong data-i18n="download.previewMessages">Messages</strong>
+        <small>Livestream Pro</small>
+
+      </div>
+
+    </article>
+
+    <!-- 06 MARKET -->
+
+    <article class="store-preview-card">
+
+      <div class="store-preview-placeholder">
+
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M3 9h18l-2-6H5z"/>
+          <path d="M4 9v12h16V9"/>
+          <path d="M9 21v-7h6v7"/>
+        </svg>
+
+        <strong data-i18n="download.previewMarket">Market</strong>
+        <small>Livestream Pro</small>
+
+      </div>
+
+    </article>
+
+  </div>
+
+</section>
+
+<!-- END APP STORE SCREENSHOT GALLERY -->
+
+
+
   <section class="content-section">
 
     <h2 data-i18n="download.discover">Discover Livestream Pro</h2>
@@ -737,7 +1772,7 @@ body {
 
     <div class="info-row">
       <span data-i18n="download.compatibility">Compatibility</span>
-      <strong>iOS / Android / PC</strong>
+      <strong data-i18n="download.compatibilityValue">Android / iPhone / iPad / Desktop</strong>
     </div>
 
     <div class="info-row">
@@ -747,7 +1782,7 @@ body {
 
     <div class="info-row">
       <span data-i18n="download.appType">Application Type</span>
-      <strong data-i18n="download.appTypeValue">Progressive Web App</strong>
+      <strong data-i18n="download.appTypeValue">Android Native / PWA / Web</strong>
     </div>
 
   </section>
@@ -782,7 +1817,7 @@ body {
 </dialog>
 
 <script src="/lsp-i18n.js?v=20261214-download-v10b"></script>
-<script src="/lsp-download.js?v=1.0b1011"></script>
+<script src="/lsp-download.js?v=1.1d3b"></script>
 
 
 </body>

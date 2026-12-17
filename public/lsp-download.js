@@ -63,7 +63,7 @@
     }
 
     return Object.freeze({
-      version: "1.0B.10.11",
+      version: "1.1D.3B",
       device,
       browser,
       isIOS,
@@ -198,6 +198,7 @@
       apkReleaseMetadata = null;
 
       renderAPKRelease();
+      renderDevice();
 
       try {
 
@@ -230,6 +231,7 @@
       } finally {
 
         renderAPKRelease();
+        renderDevice();
 
       }
 
@@ -307,6 +309,35 @@
       note.textContent =
         downloadT("addHome", "Add Livestream Pro to your Home Screen.");
 
+       } else if (state.isAndroid && apkReleaseMetadata) {
+
+      button.textContent = downloadT(
+        "apkDownload",
+        "Download APK"
+      );
+
+      note.textContent =
+        downloadT(
+          "apkVersion",
+          "Version"
+        ) +
+        " " + apkReleaseMetadata.versionName +
+        " · " +
+        (apkReleaseMetadata.size / 1024 / 1024).toFixed(2) +
+        " MiB";
+
+    } else if (state.isWindows || state.isMac) {
+
+      button.textContent = downloadT(
+        "openWebsite",
+        "Open Website"
+      );
+
+      note.textContent = downloadT(
+        "ready",
+        "Livestream Pro is ready to use."
+      );
+
     } else if (deferredInstallPrompt) {
 
       button.textContent = state.isAndroid
@@ -324,6 +355,104 @@
 
     }
   }
+
+
+
+    /* INSTALLATION GUIDE ICON ENGINE V1.1D.3B */
+
+  function createGuideIcon(name) {
+
+    const paths = {
+
+      browser: [
+        "M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20",
+        "m16 8-2 6-6 2 2-6 6-2"
+      ],
+
+      share: [
+        "M12 16V3",
+        "m7 8 5-5 5 5",
+        "M5 13v7h14v-7"
+      ],
+
+      home: [
+        "M4 4h16v16H4z",
+        "M12 8v8",
+        "M8 12h8"
+      ],
+
+      confirm: [
+        "M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20",
+        "m8 12 3 3 5-6"
+      ],
+
+      menu: [
+        "M5 6h14",
+        "M5 12h14",
+        "M5 18h14"
+      ],
+
+      external: [
+        "M14 3h7v7",
+        "M21 3 10 14",
+        "M10 3H3v18h18v-7"
+      ],
+
+      download: [
+        "M12 3v12",
+        "m7 10 5 5 5-5",
+        "M4 17v4h16v-4"
+      ],
+
+      website: [
+        "M3 4h18v16H3z",
+        "M3 9h18"
+      ],
+
+      desktop: [
+        "M3 3h18v14H3z",
+        "M12 17v4",
+        "M8 21h8"
+      ]
+
+    };
+
+    const ns = "http://www.w3.org/2000/svg";
+
+    const svg = document.createElementNS(ns, "svg");
+
+    svg.setAttribute("viewBox", "0 0 24 24");
+    svg.setAttribute("fill", "none");
+    svg.setAttribute("stroke", "currentColor");
+    svg.setAttribute("stroke-width", "1.8");
+    svg.setAttribute("stroke-linecap", "round");
+    svg.setAttribute("stroke-linejoin", "round");
+    svg.setAttribute("aria-hidden", "true");
+    svg.setAttribute("focusable", "false");
+    svg.setAttribute("class", "guide-step-icon");
+
+    const selected = Object.prototype.hasOwnProperty.call(
+      paths,
+      name
+    ) ? paths[name] : paths.confirm;
+
+    selected.forEach(value => {
+
+      const path = document.createElementNS(ns, "path");
+
+      path.setAttribute("d", value);
+
+      svg.appendChild(path);
+
+    });
+
+    return svg;
+
+  }
+
+  /* END INSTALLATION GUIDE ICON ENGINE V1.1D.3B */
+
+
 
   function showInstallGuide(state) {
 
@@ -381,13 +510,33 @@
       ];
     }
 
+    /* DEVICE GUIDE ICON ROUTING V1.1D.3B */
+
+    const icons = state.isInAppBrowser
+      ? ["menu", "external", "website"]
+      : state.isIOS
+        ? ["browser", "share", "home", "confirm"]
+        : state.isAndroid
+          ? ["browser", "menu", "download", "confirm"]
+          : ["browser", "desktop", "download", "website"];
+
     steps.replaceChildren();
 
-    instructions.forEach(instruction => {
+    instructions.forEach((instruction, index) => {
 
       const li = document.createElement("li");
 
-      li.textContent = instruction;
+      const icon = createGuideIcon(icons[index]);
+
+      const text = document.createElement("span");
+
+      text.className = "guide-step-text";
+
+      text.textContent = instruction;
+
+      li.appendChild(icon);
+
+      li.appendChild(text);
 
       steps.appendChild(li);
 
@@ -407,6 +556,34 @@
     if (state.isStandalone || installedThisSession) {
 
       window.location.assign("/index.html");
+      return;
+
+    }
+
+/* SMART DOWNLOAD ROUTING V1.1C.1 */
+
+    if (
+      state.isAndroid &&
+      !state.isInAppBrowser &&
+      apkReleaseMetadata &&
+      validateAPKMetadata(apkReleaseMetadata)
+    ) {
+
+      window.location.assign(
+        "/api/download/android/apk"
+      );
+
+      return;
+
+    }
+
+    if (
+      !state.isInAppBrowser &&
+      (state.isWindows || state.isMac)
+    ) {
+
+      window.location.assign("/index.html");
+
       return;
 
     }
@@ -647,7 +824,7 @@ window.addEventListener("appinstalled", () => {
 
 
   window.LSPDownload = Object.freeze({
-    version: "1.0B.10.11",
+    version: "1.1D.3B",
     getDevice: detectDevice,
     refresh: renderDevice
   });
@@ -664,7 +841,7 @@ window.addEventListener("appinstalled", () => {
   }
 
   console.info(
-    "[LSP DOWNLOAD] DEVICE ENGINE V1.0B.10.11 READY",
+    "[LSP DOWNLOAD] DEVICE ENGINE V1.1D.3B READY",
     detectDevice()
   );
 
