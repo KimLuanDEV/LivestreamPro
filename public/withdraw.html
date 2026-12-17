@@ -1839,14 +1839,29 @@ body.page-withdraw #forceLogoutModal.show {
       <span data-wallet-i18n="wallet.v10h.confirmConversion">Confirm Conversion</span>
     </h3>
 
-    <p id="wdConvertConfirmText"></p>
+<p id="wdConvertConfirmText"></p>
 
-    <input
-      id="wdConvertSecurityCode"
-      type="password"
-      maxlength="128"
-      placeholder="Enter security code"
-      autocomplete="off" data-wallet-placeholder="wallet.v10h.enterSecurityCode">
+<form id="wdConvertSecurityForm"
+      autocomplete="off"
+      onsubmit="return false;">
+
+  <input
+    type="text"
+    name="username"
+    autocomplete="username"
+    hidden
+    tabindex="-1"
+    aria-hidden="true">
+
+  <input
+    id="wdConvertSecurityCode"
+    type="password"
+    maxlength="128"
+    placeholder="Enter security code"
+    autocomplete="new-password"
+    data-wallet-placeholder="wallet.v10h.enterSecurityCode">
+
+</form>
 
     <div class="lp-modal-actions">
 
@@ -1984,12 +1999,26 @@ body.page-withdraw #forceLogoutModal.show {
   this withdrawal request.</span>
 </p>
 
-<input
-  type="password"
-  id="securityCodeModalInput"
-  placeholder="Enter security code"
-  autocomplete="off"
- data-wallet-placeholder="wallet.v10h.enterSecurityCode">
+<form id="wdWithdrawSecurityForm"
+      autocomplete="off"
+      onsubmit="return false;">
+
+  <input
+    type="text"
+    name="username"
+    autocomplete="username"
+    hidden
+    tabindex="-1"
+    aria-hidden="true">
+
+  <input
+    type="password"
+    id="securityCodeModalInput"
+    placeholder="Enter security code"
+    autocomplete="new-password"
+    data-wallet-placeholder="wallet.v10h.enterSecurityCode">
+
+</form>
 
 <div class="lp-modal-actions">
 
