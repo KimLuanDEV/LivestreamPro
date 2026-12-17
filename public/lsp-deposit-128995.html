@@ -1603,6 +1603,8 @@ body.deposit-locked #confirmModal {
 
 
 
+<script src="/lsp-admin-financial.js?v=20261217-financial-v3"></script>
+
 <script>
 /* ==========================================
    EXECUTIVE ADMIN DEPOSIT
@@ -1917,7 +1919,7 @@ async function checkUser() {
 
   if (depositPending) return;
 
- 
+
 
   const username = $("username").value.trim();
 
@@ -2078,7 +2080,7 @@ function deposit() {
 
   if (depositPending) return;
 
- 
+
 
   const username = $("username").value.trim();
   const amount = getAmount();
@@ -2129,7 +2131,7 @@ async function confirmDeposit() {
 
   if (depositPending || !pendingDeposit) return;
 
- 
+
 
   const { username, amount } = pendingDeposit;
 
@@ -2159,24 +2161,17 @@ async function confirmDeposit() {
   updateDepositUI();
 
   try {
-    const res = await fetch("/api/admin/deposit", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json"
-      },
-      body: JSON.stringify({
+    const data = await LSPAdminFinancial.submit(
+      "deposit",
+      {
         username,
         amount
-      })
-    });
-
-    const data = await res.json();
+      }
+    );
 
     const success =
-      res.ok &&
-      data.ok !== false &&
-      data.success !== false &&
-      !data.error;
+      data.ok === true &&
+      data.committed === true;
 
     $("confirmModal").style.display = "none";
 
@@ -2205,10 +2200,10 @@ async function confirmDeposit() {
     $("confirmModal").style.display = "none";
 
     showResult(
-      "The transaction status could not be confirmed. " +
-      "Check the account balance before retrying.",
+      LSPAdminFinancial.errorMessage(error),
       "error"
     );
+
 
   } finally {
     depositPending = false;

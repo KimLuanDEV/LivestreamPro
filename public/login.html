@@ -2034,6 +2034,14 @@ function saveSuccessfulLogin(data, username) {
 
   inheritAuthLanguageForAccount(data.profile.uid);
 
+
+  /* LSP WEB SESSION EPOCH V1 */
+localStorage.setItem(
+  "lsp_session_epoch",
+  crypto.randomUUID()
+);
+
+
   localStorage.setItem(
     "user_profile",
     JSON.stringify(data.profile)

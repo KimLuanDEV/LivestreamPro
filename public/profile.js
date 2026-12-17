@@ -2597,12 +2597,26 @@ if(btnTransferCoin){
       return;
     }
 
-    transferModal.classList.remove("hidden");
+    if (
+  !lspTransferSessionCurrent() ||
+  transferSubmitting
+) return;
+
+lspInvalidateTransferPreview();
+
+transferModal.classList.remove("hidden");
   };
 
 }
 
-function closeTransfer(){
+function closeTransfer() {
+  if (transferSubmitting) return;
+
+  lspInvalidateTransferPreview();
+  pendingTransfer = null;
+
+  closeTransferConfirm();
+
   transferModal.classList.add("hidden");
 }
 
@@ -2634,7 +2648,109 @@ function profileModalSetLabel(element, key, fallback) {
 
 let pendingTransfer = null;
 
+
+/* LSP TRANSFER PERSISTENT CLIENT V1 */
+const lspTransferPageUID = window.__profileAuth?.uid;
+const lspTransferPageEpoch =
+  localStorage.getItem("lsp_session_epoch");
+
+let lspTransferSessionInvalidated = false;
+
+function lspTransferSessionCurrent() {
+  try {
+    const profile = JSON.parse(
+      localStorage.getItem("user_profile") || "{}"
+    );
+
+    return (
+      !lspTransferSessionInvalidated &&
+      !!lspTransferPageUID &&
+      profile.uid === lspTransferPageUID &&
+      localStorage.getItem("lsp_session_epoch") ===
+        lspTransferPageEpoch
+    );
+  } catch {
+    return false;
+  }
+}
+
+window.addEventListener("storage", event => {
+  if (
+    event.key === null ||
+    event.key === "lsp_session_epoch" ||
+    event.key === "user_profile"
+  ) {
+    if (!lspTransferSessionCurrent()) {
+      lspTransferSessionInvalidated = true;
+    }
+  }
+});
+
+const lspTransferStorageKey =
+  "lsp_transfer_pending_v1:" +
+  encodeURIComponent(lspTransferPageUID || "");
+
+function lspReadTransferRequest() {
+  const raw = localStorage.getItem(
+    lspTransferStorageKey
+  );
+
+  if (raw === null) return null;
+
+  const value = JSON.parse(raw);
+
+  if (
+    !value ||
+    value.uid !== lspTransferPageUID ||
+    typeof value.target !== "string" ||
+    !value.target ||
+    value.target.length > 128 ||
+    !Number.isSafeInteger(value.amount) ||
+    value.amount <= 0 ||
+    value.amount > 1000000000 ||
+    typeof value.requestId !== "string" ||
+    !/^(\d{13})\.[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(
+      value.requestId
+    )
+  ) {
+    throw new Error("INVALID_PENDING_TRANSFER");
+  }
+
+  return value;
+}
+
+function lspTransferRequestExpired(requestId) {
+  const ts = Number(requestId.split(".")[0]);
+  const now = Date.now();
+
+  return (
+    ts > now + 300000 ||
+    now - ts >= 7 * 86400000
+  );
+}
+
+
+/* LSP TRANSFER PREVIEW STATE V1 */
+let lspTransferPreviewId = null;
+let lspTransferRecipient = null;
+
+function lspInvalidateTransferPreview() {
+  lspTransferPreviewId = null;
+  lspTransferRecipient = null;
+
+  document.getElementById("transferPreview")
+    ?.classList.add("hidden");
+}
+
+
 function submitTransfer(){
+
+
+  if (
+  transferSubmitting ||
+  !lspTransferSessionCurrent()
+) return;
+
 
   const target = document
     .getElementById("transferTarget")
@@ -2645,11 +2761,29 @@ function submitTransfer(){
     document.getElementById("transferAmount").value
   );
 
-  if(!target || !amount || amount <= 0){
-    showMsg("Please enter a character name or UID.");
-    return;
-  }
+if (
+  !target ||
+  !Number.isSafeInteger(amount) ||
+  amount <= 0 ||
+  amount > 1000000000
+) {
+  showMsg("Invalid recipient or diamond amount.");
+  return;
+}
 
+if (
+  !socket.connected ||
+  !lspTransferRecipient ||
+  lspTransferRecipient.target !== target
+) {
+  showMsg(
+    profileModalT(
+      "transfer.invalidRecipient",
+      "Please select a valid recipient."
+    )
+  );
+  return;
+}
 const name =
   document.getElementById("previewName")
     .textContent.trim();
@@ -2666,7 +2800,11 @@ const name =
   }
 
   // lưu tạm
-  pendingTransfer = {target,amount};
+/* LSP TRANSFER RECIPIENT PINNING V1 */
+pendingTransfer = Object.freeze({
+  target: lspTransferRecipient.uid,
+  amount
+});
 
   // render confirm modal
   document.getElementById("confirmAvatar").src = avatar;
@@ -2686,6 +2824,7 @@ const name =
 function closeTransferConfirm() {
 
   if (transferSubmitting) return;
+pendingTransfer = null;
 
   const input = document.getElementById(
     "transferSecurityCode"
@@ -2792,9 +2931,93 @@ function showTransferSecurityError(message) {
 }
 
 
-function confirmTransfer() {
+/* LSP TRANSFER CROSS TAB LOCK V1 */
+async function confirmTransfer() {
+  if (
+    transferSubmitting ||
+    !pendingTransfer ||
+    !lspTransferSessionCurrent()
+  ) return;
 
-  if (!pendingTransfer || transferSubmitting) return;
+  if (
+    !navigator.locks ||
+    typeof navigator.locks.request !== "function"
+  ) {
+    showTransferSecurityError(
+      "Secure transfer is unavailable on this device."
+    );
+    return;
+  }
+
+  const selectedTransfer = pendingTransfer;
+
+  try {
+    await navigator.locks.request(
+      lspTransferStorageKey,
+      {
+        mode: "exclusive",
+        ifAvailable: true
+      },
+lock => {
+  /* LSP TRANSFER LOCK SESSION GUARD V1 */
+  if (
+    pendingTransfer !== selectedTransfer ||
+    !lspTransferSessionCurrent()
+  ) return;
+
+  if (!lock) {
+    showTransferSecurityError(
+      "Another transfer is in progress."
+    );
+    return;
+  }
+
+  return lspConfirmTransferLocked();
+}
+    );
+} catch {
+  /* LSP TRANSFER EXCEPTION RECOVERY V1 */
+  if (
+    !lspTransferSessionCurrent() ||
+    pendingTransfer !== selectedTransfer
+  ) return;
+
+  transferSubmitting = false;
+
+  const input = document.getElementById(
+    "transferSecurityCode"
+  );
+
+  if (input) input.value = "";
+
+  const btn = document.querySelector(
+    "#transferConfirmModal .btn-confirm"
+  );
+
+  if (btn) {
+    btn.disabled = false;
+
+    profileModalSetLabel(
+      btn,
+      "transfer.submitRequest",
+      "Submit Transfer Request"
+    );
+  }
+
+  showTransferSecurityError(
+    "Transfer result unconfirmed. Retry the same recipient and amount safely."
+  );
+}
+}
+
+function lspConfirmTransferLocked() {
+
+ if (
+  !pendingTransfer ||
+  transferSubmitting ||
+  !socket.connected ||
+  !lspTransferSessionCurrent()
+) return;
 
   const securityInput = document.getElementById(
     "transferSecurityCode"
@@ -2821,7 +3044,53 @@ function confirmTransfer() {
     return;
   }
 
-  const request = { ...pendingTransfer };
+/* LSP TRANSFER SAFE RETRY V1 */
+let request;
+
+try {
+  const previous = lspReadTransferRequest();
+
+  if (previous) {
+    if (lspTransferRequestExpired(previous.requestId)) {
+      showTransferSecurityError(
+        "Previous transfer expired. Contact support to verify its result before sending again."
+      );
+      return;
+    }
+
+    if (
+      previous.target !== pendingTransfer.target ||
+      previous.amount !== pendingTransfer.amount
+    ) {
+      showTransferSecurityError(
+        "An unresolved transfer exists. Retry the original recipient and amount first."
+      );
+      return;
+    }
+
+    request = Object.freeze(previous);
+
+  } else {
+    request = Object.freeze({
+      uid: lspTransferPageUID,
+      target: pendingTransfer.target,
+      amount: pendingTransfer.amount,
+      requestId:
+        Date.now() + "." + crypto.randomUUID()
+    });
+
+    localStorage.setItem(
+      lspTransferStorageKey,
+      JSON.stringify(request)
+    );
+  }
+
+} catch {
+  showTransferSecurityError(
+    "Secure transfer storage unavailable."
+  );
+  return;
+}
 
   const avatar = document.getElementById(
     "confirmAvatar"
@@ -2843,6 +3112,12 @@ function confirmTransfer() {
 
   transferSubmitting = true;
 
+
+  if (securityInput) {
+  securityInput.value = "";
+}
+
+
   if (btn) {
     btn.disabled = true;
     profileModalSetLabel(
@@ -2852,16 +3127,22 @@ function confirmTransfer() {
     );
   }
 
-  socket.timeout(10000).emit(
+return new Promise((resolve, reject) => {
+socket.timeout(10000).emit(
     "coin-transfer",
-    {
-      target: request.target,
-      amount,
-      securityCode
-    },
-    (err, result) => {
+{
+  target: request.target,
+  recipientUid: request.target,
+  requestId: request.requestId,
+  amount,
+  securityCode
+},
+(err, result) => {
+  try {
 
-      transferSubmitting = false;
+    if (!lspTransferSessionCurrent()) return;
+
+  transferSubmitting = false;
 
       // Never retain the entered code after submission
       if (securityInput) securityInput.value = "";
@@ -2877,12 +3158,84 @@ function confirmTransfer() {
 
       if (err) {
         showTransferSecurityError(
-          "The request timed out. Check your transfer history before trying again."
+          "Transfer result unconfirmed. Retry the same recipient and amount safely."
         );
         return;
       }
 
-      if (!result?.ok) {
+
+
+      /* LSP TRANSFER SECURITY CODE RECOVERY V1 */
+if (
+  result?.ok === false &&
+  result.error === "INVALID_SECURITY_CODE"
+) {
+  showTransferSecurityError(
+    "Incorrect security code. Please try again."
+  );
+
+  securityInput?.focus();
+  return;
+}
+
+if (
+  result?.ok === false &&
+  result.error === "SECURITY_CODE_LOCKED"
+) {
+  showTransferSecurityError(
+    "Too many failed attempts. Please try again later."
+  );
+
+  return;
+}
+
+      /* LSP TRANSFER DEFINITIVE REJECTION V1 */
+if (
+  result?.ok === false &&
+  result.committed === false &&
+  result.definitive === true &&
+  result.requestId === request.requestId &&
+  [
+    "INVALID_RECIPIENT",
+    "INSUFFICIENT_BALANCE"
+  ].includes(result.error)
+) {
+  try {
+    const stored = lspReadTransferRequest();
+
+    if (
+      !stored ||
+      stored.requestId !== request.requestId
+    ) {
+      throw new Error("REQUEST_CONTEXT_MISMATCH");
+    }
+
+    localStorage.removeItem(
+      lspTransferStorageKey
+    );
+
+  } catch {
+    showTransferSecurityError(
+      "Transfer recovery storage unavailable."
+    );
+    return;
+  }
+
+  showTransferSecurityError(
+    result.message || "Transfer rejected."
+  );
+
+  return;
+}
+
+
+      if (
+  result?.ok !== true ||
+  result.committed !== true ||
+  result.requestId !== request.requestId ||
+  typeof result.id !== "string" ||
+  !result.id
+) {
 
         showTransferSecurityError(
           result?.message ||
@@ -2892,6 +3245,30 @@ function confirmTransfer() {
         securityInput?.focus();
         return;
       }
+
+/* LSP TRANSFER COMMITTED ACK V1 */
+try {
+  const stored = lspReadTransferRequest();
+
+  if (
+    !stored ||
+    stored.requestId !== request.requestId
+  ) {
+    showTransferSecurityError(
+      "Transfer state changed. Verify transfer history."
+    );
+    return;
+  }
+
+  localStorage.removeItem(lspTransferStorageKey);
+
+} catch {
+  showTransferSecurityError(
+    "Transfer committed. Verify transfer history before retrying."
+  );
+  return;
+}
+
 
       document.getElementById(
         "successAvatar"
@@ -2916,9 +3293,16 @@ function confirmTransfer() {
 
       document.getElementById(
         "transferSuccessModal"
-      ).classList.remove("hidden");
+).classList.remove("hidden");
+
+    } catch (error) {
+      reject(error);
+    } finally {
+      resolve();
+    }
     }
   );
+});
 }
 
 
@@ -2929,44 +3313,107 @@ function closeTransferSuccess(){
 }
 
 
-const targetInput = document.getElementById("transferTarget");
+/* LSP TRANSFER PREVIEW RACE GUARD V1 */
+const targetInput =
+  document.getElementById("transferTarget");
 
-targetInput.addEventListener("blur", () => {
-
-  const target = targetInput.value.trim();
-  if(!target) return;
-
-  socket.emit("transfer-preview",{target});
-
+targetInput.addEventListener("input", () => {
+  lspInvalidateTransferPreview();
 });
 
-socket.on("transfer-preview-result",(data)=>{
+targetInput.addEventListener("blur", () => {
+  if (
+    !lspTransferSessionCurrent() ||
+    transferModal.classList.contains("hidden")
+  ) return;
 
-  const box = document.getElementById("transferPreview");
+  const target = targetInput.value.trim();
 
-  if(!data.ok){
-    box.classList.add("hidden");
-    showMsg("❌ Không tìm thấy người chơi");
+  if (
+    socket.connected &&
+    lspTransferRecipient?.target === target
+  ) return;
+
+  lspInvalidateTransferPreview();
+
+  if (
+    !target ||
+    target.length > 128 ||
+    !socket.connected
+  ) return;
+
+  lspTransferPreviewId = crypto.randomUUID();
+
+  socket.emit("transfer-preview", {
+    target,
+    previewId: lspTransferPreviewId
+  });
+});
+
+socket.on("disconnect", () => {
+  lspInvalidateTransferPreview();
+});
+
+socket.on("transfer-preview-result", data => {
+  if (
+    !lspTransferSessionCurrent() ||
+    transferModal.classList.contains("hidden") ||
+    !data ||
+    !lspTransferPreviewId ||
+    data.previewId !== lspTransferPreviewId ||
+    data.target !== targetInput.value.trim() ||
+    !socket.connected
+  ) return;
+
+  lspTransferPreviewId = null;
+
+  const box =
+    document.getElementById("transferPreview");
+
+  if (
+    data.ok !== true ||
+    typeof data.uid !== "string" ||
+    !data.uid ||
+    data.uid.length > 128
+  ) {
+    lspInvalidateTransferPreview();
+
+    showMsg(
+      profileModalT(
+        "transfer.invalidRecipient",
+        "Please select a valid recipient."
+      )
+    );
+
     return;
   }
 
-  document.getElementById("previewAvatar").src = data.avatar;
+  lspTransferRecipient = Object.freeze({
+    target: data.target,
+    uid: data.uid
+  });
 
-document.getElementById("previewName").textContent =
-  data.name || "Người dùng";
+  document.getElementById("previewAvatar").src =
+    data.avatar || "";
 
-document.getElementById("previewLevel").textContent =
-  "Cấp độ " + (Number(data.level) || 1);
+  document.getElementById("previewName").textContent =
+    data.name || "Người dùng";
 
-document.getElementById("previewCoins").textContent =
-  "Số dư: " +
-  Number(data.coins || 0).toLocaleString("en-US");
+  document.getElementById("previewLevel").textContent =
+    "Cấp độ " + (Number(data.level) || 1);
 
+  /* LSP TRANSFER PREVIEW PRIVACY V1 */
+  const previewCoins =
+    document.getElementById("previewCoins");
+
+  if (previewCoins) {
+    previewCoins.textContent = "";
+    previewCoins.hidden = true;
+    previewCoins.style.display = "none";
+  }
 
   box.classList.remove("hidden");
-
 });
-
 
 
 const btnTransferHistory =

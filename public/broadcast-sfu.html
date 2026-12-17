@@ -19390,7 +19390,22 @@ function updateLiveGiftButton() {
     lspSfuSetText(giftConfirm, "SELECT A GIFT");
   }
 
-  updateLiveGiftCombo();
+updateLiveGiftCombo();
+
+const cancelButton =
+  document.getElementById(
+    "lspSfuGiftCancelPending"
+  );
+
+if (cancelButton) {
+
+  cancelButton.hidden =
+    !pendingLiveGiftRequest;
+
+  cancelButton.disabled =
+    liveGiftSending || !socket.connected;
+
+}
 }
 
 
@@ -19450,107 +19465,506 @@ if (pendingLiveGiftRequest) {
 
 });
 
+/* LSP SFU GIFT DURABLE RECOVERY V1 */
 
-giftConfirm.addEventListener("click", () => {
+const LSP_SFU_PENDING_PREFIX =
+  "lsp_sfu_gift_pending_v1:";
 
-  const gift = Object.hasOwn(
-    LIVE_GIFT_OPTIONS,
-    selectedLiveGift
-  ) ? LIVE_GIFT_OPTIONS[selectedLiveGift] : null;
+let lspGiftConnectionEpoch = 0;
+
+socket.on("disconnect", () => {
+  lspGiftConnectionEpoch++;
+  pendingLiveGiftRequest = null;
+});
+
+function lspGiftRequest(event, payload) {
+
+  return new Promise((resolve, reject) => {
+
+    if (!socket.connected) {
+      return reject(Error("SOCKET_OFFLINE"));
+    }
+
+    socket.timeout(10000).emit(
+      event,
+      payload,
+      (error, result) => {
+        if (error) return reject(error);
+        resolve(result);
+      }
+    );
+
+  });
+
+}
+
+function lspGiftReadPending(key, uid) {
+
+  const raw = localStorage.getItem(key);
+
+  if (raw === null) return null;
+
+  const p = JSON.parse(raw);
 
   if (
-    !gift ||
-    liveGiftSending ||
-    !socket.connected ||
-    !sfuChatLive ||
-    !isViewer
-  ) return;
-
-  const quantity =
-    pendingLiveGiftRequest?.quantity ||
-    selectedGiftQuantity;
-
-  const totalCost = gift.cost * quantity;
-
-  if (
-    liveGiftBalanceValue !== null &&
-    liveGiftBalanceValue < totalCost &&
-    !pendingLiveGiftRequest
+    !p ||
+    p.version !== 1 ||
+    p.uid !== uid ||
+    typeof p.roomId !== "string" ||
+    typeof p.hostUid !== "string" ||
+    !p.hostUid ||
+    typeof p.requestId !== "string" ||
+    !/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(p.requestId) ||
+    typeof p.giftId !== "string" ||
+    !SFU_GIFT_QUANTITIES.includes(p.quantity) ||
+    !Number.isSafeInteger(p.amount) ||
+    p.amount <= 0
   ) {
-    lspSfuSetText(giftFeedback, "Insufficient diamonds.");
-    return;
+    throw Error("INVALID_PENDING_TRANSACTION");
   }
 
-  // Giữ cùng ID và số lượng khi retry.
-  if (!pendingLiveGiftRequest) {
-    pendingLiveGiftRequest = {
-      requestId: crypto.randomUUID(),
-      giftId: selectedLiveGift,
-      quantity
-    };
-  }
+  return p;
 
-  liveGiftSending = true;
-  lspSfuSetText(giftFeedback, "");
+}
 
-  updateLiveGiftButton();
+function lspGiftRestoreSelection(p) {
 
-  socket.timeout(10000).emit(
-    "sfu:gift:send",
-    {
-      roomId,
-      giftId: pendingLiveGiftRequest.giftId,
-      quantity: pendingLiveGiftRequest.quantity,
-      requestId: pendingLiveGiftRequest.requestId
-    },
-    (error, response) => {
+  pendingLiveGiftRequest = p;
 
-      liveGiftSending = false;
+  selectedLiveGift = p.giftId;
+  selectedGiftQuantity = p.quantity;
 
-      if (error) {
-        lspSfuSetText(giftFeedback, "Connection uncertain. Retry the same combo to check the transaction.");
+  document.querySelectorAll(".sfu-gift-card")
+    .forEach(card => {
 
-        updateLiveGiftButton();
-        return;
-      }
+      card.classList.toggle(
+        "selected",
+        card.dataset.giftId === p.giftId
+      );
 
-      if (!response?.ok) {
+    });
 
-        lspSfuSetText(giftFeedback, response?.error || "Unable to send gift combo.");
+}
 
-        pendingLiveGiftRequest = null;
+function lspGiftValidateReceipt(result, p) {
 
-        if (typeof response?.coins === "number") {
-          setLiveGiftBalance(response.coins);
-        } else {
-          refreshLiveGiftBalance();
-        }
-
-        updateLiveGiftButton();
-        return;
-      }
-
-      pendingLiveGiftRequest = null;
-
-      setLiveGiftBalance(response.coins);
-
-      lspSfuSetText(giftFeedback, "");
-
-if (response.duplicate) {
-
-  showMessage(
-    "Gift transaction already completed."
+  return (
+    result?.ok === true &&
+    result.committed === true &&
+    result.status === "COMMITTED" &&
+    result.uid === p.uid &&
+    result.transactionId === p.requestId &&
+    result.roomId === p.roomId &&
+    result.toUid === p.hostUid &&
+    result.giftId === p.giftId &&
+    result.quantity === p.quantity &&
+    result.amount === p.amount &&
+    Number.isSafeInteger(result.coins) &&
+    result.coins >= 0
   );
 
 }
 
-      giftOverlay.classList.add("hidden");
+async function lspGiftRun(allowSend) {
 
-      updateLiveGiftButton();
+  if (
+    !isViewer ||
+    !socket.connected ||
+    liveGiftSending
+  ) return;
+
+  if (
+    !window.isSecureContext ||
+    !navigator.locks?.request ||
+    !crypto.randomUUID
+  ) {
+    lspSfuSetText(
+      giftFeedback,
+      "Secure transaction storage unavailable."
+    );
+    return;
+  }
+
+  liveGiftSending = true;
+  updateLiveGiftButton();
+
+  const epoch = lspGiftConnectionEpoch;
+
+  const assertConnection = () => {
+
+    if (
+      !socket.connected ||
+      epoch !== lspGiftConnectionEpoch
+    ) {
+      throw Error("SESSION_CHANGED");
+    }
+
+  };
+
+  try {
+
+    const identity = await lspGiftRequest(
+      "sfu:gift:status",
+      { roomId }
+    );
+
+    assertConnection();
+
+    if (
+      identity?.ok !== true ||
+      typeof identity.uid !== "string" ||
+      !identity.uid ||
+      !Number.isSafeInteger(identity.coins) ||
+      identity.coins < 0
+    ) {
+      throw Error("AUTH_REQUIRED");
+    }
+
+    const uid = identity.uid;
+
+    const key = LSP_SFU_PENDING_PREFIX + uid;
+
+    await navigator.locks.request(
+      key,
+      {
+        mode: "exclusive",
+        ifAvailable: true
+      },
+      async lock => {
+
+        if (!lock) {
+          throw Error("TRANSACTION_BUSY");
+        }
+
+        assertConnection();
+
+        let p = lspGiftReadPending(key, uid);
+
+        pendingLiveGiftRequest = p;
+
+        const settle = result => {
+
+          assertConnection();
+
+          if (!lspGiftValidateReceipt(result, p)) {
+            return false;
+          }
+
+          const current =
+            lspGiftReadPending(key, uid);
+
+          if (
+            JSON.stringify(current) !==
+            JSON.stringify(p)
+          ) {
+            throw Error("PENDING_CHANGED");
+          }
+
+          localStorage.removeItem(key);
+
+          pendingLiveGiftRequest = null;
+
+          setLiveGiftBalance(result.coins);
+
+          lspSfuSetText(giftFeedback, "");
+
+          return true;
+
+        };
+
+        if (p) {
+
+          const status = await lspGiftRequest(
+            "sfu:gift:status",
+            { requestId: p.requestId }
+          );
+
+          assertConnection();
+
+          if (settle(status)) {
+
+            showMessage(
+              "Gift transaction already completed."
+            );
+
+            return;
+
+          }
+
+
+          /* LSP SFU GIFT CANCELLED RECOVERY V1 */
+
+if (
+  status?.ok === true &&
+  status.uid === uid &&
+  status.transactionId === p.requestId &&
+  status.status === "CANCELLED" &&
+  status.final === true &&
+  status.committed === false &&
+  Number.isSafeInteger(status.coins) &&
+  status.coins >= 0
+) {
+
+  const current = lspGiftReadPending(key, uid);
+
+  if (
+    JSON.stringify(current) !==
+    JSON.stringify(p)
+  ) {
+    throw Error("PENDING_CHANGED");
+  }
+
+  localStorage.removeItem(key);
+
+  pendingLiveGiftRequest = null;
+
+  setLiveGiftBalance(status.coins);
+
+  lspSfuSetText(
+    giftFeedback,
+    "Previous gift transaction cancelled."
+  );
+
+  return;
+
+}
+
+
+
+          if (
+            status?.ok !== true ||
+            status.uid !== uid ||
+            status.transactionId !== p.requestId ||
+            status.status !== "UNCONFIRMED"
+          ) {
+            throw Error("TRANSACTION_UNCONFIRMED");
+          }
+
+
+          /* LSP SFU GIFT CLIENT CANCELLATION V1 */
+
+if (allowSend === "cancel") {
+
+  const cancelled = await lspGiftRequest(
+    "sfu:gift:cancel",
+    {
+      requestId: p.requestId,
+      expectedUid: uid
     }
   );
+
+  assertConnection();
+
+  if (
+    cancelled?.ok !== true ||
+    cancelled.status !== "CANCELLED" ||
+    cancelled.final !== true ||
+    cancelled.uid !== uid ||
+    cancelled.transactionId !== p.requestId ||
+    !Number.isSafeInteger(cancelled.coins) ||
+    cancelled.coins < 0
+  ) {
+    throw Error("TRANSACTION_UNCONFIRMED");
+  }
+
+  const current = lspGiftReadPending(key, uid);
+
+  if (
+    JSON.stringify(current) !==
+    JSON.stringify(p)
+  ) {
+    throw Error("PENDING_CHANGED");
+  }
+
+  localStorage.removeItem(key);
+
+  pendingLiveGiftRequest = null;
+
+  setLiveGiftBalance(cancelled.coins);
+
+  lspSfuSetText(
+    giftFeedback,
+    "Gift transaction cancelled."
+  );
+
+  return;
+
+}
+
+
+          if (
+            p.roomId !== roomId ||
+            p.hostUid !== identity.hostUid
+          ) {
+            throw Error("PREVIOUS_GIFT_UNRESOLVED");
+          }
+
+          lspGiftRestoreSelection(p);
+
+          if (!allowSend) {
+
+            lspSfuSetText(
+              giftFeedback,
+              "Retry or resolve your previous gift first."
+            );
+
+            return;
+
+          }
+
+} else {
+
+  if (allowSend !== true) return;
+
+  if (!sfuChatLive || !identity.hostUid) {
+
+            throw Error("LIVESTREAM_UNAVAILABLE");
+          }
+
+          const gift = Object.hasOwn(
+            LIVE_GIFT_OPTIONS,
+            selectedLiveGift
+          )
+            ? LIVE_GIFT_OPTIONS[selectedLiveGift]
+            : null;
+
+          if (!gift) return;
+
+          const quantity = selectedGiftQuantity;
+          const amount = gift.cost * quantity;
+
+          if (
+            !SFU_GIFT_QUANTITIES.includes(quantity) ||
+            !Number.isSafeInteger(amount) ||
+            amount <= 0 ||
+            amount > 1000000000
+          ) {
+            throw Error("INVALID_GIFT_AMOUNT");
+          }
+
+          if (identity.coins < amount) {
+            throw Error("Insufficient diamonds.");
+          }
+
+          p = {
+            version: 1,
+            uid,
+            roomId,
+            hostUid: identity.hostUid,
+            requestId: crypto.randomUUID(),
+            giftId: selectedLiveGift,
+            quantity,
+            amount
+          };
+
+          localStorage.setItem(
+            key,
+            JSON.stringify(p)
+          );
+
+          lspGiftRestoreSelection(p);
+
+        }
+
+        assertConnection();
+
+        if (!sfuChatLive) {
+          throw Error("LIVESTREAM_UNAVAILABLE");
+        }
+
+        const result = await lspGiftRequest(
+          "sfu:gift:send",
+          {
+            roomId: p.roomId,
+            giftId: p.giftId,
+            quantity: p.quantity,
+            requestId: p.requestId,
+            expectedUid: p.uid,
+            expectedHostUid: p.hostUid,
+            expectedAmount: p.amount
+          }
+        );
+
+        assertConnection();
+
+        // Never clear pending based only on send ACK.
+        const status = await lspGiftRequest(
+          "sfu:gift:status",
+          { requestId: p.requestId }
+        );
+
+        assertConnection();
+
+        if (!settle(status)) {
+          throw Error(
+            result?.error ||
+            "TRANSACTION_UNCONFIRMED"
+          );
+        }
+
+        giftOverlay.classList.add("hidden");
+
+      }
+    );
+
+  } catch (error) {
+
+    lspSfuSetText(
+      giftFeedback,
+      error.message ||
+      "TRANSACTION_UNCONFIRMED"
+    );
+
+  } finally {
+
+    liveGiftSending = false;
+    updateLiveGiftButton();
+
+  }
+
+}
+
+giftConfirm.addEventListener("click", () => {
+  void lspGiftRun(true);
 });
 
+giftToggle.addEventListener("click", () => {
+  void lspGiftRun(false);
+});
+
+
+/* LSP SFU GIFT CANCEL BUTTON V1 */
+
+const lspGiftCancelButton =
+  document.createElement("button");
+
+lspGiftCancelButton.type = "button";
+
+lspGiftCancelButton.id =
+  "lspSfuGiftCancelPending";
+
+
+lspGiftCancelButton.className =
+  giftConfirm.className;
+
+lspGiftCancelButton.style.marginTop = "8px";
+
+lspGiftCancelButton.textContent =
+  "CANCEL PENDING GIFT";
+
+lspGiftCancelButton.hidden = true;
+
+giftConfirm.insertAdjacentElement(
+  "afterend",
+  lspGiftCancelButton
+);
+
+lspGiftCancelButton.addEventListener(
+  "click",
+  () => {
+    void lspGiftRun("cancel");
+  }
+);
 
 // Receive wallet updates on this account.
 socket.on("coin-update", data => {

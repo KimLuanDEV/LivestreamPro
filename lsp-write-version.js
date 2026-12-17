@@ -222,17 +222,11 @@ function write(
   }
 
 /* ==========================================
-   V1.3A.2 - SELECTIVE WRITE GUARD
+   LSP GLOBAL STALE WRITE GUARD V1.0
+   R5.4.6 - FIN030
 ========================================== */
 
-if (
-  enforcePilot &&
-  (
-    requireFresh === true ||
-    journalBarrier === true ||
-    crossedJournalBarrier
-  )
-) {
+if (enforcePilot) {
 
   stats.protectedAttempts++;
 
@@ -323,7 +317,7 @@ function start() {
 
 console.log(
 
-  "[LSP WRITE VERSION] V1.3A.2",
+ "[LSP WRITE VERSION] V1.4 GLOBAL GUARD",
 
   enforcePilot
     ? "PILOT enabled"

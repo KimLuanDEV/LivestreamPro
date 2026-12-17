@@ -156,7 +156,9 @@ function parseAmount(value, uid = "") {
 
 function parseBalance(value, uid = "") {
 
-  const balance = value ?? 0;
+  /* LSP BALANCE LEGACY COMPATIBILITY V1 */
+const balance =
+  value === undefined ? 0 : value;
 
   if (
     typeof balance !== "number" ||
@@ -246,9 +248,21 @@ async function verifySecurityCode(
 
   }
 
-  const now = Date.now();
+/* LSP SECURITY CODE ACTIVE CHECK GUARD V1 */
+if (activeChecks.has(uid)) {
 
-  let state = attempts.get(uid);
+  record("concurrentBlocked", uid);
+
+  return {
+    ok: false,
+    error: "TRANSACTION_BUSY"
+  };
+
+}
+
+const now = Date.now();
+
+let state = attempts.get(uid);
 
   if (state && state.expiresAt <= now) {
 
@@ -279,16 +293,7 @@ async function verifySecurityCode(
 
   }
 
-  if (activeChecks.has(uid)) {
 
-    record("concurrentBlocked", uid);
-
-    return {
-      ok: false,
-      error: "TRANSACTION_BUSY"
-    };
-
-  }
 
   if (
     !state &&
@@ -326,9 +331,10 @@ async function verifySecurityCode(
 
   try {
 
-    const valid = await compare(code, hash);
+const valid = await compare(code, hash);
 
-    if (!valid) {
+/* LSP SECURITY CODE STRICT RESULT V1 */
+if (valid !== true) {
 
       state.count++;
 

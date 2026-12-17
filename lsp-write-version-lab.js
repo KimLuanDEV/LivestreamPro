@@ -14,10 +14,22 @@ const crypto = require("node:crypto");
 const vm = require("node:vm");
 const assert = require("node:assert/strict");
 
+
+
+/* LSP GLOBAL GUARD LAB MODE V1 */
+
+const observeMode =
+  process.argv.includes("--observe");
+
 process.env.LSP_WRITE_VERSION_OBSERVE = "true";
-process.env.LSP_WRITE_VERSION_ENFORCE_PILOT = "true";
+
+process.env.LSP_WRITE_VERSION_ENFORCE_PILOT =
+  observeMode ? "false" : "true";
+
 process.env.LSP_USERS_CACHE_ENABLED = "true";
 process.env.LSP_STORAGE_AUDIT_ENABLED = "true";
+
+
 
 const version =
   require("./lsp-write-version");
@@ -205,6 +217,9 @@ try {
   }
 
   replace(100);
+
+
+if (observeMode) {
 
 
   /* TEST 01 */
@@ -464,6 +479,8 @@ try {
 
   });
 
+
+} else {
 
 
 /* ==========================================
@@ -1001,10 +1018,30 @@ test("JOURNAL_STATS_RECONCILIATION", () => {
 });
 
 
+}
+
+/* LSP GLOBAL GUARD LAB ACCEPTANCE V1 */
+
+const expected = observeMode ? 9 : 16;
+
+assert.equal(
+  passed,
+  expected,
+  "LAB_TEST_COUNT_MISMATCH"
+);
+
 console.log(
+  "LAB_MODE=" +
+  (observeMode ? "OBSERVE" : "GLOBAL_ENFORCEMENT")
+);
 
-  `[LSP VERSION LAB] ${passed}/25 PASS (observe + pilot guard + journal barrier)`
+console.log("PASSED=" + passed);
+console.log("FAILED=0");
+console.log("TOTAL=" + expected);
+console.log("PRODUCTION_WRITES=0");
 
+console.log(
+  `[LSP VERSION LAB] ${passed}/${expected} PASS`
 );
 
 

@@ -1259,6 +1259,9 @@ function saveWithdraws(list) {
 
   let fd;
 
+  /* LSP FINANCIAL POST-RENAME GUARD V1 */
+  let renamed = false;
+
   try {
 
     fd = fs.openSync(
@@ -1287,6 +1290,39 @@ function saveWithdraws(list) {
       tempFile,
       WITHDRAW_FILE
     );
+
+    renamed = true;
+
+    /* LSP WITHDRAW DIRECTORY DURABILITY V1 */
+
+    const parent = fs.openSync(
+      path.dirname(WITHDRAW_FILE),
+      "r"
+    );
+
+    try {
+
+      fs.fsyncSync(parent);
+
+    } finally {
+
+      fs.closeSync(parent);
+
+    }
+
+  } catch (error) {
+
+    if (renamed) {
+
+      console.error(
+        "[WITHDRAW STORAGE] Post-rename durability uncertain; stopping"
+      );
+
+      process.exit(1);
+
+    }
+
+    throw error;
 
   } finally {
 
@@ -4116,7 +4152,7 @@ function wheel8RecoverInterruptedRounds() {
 
           const user = users[entry.uid];
 
-          const balance = Number(user.profile.coins);
+          const balance = user.profile.coins;
 
           if (
             !Number.isSafeInteger(balance) ||
@@ -5241,7 +5277,7 @@ function wheel8ResolvePendingDouble(uid) {
     /* VALIDATE CURRENT BALANCE */
 
     const balance =
-      Number(user.profile.coins);
+      user.profile.coins;
 
     if (
 
@@ -5643,7 +5679,7 @@ if (offer.status !== "pending") {
     /* SAFE INTEGER VALIDATION */
 
     const balance =
-      Number(user.profile.coins);
+      user.profile.coins;
 
     if (
 
@@ -7127,7 +7163,7 @@ for (const uid of totals.keys()) {
     const user = users[uid];
 
     let balance =
-      Number(user.profile.coins);
+      user.profile.coins;
 
     if (
       !Number.isSafeInteger(balance) ||
@@ -13341,6 +13377,7 @@ const LSP_SOCKET_OBJECT_EVENTS = new Set([
   "topup-transferred",
   "lp-gift-post",
   "transfer-preview",
+  "coin-transfer",
   "clear-my-messages",
   "revoke-message",
   "user-block",
@@ -15062,57 +15099,307 @@ app.use(express.static(path.join(__dirname, "public")));
 
 
 
+/* ==========================================
+   LSP ADMIN FINANCIAL RECEIPT ENGINE V1
+========================================== */
+
+const LSP_ADMIN_FINANCIAL_TTL = 7 * 86400000;
+const LSP_ADMIN_FINANCIAL_MAX = 2000;
+
+function lspAdminFinancialPrepare(
+  req, db, operation, uid, amount, note = ""
+) {
+  const actor = req.lspAdminActorUid;
+  const requestId = req.body?.requestId;
+  const now = Date.now();
+
+  const fail = (status, error) => ({
+    ok: false, status, error
+  });
+
+  if (
+    typeof actor !== "string" ||
+    !Object.hasOwn(db, actor) ||
+    db[actor]?.role !== "admin" ||
+    db[actor]?.profile?.blocked
+  ) {
+    return fail(403, "NOT_ADMIN");
+  }
+
+  if (
+    typeof requestId !== "string" ||
+    !/^\d{13}\.[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(requestId)
+  ) {
+    return fail(400, "INVALID_REQUEST_ID");
+  }
+
+  const issuedAt = Number(requestId.slice(0, 13));
+
+  if (
+    issuedAt > now + 300000 ||
+    now - issuedAt >= LSP_ADMIN_FINANCIAL_TTL
+  ) {
+    return fail(409, "REQUEST_EXPIRED");
+  }
+
+  if (
+    !["deposit", "topup", "withdraw"].includes(operation) ||
+    typeof uid !== "string" ||
+    !uid ||
+uid.length > 128 ||
+!Number.isSafeInteger(amount) ||
+amount <= 0 ||
+amount > 1000000000 ||
+securityTransaction.parseAmount(amount, uid) !== amount ||
+    typeof note !== "string" ||
+    Buffer.byteLength(note, "utf8") > 2048
+  ) {
+    return fail(400, "INVALID_TRANSACTION");
+  }
+
+/* LSP ADMIN FINANCIAL ACTOR BINDING V1 */
+
+if (req.body?.expectedActorUid !== actor) {
+  return fail(403, "ADMIN_ACTOR_MISMATCH");
+}
+
+const account = db[actor];
+
+const stored = account.lspAdminFinancialReceipts;
+
+  if (
+    stored !== undefined &&
+    (
+      !stored ||
+      typeof stored !== "object" ||
+      Array.isArray(stored)
+    )
+  ) {
+    return fail(409, "INVALID_RECEIPT_STORAGE");
+  }
+
+  const receipts = Object.create(null);
+
+  for (const [id, receipt] of Object.entries(stored || {})) {
+    if (
+      !receipt ||
+      typeof receipt !== "object" ||
+      !Number.isSafeInteger(receipt.createdAt) ||
+      receipt.createdAt <= 0 ||
+      typeof receipt.hash !== "string" ||
+      !/^[a-f0-9]{64}$/.test(receipt.hash) ||
+!receipt.result ||
+receipt.result.requestId !== id ||
+!(
+  (
+    receipt.result.ok === true &&
+    receipt.result.committed === true
+  ) ||
+  (
+    receipt.result.ok === false &&
+    receipt.result.committed === false &&
+    receipt.result.rejected === true &&
+    receipt.result.final === true &&
+    typeof receipt.result.error === "string"
+  )
+)
+    ) {
+      return fail(409, "INVALID_RECEIPT_STORAGE");
+    }
+
+    const timestamp = Number(id.slice(0, 13));
+
+    if (!Number.isSafeInteger(timestamp)) {
+      return fail(409, "INVALID_RECEIPT_STORAGE");
+    }
+
+    if (now - timestamp < LSP_ADMIN_FINANCIAL_TTL) {
+      receipts[id] = receipt;
+    }
+  }
+
+  const hash = crypto
+    .createHash("sha256")
+    .update(JSON.stringify([
+      actor, operation, uid, amount, note
+    ]))
+    .digest("hex");
+
+  if (Object.hasOwn(receipts, requestId)) {
+    const previous = receipts[requestId];
+
+    if (previous.hash !== hash) {
+      return fail(409, "REQUEST_ID_CONFLICT");
+    }
+
+    return {
+      ok: true,
+      duplicate: true,
+      result: {
+        ...previous.result,
+        duplicate: true
+      }
+    };
+  }
+
+  if (
+    Object.keys(receipts).length >=
+    LSP_ADMIN_FINANCIAL_MAX
+  ) {
+    return fail(429, "RECEIPT_CAPACITY_REACHED");
+  }
+
+return {
+  ok: true,
+  duplicate: false,
+
+  /* LSP ADMIN FINANCIAL DURABLE REJECTION V1 */
+
+  reject(error) {
+    const response = {
+      ok: false,
+      success: false,
+      committed: false,
+      rejected: true,
+      final: true,
+      duplicate: false,
+      requestId,
+      uid,
+      actorUid: actor,
+      error
+    };
+
+    receipts[requestId] = {
+      hash,
+      createdAt: now,
+      result: response
+    };
+
+    account.lspAdminFinancialReceipts = receipts;
+
+    return response;
+  },
+
+  commit(result) {
+      const response = {
+        ...result,
+        ok: true,
+        success: true,
+committed: true,
+duplicate: false,
+actorUid: actor,
+requestId
+      };
+
+      receipts[requestId] = {
+        hash,
+        createdAt: now,
+        result: response
+      };
+
+      account.lspAdminFinancialReceipts = receipts;
+
+      return response;
+    }
+  };
+}
+
+
+
+/* LSP ADMIN FINANCIAL REJECTION COMMIT V1 */
+
+function lspAdminFinancialReject(
+  res, db, receipt, error
+) {
+  let result;
+
+  try {
+    result = receipt.reject(error);
+
+    saveUsers(db, true);
+
+  } catch (err) {
+    console.error(
+      "[ADMIN FINANCIAL REJECTION SAVE]",
+      err.name
+    );
+
+    return res.status(503).json({
+      ok: false,
+      error: "TRANSACTION_UNCONFIRMED",
+      message: "Retry using the same request ID."
+    });
+  }
+
+  return res.json(result);
+}
+
 
 
 app.post("/api/admin/deposit",(req,res)=>{
 
+const { username, amount } = req.body || {};
 
-const { username, amount } = req.body;
+const uid =
+  typeof username === "string"
+    ? username.trim()
+    : "";
 
-const uid = String(username || "").trim();
-const add = Number(amount);
+const add =
+  securityTransaction.parseAmount(amount, uid);
 
-if (
-  !uid ||
-  !Number.isSafeInteger(add) ||
-  add <= 0
-) {
-  return res.status(400).json({
+const users = loadUsers();
+
+const receipt = lspAdminFinancialPrepare(
+  req, users, "deposit", uid, add
+);
+
+if (!receipt.ok) {
+  return res.status(receipt.status).json({
+    ok: false,
     success: false,
-    message: "Invalid member UID or deposit amount."
+    error: receipt.error,
+    message: receipt.error
   });
 }
 
-
-const users = loadUsers()
-
-const user = users[username]
-
-if(!user || !user.profile){
-return res.json({
-success:false,
-message:"User not found"
-})
+if (receipt.duplicate) {
+  return res.json(receipt.result);
 }
 
+const user = Object.hasOwn(users, uid)
+  ? users[uid]
+  : null;
 
-
-if(add <= 0){
-return res.json({
-success:false,
-message:"Amount invalid"
-})
+if (!user?.profile) {
+  return lspAdminFinancialReject(
+    res, users, receipt, "USER_NOT_FOUND"
+  );
 }
 
-// 💎 cộng coin
-user.profile.coins =
-(user.profile.coins || 0) + add
+const current =
+  securityTransaction.parseBalance(
+    user.profile.coins, uid
+  );
 
-// 💳 cộng tổng đã nạp
-user.profile.coinDeposit =
-(user.profile.coinDeposit || 0) + add
+const deposited =
+  securityTransaction.parseBalance(
+    user.profile.coinDeposit, uid
+  );
 
+if (
+  current === null ||
+  deposited === null ||
+  !securityTransaction.canCredit(current, add, uid) ||
+  !securityTransaction.canCredit(deposited, add, uid)
+) {
+return lspAdminFinancialReject(
+  res, users, receipt, "INVALID_BALANCE"
+);
+}
 
+user.profile.coins = current + add;
+user.profile.coinDeposit = deposited + add;
 
 const depositTodayStart = getTodayStartTsVN();
 const depositTodayEnd = depositTodayStart + 86400000;
@@ -15141,6 +15428,12 @@ user.profile.depositLogs.unshift({
    STORAGE ENGINE V1.3A.4D.2
    ADMIN DEPOSIT WRITE PROTECTION
 ========================================== */
+
+const committedResult = receipt.commit({
+  uid,
+  coins: user.profile.coins,
+  message: "Successfully added " + add + " diamonds"
+});
 
 try {
 
@@ -15204,10 +15497,7 @@ try {
 
 }
 
-res.json({
-success:true,
-message:"Successfully added " + add + " diamonds"
-})
+return res.json(committedResult);
 
 })
 
@@ -15880,21 +16170,6 @@ app.get("/api/withdraw-history", (req, res) => {
 });
 
 
-
-// 🔐 BẢO VỆ TRANG ADMIN
-app.get("/lsp-admin-128995.html", (req, res) => {
-  const uid = req.headers["x-uid"];
-  if (!uid) return res.status(403).send("Forbidden");
-
-  const db = loadUsers();
-  const acc = db[uid];
-
-  if (!acc || acc.role !== "admin") {
-    return res.status(403).send("Not allowed");
-  }
-
-  res.sendFile(path.join(__dirname, "public", "lsp-admin-128995.html"));
-});
 
 
 
@@ -19356,18 +19631,44 @@ lspMarketCommitRequest(req, db, market, uid);
   // =================================================
   // 💎 RENT THƯỜNG – TRỪ COIN
   // =================================================
-  const cost = Number(price || 0);
-  const coins = Number(user.profile.coins || 0);
+/* LSP MARKET RENT STRICT BALANCE V1 */
 
-  if(cost <= 0)
-    return res.status(400).json({ error:"invalid_price" });
+const cost = securityTransaction.parseAmount(price, uid);
 
-  if(coins < cost)
-    return res.status(400).json({ error:"not_enough_coin" });
+if (cost === null) {
+  return res.status(400).json({
+    error: "invalid_price"
+  });
+}
 
-  // ➖ TRỪ COIN
-  user.profile.coins -= cost;
-  user.profile.coinSent = (user.profile.coinSent || 0) + cost;
+const coins = securityTransaction.parseBalance(
+  user.profile.coins,
+  uid
+);
+
+const sent = securityTransaction.parseBalance(
+  user.profile.coinSent,
+  uid
+);
+
+if (
+  coins === null ||
+  sent === null ||
+  !securityTransaction.canCredit(sent, cost, uid)
+) {
+  return res.status(409).json({
+    error: "INVALID_WALLET_BALANCE"
+  });
+}
+
+if (!securityTransaction.canDebit(coins, cost, uid)) {
+  return res.status(400).json({
+    error: "not_enough_coin"
+  });
+}
+
+user.profile.coins = coins - cost;
+user.profile.coinSent = sent + cost;
 
   market[boothId] = {
     boothId,
@@ -20202,25 +20503,28 @@ app.get(
       });
     }
 
-    const walletDiamonds = Number(
-      user.profile.coinReceived ?? 0
-    );
+/* LSP CONVERSION STATE STRICT BALANCE V1 */
+const walletDiamonds =
+  securityTransaction.parseBalance(
+    user.profile.coinReceived,
+    req.spiritUid
+  );
 
-    const gameDiamonds = Number(
-      user.profile.coins ?? 0
-    );
+const gameDiamonds =
+  securityTransaction.parseBalance(
+    user.profile.coins,
+    req.spiritUid
+  );
 
-    if (
-      !Number.isSafeInteger(walletDiamonds) ||
-      !Number.isSafeInteger(gameDiamonds) ||
-      walletDiamonds < 0 ||
-      gameDiamonds < 0
-    ) {
-      return res.status(409).json({
-        ok: false,
-        message: "Invalid wallet balance."
-      });
-    }
+if (
+  walletDiamonds === null ||
+  gameDiamonds === null
+) {
+  return res.status(409).json({
+    ok: false,
+    message: "Invalid wallet balance."
+  });
+}
 
     return res.json({
       ok: true,
@@ -20451,11 +20755,36 @@ if (
         });
       }
 
-      const profile = user.profile;
+const profile = user.profile;
 
-      const history = Array.isArray(
-        profile.diamondConversionHistory
-      )
+/* LSP CONVERSION STRICT BALANCE V1 */
+const walletDiamonds =
+  securityTransaction.parseBalance(
+    profile.coinReceived,
+    uid
+  );
+
+const gameDiamonds =
+  securityTransaction.parseBalance(
+    profile.coins,
+    uid
+  );
+
+if (
+  walletDiamonds === null ||
+  gameDiamonds === null
+) {
+  return res.status(409).json({
+    ok: false,
+    message: "Invalid wallet data."
+  });
+}
+
+const history = Array.isArray(
+  profile.diamondConversionHistory
+)
+
+
         ? profile.diamondConversionHistory
         : [];
 
@@ -20488,53 +20817,42 @@ return res.json({
   requestId,
   received: previous.received,
           fee: previous.fee,
-          walletDiamonds:
-            Number(profile.coinReceived),
-          gameDiamonds:
-            Number(profile.coins)
+walletDiamonds,
+gameDiamonds
         });
       }
 
-      const walletDiamonds = Number(
-        profile.coinReceived ?? 0
-      );
 
-      const gameDiamonds = Number(
-        profile.coins ?? 0
-      );
 
-      if (
-        !Number.isSafeInteger(walletDiamonds) ||
-        !Number.isSafeInteger(gameDiamonds) ||
-        walletDiamonds < 0 ||
-        gameDiamonds < 0
-      ) {
-        return res.status(409).json({
-          ok: false,
-          message: "Invalid wallet data."
-        });
-      }
+/* LSP CONVERSION STRICT DEBIT V1 */
+if (
+  !securityTransaction.canDebit(
+    walletDiamonds,
+    amount,
+    uid
+  )
+) {
+  return res.status(400).json({
+    ok: false,
+    message: "Insufficient wallet diamonds."
+  });
+}
 
-      if (walletDiamonds < amount) {
-        return res.status(400).json({
-          ok: false,
-          message: "Insufficient wallet diamonds."
-        });
-      }
+const result = diamondConvertResult(amount);
 
-      const result = diamondConvertResult(amount);
-
-      if (
-        result.received < 1 ||
-        !Number.isSafeInteger(
-          gameDiamonds + result.received
-        )
-      ) {
-        return res.status(400).json({
-          ok: false,
-          message: "Conversion amount not supported."
-        });
-      }
+/* LSP CONVERSION STRICT CREDIT V1 */
+if (
+  !securityTransaction.canCredit(
+    gameDiamonds,
+    result.received,
+    uid
+  )
+) {
+  return res.status(400).json({
+    ok: false,
+    message: "Conversion amount not supported."
+  });
+}
 
       // Step 5: Update both wallets together.
       profile.coinReceived =
@@ -20843,32 +21161,171 @@ if (
     const transactionId =
       uid + "_" + requestId.toLowerCase();
 
-    profile.withdrawHold ||= [];
+
+
+/* LSP WITHDRAW HOLD CONTAINER GUARD V1 */
+
+if (profile.withdrawHold === undefined) {
+  profile.withdrawHold = [];
+}
+
 
     const list = loadWithdraws();
 
+    /* LSP WITHDRAW UNIFIED INTEGRITY GUARD V1 */
+
+    const recoveryRequired = () =>
+      res.status(409).json({
+        ok: false,
+        error: "WITHDRAWAL_RECOVERY_REQUIRED",
+        message:
+          "A previous withdrawal requires reconciliation."
+      });
+
+    const validWithdrawStatuses = new Set([
+      "pending",
+      "processing",
+      "approved",
+      "rejected"
+    ]);
+
+    const withdrawalIndex = new Map();
+
+    if (!Array.isArray(list)) {
+      return recoveryRequired();
+    }
+
+    for (const item of list) {
+
+      if (
+        !item ||
+        typeof item !== "object" ||
+        Array.isArray(item) ||
+        typeof item.id !== "string" ||
+        !item.id ||
+        withdrawalIndex.has(item.id)
+      ) {
+        return recoveryRequired();
+      }
+
+      withdrawalIndex.set(item.id, item);
+
+    }
+
+/* LSP WITHDRAW LEGACY RETRY V1 */
+
+let resolvedHolds;
+
+try {
+  resolvedHolds = lspResolveWithdrawalHolds(
+    uid,
+    profile.withdrawHold,
+    withdrawalIndex
+  );
+} catch {
+  return recoveryRequired();
+}
+
+for (const hold of resolvedHolds) {
+
+  if (
+    !Number.isSafeInteger(hold.amount) ||
+    hold.amount <= 0
+  ) {
+    return recoveryRequired();
+  }
+
+      const item = withdrawalIndex.get(hold.id);
+
+      if (
+        !item ||
+        item.uid !== uid ||
+        item.amount !== hold.amount ||
+        !validWithdrawStatuses.has(item.status)
+      ) {
+        return recoveryRequired();
+      }
+
+      if (hold.request !== undefined) {
+
+        const request = hold.request;
+
+        if (
+          !request ||
+          typeof request !== "object" ||
+          Array.isArray(request) ||
+          request.id !== hold.id ||
+          request.uid !== uid ||
+          request.amount !== hold.amount ||
+          JSON.stringify(request.bank) !==
+            JSON.stringify(item.bank)
+        ) {
+          return recoveryRequired();
+        }
+
+      }
+
+    }
+
     /* DUPLICATE TRANSACTION PROTECTION */
-
-    const previousHold =
-      profile.withdrawHold.find(
-        item => item.id === transactionId
-      );
-
+const previousHold =
+  resolvedHolds.find(
+    item => item.id === transactionId
+  );
     const previousRequest =
       list.find(
         item => item.id === transactionId
       );
 
+    /* LSP WITHDRAW RETRY FAIL CLOSED V1 */
+
     if (previousHold || previousRequest) {
 
-      const previous =
-        previousRequest ||
-        previousHold.request;
+
+
+      if (!previousRequest || !previousHold) {
+
+        return recoveryRequired();
+
+      }
 
       if (
-        !previous ||
-        previous.amount !== amt ||
-        JSON.stringify(previous.bank) !==
+        previousRequest.uid !== uid ||
+        previousHold.amount !== previousRequest.amount ||
+        ![
+          "pending",
+          "processing",
+          "approved",
+          "rejected"
+        ].includes(previousRequest.status)
+      ) {
+
+        return recoveryRequired();
+
+      }
+
+      if (previousHold.request !== undefined) {
+
+        const heldRequest = previousHold.request;
+
+        if (
+          !heldRequest ||
+          heldRequest.id !== transactionId ||
+          heldRequest.uid !== uid ||
+          heldRequest.amount !== previousRequest.amount ||
+          JSON.stringify(heldRequest.bank) !==
+            JSON.stringify(previousRequest.bank)
+        ) {
+
+          return recoveryRequired();
+
+        }
+
+      }
+
+      if (
+        previousRequest.amount !== amt ||
+        JSON.stringify(previousRequest.bank) !==
           JSON.stringify(bank)
       ) {
 
@@ -20876,16 +21333,6 @@ if (
           ok: false,
           error: "TRANSACTION_ID_ALREADY_USED"
         });
-
-      }
-
-      // Repair missing request record if
-      // the wallet debit was already saved.
-      if (!previousRequest && previousHold?.request) {
-
-        list.unshift(previousHold.request);
-
-        saveWithdraws(list);
 
       }
 
@@ -20897,7 +21344,8 @@ if (
       return res.json({
         ok: true,
         duplicate: true,
-        id: transactionId
+        id: transactionId,
+        status: previousRequest.status
       });
 
     }
@@ -20935,33 +21383,7 @@ if (hasPendingWithdrawal) {
 }
 
 
-/* CHECK UNRECOVERED WALLET DEBITS */
 
-const hasUnrecoveredWithdrawal =
-  profile.withdrawHold.some(hold =>
-
-    hold?.request &&
-
-    !list.some(
-      item => item.id === hold.id
-    )
-
-  );
-
-if (hasUnrecoveredWithdrawal) {
-
-  return res.status(409).json({
-
-    ok: false,
-
-    error: "WITHDRAWAL_RECOVERY_REQUIRED",
-
-    message:
-      "A previous withdrawal requires reconciliation."
-
-  });
-
-}
 
     /* BALANCE PROTECTION */
 
@@ -21375,10 +21797,19 @@ function handleDiamondTransferAction(req, res) {
     });
   }
 
-  const recipient = users[request.toUid];
-  const amount = Number(request.amount);
+const recipient = Object.hasOwn(users, request.toUid)
+  ? users[request.toUid]
+  : null;
 
-  if (!Number.isSafeInteger(amount) || amount <= 0) {
+/* LSP TRANSFER SETTLEMENT STRICT AMOUNT V1 */
+
+const amount = request.amount;
+
+if (
+  !Number.isSafeInteger(amount) ||
+  amount <= 0 ||
+  amount > 1000000000
+) {
     return res.status(400).json({
       ok: false,
       error: "INVALID_AMOUNT"
@@ -21399,23 +21830,44 @@ function handleDiamondTransferAction(req, res) {
       });
     }
 
-    const current = Number(recipient.profile.coins || 0);
+/* LSP TRANSFER SETTLEMENT STRICT CREDIT V1 */
 
-    if (
-      !Number.isSafeInteger(current) ||
-      !Number.isSafeInteger(current + amount)
-    ) {
-      return res.status(400).json({
-        ok: false,
-        error: "INVALID_RECIPIENT_BALANCE"
-      });
-    }
+const current = securityTransaction.parseBalance(
+  recipient.profile.coins,
+  request.toUid
+);
 
-    // Chỉ đến đây mới cộng kim cương
-    recipient.profile.coins = current + amount;
+const sent = securityTransaction.parseBalance(
+  sender.profile.coinSent,
+  request.fromUid
+);
 
-    sender.profile.coinSent =
-      Number(sender.profile.coinSent || 0) + amount;
+if (
+  current === null ||
+  !securityTransaction.canCredit(
+    current, amount, request.toUid
+  )
+) {
+  return res.status(409).json({
+    ok: false,
+    error: "INVALID_RECIPIENT_BALANCE"
+  });
+}
+
+if (
+  sent === null ||
+  !securityTransaction.canCredit(
+    sent, amount, request.fromUid
+  )
+) {
+  return res.status(409).json({
+    ok: false,
+    error: "INVALID_SENDER_BALANCE"
+  });
+}
+
+recipient.profile.coins = current + amount;
+sender.profile.coinSent = sent + amount;
 
     sender.transferHistory ||= [];
     recipient.transferHistory ||= [];
@@ -21469,12 +21921,19 @@ recipient.transferHistory =
   } else {
 
     // Từ chối - hoàn trả kim cương bị tạm giữ
-    const current = Number(sender.profile.coins || 0);
+/* LSP TRANSFER SETTLEMENT STRICT REFUND V1 */
 
-    if (
-      !Number.isSafeInteger(current) ||
-      !Number.isSafeInteger(current + amount)
-    ) {
+const current = securityTransaction.parseBalance(
+  sender.profile.coins,
+  request.fromUid
+);
+
+if (
+  current === null ||
+  !securityTransaction.canCredit(
+    current, amount, request.fromUid
+  )
+) {
       return res.status(400).json({
         ok: false,
         error: "INVALID_SENDER_BALANCE"
@@ -21535,6 +21994,8 @@ try {
 
 }
 
+try {
+
   emitCoinUpdate(request.fromUid);
 
   if (action === "approve") {
@@ -21562,10 +22023,17 @@ try {
     });
   }
 
-  return res.json({
-    ok: true,
-    status: request.status
-  });
+} catch (error) {
+  console.error(
+    "[TRANSFER SETTLEMENT NOTIFY]",
+    error.name
+  );
+}
+
+return res.json({
+  ok: true,
+  status: request.status
+});
 }
 
 app.post(
@@ -26156,9 +26624,10 @@ function rewardDailySocialPost(user, post) {
 
   const sameDay = existing?.day === day;
 
-  const dailyReward = sameDay
-    ? Number(existing.reward)
-    : 0;
+/* LSP SOCIAL REWARD STRICT HISTORY V1 */
+const dailyReward = sameDay
+  ? existing.reward
+  : 0;
 
   if (
     !Number.isSafeInteger(dailyReward) ||
@@ -26191,8 +26660,8 @@ function rewardDailySocialPost(user, post) {
     previousPosts,
     postId
   )
-    ? Number(previousPosts[postId])
-    : 0;
+? previousPosts[postId]
+: 0;
 
   if (
     !Number.isSafeInteger(previousReward) ||
@@ -26220,15 +26689,21 @@ function rewardDailySocialPost(user, post) {
     return rejected("ALREADY_REWARDED");
   }
 
-  const balance = Number(profile.coins ?? 0);
+/* LSP SOCIAL REWARD STRICT BALANCE V1 */
+const balance =
+  securityTransaction.parseBalance(
+    profile.coins
+  );
 
-  if (
-    !Number.isSafeInteger(balance) ||
-    balance < 0 ||
-    !Number.isSafeInteger(balance + amount)
-  ) {
-    return rejected("INVALID_BALANCE");
-  }
+if (
+  balance === null ||
+  !securityTransaction.canCredit(
+    balance,
+    amount
+  )
+) {
+  return rejected("INVALID_BALANCE");
+}
 
   if (
     !profile.dailyMissions ||
@@ -26419,6 +26894,9 @@ function lspSaveUsersRaw(db) {
 
   let fd;
 
+  /* LSP FINANCIAL POST-RENAME GUARD V1 */
+  let renamed = false;
+
   try {
 
     fd = fs.openSync(tempFile, "wx", 0o600);
@@ -26434,7 +26912,9 @@ function lspSaveUsersRaw(db) {
 
     fd = undefined;
 
-    fs.renameSync(tempFile, USERS_FILE);
+      fs.renameSync(tempFile, USERS_FILE);
+
+    renamed = true;
     const parent = fs.openSync(path.dirname(USERS_FILE), "r");
     try { fs.fsyncSync(parent); } finally { fs.closeSync(parent); }
 
@@ -26454,6 +26934,20 @@ try {
 
 }
 
+
+  } catch (error) {
+
+    if (renamed) {
+
+      console.error(
+        "[WALLET STORAGE] Post-rename commit state uncertain; stopping"
+      );
+
+      process.exit(1);
+
+    }
+
+    throw error;
 
   } finally {
 
@@ -26894,22 +27388,28 @@ const db = committedUsers === undefined
 
   if (!profile) return;
 
-  const payload = {
+/* LSP REALTIME WALLET STRICT BALANCE V1 */
 
-    coins: Math.max(
-      0,
-      Math.floor(Number(profile.coins || 0))
-    ),
+const coins = securityTransaction.parseBalance(profile.coins);
+const coinSent = securityTransaction.parseBalance(profile.coinSent);
+const coinReceived = securityTransaction.parseBalance(profile.coinReceived);
+const coinDeposit = securityTransaction.parseBalance(profile.coinDeposit);
 
-    coinSent: Math.floor(
-      Number(profile.coinSent || 0)
-    ),
+if (
+  coins === null ||
+  coinSent === null ||
+  coinReceived === null ||
+  coinDeposit === null
+) {
+  console.warn("[WALLET] Invalid balance; update suppressed.");
+  return;
+}
 
-    coinReceived: Math.floor(
-      Number(profile.coinReceived || 0)
-    ),
-
-    coinDeposit: profile.coinDeposit || 0,
+const payload = {
+  coins,
+  coinSent,
+  coinReceived,
+  coinDeposit,
 
     level: Math.floor(
       Number(profile.level || 1)
@@ -27141,24 +27641,45 @@ const {
     return res.status(400).json({ error: "missing" });
   }
 
-  const db = loadUsers();
-  const admin = db[adminUid];
-  const user  = db[targetUid];
+const db = loadUsers();
 
-  // 🔐 check admin
-  if (!admin || admin.role !== "admin") {
-    return res.status(403).json({ error: "not_admin" });
-  }
-
-  if (!user || !user.profile) {
-    return res.status(404).json({ error: "user_not_found" });
-  }
+const user = Object.hasOwn(db, targetUid)
+  ? db[targetUid]
+  : null;
 
 const add =
   securityTransaction.parseAmount(
     amount,
     targetUid
   );
+
+
+  const receipt = lspAdminFinancialPrepare(
+  req,
+  db,
+  "topup",
+  targetUid,
+  add,
+  note ?? ""
+);
+
+if (!receipt.ok) {
+  return res.status(receipt.status).json({
+    ok: false,
+    error: receipt.error
+  });
+}
+
+if (receipt.duplicate) {
+  return res.json(receipt.result);
+}
+
+if (!user?.profile) {
+  return lspAdminFinancialReject(
+    res, db, receipt, "USER_NOT_FOUND"
+  );
+}
+
 
 const current =
   securityTransaction.parseBalance(
@@ -27172,14 +27693,7 @@ const deposited =
     targetUid
   );
 
-if (add === null) {
 
-  return res.status(400).json({
-    ok: false,
-    error: "INVALID_AMOUNT"
-  });
-
-}
 
 if (
   current === null ||
@@ -27196,10 +27710,9 @@ if (
   )
 ) {
 
-  return res.status(409).json({
-    ok: false,
-    error: "INVALID_BALANCE"
-  });
+return lspAdminFinancialReject(
+  res, db, receipt, "INVALID_BALANCE"
+);
 
 }
 
@@ -27248,6 +27761,11 @@ user.profile.depositLogs.unshift({
    STORAGE ENGINE V1.3A.4D.2
    ADMIN TOPUP WRITE PROTECTION
 ========================================== */
+
+const committedResult = receipt.commit({
+  uid: targetUid,
+  coins: user.profile.coins
+});
 
 try {
 
@@ -27367,11 +27885,7 @@ sendPushToUser(targetUid, {
 }
 
 
-  res.json({
-    ok: true,
-    uid: targetUid,
-    coins: user.profile.coins
-  });
+return res.json(committedResult);
 });
 
 // ===== ADMIN WITHDRAW COIN =====
@@ -27388,18 +27902,11 @@ const {
     return res.status(400).json({ error: "missing" });
   }
 
-  const db = loadUsers();
-  const admin = db[adminUid];
-  const user  = db[targetUid];
+const db = loadUsers();
 
-  // 🔐 chỉ admin
-  if (!admin || admin.role !== "admin") {
-    return res.status(403).json({ error: "not_admin" });
-  }
-
-  if (!user || !user.profile) {
-    return res.status(404).json({ error: "user_not_found" });
-  }
+const user = Object.hasOwn(db, targetUid)
+  ? db[targetUid]
+  : null;
 
 const sub =
   securityTransaction.parseAmount(
@@ -27407,30 +27914,60 @@ const sub =
     targetUid
   );
 
+
+  const receipt = lspAdminFinancialPrepare(
+  req,
+  db,
+  "withdraw",
+  targetUid,
+  sub,
+  note ?? ""
+);
+
+if (!receipt.ok) {
+  return res.status(receipt.status).json({
+    ok: false,
+    error: receipt.error
+  });
+}
+
+if (receipt.duplicate) {
+  return res.json(receipt.result);
+}
+
+if (!user?.profile) {
+  return lspAdminFinancialReject(
+    res, db, receipt, "USER_NOT_FOUND"
+  );
+}
+
+
 const cur =
   securityTransaction.parseBalance(
     user.profile.coins,
     targetUid
   );
 
-if (sub === null || cur === null) {
-
-  return res.status(400).json({
-
-    ok: false,
-
-    error: "INVALID_TRANSACTION"
-
-  });
-
-}
-
-if (sub <= 0) {
-  return res.status(400).json({ error: "invalid_amount" });
+if (cur === null) {
+  return lspAdminFinancialReject(
+    res, db, receipt, "INVALID_BALANCE"
+  );
 }
 
 if (cur < sub) {
-  return res.status(400).json({ error: "not_enough_coin" });
+  return lspAdminFinancialReject(
+    res, db, receipt, "INSUFFICIENT_BALANCE"
+  );
+}
+
+if (
+  !securityTransaction.canDebit(
+    cur, sub, targetUid
+  )
+) {
+  return lspAdminFinancialReject(
+    res, db, receipt, "INVALID_TRANSACTION"
+  );
 }
 
 // ➖ TRỪ COIN (không cho âm)
@@ -27448,9 +27985,32 @@ user.profile.adminLogs.unshift({
   ts: Date.now()
 });
 
-  saveUsers(db);
+const committedResult = receipt.commit({
+  uid: targetUid,
+  coins: user.profile.coins
+});
+
+try {
+  saveUsers(db, true);
+} catch (error) {
+
+  console.error(
+    "[ADMIN WITHDRAW SAVE]",
+    error.name
+  );
+
+  return res.status(503).json({
+    ok: false,
+    error: "TRANSACTION_UNCONFIRMED",
+    message: "Retry using the same request ID."
+  });
+}
+
+try {
 
 securityTransaction.record(
+
+
   "successfulTransactions",
   targetUid
 );
@@ -27493,11 +28053,14 @@ sendPushToUser(targetUid, {
   tag: "admin-withdraw"
 });
 
-  res.json({
-    ok: true,
-    uid: targetUid,
-    coins: user.profile.coins
-  });
+} catch (error) {
+  console.error(
+    "[ADMIN WITHDRAW NOTIFY]",
+    error.name
+  );
+}
+
+return res.json(committedResult);
 });
 
 
@@ -29029,28 +29592,98 @@ function pgLoadOrders() {
    PAYMENT WRITE VERSION PROTECTION
 ========================================== */
 
+/* LSP PAYMENT DURABLE ATOMIC STORAGE V1 */
+
 function pgAtomicSave(filename, data) {
 
-  // Protect wallet mutations.
-
   if (filename === USERS_FILE) {
-
     return saveUsers(data, true);
-
   }
 
-  // Preserve existing payment order storage.
+  if (filename !== PG_ORDERS_FILE) {
+    throw new Error("INVALID_PAYMENT_STORAGE_TARGET");
+  }
+
+  if (
+    !data ||
+    typeof data !== "object" ||
+    Array.isArray(data)
+  ) {
+    throw new Error("INVALID_PAYMENT_LEDGER");
+  }
 
   const temp =
-    filename + "." + process.pid + ".tmp";
+    filename + "." + crypto.randomUUID() + ".tmp";
 
-  fs.writeFileSync(
-    temp,
-    JSON.stringify(data, null, 2),
-    { mode: 0o600 }
-  );
+  let fd;
 
-  fs.renameSync(temp, filename);
+  /* LSP FINANCIAL POST-RENAME GUARD V1 */
+  let renamed = false;
+
+  try {
+
+    fd = fs.openSync(temp, "wx", 0o600);
+
+    fs.writeFileSync(
+      fd,
+      JSON.stringify(data, null, 2),
+      "utf8"
+    );
+
+    fs.fsyncSync(fd);
+
+    fs.closeSync(fd);
+
+    fd = undefined;
+
+    fs.renameSync(temp, filename);
+
+    renamed = true;
+
+    const parent = fs.openSync(
+      path.dirname(filename),
+      "r"
+    );
+
+    try {
+
+      fs.fsyncSync(parent);
+
+    } finally {
+
+      fs.closeSync(parent);
+
+    }
+
+  } catch (error) {
+
+    if (renamed) {
+
+      console.error(
+        "[PAYMENT STORAGE] Post-rename durability uncertain; stopping"
+      );
+
+      process.exit(1);
+
+    }
+
+    throw error;
+
+  } finally {
+
+    if (fd !== undefined) {
+
+      try {
+        fs.closeSync(fd);
+      } catch {}
+
+    }
+
+    try {
+      fs.unlinkSync(temp);
+    } catch {}
+
+  }
 
 }
 
@@ -29625,38 +30258,199 @@ app.post("/api/card-topup/ipn", (req, res) => {
       });
     }
 
-    // A persistent marker prevents ordinary replay.
-    user.profile.creditedPaymentInvoices ||= {};
+/* LSP PAYMENT RECEIPT VALIDATION V1 */
 
-    if (!user.profile.creditedPaymentInvoices[invoice]) {
+const rawTransactionId =
+  txn.transaction_id ?? txn.id;
 
-      const balance = Number(user.profile.coins || 0);
-      const deposit = Number(
-        user.profile.coinDeposit || 0
-      );
+const providerTransactionId =
+  typeof rawTransactionId === "string"
+    ? rawTransactionId
+    : Number.isSafeInteger(rawTransactionId) &&
+      rawTransactionId > 0
+      ? String(rawTransactionId)
+      : "";
 
-      if (
-        !Number.isSafeInteger(balance) ||
-        balance < 0 ||
-        !Number.isSafeInteger(deposit) ||
-        deposit < 0 ||
-        !Number.isSafeInteger(balance + order.diamonds) ||
-        !Number.isSafeInteger(deposit + order.diamonds)
-      ) {
-        return res.status(409).json({
-          success: false,
-          message: "Invalid wallet data."
-        });
-      }
+if (
+  !providerTransactionId ||
+  providerTransactionId.length > 128 ||
+  /[\s\x00-\x1f\x7f]/.test(providerTransactionId)
+) {
+  return res.status(422).json({
+    success: false,
+    message: "Invalid provider transaction."
+  });
+}
+
+const storedReceipts =
+  user.profile.creditedPaymentInvoices;
+
+if (
+  storedReceipts !== undefined &&
+  (
+    !storedReceipts ||
+    typeof storedReceipts !== "object" ||
+    Array.isArray(storedReceipts)
+  )
+) {
+  return res.status(409).json({
+    success: false,
+    message: "Invalid payment receipt storage."
+  });
+}
+
+const receipts = storedReceipts ?? {};
+
+const alreadyCredited =
+  Object.hasOwn(receipts, invoice);
+
+const previousReceipt = receipts[invoice];
+
+if (
+  alreadyCredited &&
+  (
+    !previousReceipt ||
+    typeof previousReceipt !== "object" ||
+    Array.isArray(previousReceipt) ||
+    !Number.isSafeInteger(previousReceipt.diamonds) ||
+    previousReceipt.diamonds <= 0 ||
+    previousReceipt.diamonds !== order.diamonds ||
+    !Number.isSafeInteger(previousReceipt.at) ||
+    previousReceipt.at <= 0 ||
+    (
+      previousReceipt.providerTransactionId !== undefined &&
+      previousReceipt.providerTransactionId !==
+        providerTransactionId
+    )
+  )
+) {
+  return res.status(409).json({
+    success: false,
+    message: "Payment receipt conflict."
+  });
+}
+
+if (
+  order.providerTransactionId &&
+  order.providerTransactionId !== providerTransactionId
+) {
+  return res.status(409).json({
+    success: false,
+    message: "Payment transaction conflict."
+  });
+}
+
+if (order.status === "paid" && !alreadyCredited) {
+  return res.status(409).json({
+    success: false,
+    message: "Payment reconciliation required."
+  });
+}
+
+/* LSP PAYMENT PROVIDER REPLAY GUARD V1 */
+
+for (const [otherInvoice, otherOrder] of
+  Object.entries(orders)) {
+
+  if (
+    otherInvoice !== invoice &&
+    otherOrder?.providerTransactionId ===
+      providerTransactionId
+  ) {
+    return res.status(409).json({
+      success: false,
+      message: "Provider transaction already used."
+    });
+  }
+}
+
+for (const [accountUid, account] of
+  Object.entries(users)) {
+
+  const accountReceipts =
+    account?.profile?.creditedPaymentInvoices;
+
+  if (accountReceipts === undefined) continue;
+
+  if (
+    !accountReceipts ||
+    typeof accountReceipts !== "object" ||
+    Array.isArray(accountReceipts)
+  ) {
+    return res.status(409).json({
+      success: false,
+      message: "Payment ledger reconciliation required."
+    });
+  }
+
+  for (const [otherInvoice, receipt] of
+    Object.entries(accountReceipts)) {
+
+    if (
+      otherInvoice === invoice &&
+      accountUid === String(order.uid)
+    ) {
+      continue;
+    }
+
+    if (
+      otherInvoice === invoice ||
+      receipt?.providerTransactionId ===
+        providerTransactionId
+    ) {
+      return res.status(409).json({
+        success: false,
+        message: "Payment receipt already used."
+      });
+    }
+  }
+}
+
+if (!alreadyCredited) {
+
+/* LSP PAYMENT IPN STRICT BALANCE V1 */
+
+const balance = securityTransaction.parseBalance(
+  user.profile.coins,
+  order.uid
+);
+
+const deposit = securityTransaction.parseBalance(
+  user.profile.coinDeposit,
+  order.uid
+);
+
+if (
+  balance === null ||
+  deposit === null ||
+  !securityTransaction.canCredit(
+    balance,
+    order.diamonds,
+    order.uid
+  ) ||
+  !securityTransaction.canCredit(
+    deposit,
+    order.diamonds,
+    order.uid
+  )
+) {
+  return res.status(409).json({
+    success: false,
+    message: "Invalid wallet data."
+  });
+}
 
       user.profile.coins = balance + order.diamonds;
       user.profile.coinDeposit =
         deposit + order.diamonds;
 
-      user.profile.creditedPaymentInvoices[invoice] = {
-        diamonds: order.diamonds,
-        at: Date.now()
-      };
+user.profile.creditedPaymentInvoices = receipts;
+
+receipts[invoice] = {
+  diamonds: order.diamonds,
+  providerTransactionId,
+  at: Date.now()
+};
 
       pgAtomicSave(USERS_FILE, users);
     }
@@ -29667,15 +30461,13 @@ app.post("/api/card-topup/ipn", (req, res) => {
         ...order,
         status: "paid",
         paidAt: Date.now(),
-        providerTransactionId: String(
-          txn.transaction_id || txn.id || ""
-        )
+providerTransactionId
       };
 
       pgAtomicSave(PG_ORDERS_FILE, orders);
     }
 
-    emitCoinUpdate(order.uid);
+emitCoinUpdate(order.uid, users);
 
     return res.json({ success: true });
 
@@ -35865,20 +36657,141 @@ try {
 
 
 
+/* LSP TRANSFER RECEIPT ENGINE V1 */
+const LSP_TRANSFER_RECEIPT_TTL = 7 * 86400000;
+const LSP_TRANSFER_RECEIPT_MAX = 1000;
+
+const LSP_TRANSFER_REQUEST_PATTERN =
+  /^(\d{13})\.[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+
+function lspTransferRequestValid(id, now = Date.now()) {
+  const match =
+    typeof id === "string"
+      ? LSP_TRANSFER_REQUEST_PATTERN.exec(id)
+      : null;
+
+  if (!match) return false;
+
+  const ts = Number(match[1]);
+
+  return (
+    ts <= now + 300000 &&
+    now - ts < LSP_TRANSFER_RECEIPT_TTL
+  );
+}
+
+function lspTransferLiveReceipts(account, now = Date.now()) {
+  const stored = account.lspTransferReceipts;
+
+  if (stored === undefined) return Object.create(null);
+
+  if (
+    !stored ||
+    typeof stored !== "object" ||
+    Array.isArray(stored)
+  ) {
+    throw new Error("TRANSFER_RECEIPTS_INVALID");
+  }
+
+  const receipts = Object.create(null);
+
+  for (const [key, value] of Object.entries(stored)) {
+    const match = LSP_TRANSFER_REQUEST_PATTERN.exec(key);
+
+    if (
+      !match ||
+      !value ||
+      typeof value.id !== "string" ||
+      typeof value.toUid !== "string" ||
+      !Number.isSafeInteger(value.amount) ||
+      value.amount <= 0
+    ) {
+      throw new Error("TRANSFER_RECEIPT_INVALID");
+    }
+
+    if (
+      now - Number(match[1]) <
+      LSP_TRANSFER_RECEIPT_TTL
+    ) {
+      receipts[key] = value;
+    }
+  }
+
+  return receipts;
+}
+
+function lspTransferExactRecipient(users, uid, fromUid) {
+  return (
+    typeof uid === "string" &&
+    uid.length > 0 &&
+    uid.length <= 128 &&
+    uid !== fromUid &&
+    Object.hasOwn(users, uid) &&
+    !lspDeletionTombstones.has(uid) &&
+    !!users[uid]?.profile &&
+    !users[uid].profile.accountBlocked
+  );
+}
 
 
+
+/* LSP TRANSFER RECIPIENT RESOLVER V1 */
+function resolveTransferRecipient(users, target, fromUid) {
+  if (
+    typeof target !== "string" ||
+    !target.trim() ||
+    target.length > 128
+  ) {
+    return null;
+  }
+
+  target = target.trim();
+
+  let uid = null;
+
+  if (Object.hasOwn(users, target)) {
+    uid = target;
+  } else {
+    const normalized = target.toLowerCase();
+
+    const matches = Object.keys(users).filter(key =>
+      typeof users[key]?.profile?.name === "string" &&
+      users[key].profile.name.toLowerCase() === normalized
+    );
+
+    if (matches.length !== 1) return null;
+
+    uid = matches[0];
+  }
+
+  if (
+    !uid ||
+    uid === fromUid ||
+    lspDeletionTombstones.has(uid) ||
+    !users[uid]?.profile ||
+    users[uid].profile.accountBlocked
+  ) {
+    return null;
+  }
+
+  return uid;
+}
 
 socket.on("coin-transfer", async (payload = {}, ack) => {
   lspDeletionAsyncInFlight++;
-  try {
 
+  let releaseFinancialLock = null;
+
+  try {
 
   const respond = (data) => {
     if (typeof ack === "function") ack(data);
   };
 
- const fromUid =
-  securityAuth.getSocketIdentity(socket)?.uid;
+const initialIdentity =
+  securityAuth.getSocketIdentity(socket);
+
+const fromUid = initialIdentity?.uid;
 
   if (!fromUid) {
     return respond({
@@ -35887,7 +36800,12 @@ socket.on("coin-transfer", async (payload = {}, ack) => {
     });
   }
 
-  const target = String(payload.target || "").trim();
+const target =
+  typeof payload.target === "string" &&
+  payload.target.length <= 128
+    ? payload.target.trim()
+    : "";
+
  const rawAmount =
   securityTransaction.parseAmount(
     payload.amount,
@@ -35908,6 +36826,47 @@ socket.on("coin-transfer", async (payload = {}, ack) => {
  
 
 const amount = rawAmount;
+
+
+/* LSP TRANSFER REQUEST CONTRACT V1 */
+const hasRequestId =
+  Object.hasOwn(payload, "requestId");
+
+const hasRecipientUid =
+  Object.hasOwn(payload, "recipientUid");
+
+const modernRequest =
+  hasRequestId || hasRecipientUid;
+
+const requestId =
+  modernRequest ? payload.requestId : null;
+
+
+  /* LSP TRANSFER REQUIRED REQUEST ID V1 */
+if (!hasRequestId || !hasRecipientUid) {
+  return respond({
+    ok: false,
+    error: "CLIENT_UPDATE_REQUIRED",
+    message: "Please update your application before transferring diamonds."
+  });
+}
+
+
+if (
+  modernRequest &&
+  (
+    !lspTransferRequestValid(requestId) ||
+    typeof payload.recipientUid !== "string" ||
+    payload.recipientUid !== target
+  )
+) {
+  return respond({
+    ok: false,
+    error: "INVALID_TRANSFER_REQUEST",
+    message: "Invalid or expired transfer request."
+  });
+}
+
 
 const securityCode =
   typeof payload.securityCode === "string"
@@ -35940,6 +36899,42 @@ if (typeof from.securityCode !== "string") {
       "Security code unavailable. Please contact support."
   });
 }
+
+
+/* LSP TRANSFER FINANCIAL LOCK V1 */
+releaseFinancialLock =
+  securityTransaction.acquireFinancialLock(fromUid);
+
+if (typeof releaseFinancialLock !== "function") {
+  return respond({
+    ok: false,
+    error: "TRANSACTION_BUSY",
+    message: "Another transaction is in progress. Please try again."
+  });
+}
+
+
+
+/* LSP TRANSFER PRE-AWAIT RECIPIENT PIN V1 */
+const pinnedRecipientUid = modernRequest
+  ? payload.recipientUid
+  : resolveTransferRecipient(users, target, fromUid);
+
+if (
+  !modernRequest &&
+  !lspTransferExactRecipient(
+    users,
+    pinnedRecipientUid,
+    fromUid
+  )
+) {
+  return respond({
+    ok: false,
+    error: "INVALID_RECIPIENT",
+    message: "Recipient not found or unavailable."
+  });
+}
+
 
 const securityHashAtVerification = from.securityCode;
 
@@ -36001,7 +36996,10 @@ const currentIdentity =
 if (
   !socket.connected ||
   !currentIdentity ||
-  currentIdentity.uid !== fromUid
+  currentIdentity.uid !== fromUid ||
+!initialIdentity.sessionId ||
+currentIdentity.sessionId !== initialIdentity.sessionId ||
+lspDeletionTombstones.has(fromUid)
 ) {
 
   return respond({
@@ -36043,53 +37041,158 @@ if (
 
 
 
-  let toUid = null;
+/* LSP TRANSFER PERSISTENT IDEMPOTENCY V1 */
+const toUid = pinnedRecipientUid;
 
-  // Tìm bằng UID chính xác
-  if (Object.hasOwn(users, target)) {
-    toUid = target;
+let transferReceipts = null;
+
+if (modernRequest) {
+  if (!lspTransferRequestValid(requestId)) {
+    return respond({
+      ok: false,
+      error: "TRANSFER_REQUEST_EXPIRED"
+    });
   }
 
-  // Hoặc tìm bằng tên nhân vật
-  if (!toUid) {
-    const matches = Object.keys(users).filter(uid =>
-      users[uid]?.profile?.name
-        ?.toLowerCase() === target.toLowerCase()
+  try {
+    transferReceipts = lspTransferLiveReceipts(from);
+  } catch (error) {
+    console.error("[TRANSFER RECEIPTS]", error.message);
+
+    return respond({
+      ok: false,
+      error: "STORAGE_UNAVAILABLE"
+    });
+  }
+
+  if (Object.hasOwn(transferReceipts, requestId)) {
+    const previous = transferReceipts[requestId];
+
+    if (
+      previous.toUid !== toUid ||
+      previous.amount !== amount
+    ) {
+      return respond({
+        ok: false,
+        error: "TRANSFER_REQUEST_CONFLICT"
+      });
+    }
+
+
+    /* LSP TRANSFER REJECTED RECEIPT REPLAY V1 */
+if (previous.rejected === true) {
+  return respond({
+    ok: false,
+    committed: false,
+    definitive: true,
+    requestId,
+    error: previous.error,
+    message: "Transfer request was rejected."
+  });
+}
+
+
+    securityTransaction.record(
+      "duplicateRequests",
+      fromUid
     );
 
-    // Không chuyển nhầm nếu nhiều người trùng tên
-    if (matches.length === 1) {
-      toUid = matches[0];
-    }
-  }
-
-  const to = toUid ? users[toUid] : null;
-
-  if (!to?.profile || to.profile.accountBlocked) {
     return respond({
-      ok: false,
-      message: "Recipient not found or unavailable."
+      ok: true,
+      duplicate: true,
+      committed: true,
+      requestId,
+      id: previous.id,
+      message: "Transfer request already submitted."
     });
   }
-
-  if (toUid === fromUid) {
-    return respond({
-      ok: false,
-      message: "You cannot transfer to yourself."
-    });
-  }
-
-  const balance = Number(from.profile.coins || 0);
 
   if (
-    !Number.isSafeInteger(balance) ||
-    balance < amount
+    Object.keys(transferReceipts).length >=
+    LSP_TRANSFER_RECEIPT_MAX
   ) {
     return respond({
       ok: false,
-      message: "Insufficient diamonds."
+      error: "TRANSFER_RECEIPT_LIMIT"
     });
   }
+}
+
+/* LSP TRANSFER TERMINAL REJECTION V1 */
+function rejectTransferPermanently(error, message) {
+  if (
+    !modernRequest ||
+    !transferReceipts ||
+    Object.hasOwn(transferReceipts, requestId)
+  ) {
+    return respond({
+      ok: false,
+      error: "TRANSACTION_UNCONFIRMED"
+    });
+  }
+
+  transferReceipts[requestId] = {
+    id: crypto.randomUUID(),
+    toUid,
+    amount,
+    createdAt: Date.now(),
+    rejected: true,
+    error
+  };
+
+  from.lspTransferReceipts = transferReceipts;
+
+  try {
+    saveUsers(users, true);
+  } catch {
+    return respond({
+      ok: false,
+      error: "TRANSACTION_UNCONFIRMED"
+    });
+  }
+
+  return respond({
+    ok: false,
+    committed: false,
+    definitive: true,
+    requestId,
+    error,
+    message
+  });
+}
+
+
+/* LSP TRANSFER EXACT RECIPIENT GUARD V1 */
+if (
+  !lspTransferExactRecipient(users, toUid, fromUid)
+) {
+  return rejectTransferPermanently(
+    "INVALID_RECIPIENT",
+    "Recipient not found or unavailable."
+  );
+}
+
+const to = users[toUid];
+
+
+
+/* LSP TRANSFER STRICT BALANCE V1 */
+const balance =
+  securityTransaction.parseBalance(from.profile.coins);
+
+if (!Number.isSafeInteger(balance)) {
+  return respond({
+    ok: false,
+    error: "STORAGE_UNAVAILABLE"
+  });
+}
+
+if (!securityTransaction.canDebit(balance, amount)) {
+  return rejectTransferPermanently(
+    "INSUFFICIENT_BALANCE",
+    "Insufficient diamonds."
+  );
+}
 
   // Tạo mã giao dịch duy nhất
   const id = crypto.randomUUID();
@@ -36122,6 +37225,20 @@ try {
      STORAGE ENGINE V1.3A.4B
      DIAMOND TRANSFER HOLD PROTECTION
   ========================================== */
+
+
+  /* LSP TRANSFER ATOMIC RECEIPT COMMIT V1 */
+if (modernRequest) {
+  transferReceipts[requestId] = {
+    id,
+    toUid,
+    amount,
+    createdAt: now
+  };
+
+  from.lspTransferReceipts = transferReceipts;
+}
+
 
   saveUsers(users, true);
 
@@ -36183,57 +37300,93 @@ try {
 }
   emitCoinUpdate(fromUid);
 
-  respond({
-    ok: true,
-    id,
-    status: "pending",
-    message: "Transfer request submitted for admin approval."
-  });
+respond({
+  ok: true,
+  id,
+  requestId,
+  committed: true,
+  duplicate: false,
+  status: "pending",
+  message: "Transfer request submitted for admin approval."
+});
 
   // Gửi tín hiệu cập nhật tới admin dashboard
   io.emit("diamond-transfer-update", {
     ts: now
   });
 
-  } finally { lspDeletionAsyncInFlight--; }
+ } finally {
+  try {
+    if (typeof releaseFinancialLock === "function") {
+      releaseFinancialLock();
+    }
+  } finally {
+    lspDeletionAsyncInFlight--;
+  }
+}
 });
 
 
-socket.on("transfer-preview", ({target}) => {
+/* LSP TRANSFER PREVIEW SECURITY V2 */
+socket.on("transfer-preview", (payload = {}) => {
+  const target =
+    typeof payload?.target === "string" &&
+    payload.target.length <= 128
+      ? payload.target.trim()
+      : "";
+
+  const previewId =
+    typeof payload?.previewId === "string" &&
+    payload.previewId.length <= 64
+      ? payload.previewId
+      : null;
+
+  const respond = data => {
+    socket.emit("transfer-preview-result", {
+      ...data,
+      target,
+      previewId
+    });
+  };
+
+  const identity =
+    securityAuth.getSocketIdentity(socket);
+
+  if (
+    !identity?.uid ||
+    lspDeletionTombstones.has(identity.uid)
+  ) {
+    return respond({
+      ok: false,
+      error: "AUTH_REQUIRED"
+    });
+  }
 
   const users = loadUsers();
 
-  let uid = null;
+  const uid = resolveTransferRecipient(
+    users,
+    target,
+    identity.uid
+  );
 
-  if(users[target]){
-    uid = target;
-  }
-
-  if(!uid){
-    const key = Object.keys(users).find(u =>
-      users[u]?.profile?.name?.toLowerCase() === target.toLowerCase()
-    );
-    if(key) uid = key;
-  }
-
-  if(!uid){
-    return socket.emit("transfer-preview-result",{ok:false});
+  if (!uid) {
+    return respond({
+      ok: false,
+      error: "INVALID_RECIPIENT"
+    });
   }
 
   const u = users[uid];
 
-  socket.emit("transfer-preview-result",{
-    ok:true,
+  respond({
+    ok: true,
     uid,
     name: u.profile.name,
     avatar: u.profile.avatar,
-    level: u.profile.level,
-    coins: u.profile.coins
+    level: u.profile.level
   });
-
 });
-
-
 /* ==========================================
    DIAMOND HISTORY WITH APPROVAL STATUS
 ========================================== */
@@ -45237,14 +46390,19 @@ socket.on("virtual-live:gift:send", (data, ack) => {
 
     /* TRANSACTION ID */
 
-    const requestId = String(data?.requestId || "");
+ /* LSP LINKED GIFT CANONICAL REQUEST ID V1 */
 
-    if (
-      !/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i
-        .test(requestId)
-    ) {
-      return fail("Invalid transaction ID.");
-    }
+if (
+  typeof data?.requestId !== "string" ||
+  !securityTransaction.isValidRequestId(
+    data.requestId
+  )
+) {
+  return fail("Invalid transaction ID.");
+}
+
+const requestId =
+  data.requestId.toLowerCase();
 
 
     /* LOAD ACCOUNTS */
@@ -45263,33 +46421,112 @@ socket.on("virtual-live:gift:send", (data, ack) => {
     const sp = sender.profile;
 
 
-    /* PREVENT DUPLICATE PAYMENT */
+    /* LSP LINKED GIFT CROSS TRANSACTION GUARD V1 */
 
-    sp.linkedGiftReceipts ||= {};
+const sfuReceipts = sp.sfuGiftReceipts;
 
-    const previous = sp.linkedGiftReceipts[requestId];
+if (
+  sfuReceipts !== undefined &&
+  (
+    !sfuReceipts ||
+    typeof sfuReceipts !== "object" ||
+    Array.isArray(sfuReceipts)
+  )
+) {
+  return fail("Gift transaction storage unavailable.");
+}
 
-    if (previous) {
+if (
+  sfuReceipts &&
+  Object.keys(sfuReceipts).some(
+    key => key.toLowerCase() === requestId
+  )
+) {
+  return fail("Transaction ID already used.");
+}
 
-      if (
-        previous.roomId !== roomId ||
-        previous.giftId !== giftId ||
-        previous.quantity !== quantity ||
-        previous.toUid !== data?.expectedOwnerUid ||
-        previous.amount !== data?.expectedCost
-      ) {
-        return fail("Transaction ID already used.");
-      }
+if (
+  Array.isArray(sp.liveGiftHistory) &&
+  sp.liveGiftHistory.some(tx =>
+    typeof tx?.id === "string" &&
+    tx.id.toLowerCase() === requestId &&
+    tx.direction === "sent" &&
+    tx.source !== "linked-live"
+  )
+) {
+  return fail("Transaction ID already used.");
+}
 
-      return ack({
-        ok: true,
-        duplicate: true,
-        transactionId: requestId,
-        coins: Number(sp.coins || 0)
-      });
 
-    }
 
+/* LSP LINKED GIFT STRICT RECEIPT V1 */
+
+if (sp.linkedGiftReceipts === undefined) {
+  sp.linkedGiftReceipts = {};
+}
+
+const receipts = sp.linkedGiftReceipts;
+
+if (
+  !receipts ||
+  typeof receipts !== "object" ||
+  Array.isArray(receipts)
+) {
+  return fail("Gift transaction storage unavailable.");
+}
+
+/* SUPPORT LEGACY UPPERCASE RECEIPTS */
+
+const matchingKeys = Object.keys(receipts).filter(
+  key => key.toLowerCase() === requestId
+);
+
+if (matchingKeys.length > 1) {
+  return fail("Conflicting transaction receipts.");
+}
+
+if (matchingKeys.length === 1) {
+
+  const previous = receipts[matchingKeys[0]];
+
+  if (
+    !previous ||
+    typeof previous !== "object" ||
+    Array.isArray(previous) ||
+    typeof previous.id !== "string" ||
+    previous.id.toLowerCase() !== requestId ||
+    previous.source !== "linked-live" ||
+    previous.fromUid !== uid ||
+    previous.roomId !== roomId ||
+    previous.giftId !== giftId ||
+    previous.quantity !== quantity ||
+    previous.toUid !== data?.expectedOwnerUid ||
+    previous.amount !== data?.expectedCost ||
+    securityTransaction.parseAmount(
+      previous.amount
+    ) !== previous.amount
+  ) {
+    return fail("Invalid or conflicting transaction receipt.");
+  }
+
+  /* LSP LINKED GIFT STRICT DUPLICATE ACK V1 */
+
+  const currentBalance =
+    securityTransaction.parseBalance(sp.coins);
+
+  if (currentBalance === null) {
+    return fail("Invalid wallet balance.");
+  }
+
+  return ack({
+    ok: true,
+    committed: true,
+    duplicate: true,
+    transactionId: requestId,
+    coins: currentBalance
+  });
+
+}
 
     /* SERVER CONTROLLED RECIPIENT */
 
@@ -45342,30 +46579,31 @@ socket.on("virtual-live:gift:send", (data, ack) => {
 
     const rp = receiver.profile;
 
-    const balance = Number(sp.coins ?? 0);
+/* LSP LINKED GIFT STRICT BALANCE V1 */
 
-    const received = Number(rp.coinReceived ?? 0);
+const balance = securityTransaction.parseBalance(sp.coins);
+const received = securityTransaction.parseBalance(rp.coinReceived);
+const sent = securityTransaction.parseBalance(sp.coinSent);
 
-    const sent = Number(sp.coinSent ?? 0);
+if (
+  balance === null ||
+  received === null ||
+  sent === null ||
+  securityTransaction.parseAmount(cost) !== cost
+) {
+  return fail("Invalid wallet balance.");
+}
 
-    if (
-      !Number.isSafeInteger(balance) ||
-      balance < cost
-    ) {
-      return fail("Insufficient diamonds.");
-    }
+if (!securityTransaction.canDebit(balance, cost)) {
+  return fail("Insufficient diamonds.");
+}
 
-    if (
-      !Number.isSafeInteger(received) ||
-      received < 0 ||
-      !Number.isSafeInteger(received + cost) ||
-      !Number.isSafeInteger(sent) ||
-      sent < 0 ||
-      !Number.isSafeInteger(sent + cost)
-    ) {
-      return fail("Invalid wallet balance.");
-    }
-
+if (
+  !securityTransaction.canCredit(received, cost) ||
+  !securityTransaction.canCredit(sent, cost)
+) {
+  return fail("Invalid wallet balance.");
+}
 
     /* TRANSFER REAL DIAMONDS */
 
@@ -45597,6 +46835,374 @@ socket.on("sfu:supporters:get", (data, ack) => {
 
 
 
+/* LSP SFU GIFT RECONCILIATION V1 */
+
+socket.on("sfu:gift:status", (data, ack) => {
+
+  if (typeof ack !== "function") return;
+
+  try {
+
+    const uid = getVerifiedTransferUid(socket);
+
+    if (
+      !uid ||
+      socket.data.authenticated !== true ||
+      socket.data.uid !== uid
+    ) {
+      return ack({
+        ok: false,
+        error: "AUTH_REQUIRED"
+      });
+    }
+
+    const db = loadUsers();
+
+    const profile = Object.hasOwn(db, uid)
+      ? db[uid]?.profile
+      : null;
+
+    if (!profile || profile.accountBlocked) {
+      return ack({
+        ok: false,
+        error: "ACCOUNT_UNAVAILABLE"
+      });
+    }
+
+    const coins =
+      securityTransaction.parseBalance(profile.coins);
+
+    if (coins === null) {
+      return ack({
+        ok: false,
+        error: "INVALID_BALANCE"
+      });
+    }
+
+    // Verified account context.
+/* LSP SFU GIFT VERIFIED CONTEXT V1 */
+
+if (data?.requestId === undefined) {
+
+  const access = getAuthorizedSfuChatRoom(
+    data?.roomId
+  );
+
+  const hostUid =
+    access &&
+    access.uid === uid &&
+    !access.isHost
+      ? String(access.room?.ownerUid || "")
+      : "";
+
+  return ack({
+    ok: true,
+    uid,
+    coins,
+    hostUid
+  });
+
+}
+    if (
+      typeof data.requestId !== "string" ||
+      !securityTransaction.isValidRequestId(data.requestId)
+    ) {
+      return ack({
+        ok: false,
+        error: "INVALID_REQUEST_ID"
+      });
+    }
+
+    const requestId = data.requestId.toLowerCase();
+
+    const receipts = profile.sfuGiftReceipts;
+
+    if (
+      receipts !== undefined &&
+      (
+        !receipts ||
+        typeof receipts !== "object" ||
+        Array.isArray(receipts)
+      )
+    ) {
+      return ack({
+        ok: false,
+        error: "INVALID_RECEIPT_STORAGE"
+      });
+    }
+
+    const receipt =
+      receipts && Object.hasOwn(receipts, requestId)
+        ? receipts[requestId]
+        : undefined;
+
+    if (receipt === undefined) {
+      return ack({
+        ok: true,
+        uid,
+        transactionId: requestId,
+        committed: false,
+        status: "UNCONFIRMED",
+        coins
+      });
+    }
+
+
+
+    /* LSP SFU GIFT CANCELLED STATUS V1 */
+
+if (
+  receipt?.status === "CANCELLED" &&
+  receipt.id === requestId &&
+  receipt.fromUid === uid &&
+  receipt.source === "sfu-live"
+) {
+
+  return ack({
+    ok: true,
+    uid,
+    committed: false,
+    final: true,
+    status: "CANCELLED",
+    transactionId: requestId,
+    coins
+  });
+
+}
+
+
+
+    if (
+      !receipt ||
+      receipt.id !== requestId ||
+      receipt.fromUid !== uid ||
+      receipt.source !== "sfu-live" ||
+      securityTransaction.parseAmount(receipt.amount)
+        !== receipt.amount
+    ) {
+      return ack({
+        ok: false,
+        error: "INVALID_RECEIPT"
+      });
+    }
+
+    return ack({
+      ok: true,
+      uid,
+      committed: true,
+      status: "COMMITTED",
+      transactionId: requestId,
+      roomId: receipt.roomId,
+      giftId: receipt.giftId,
+      quantity: receipt.quantity,
+      amount: receipt.amount,
+      toUid: receipt.toUid,
+      coins
+    });
+
+  } catch (error) {
+
+    console.error(
+      "[SFU GIFT RECONCILIATION]",
+      error
+    );
+
+    return ack({
+      ok: false,
+      error: "TRANSACTION_UNCONFIRMED"
+    });
+
+  }
+
+});
+
+
+/* LSP SFU GIFT SAFE CANCELLATION V1 */
+
+socket.on("sfu:gift:cancel", (data, ack) => {
+
+  if (typeof ack !== "function") return;
+
+  try {
+
+    const uid = getVerifiedTransferUid(socket);
+
+    if (
+      !uid ||
+      socket.data.authenticated !== true ||
+      socket.data.uid !== uid ||
+      data?.expectedUid !== uid
+    ) {
+      return ack({
+        ok: false,
+        error: "AUTH_REQUIRED"
+      });
+    }
+
+    if (
+      typeof data?.requestId !== "string" ||
+      !securityTransaction.isValidRequestId(data.requestId)
+    ) {
+      return ack({
+        ok: false,
+        error: "INVALID_REQUEST_ID"
+      });
+    }
+
+    const requestId = data.requestId.toLowerCase();
+
+    const db = loadUsers();
+
+    const profile = Object.hasOwn(db, uid)
+      ? db[uid]?.profile
+      : null;
+
+    if (!profile || profile.accountBlocked) {
+      return ack({
+        ok: false,
+        error: "ACCOUNT_UNAVAILABLE"
+      });
+    }
+
+    const coins =
+      securityTransaction.parseBalance(profile.coins);
+
+    if (coins === null) {
+      throw Error("INVALID_BALANCE");
+    }
+
+
+    /* LSP SFU CANCEL CROSS TRANSACTION GUARD V1 */
+
+const linkedReceipts =
+  profile.linkedGiftReceipts;
+
+if (
+  linkedReceipts !== undefined &&
+  (
+    !linkedReceipts ||
+    typeof linkedReceipts !== "object" ||
+    Array.isArray(linkedReceipts)
+  )
+) {
+  throw Error("INVALID_RECEIPT_STORAGE");
+}
+
+if (
+  linkedReceipts &&
+  Object.keys(linkedReceipts).some(
+    key => key.toLowerCase() === requestId
+  )
+) {
+  return ack({
+    ok: false,
+    error: "TRANSACTION_ALREADY_EXISTS"
+  });
+}
+
+    if (profile.sfuGiftReceipts === undefined) {
+      profile.sfuGiftReceipts = {};
+    }
+
+    const receipts = profile.sfuGiftReceipts;
+
+    if (
+      !receipts ||
+      typeof receipts !== "object" ||
+      Array.isArray(receipts)
+    ) {
+      throw Error("INVALID_RECEIPT_STORAGE");
+    }
+
+    const receiptKey = Object.keys(receipts).find(
+      key => key.toLowerCase() === requestId
+    );
+
+    if (receiptKey !== undefined) {
+
+      const previous = receipts[receiptKey];
+
+      if (
+        previous?.status !== "CANCELLED" ||
+        previous.fromUid !== uid ||
+        previous.id !== requestId ||
+        previous.source !== "sfu-live"
+      ) {
+        return ack({
+          ok: false,
+          error: "TRANSACTION_ALREADY_EXISTS"
+        });
+      }
+
+      return ack({
+        ok: true,
+        status: "CANCELLED",
+        final: true,
+        duplicate: true,
+        uid,
+        transactionId: requestId,
+        coins
+      });
+
+    }
+
+    const history = profile.liveGiftHistory;
+
+    if (
+      history !== undefined &&
+      !Array.isArray(history)
+    ) {
+      throw Error("INVALID_GIFT_HISTORY");
+    }
+
+    if (
+      Array.isArray(history) &&
+      history.some(tx =>
+        typeof tx?.id === "string" &&
+        tx.id.toLowerCase() === requestId
+      )
+    ) {
+      return ack({
+        ok: false,
+        error: "TRANSACTION_ALREADY_EXISTS"
+      });
+    }
+
+    receipts[requestId] = {
+      id: requestId,
+      source: "sfu-live",
+      fromUid: uid,
+      status: "CANCELLED",
+      ts: Date.now()
+    };
+
+    saveUsers(db, true);
+
+    return ack({
+      ok: true,
+      status: "CANCELLED",
+      final: true,
+      uid,
+      transactionId: requestId,
+      coins
+    });
+
+  } catch (error) {
+
+    console.error(
+      "[SFU GIFT CANCELLATION]",
+      error
+    );
+
+    return ack({
+      ok: false,
+      error: "TRANSACTION_UNCONFIRMED"
+    });
+
+  }
+
+});
+
 socket.on("sfu:gift:send", (data, ack) => {
 
   if (typeof ack !== "function") return;
@@ -45628,6 +47234,18 @@ socket.on("sfu:gift:send", (data, ack) => {
   );
 
   const hostUid = String(room.ownerUid || "");
+
+
+  /* LSP SFU GIFT ACCOUNT BINDING V1 */
+
+if (
+  data?.expectedUid !== access.uid ||
+  getVerifiedTransferUid(socket) !== access.uid ||
+  data?.expectedHostUid !== hostUid
+) {
+  return reply("Gift account or recipient changed.");
+}
+
 
   if (
     !hostSocket?.connected ||
@@ -45672,6 +47290,14 @@ if (![1, 5, 10, 20, 50].includes(quantity)) {
 
 const cost = gift.cost * quantity;
 
+
+/* LSP SFU GIFT EXPECTED AMOUNT V1 */
+
+if (data?.expectedAmount !== cost) {
+  return reply("Gift price changed.");
+}
+
+
 if (
   !Number.isSafeInteger(cost) ||
   cost <= 0
@@ -45681,11 +47307,16 @@ if (
 
 
 
-  const requestId = String(data?.requestId || "");
+ /* LSP SFU GIFT REQUEST ID V1 */
 
-  if (!/^[a-f0-9-]{36}$/i.test(requestId)) {
-    return reply("Invalid transaction ID.");
-  }
+if (
+  typeof data?.requestId !== "string" ||
+  !securityTransaction.isValidRequestId(data.requestId)
+) {
+  return reply("Invalid transaction ID.");
+}
+
+const requestId = data.requestId.toLowerCase();
 
   const db = loadUsers();
 
@@ -45704,24 +47335,120 @@ if (
   const senderProfile = sender.profile;
   const hostProfile = receiver.profile;
 
+
+  /* LSP SFU GIFT CROSS TRANSACTION GUARD V1 */
+
+const linkedReceipts =
+  senderProfile.linkedGiftReceipts;
+
+if (
+  linkedReceipts !== undefined &&
+  (
+    !linkedReceipts ||
+    typeof linkedReceipts !== "object" ||
+    Array.isArray(linkedReceipts)
+  )
+) {
+  return reply("Gift transaction storage unavailable.");
+}
+
+if (
+  linkedReceipts &&
+  Object.keys(linkedReceipts).some(
+    key => key.toLowerCase() === requestId
+  )
+) {
+  return reply("Transaction ID already used.");
+}
+
+
   const history = Array.isArray(senderProfile.liveGiftHistory)
     ? senderProfile.liveGiftHistory
     : [];
 
-  // Idempotency: an acknowledged transaction cannot
-  // be charged again if the same request is retried.
-  const previous = history.find(
-    tx => tx.id === requestId && tx.direction === "sent"
-  );
+/* LSP SFU GIFT PERSISTENT RECEIPT V1 */
 
-  if (previous) {
-    return ack({
-      ok: true,
-      duplicate: true,
-      transactionId: requestId,
-      coins: Math.floor(Number(senderProfile.coins) || 0)
-    });
+if (senderProfile.sfuGiftReceipts === undefined) {
+  senderProfile.sfuGiftReceipts = {};
+}
+
+const receipts = senderProfile.sfuGiftReceipts;
+
+if (
+  !receipts ||
+  typeof receipts !== "object" ||
+  Array.isArray(receipts)
+) {
+  return reply("Gift transaction storage unavailable.");
+}
+
+const receiptKey = Object.keys(receipts).find(
+  key => key.toLowerCase() === requestId
+);
+
+const previous = receiptKey !== undefined
+  ? receipts[receiptKey]
+  : history.find(
+      tx =>
+        typeof tx?.id === "string" &&
+        tx.id.toLowerCase() === requestId &&
+        tx.direction === "sent"
+    );
+
+if (receiptKey !== undefined && !previous) {
+  return reply("Invalid transaction receipt.");
+}
+
+
+
+
+if (previous) {
+
+
+  /* LSP SFU GIFT CANCELLED REPLAY GUARD V1 */
+
+if (previous.status === "CANCELLED") {
+
+  return ack({
+    ok: false,
+    rejected: true,
+    final: true,
+    transactionId: requestId,
+    error: "TRANSACTION_CANCELLED"
+  });
+
+}
+
+
+  if (
+    previous.source === "linked-live" ||
+    previous.roomId !== access.id ||
+    previous.giftId !== giftId ||
+    previous.quantity !== quantity ||
+    previous.amount !== cost ||
+    previous.fromUid !== access.uid ||
+    previous.toUid !== hostUid
+  ) {
+    return reply("Transaction ID already used.");
   }
+
+  const currentBalance =
+    securityTransaction.parseBalance(
+      senderProfile.coins
+    );
+
+  if (currentBalance === null) {
+    return reply("Invalid account balance.");
+  }
+
+return ack({
+  ok: true,
+  committed: true,
+  duplicate: true,
+  transactionId: requestId,
+  coins: currentBalance
+});
+}
 
   const now = Date.now();
 
@@ -45730,12 +47457,24 @@ if (
   }
 
   
-  const balance = Math.floor(Number(senderProfile.coins));
+/* LSP SFU GIFT STRICT BALANCE V1 */
 
-  if (!Number.isSafeInteger(balance) || balance < 0) {
-    return reply("Invalid account balance.");
-  }
+const balance = securityTransaction.parseBalance(
+  senderProfile.coins
+);
 
+const senderSent = securityTransaction.parseBalance(
+  senderProfile.coinSent
+);
+
+if (
+  balance === null ||
+  senderSent === null ||
+  securityTransaction.parseAmount(cost) !== cost ||
+  !securityTransaction.canCredit(senderSent, cost)
+) {
+  return reply("Invalid account balance.");
+}
   if (balance < cost) {
     return ack({
       ok: false,
@@ -45749,14 +47488,13 @@ if (
    HOST RECEIVING WALLET VALIDATION
 ====================================== */
 
-const hostWallet = Number(
-  hostProfile.coinReceived ?? 0
+const hostWallet = securityTransaction.parseBalance(
+  hostProfile.coinReceived
 );
 
 if (
-  !Number.isSafeInteger(hostWallet) ||
-  hostWallet < 0 ||
-  hostWallet > Number.MAX_SAFE_INTEGER - cost
+  hostWallet === null ||
+  !securityTransaction.canCredit(hostWallet, cost)
 ) {
   return reply("Host receiving wallet is unavailable.");
 }
@@ -45778,8 +47516,7 @@ if (
 senderProfile.coins = balance - cost;
 
 // Track diamonds sent by Viewer.
-senderProfile.coinSent =
-  (Number(senderProfile.coinSent) || 0) + cost;
+senderProfile.coinSent = senderSent + cost;
 
 // Host receives gifts into receiving Wallet.
 hostProfile.coinReceived = hostWallet + cost;
@@ -45807,6 +47544,16 @@ const transaction = {
   toUid: hostUid,
   ts
 };
+
+
+
+/* LSP SFU GIFT ATOMIC RECEIPT V1 */
+
+receipts[requestId] = {
+  ...transaction,
+  source: "sfu-live"
+};
+
 
   // Maintain recent audit history on both accounts.
   senderProfile.liveGiftHistory = [
@@ -45857,6 +47604,25 @@ const donorIndex = dailyEntries.findIndex(
 
 // ACCUMULATE GIFT VALUE
 
+
+/* LSP SFU DAILY SUPPORTER STRICT AMOUNT V1 */
+
+const previousDonorAmount = donorIndex === -1
+  ? 0
+  : securityTransaction.parseBalance(
+      dailyEntries[donorIndex]?.amount
+    );
+
+if (
+  previousDonorAmount === null ||
+  !securityTransaction.canCredit(
+    previousDonorAmount,
+    cost
+  )
+) {
+  return reply("Invalid supporter balance.");
+}
+
 const donorRecord = {
 
   uid: String(access.uid),
@@ -45867,11 +47633,7 @@ const donorRecord = {
     senderProfile.avatar || ""
   ),
 
-  amount:
-
-    (Number(
-      dailyEntries[donorIndex]?.amount
-    ) || 0) + cost
+amount: previousDonorAmount + cost
 
 };
 
@@ -45903,14 +47665,27 @@ hostProfile.sfuDailySupporters = {
 
 
   try {
-    // Synchronous persistence before success is returned.
-    saveUsers(db);
-  } catch (error) {
-    console.error("[SFU GIFT SAVE]", error);
-    return reply("Unable to save gift transaction.");
-  }
+// Synchronous persistence before success is returned.
+saveUsers(db, true);
+} catch (error) {
+  console.error("[SFU GIFT SAVE]", error);
+
+  return ack({
+    ok: false,
+    committed: false,
+    uncertain: true,
+    transactionId: requestId,
+    error: "Gift transaction unconfirmed. Retry the same transaction."
+  });
+}
 
   socket.data.lastSfuGiftAt = now;
+
+
+  /* LSP SFU GIFT POST COMMIT PROTECTION V1 */
+
+try {
+
 
   // Update both real profile wallets.
   emitCoinUpdate(access.uid);
@@ -45971,11 +47746,19 @@ io.to(access.id).emit("sfu:supporters:daily", {
 
 });
 
-  ack({
-    ok: true,
-    transactionId: requestId,
-    coins: senderProfile.coins
-  });
+} catch (error) {
+  console.error(
+    "[SFU GIFT POST COMMIT]",
+    error
+  );
+}
+
+ack({
+  ok: true,
+  committed: true,
+  transactionId: requestId,
+  coins: senderProfile.coins
+});
 
 });
 
@@ -49390,6 +51173,540 @@ if (LSP_NATIVE_PUSH_PERSISTENCE_ENABLED) {
 
     });
 }
+
+
+
+/* ==========================================
+   LSP FINANCIAL RECONCILIATION V1
+   R5.4.7D - FIN040 / FIN041
+========================================== */
+
+
+
+/* LSP WITHDRAW LEGACY RESOLVER V1 */
+
+function lspResolveWithdrawalHolds(uid, holds, index) {
+
+  if (!Array.isArray(holds)) {
+    throw Error("RECOVERY_INVALID_HOLDS");
+  }
+
+  const claimed = new Set();
+
+  for (const hold of holds) {
+
+    if (!hold || typeof hold !== "object" || Array.isArray(hold)) {
+      throw Error("RECOVERY_HOLD_ID_CONFLICT");
+    }
+
+    if (hold.id === undefined) continue;
+
+    if (
+      typeof hold.id !== "string" ||
+      !hold.id ||
+      claimed.has(hold.id)
+    ) {
+      throw Error("RECOVERY_HOLD_ID_CONFLICT");
+    }
+
+    claimed.add(hold.id);
+  }
+
+  return holds.map(hold => {
+
+    if (hold.id !== undefined) return hold;
+
+    if (
+      hold.request !== undefined ||
+      hold.status !== "pending" ||
+      !Number.isSafeInteger(hold.amount) ||
+      hold.amount <= 0 ||
+      !Number.isSafeInteger(hold.ts) ||
+      hold.ts <= 0
+    ) {
+      throw Error("RECOVERY_HOLD_INVALID");
+    }
+
+    const matches = [...index.values()].filter(item =>
+      item.uid === uid &&
+      item.amount === hold.amount &&
+      item.createdAt === hold.ts
+    );
+
+    if (matches.length !== 1) {
+      throw Error("RECOVERY_WITHDRAW_CONFLICT");
+    }
+
+    const id = matches[0].id;
+
+    if (claimed.has(id)) {
+      throw Error("RECOVERY_HOLD_ID_CONFLICT");
+    }
+
+    claimed.add(id);
+
+    return { ...hold, id };
+  });
+}
+
+
+
+
+function lspReconcileFinancialLedgers() {
+
+  const fail = code => {
+    throw new Error(code);
+  };
+
+  const record = value =>
+    value !== null &&
+    typeof value === "object" &&
+    !Array.isArray(value);
+
+  const positive = value =>
+    Number.isSafeInteger(value) &&
+    value > 0;
+
+  const validProviderId = value =>
+    typeof value === "string" &&
+    value.length > 0 &&
+    value.length <= 128 &&
+    !/[\s\x00-\x1f\x7f]/.test(value);
+
+  const array = (value, code) => {
+
+    if (value === undefined) return [];
+
+    if (!Array.isArray(value)) {
+      fail(code);
+    }
+
+    return value;
+
+  };
+
+  /* LOAD DURABLE DATABASE */
+
+  const users = JSON.parse(
+    fs.readFileSync(USERS_FILE, "utf8")
+  );
+
+  if (!record(users)) {
+    fail("RECOVERY_INVALID_USERS");
+  }
+
+  const withdrawals = loadWithdraws();
+  const orders = pgLoadOrders();
+
+  if (!Array.isArray(withdrawals)) {
+    fail("RECOVERY_INVALID_WITHDRAWALS");
+  }
+
+  if (!record(orders)) {
+    fail("RECOVERY_INVALID_PAYMENTS");
+  }
+
+  const withdrawIndex = new Map();
+  const holdIndex = new Map();
+  const refundIndex = new Map();
+
+  const invoiceIndex = new Map();
+  const providerIndex = new Map();
+
+  let withdrawRecovered = 0;
+  let paymentRecovered = 0;
+  let legacyHolds = 0;
+
+  /* FIN040 - WITHDRAWAL LEDGER INDEX */
+
+  for (const item of withdrawals) {
+
+    if (
+      !record(item) ||
+      typeof item.id !== "string" ||
+      !item.id ||
+      withdrawIndex.has(item.id)
+    ) {
+      fail("RECOVERY_WITHDRAW_ID_CONFLICT");
+    }
+
+        /* LSP WITHDRAW STATUS VALIDATION V1 */
+
+    if (
+      ![
+        "pending",
+        "processing",
+        "approved",
+        "rejected"
+      ].includes(item.status)
+    ) {
+      fail("RECOVERY_INVALID_WITHDRAW_STATUS");
+    }
+
+    withdrawIndex.set(item.id, item);
+
+  }
+
+  /* VALIDATE WALLET RECOVERY EVIDENCE */
+
+  for (const [uid, user] of Object.entries(users)) {
+
+    if (!record(user) || !record(user.profile)) {
+      fail("RECOVERY_INVALID_ACCOUNT");
+    }
+
+    const profile = user.profile;
+
+/* LSP WITHDRAW LEGACY STARTUP V1 */
+
+const holds = lspResolveWithdrawalHolds(
+  uid,
+  array(
+    profile.withdrawHold,
+    "RECOVERY_INVALID_HOLDS"
+  ),
+  withdrawIndex
+);
+
+    for (const hold of holds) {
+
+      if (
+        !record(hold) ||
+        typeof hold.id !== "string" ||
+        !hold.id ||
+        holdIndex.has(hold.id)
+      ) {
+        fail("RECOVERY_HOLD_ID_CONFLICT");
+      }
+
+      holdIndex.set(hold.id, uid);
+
+      /* LSP LEGACY WITHDRAW HOLD PROTECTION V1 */
+
+      if (hold.request === undefined) {
+
+        const legacyItem =
+          withdrawIndex.get(hold.id);
+
+        if (!legacyItem) {
+          fail("RECOVERY_MISSING_WITHDRAW_LEDGER");
+        }
+
+        if (
+          legacyItem.uid !== uid ||
+          !positive(hold.amount) ||
+          legacyItem.amount !== hold.amount
+        ) {
+          fail("RECOVERY_WITHDRAW_CONFLICT");
+        }
+
+        legacyHolds++;
+
+        continue;
+
+      }
+      const request = hold.request;
+
+      if (
+        !record(request) ||
+        request.id !== hold.id ||
+        request.uid !== uid ||
+        request.amount !== hold.amount ||
+        !positive(hold.amount) ||
+        !positive(request.createdAt)
+      ) {
+        fail("RECOVERY_HOLD_INVALID");
+      }
+
+      const item = withdrawIndex.get(hold.id);
+
+      /*
+       * Never recreate a payable request
+       * from an ambiguous historical hold.
+       */
+
+      if (!item) {
+        fail("RECOVERY_MISSING_WITHDRAW_LEDGER");
+      }
+
+      if (
+        item.uid !== uid ||
+        item.amount !== hold.amount ||
+        JSON.stringify(item.bank) !==
+          JSON.stringify(request.bank)
+      ) {
+        fail("RECOVERY_WITHDRAW_CONFLICT");
+      }
+
+    }
+
+    const refunds = array(
+      user.withdrawRefundRecords,
+      "RECOVERY_INVALID_REFUNDS"
+    );
+
+    for (const refund of refunds) {
+
+      if (
+        !record(refund) ||
+        typeof refund.id !== "string" ||
+        !refund.id ||
+        !positive(refund.amount) ||
+        !positive(refund.createdAt) ||
+        typeof refund.adminUid !== "string" ||
+        !refund.adminUid ||
+        refundIndex.has(refund.id)
+      ) {
+        fail("RECOVERY_REFUND_INVALID");
+      }
+
+      refundIndex.set(refund.id, uid);
+
+      const item = withdrawIndex.get(refund.id);
+
+      if (
+        !item ||
+        item.uid !== uid ||
+        item.amount !== refund.amount
+      ) {
+        fail("RECOVERY_REFUND_CONFLICT");
+      }
+
+      if (item.status === "rejected") {
+        continue;
+      }
+
+      if (
+        !["pending", "processing"].includes(
+          item.status
+        )
+      ) {
+        fail("RECOVERY_REFUND_STATUS_CONFLICT");
+      }
+
+      item.status = "rejected";
+
+      item.note =
+        "Withdrawal refund recovered from committed wallet record.";
+
+      item.handledBy = refund.adminUid;
+      item.handledAt = refund.createdAt;
+
+      withdrawRecovered++;
+
+    }
+
+    /* FIN041 - PAYMENT RECEIPT INDEX */
+
+    const receipts =
+      profile.creditedPaymentInvoices;
+
+    if (receipts === undefined) continue;
+
+    if (!record(receipts)) {
+      fail("RECOVERY_INVALID_PAYMENT_RECEIPTS");
+    }
+
+    for (const [invoice, receipt] of
+      Object.entries(receipts)) {
+
+      if (
+        !/^LSP[A-F0-9]{20}$/.test(invoice) ||
+        !record(receipt) ||
+        !positive(receipt.diamonds) ||
+        !positive(receipt.at) ||
+        invoiceIndex.has(invoice)
+      ) {
+        fail("RECOVERY_PAYMENT_RECEIPT_CONFLICT");
+      }
+
+      invoiceIndex.set(invoice, {
+        uid,
+        receipt
+      });
+
+      const providerId =
+        receipt.providerTransactionId;
+
+      if (providerId === undefined) {
+        continue;
+      }
+
+      if (
+        !validProviderId(providerId) ||
+        providerIndex.has(providerId)
+      ) {
+        fail("RECOVERY_PROVIDER_ID_CONFLICT");
+      }
+
+      providerIndex.set(providerId, invoice);
+
+    }
+
+  }
+
+  /* VALIDATE PAYMENT ORDER OWNERSHIP */
+
+  const orderProviderIndex = new Map();
+
+  for (const [invoice, order] of
+    Object.entries(orders)) {
+
+    if (
+      !/^LSP[A-F0-9]{20}$/.test(invoice) ||
+      !record(order)
+    ) {
+      fail("RECOVERY_INVALID_PAYMENT_ORDER");
+    }
+
+    const providerId =
+      order.providerTransactionId;
+
+    if (providerId !== undefined) {
+
+      if (
+        !validProviderId(providerId) ||
+        orderProviderIndex.has(providerId)
+      ) {
+        fail("RECOVERY_ORDER_PROVIDER_CONFLICT");
+      }
+
+      orderProviderIndex.set(
+        providerId,
+        invoice
+      );
+
+      if (
+        providerIndex.has(providerId) &&
+        providerIndex.get(providerId) !== invoice
+      ) {
+        fail("RECOVERY_CROSS_PROVIDER_CONFLICT");
+      }
+
+    }
+
+    if (
+      order.status === "paid" &&
+      !invoiceIndex.has(invoice)
+    ) {
+      fail("RECOVERY_PAID_RECEIPT_MISSING");
+    }
+
+  }
+
+  /* RECONCILE COMMITTED PAYMENT RECEIPTS */
+
+  for (const [invoice, evidence] of
+    invoiceIndex) {
+
+    const { uid, receipt } = evidence;
+
+    if (!Object.hasOwn(orders, invoice)) {
+      fail("RECOVERY_PAYMENT_ORDER_MISSING");
+    }
+
+    const order = orders[invoice];
+
+    if (
+      order.uid !== uid ||
+      order.diamonds !== receipt.diamonds
+    ) {
+      fail("RECOVERY_PAYMENT_AMOUNT_CONFLICT");
+    }
+
+    const providerId =
+      receipt.providerTransactionId;
+
+    if (
+      order.providerTransactionId !== undefined &&
+      providerId !== undefined &&
+      order.providerTransactionId !== providerId
+    ) {
+      fail("RECOVERY_PAYMENT_PROVIDER_MISMATCH");
+    }
+
+    if (
+      providerId !== undefined &&
+      orderProviderIndex.has(providerId) &&
+      orderProviderIndex.get(providerId) !== invoice
+    ) {
+      fail("RECOVERY_PAYMENT_PROVIDER_REPLAY");
+    }
+
+    if (order.status === "paid") {
+      continue;
+    }
+
+    if (
+      order.status !== "pending" ||
+      !validProviderId(providerId)
+    ) {
+      fail("RECOVERY_PAYMENT_MANUAL_REVIEW");
+    }
+
+    orders[invoice] = {
+      ...order,
+      status: "paid",
+      paidAt: receipt.at,
+      providerTransactionId: providerId
+    };
+
+    paymentRecovered++;
+
+  }
+
+  /* COMMIT ONLY AFTER VALIDATION */
+
+  if (withdrawRecovered > 0) {
+
+    saveWithdraws(withdrawals);
+
+  }
+
+  if (paymentRecovered > 0) {
+
+    pgAtomicSave(
+      PG_ORDERS_FILE,
+      orders
+    );
+
+  }
+
+  console.log(
+    "[LSP FINANCIAL RECOVERY]",
+    JSON.stringify({
+      withdrawRecovered,
+      paymentRecovered,
+      legacyHolds,
+      walletWrites: 0
+    })
+  );
+
+  return {
+    withdrawRecovered,
+    paymentRecovered,
+    legacyHolds
+  };
+
+}
+
+/* LSP FINANCIAL RECOVERY STARTUP GATE V1 */
+
+try {
+
+  lspReconcileFinancialLedgers();
+
+} catch (error) {
+
+  console.error(
+    "[LSP FINANCIAL RECOVERY] STARTUP_BLOCKED",
+    error.message
+  );
+
+  process.exit(1);
+
+}
+
 
 
 server.listen(PORT, () => {

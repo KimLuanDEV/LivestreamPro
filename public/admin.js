@@ -217,31 +217,23 @@ async function topup(){
   const amount = Number(document.getElementById("amount").value);
   const note = document.getElementById("note").value;
 
-  const res = await fetch("/api/admin/topup", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      adminUid: admin.uid,
+  try {
+    await LSPAdminFinancial.submit("topup", {
       targetUid: uid,
       amount,
       note
-    })
-  });
+    });
 
-  const data = await res.json();
+    document.getElementById("log").textContent =
+      `Đã nạp ${amount.toLocaleString()} coin cho ${uid}`;
 
-if (data.ok) {
-  document.getElementById("log").textContent =
-    `Đã nạp ${amount.toLocaleString()} coin cho ${uid}`;
-  loadUsers(); // refresh bảng
-} else {
-  document.getElementById("log").textContent =
-    "Nạp coin thất bại";
+    loadUsers();
+
+  } catch (error) {
+    document.getElementById("log").textContent =
+      LSPAdminFinancial.errorMessage(error);
+  }
 }
-
-
-}
-
 
 let USERS = [];
 
@@ -340,7 +332,6 @@ function renderUsers(list){
 
 
 
-
 async function quickTopup(uid){
   const amount = await showModal({
     title: "Cộng Coin",
@@ -348,21 +339,24 @@ async function quickTopup(uid){
     input: true,
     confirm: true
   });
+
   if (!amount) return;
 
-  await fetch("/api/admin/topup", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      adminUid: admin.uid,
+  try {
+    await LSPAdminFinancial.submit("topup", {
       targetUid: uid,
       amount: Number(amount)
-    })
-  });
+    });
 
-  loadUsers();
+    loadUsers();
+
+  } catch (error) {
+    await showModal({
+      title: "Giao dịch chưa xác nhận",
+      body: LSPAdminFinancial.errorMessage(error)
+    });
+  }
 }
-
 
 
 
@@ -641,6 +635,7 @@ async function quickWithdraw(uid){
     input: true,
     confirm: true
   });
+
   if (!amount) return;
 
   const note = await showModal({
@@ -649,23 +644,25 @@ async function quickWithdraw(uid){
     input: true,
     confirm: true
   });
+
   if (note === false) return;
 
-  await fetch("/api/admin/withdraw", {
-    method:"POST",
-    headers:{ "Content-Type":"application/json" },
-    body: JSON.stringify({
-      adminUid: admin.uid,
+  try {
+    await LSPAdminFinancial.submit("withdraw", {
       targetUid: uid,
       amount: Number(amount),
       note
-    })
-  });
+    });
 
-  loadUsers();
+    loadUsers();
+
+  } catch (error) {
+    await showModal({
+      title: "Giao dịch chưa xác nhận",
+      body: LSPAdminFinancial.errorMessage(error)
+    });
+  }
 }
-
-
 
 
 function adminWithdrawEscape(value) {
