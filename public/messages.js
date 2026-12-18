@@ -5442,9 +5442,25 @@ function syncLuxuryChatViewport() {
 
   const viewport = window.visualViewport;
 
-  const height = Math.round(
-    viewport?.height || window.innerHeight
+const rawHeight = Math.round(
+  viewport?.height || window.innerHeight
+);
+
+const iosViewportFix =
+  document.documentElement.classList.contains(
+    "msg-ios-viewport-fix"
   );
+
+const viewportBase = Number(
+  document.documentElement.dataset.msgViewportBase || 0
+);
+
+const height =
+  iosViewportFix &&
+  viewportBase > 0 &&
+  Math.abs(rawHeight - viewportBase) <= 3
+    ? screen.height
+    : rawHeight;
 
   const top = Math.max(
     0,

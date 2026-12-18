@@ -4191,47 +4191,98 @@ body.page-messages #chatModal
 <script src="/socket.io/socket.io.js"></script>
 <script src="/chat-global.js?v=20261207-v12f2"></script>
 <script src="/lsp-i18n.js?v=20261212-i18n-v10g"></script>
-<script src="/messages.js?v=20261212-i18n-v10g"></script>
+<script src="/messages.js?v=20261218-ios-viewport-v1"></script>
 <script src="/push-init.js?v=20261207-v12f3"></script>
 <script src="/app-entry-guard.js"></script>
 
 
 
-<script>
-if (
-  /iPhone|iPad|iPod/i.test(navigator.userAgent) &&
-  navigator.standalone === true
-) {
-  setTimeout(() => {
-    const probe = document.createElement("div");
-
-    probe.style.cssText =
-      "position:fixed;visibility:hidden;" +
-      "padding-top:env(safe-area-inset-top);" +
-      "padding-bottom:env(safe-area-inset-bottom);";
-
-    document.body.appendChild(probe);
-
-    const css = getComputedStyle(probe);
-    const nav = document.querySelector(".msg-bottom-bar");
-
-    alert([
-      "IOS PWA VIEWPORT",
-      "Screen: " + screen.height,
-      "Inner: " + window.innerHeight,
-      "Client: " + document.documentElement.clientHeight,
-      "Visual: " + window.visualViewport?.height,
-      "Offset: " + window.visualViewport?.offsetTop,
-      "Body: " + document.body.getBoundingClientRect().height,
-      "Safe Top: " + css.paddingTop,
-      "Safe Bottom: " + css.paddingBottom,
-      "Nav Bottom: " + nav?.getBoundingClientRect().bottom,
-      "DPR: " + window.devicePixelRatio
-    ].join("\n"));
-
-    probe.remove();
-  }, 1500);
+<style>
+html.msg-ios-viewport-fix body.page-messages,
+html.msg-ios-viewport-fix body.page-messages .msg-shell {
+  height: var(--msg-screen-height) !important;
 }
+
+html.msg-ios-viewport-fix body.page-messages .msg-bottom-bar {
+  position: absolute !important;
+}
+
+html.msg-ios-viewport-fix body.page-messages {
+  position: relative;
+}
+</style>
+
+<script>
+(function initMessagesIOSViewport() {
+
+  if (
+    !/iPhone|iPad|iPod/i.test(navigator.userAgent) ||
+    navigator.standalone !== true
+  ) {
+    return;
+  }
+
+  const root = document.documentElement;
+  const probe = document.createElement("div");
+
+  probe.style.cssText =
+    "position:fixed;visibility:hidden;" +
+    "padding-top:env(safe-area-inset-top);";
+
+  document.body.appendChild(probe);
+
+  function syncViewport() {
+
+    const active = document.activeElement;
+
+    if (
+      active &&
+      active.matches("input,textarea,[contenteditable='true']")
+    ) {
+      return;
+    }
+
+    const safeTop =
+      parseFloat(getComputedStyle(probe).paddingTop) || 0;
+
+    const missingHeight =
+      screen.height - window.innerHeight;
+
+    const portrait =
+      window.matchMedia("(orientation: portrait)").matches;
+
+    const needsFix =
+      portrait &&
+      safeTop > 0 &&
+      Math.abs(missingHeight - safeTop) <= 3;
+
+    root.classList.toggle(
+      "msg-ios-viewport-fix",
+      needsFix
+    );
+
+if (needsFix) {
+  root.dataset.msgViewportBase = String(window.innerHeight);
+
+  root.style.setProperty(
+    "--msg-screen-height",
+    `${screen.height}px`
+  );
+    } else {
+      root.style.removeProperty("--msg-screen-height");
+    }
+
+  }
+
+  syncViewport();
+
+  window.addEventListener("resize", syncViewport);
+  window.addEventListener("pageshow", syncViewport);
+
+  setTimeout(syncViewport, 300);
+  setTimeout(syncViewport, 1000);
+
+})();
 </script>
 
 
