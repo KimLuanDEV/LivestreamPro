@@ -480,6 +480,23 @@ body.market-page {
 
 }
 
+
+/* MARKET IOS VIEWPORT STABILIZATION V1.0 */
+
+html.market-ios-viewport-fix body.market-page .lp-tabbar {
+  bottom: calc(
+    var(--mk-nav-gap)
+    + var(--mk-nav-safe)
+    - var(--mk-viewport-offset, 0px)
+  ) !important;
+}
+
+body.market-page .lp-tabbar {
+  transition: none !important;
+}
+
+
+
 /* ===== END PREMIUM BOTTOM BAR V6.0 ===== */
 /* 05 RENT MODAL */
 .market-page #rentBackdrop,.market-page #lpModal,.market-page #forceLogoutModal {position:fixed;inset:0;align-items:center;justify-content:center;padding:calc(14px + env(safe-area-inset-top,0px)) 14px calc(14px + env(safe-area-inset-bottom,0px))}
@@ -919,6 +936,83 @@ body.market-page {
 <script src="/market.js?v=20261212-i18n-v10j"></script>
 <script src="/push-init.js?v=20261207-v12f3"></script>
 <script src="/app-entry-guard.js"></script>
+
+
+
+<script>
+/* MARKET IOS VIEWPORT ENGINE V1.0 */
+
+(function initMarketIOSViewport() {
+  if (!/iPhone|iPad|iPod/i.test(navigator.userAgent)) return;
+  if (navigator.standalone !== true) return;
+
+  const root = document.documentElement;
+  const probe = document.createElement("div");
+
+  probe.style.cssText =
+    "position:fixed;visibility:hidden;pointer-events:none;" +
+    "padding-top:env(safe-area-inset-top,0px);";
+
+  document.body.appendChild(probe);
+
+  function syncViewport() {
+    const safeTop =
+      parseFloat(getComputedStyle(probe).paddingTop) || 0;
+
+    const missingHeight =
+      screen.height - window.innerHeight;
+
+    const portrait =
+      window.matchMedia("(orientation: portrait)").matches;
+
+    const active = document.activeElement;
+
+    const editing = active?.matches(
+      "input,textarea,[contenteditable='true']"
+    );
+
+    const needsFix =
+      portrait &&
+      !editing &&
+      safeTop > 0 &&
+      missingHeight > 0 &&
+      Math.abs(missingHeight - safeTop) <= 3;
+
+    root.classList.toggle(
+      "market-ios-viewport-fix",
+      needsFix
+    );
+
+    if (needsFix) {
+      root.style.setProperty(
+        "--mk-viewport-offset",
+        `${missingHeight}px`
+      );
+    } else {
+      root.style.removeProperty(
+        "--mk-viewport-offset"
+      );
+    }
+  }
+
+  syncViewport();
+
+  window.addEventListener("resize", syncViewport);
+  window.addEventListener("pageshow", syncViewport);
+
+  window.visualViewport?.addEventListener(
+    "resize",
+    syncViewport
+  );
+
+  document.addEventListener("focusin", syncViewport);
+  document.addEventListener("focusout", syncViewport);
+
+  [0, 100, 300, 600, 1000, 1500].forEach(delay => {
+    setTimeout(syncViewport, delay);
+  });
+})();
+</script>
 
 </body>
 </html>
