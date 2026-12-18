@@ -47,6 +47,135 @@
 
 <style>
 
+/* ==========================================
+   SFU VIEWER JOIN EFFECT V1.0
+   PREMIUM GOLD NOTIFICATION
+========================================== */
+
+#sfuViewerJoinToast {
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  z-index: 99980;
+
+  display: flex;
+  align-items: center;
+  gap: 12px;
+
+  width: max-content;
+  min-width: 240px;
+  max-width: calc(100vw - 40px);
+  box-sizing: border-box;
+
+  padding: 10px 20px 10px 10px;
+
+  border: 1px solid rgba(239,207,145,.8);
+  border-radius: 50px;
+
+  background: linear-gradient(
+    110deg,
+    rgba(20,20,24,.94),
+    rgba(65,49,30,.94),
+    rgba(20,20,24,.94)
+  );
+
+  box-shadow:
+    0 8px 35px rgba(0,0,0,.4),
+    0 0 25px rgba(223,190,131,.18);
+
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+
+  pointer-events: none;
+  user-select: none;
+
+  opacity: 0;
+  transform: translate(-50%, -50%) scale(.85);
+}
+
+#sfuViewerJoinToast[hidden] {
+  display: none !important;
+}
+
+#sfuViewerJoinToast.is-active {
+  animation: sfuViewerJoinAppear 3s both;
+}
+#sfuViewerJoinAvatar {
+  width: 48px;
+  height: 48px;
+  flex-shrink: 0;
+
+  object-fit: cover;
+  border-radius: 50%;
+
+  border: 2px solid #dfbe83;
+
+  box-shadow:
+    0 0 0 4px rgba(223,190,131,.1),
+    0 0 15px rgba(223,190,131,.25);
+}
+
+.sfu-viewer-join-content {
+  min-width: 0;
+  flex: 1;
+}
+
+#sfuViewerJoinName {
+  color: #f5dca7;
+  font-size: 15px;
+  font-weight: 800;
+
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+#sfuViewerJoinMessage {
+  margin-top: 4px;
+  color: rgba(255,255,255,.9);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.sfu-viewer-join-star {
+  color: #f5dca7;
+  font-size: 22px;
+  flex-shrink: 0;
+  text-shadow: 0 0 12px #dfbe83;
+}
+
+@keyframes sfuViewerJoinAppear {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, -30%) scale(.85);
+  }
+
+  12%, 85% {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1);
+  }
+
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -70%) scale(.95);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #sfuViewerJoinToast.is-active {
+    animation: sfuViewerJoinFade 3s both;
+  }
+}
+
+@keyframes sfuViewerJoinFade {
+  0%, 100% { opacity: 0; }
+
+  10%, 90% {
+    opacity: 1;
+    transform: translate(-50%, -50%);
+  }
+}
+
 
 /* ==========================================
    SFU PIP SETTINGS CONTROL V1.2
@@ -14614,6 +14743,34 @@ body.sfu-role-viewer #sfuPkPeerMedia {
 </head>
 
 <body>
+
+<!-- SFU VIEWER JOIN EFFECT V1.0 -->
+
+<div id="sfuViewerJoinToast"
+     role="status"
+     aria-live="polite"
+     hidden>
+
+  <img
+    id="sfuViewerJoinAvatar"
+    src="/icons/icon-192.png"
+    alt=""
+  >
+
+  <div class="sfu-viewer-join-content">
+
+    <div id="sfuViewerJoinName"></div>
+
+    <div id="sfuViewerJoinMessage">
+      Joined the live room
+    </div>
+
+  </div>
+
+  <span class="sfu-viewer-join-star"
+        aria-hidden="true">✦</span>
+
+</div>
 
 
 
@@ -37226,6 +37383,115 @@ async function playSfuVoiceApprovalSound() {
    PREMIUM TRIPLE WOOD KNOCK
 ========================================== */
 
+
+
+/* ==========================================
+   SFU VIEWER JOIN EFFECT V1.0
+   NOTIFICATION QUEUE ENGINE
+========================================== */
+
+const sfuViewerJoinQueue = [];
+
+let sfuViewerJoinEffectBusy = false;
+
+function showSfuViewerJoinEffect(viewer) {
+
+  if (!viewer || !viewer.uid) return;
+
+  if (document.hidden) return;
+
+  if (sfuViewerJoinQueue.length >= 5) {
+    sfuViewerJoinQueue.shift();
+  }
+
+  sfuViewerJoinQueue.push({
+    uid: String(viewer.uid),
+    name: String(viewer.name || "Viewer").slice(0, 100),
+    avatar: sfuSafeAvatar(viewer.avatar),
+    ts: Date.now()
+  });
+
+  processSfuViewerJoinQueue();
+}
+
+
+function processSfuViewerJoinQueue() {
+
+  if (sfuViewerJoinEffectBusy) return;
+
+  if (document.hidden) {
+    sfuViewerJoinQueue.length = 0;
+    return;
+  }
+
+  while (
+    sfuViewerJoinQueue.length &&
+    Date.now() - sfuViewerJoinQueue[0].ts > 10000
+  ) {
+    sfuViewerJoinQueue.shift();
+  }
+
+  const viewer = sfuViewerJoinQueue.shift();
+
+  if (!viewer) return;
+
+  const toast =
+    document.getElementById("sfuViewerJoinToast");
+
+  const avatar =
+    document.getElementById("sfuViewerJoinAvatar");
+
+  const name =
+    document.getElementById("sfuViewerJoinName");
+
+  const message =
+    document.getElementById("sfuViewerJoinMessage");
+
+  if (!toast || !avatar || !name || !message) return;
+
+  sfuViewerJoinEffectBusy = true;
+
+  avatar.onerror = () => {
+    avatar.onerror = null;
+    avatar.src = "/icons/icon-192.png";
+  };
+
+  avatar.src =
+    viewer.avatar || "/icons/icon-192.png";
+
+  name.textContent = viewer.name;
+
+  message.textContent =
+    document.documentElement.lang
+      .toLowerCase()
+      .startsWith("vi")
+      ? "Đã tham gia phòng Live"
+      : "Joined the live room";
+
+  toast.hidden = false;
+
+  toast.classList.remove("is-active");
+
+  void toast.offsetWidth;
+
+  toast.classList.add("is-active");
+
+  setTimeout(() => {
+
+    toast.classList.remove("is-active");
+
+    toast.hidden = true;
+
+    sfuViewerJoinEffectBusy = false;
+
+    processSfuViewerJoinQueue();
+
+  }, 3000);
+
+}
+
+
+
 const sfuViewerJoinSoundEvents = new Set();
 
 let sfuViewerJoinSoundNextTime = 0;
@@ -38281,6 +38547,10 @@ socket.on("sfu:viewer:join-sound", data => {
 
   }
 
+
+  /* SFU VIEWER JOIN EFFECT V1.0 */
+
+  showSfuViewerJoinEffect(data.viewer);
 
   /* PLAY TRIPLE KNOCK */
 

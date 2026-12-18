@@ -42075,14 +42075,21 @@ const uid = socket.data.authenticated
 
       /* NOTIFY EXISTING ROOM MEMBERS */
 
-      socket.to(roomId).volatile.emit(
-        "sfu:viewer:join-sound",
-        {
-          roomId,
-          eventId: crypto.randomUUID(),
-          ts: now
-        }
-      );
+socket.to(roomId).volatile.emit(
+  "sfu:viewer:join-sound",
+  {
+    roomId,
+    eventId: crypto.randomUUID(),
+    ts: now,
+
+    // SFU VIEWER JOIN EFFECT V1.0
+    viewer: {
+      uid: String(uid),
+      name: safeName(profile?.name),
+      avatar: normalizeAvatar(profile?.avatar)
+    }
+  }
+);
 
     }
 
