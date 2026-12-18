@@ -2064,6 +2064,13 @@ const LSP_LIVE_STATE_HEARTBEAT = 30000;
 let lspLiveStateWriteBlocked = false;
 let lspLiveStateLastJson = null;
 
+
+/* SFU SESSION REPORT V1.0H.2B.2D.4F.2B
+   PERSISTENCE RETRY STATE */
+
+let lspLiveStateRetryPending = false;
+
+
 function loadLiveState() {
 
   let raw;
@@ -2143,7 +2150,16 @@ function loadLiveState() {
 
 function saveLiveState(state) {
 
-  if (lspLiveStateWriteBlocked) return false;
+  /* SFU SESSION REPORT V1.0H.2B.3B.3B.2B.5C.2B
+   PERSISTENCE CACHE FAILURE PROTECTION */
+
+if (lspLiveStateWriteBlocked) {
+
+  lspLiveStateLastJson = null;
+
+  return false;
+
+}
 
   let temp;
   let fd;
@@ -2152,10 +2168,12 @@ function saveLiveState(state) {
 
     const json = JSON.stringify(state);
 
-    if (json === lspLiveStateLastJson) {
-      return true;
-    }
-
+if (
+  !lspLiveStateRetryPending &&
+  json === lspLiveStateLastJson
+) {
+  return true;
+}
     temp =
       LIVE_STATE_FILE +
       "." +
@@ -2194,14 +2212,18 @@ function saveLiveState(state) {
 
     return true;
 
-  } catch (error) {
+} catch (error) {
 
-    console.error(
-      "[LIVE STATE WRITE]",
-      error.code || error.name
-    );
+  /* INVALIDATE UNCONFIRMED PERSISTENCE CACHE */
 
-    return false;
+  lspLiveStateLastJson = null;
+
+  console.error(
+    "[LIVE STATE WRITE]",
+    error.code || error.name
+  );
+
+  return false;
 
   } finally {
 
@@ -2214,6 +2236,22 @@ function saveLiveState(state) {
     }
   }
 }
+
+
+
+/* SFU SESSION REPORT V1.0H.2B.2D.4B
+   PERSISTENT SESSION IDENTITY */
+
+function lspValidLiveReportSessionId(value) {
+
+  return (
+    typeof value === "string" &&
+    /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value)
+  );
+
+}
+
+
 
 function lspValidateLiveStateRecord(id, row, now) {
 
@@ -2240,6 +2278,31 @@ function lspValidateLiveStateRecord(id, row, now) {
     Number.isSafeInteger(row.liveStartTs) &&
     row.liveStartTs > 0 &&
     row.liveStartTs <= now &&
+
+(
+  row.liveReportSessionId === undefined ||
+  row.liveReportSessionId === null ||
+  lspValidLiveReportSessionId(
+    row.liveReportSessionId
+  )
+) &&
+
+
+/* SFU SESSION REPORT V1.0H.2B.3B.3B.2B.5B
+   PERSISTENT START IDENTITY VALIDATION */
+
+(
+  row.liveReportStartRequestId === undefined ||
+  row.liveReportStartRequestId === null ||
+  (
+    lspValidLiveReportSessionId(
+      row.liveReportStartRequestId
+    ) &&
+    lspValidLiveReportSessionId(
+      row.liveReportSessionId
+    )
+  )
+) &&
 
     Number.isSafeInteger(row.recoverUntil) &&
     row.recoverUntil > now &&
@@ -2315,9 +2378,21 @@ function lspPersistLiveState() {
 
       ownerUid: String(room.ownerUid),
 
-      liveStartTs: room.liveStartTs,
+liveStartTs: room.liveStartTs,
 
-      recoverUntil: room.liveRecoverUntil,
+liveReportSessionId:
+  lspValidLiveReportSessionId(
+    room.liveReportSessionId
+  )
+    ? room.liveReportSessionId
+    : null,
+
+
+liveReportStartRequestId:
+  room.liveReportStartRequestId ?? null,
+
+
+recoverUntil: room.liveRecoverUntil,
 
       liveTopic: String(
         room.liveTopic || "Welcome to my live"
@@ -2347,7 +2422,35 @@ function lspPersistLiveState() {
     }
   }
 
-  return saveLiveState(state);
+  const persisted = saveLiveState(state) === true;
+
+if (!persisted) {
+
+  if (!lspLiveStateRetryPending) {
+
+    console.error(
+      "[LIVE STATE] PERSISTENCE_RETRY_PENDING"
+    );
+
+  }
+
+  lspLiveStateRetryPending = true;
+
+  return false;
+
+}
+
+if (lspLiveStateRetryPending) {
+
+  console.log(
+    "[LIVE STATE] PERSISTENCE_RECOVERED"
+  );
+
+}
+
+lspLiveStateRetryPending = false;
+
+return true;
 }
 
 function lspRestoreLiveState() {
@@ -2414,9 +2517,21 @@ function lspRestoreLiveState() {
 
       mediaMode: "sfu",
 
-      liveStartTs: row.liveStartTs,
+liveStartTs: row.liveStartTs,
 
-      liveRecoverUntil: row.recoverUntil,
+liveReportSessionId:
+  lspValidLiveReportSessionId(
+    row.liveReportSessionId
+  )
+    ? row.liveReportSessionId
+    : null,
+
+
+    liveReportStartRequestId:
+  row.liveReportStartRequestId ?? null,
+
+
+liveRecoverUntil: row.recoverUntil,
 
       liveTopic: row.liveTopic,
 
@@ -2494,6 +2609,143 @@ function lspRestoreLiveState() {
   lspPersistLiveState();
 }
 
+
+/* SFU SESSION REPORT V1.0H.2B.2D.4F.2D.3
+   PERSISTENT IDENTITY RESYNCHRONIZATION */
+
+
+
+   /* SFU SESSION REPORT V1.0H.2B.3B.3B.2B.5C.1
+   EXACT PERSISTED IDENTITY VERIFICATION */
+
+function lspHasPersistedReportIdentity(roomId, room) {
+
+  if (
+    !room ||
+    lspLiveStateWriteBlocked ||
+    lspLiveStateRetryPending ||
+    !lspValidLiveReportSessionId(
+      room.liveReportSessionId
+    )
+  ) {
+    return false;
+  }
+
+  try {
+
+    const id = String(roomId);
+    const persisted = JSON.parse(lspLiveStateLastJson);
+
+    if (
+      !persisted ||
+      typeof persisted !== "object" ||
+      Array.isArray(persisted) ||
+      !Object.hasOwn(persisted, id)
+    ) {
+      return false;
+    }
+
+    const row = persisted[id];
+
+    return Boolean(
+      lspValidateLiveStateRecord(id, row, Date.now()) &&
+      row.ownerUid === String(room.ownerUid) &&
+      row.liveStartTs === room.liveStartTs &&
+      row.liveReportSessionId === room.liveReportSessionId &&
+      (row.liveReportStartRequestId ?? null) ===
+        (room.liveReportStartRequestId ?? null)
+    );
+
+  } catch {
+
+    return false;
+
+  }
+
+}
+
+
+
+function lspSyncPersistedReportIdentities() {
+
+  let persisted;
+
+  try {
+
+    persisted = JSON.parse(lspLiveStateLastJson);
+
+  } catch {
+
+    return;
+
+  }
+
+  if (
+    !persisted ||
+    typeof persisted !== "object" ||
+    Array.isArray(persisted)
+  ) {
+    return;
+  }
+
+  for (const [id, room] of rooms) {
+
+    if (
+      room.mediaMode !== "sfu" ||
+      room.streamReady !== true ||
+      !room.ownerUid ||
+      !lspValidLiveReportSessionId(
+        room.liveReportSessionId
+      )
+    ) {
+      continue;
+    }
+
+    if (!Object.hasOwn(persisted, id)) {
+      continue;
+    }
+
+    const row = persisted[id];
+
+    if (
+      !lspValidateLiveStateRecord(id, row, Date.now()) ||
+      row.ownerUid !== String(room.ownerUid) ||
+      row.liveStartTs !== room.liveStartTs ||
+      row.liveReportSessionId !== room.liveReportSessionId ||
+
+(row.liveReportStartRequestId ?? null) !==
+(room.liveReportStartRequestId ?? null)
+    ) {
+      continue;
+    }
+
+    const host = io.sockets.sockets.get(
+      room.broadcasterId
+    );
+
+    if (
+      !host?.connected ||
+      host.data.authenticated !== true ||
+      String(host.data.uid) !== String(room.ownerUid) ||
+      String(host.data.roomId) !== String(id)
+    ) {
+      continue;
+    }
+
+host.emit("sfu:session:identity", {
+  version: 1,
+  roomId: String(id),
+  sessionId: room.liveReportSessionId,
+  startedAt: room.liveStartTs,
+  startRequestId:
+    room.liveReportStartRequestId ?? null
+});
+
+  }
+
+}
+
+
 function lspLiveStateHeartbeat() {
 
   const now = Date.now();
@@ -2517,9 +2769,13 @@ function lspLiveStateHeartbeat() {
     }
   }
 
-  lspPersistLiveState();
-}
+  if (lspPersistLiveState() === true) {
 
+    lspSyncPersistedReportIdentities();
+
+  }
+
+}
 /* ==========================================
    LSP SERVER HARDENING V1.2B
    SOCIAL ATOMIC STORAGE & ROLLBACK
@@ -35876,7 +36132,55 @@ room.broadcasterId = null;
 room.liveStartTs = null;
 room.liveRecoverUntil = null;
 
-lspPersistLiveState();
+/* ==========================================
+   SFU LIVE SESSION REPORT V1.0C.8
+   SESSION MEMORY CLEANUP
+========================================== */
+
+/* SFU SESSION REPORT V1.0H.1D.3
+   MALFORMED REPORT CLEANUP PROTECTION */
+
+const closingReport = room.liveSessionReport;
+
+delete room.liveSessionReport;
+delete room.liveReportSessionId;
+delete room.liveReportStartRequestId;
+
+if (
+  closingReport &&
+  typeof closingReport === "object"
+) {
+
+  closingReport.finalized = true;
+
+  if (closingReport.activeViewers instanceof Map) {
+
+    closingReport.activeViewers.clear();
+
+  }
+
+  if (closingReport.uniqueViewers instanceof Set) {
+
+    closingReport.uniqueViewers.clear();
+
+  }
+
+}
+
+/* SFU SESSION REPORT V1.0H.2B.2D.4F.2A
+   CLOSE PERSISTENCE RESULT */
+
+const persistenceConfirmed =
+  lspPersistLiveState() === true;
+
+if (!persistenceConfirmed) {
+
+  console.error(
+    "[SFU SESSION] CLOSE_PERSISTENCE_FAILED",
+    String(roomId)
+  );
+
+}
 
 room.viewers.clear();
 
@@ -35889,15 +36193,35 @@ room.viewers.clear();
   emitLobbyUpdate();
 
 
+/* ==========================================
+   SFU LIVE SESSION REPORT V1.0D.4C.2
+   ROOM DELETION LIFECYCLE PROTECTION
+========================================== */
+
+const deletionToken = Symbol("room-close");
+
+room.sfuDeletionToken = deletionToken;
+
 setTimeout(() => {
 
-  // Do not delete a newly created room
-  // that happens to use the same room ID.
-  if (rooms.get(roomId) === room) {
+  if (
+    rooms.get(roomId) === room &&
+    room.sfuDeletionToken === deletionToken &&
+    room.broadcasterId === null &&
+    room.liveStartTs === null &&
+    room.streamReady === false &&
+    room.pendingRelease === false &&
+    !room.liveSessionReport &&
+    room.viewers.size === 0
+  ) {
+
     rooms.delete(roomId);
+
   }
 
 }, 1000);
+
+return persistenceConfirmed;
 
 }
 
@@ -41849,7 +42173,398 @@ if (!changed || saveSocial()) {
 
 
 
+/* ==========================================
+   SFU LIVE SESSION REPORT V1.0B.1
+   VIEWER TRACKING CORE
+========================================== */
 
+
+/* ==========================================
+   SFU LIVE SESSION REPORT V1.0D.3A
+   PERFORMANCE RATING ENGINE
+========================================== */
+
+function sfuCalculateSessionRating(stats) {
+
+  const unavailable = {
+    version: 1,
+    available: false,
+    score: null,
+    grade: null,
+    breakdown: null
+  };
+
+  if (
+    !stats ||
+    !stats.sessionId ||
+    stats.statisticsComplete !== true ||
+    stats.viewerTrackingTruncated ||
+    stats.uniqueViewersTruncated ||
+    stats.commentTrackingIncomplete ||
+    stats.hostTrackingIncomplete
+  ) {
+    return unavailable;
+  }
+
+  const metrics = [
+    stats.durationMs,
+    stats.uniqueViewers,
+    stats.viewerJoins,
+    stats.viewerWatchMs,
+    stats.commentsReceived,
+    stats.hostReconnects
+  ];
+
+  if (
+    metrics.some(
+      value =>
+        !Number.isSafeInteger(value) ||
+        value < 0
+    ) ||
+    stats.durationMs === 0 ||
+    stats.uniqueViewers > stats.viewerJoins ||
+    (
+      stats.viewerJoins === 0 &&
+      stats.viewerWatchMs > 0
+    )
+  ) {
+    return unavailable;
+  }
+
+  const averageWatchMs =
+    stats.viewerJoins > 0
+      ? stats.viewerWatchMs / stats.viewerJoins
+      : 0;
+
+  if (averageWatchMs > stats.durationMs) {
+    return unavailable;
+  }
+
+  const breakdown = {
+
+    duration: Math.round(
+      Math.min(1, stats.durationMs / 3600000) * 25
+    ),
+
+    audience: Math.round(
+      Math.min(1, stats.uniqueViewers / 100) * 25
+    ),
+
+    retention: Math.round(
+      Math.min(1, averageWatchMs / 900000) * 20
+    ),
+
+    engagement: Math.round(
+      Math.min(1, stats.commentsReceived / 100) * 20
+    ),
+
+    stability: Math.max(
+      0,
+      10 - stats.hostReconnects * 2
+    )
+
+  };
+
+  const score = Object.values(breakdown)
+    .reduce((total, value) => total + value, 0);
+
+  const grade =
+    score >= 90 ? "S" :
+    score >= 70 ? "A" :
+    score >= 55 ? "B" :
+    score >= 40 ? "C" :
+    "D";
+
+  return {
+    version: 1,
+    available: true,
+    score,
+    grade,
+    breakdown
+  };
+
+}
+
+
+const SFU_REPORT_RECONNECT_GRACE_MS = 30000;
+const SFU_REPORT_MAX_UNIQUE_VIEWERS = 100000;
+const SFU_REPORT_MAX_ACTIVE_VIEWERS = 10000;
+
+
+function sfuReportSweepViewers(report, now) {
+
+  for (const [uid, entry] of report.activeViewers) {
+
+    if (
+      entry.disconnectedAt !== null &&
+      now - entry.disconnectedAt >=
+        SFU_REPORT_RECONNECT_GRACE_MS
+    ) {
+
+      report.viewerLeaves++;
+
+      report.activeViewers.delete(uid);
+
+    }
+
+  }
+
+}
+
+function sfuReportViewerJoin(room, uid, socketId) {
+
+  const report = room?.liveSessionReport;
+
+  if (
+    !report ||
+    report.finalized ||
+    !room.liveStartTs ||
+    !uid ||
+    !socketId
+  ) {
+    return;
+  }
+
+  uid = String(uid);
+
+  if (uid === String(room.ownerUid)) return;
+
+  const now = Date.now();
+
+  sfuReportSweepViewers(report, now);
+
+  const existing = report.activeViewers.get(uid);
+
+  if (existing) {
+
+    if (existing.disconnectedAt !== null) {
+
+      existing.joinedAt = now;
+
+      existing.disconnectedAt = null;
+
+    }
+
+    existing.socketId = socketId;
+
+  } else {
+
+    /* ==========================================
+       SFU LIVE SESSION REPORT V1.0B.5D
+       ACTIVE VIEWER MEMORY PROTECTION
+    ========================================== */
+
+    if (
+      report.activeViewers.size >=
+        SFU_REPORT_MAX_ACTIVE_VIEWERS
+    ) {
+
+      report.viewerTrackingTruncated = true;
+
+      return;
+
+    }
+
+    report.viewerJoins++;
+
+    if (
+      report.uniqueViewers.has(uid) ||
+      report.uniqueViewers.size <
+        SFU_REPORT_MAX_UNIQUE_VIEWERS
+    ) {
+
+      report.uniqueViewers.add(uid);
+
+    } else {
+
+      report.uniqueViewersTruncated = true;
+
+    }
+
+    report.activeViewers.set(uid, {
+
+      socketId,
+
+      joinedAt: now,
+
+      disconnectedAt: null
+
+    });
+
+  }
+
+  let connected = 0;
+
+  for (const entry of report.activeViewers.values()) {
+
+    if (entry.disconnectedAt === null) {
+      connected++;
+    }
+
+  }
+
+  report.peakViewers = Math.max(
+    report.peakViewers,
+    connected
+  );
+
+}
+
+function sfuReportViewerLeave(
+  room,
+  uid,
+  socketId,
+  immediate = false
+) {
+
+  const report = room?.liveSessionReport;
+
+  if (
+    !report ||
+    report.finalized ||
+    !uid ||
+    !socketId
+  ) {
+    return;
+  }
+
+  uid = String(uid);
+
+  const now = Date.now();
+
+  sfuReportSweepViewers(report, now);
+
+  const entry = report.activeViewers.get(uid);
+
+  if (!entry || entry.socketId !== socketId) {
+    return;
+  }
+
+  if (entry.disconnectedAt === null) {
+
+    report.viewerWatchMs += Math.max(
+      0,
+      now - entry.joinedAt
+    );
+
+    entry.disconnectedAt = now;
+
+  }
+
+  if (immediate) {
+
+    report.viewerLeaves++;
+
+    report.activeViewers.delete(uid);
+
+  }
+
+}
+
+
+
+/* ==========================================
+   SFU LIVE SESSION REPORT V1.0B.5A
+   EXPLICIT VIEWER LEAVE
+========================================== */
+
+socket.on("sfu:viewer:leave", (payload, ack) => {
+
+  const reply = ok => {
+
+    if (typeof ack === "function") {
+      ack({ ok });
+    }
+
+  };
+
+  if (
+    !payload ||
+    typeof payload !== "object" ||
+    Array.isArray(payload) ||
+    socket.data.authenticated !== true ||
+    !socket.data.uid ||
+    !["viewer", "admin"].includes(socket.data.role)
+  ) {
+    return reply(false);
+  }
+
+  const roomId = normRoomId(payload.roomId);
+
+  if (
+    !roomId ||
+    roomId !== socket.data.roomId
+  ) {
+    return reply(false);
+  }
+
+  const room = rooms.get(roomId);
+
+  const uid = String(socket.data.uid);
+
+  if (
+    !room ||
+    !room.liveStartTs ||
+    uid === String(room.ownerUid) ||
+    !room.viewers.has(socket.id) ||
+    room.broadcasterId === socket.id ||
+    room.liveSessionReport?.activeViewers.get(uid)?.socketId !== socket.id ||
+    (
+      room.viewerProfiles?.has(uid) &&
+      room.viewerProfiles.get(uid)?.socketId !== socket.id
+    )
+  ) {
+    return reply(false);
+  }
+
+  /* ==========================================
+     SFU LIVE SESSION REPORT V1.0B.6D.1
+     SESSION-BOUND LEAVE INTENT
+  ========================================== */
+
+  const report = room.liveSessionReport;
+
+  if (
+    !report ||
+    report.finalized ||
+    !report.sessionId
+  ) {
+    return reply(false);
+  }
+
+  const now = Date.now();
+
+  const previous =
+    socket.data.sfuReportLeaveIntent;
+
+  if (
+    previous &&
+    previous.sessionId === report.sessionId &&
+    previous.roomId === roomId &&
+    previous.uid === uid &&
+    previous.socketId === socket.id &&
+    previous.expiresAt > now
+  ) {
+    return reply(false);
+  }
+
+  socket.data.sfuReportLeaveIntent = {
+
+    sessionId: report.sessionId,
+
+    roomId,
+
+    uid,
+
+    socketId: socket.id,
+
+    expiresAt: now + 10000
+
+  };
+
+  return reply(true);
+
+});
 
 socket.on("viewer-join", ({ roomId, profile }) => {
 
@@ -41996,15 +42711,44 @@ const uid = socket.data.authenticated
   ? String(socket.data.uid)
   : `guest_${socket.id}`;
 
-  // 👻 CHỐNG MULTI-TAB: kick socket cũ
-  const old = room.viewerProfiles.get(uid);
-  if (old && old.socketId && old.socketId !== socket.id) {
-    io.to(old.socketId).emit("force-disconnect", { reason: "multi_tab" });
+  /* ==========================================
+     SFU LIVE SESSION REPORT V1.0B.5B
+     MULTI-TAB RACE PROTECTION
+  ========================================== */
 
-    const oldSocket = io.sockets.sockets.get(old.socketId);
-    if (oldSocket) oldSocket.disconnect(true);
+  const old = room.viewerProfiles.get(uid);
+
+  // Bind report to the new socket before
+  // disconnecting the previous socket.
+
+  if (socket.data.authenticated === true) {
+
+    sfuReportViewerJoin(
+      room,
+      uid,
+      socket.id
+    );
+
+  }
+
+  // 👻 CHỐNG MULTI-TAB: kick socket cũ
+
+  if (old && old.socketId && old.socketId !== socket.id) {
+
+    io.to(old.socketId).emit(
+      "force-disconnect",
+      { reason: "multi_tab" }
+    );
+
+    const oldSocket =
+      io.sockets.sockets.get(old.socketId);
+
+    if (oldSocket) {
+      oldSocket.disconnect(true);
+    }
 
     room.viewers.delete(old.socketId);
+
   }
 
   // add viewer
@@ -42720,8 +43464,34 @@ socket.on("lobby-unsubscribe", () => {
 
 // ===== LIVE TIMER (server-side source of truth) =====
 // Host starts live => store start timestamp; late joiners will receive it.
-socket.on("live-start", ({ roomId }) => {
+/* SFU SESSION REPORT V1.0H.2B.3B.3B.2B.1
+   START IDENTITY HANDSHAKE */
+
+socket.on("live-start", (payload) => {
+
+  if (
+    !payload ||
+    typeof payload !== "object" ||
+    Array.isArray(payload)
+  ) {
+    return;
+  }
+
+  const roomId = normRoomId(payload.roomId);
+
   if (!roomId) return;
+
+  const startRequestId =
+    payload.startRequestId === undefined
+      ? null
+      : payload.startRequestId;
+
+  if (
+    startRequestId !== null &&
+    !lspValidLiveReportSessionId(startRequestId)
+  ) {
+    return;
+  }
 
   const room = getRoom(roomId);
   if (!room) return;
@@ -42739,9 +43509,113 @@ if (
   return;
 }
 
+/* START REQUEST SESSION BINDING */
+
+if (
+  room.liveStartTs &&
+  startRequestId !== null &&
+  room.liveReportStartRequestId !== startRequestId
+) {
+  return;
+}
+
 if (!room.liveStartTs) {
 
   room.liveStartTs = Date.now();
+
+  room.liveReportSessionId =
+    crypto.randomUUID();
+
+  room.liveReportStartRequestId =
+    startRequestId;
+
+  /* ==========================================
+     SFU LIVE SESSION REPORT V1.0A.1
+     SESSION STATISTICS FOUNDATION
+  ========================================== */
+
+  room.liveSessionReport = {
+
+    version: 1,
+
+sessionId: room.liveReportSessionId,
+
+    roomId: String(roomId),
+
+    ownerUid: String(room.ownerUid),
+
+    startedAt: room.liveStartTs,
+
+    endedAt: null,
+
+    viewerJoins: 0,
+
+    viewerLeaves: 0,
+
+    peakViewers: 0,
+
+    uniqueViewers: new Set(),
+
+    activeViewers: new Map(),
+
+    diamondsReceived: 0,
+
+    commentsReceived: 0,
+
+    viewerWatchMs: 0,
+
+    hostReconnects: 0,
+
+    finalized: false
+
+  };
+
+  /* ==========================================
+     SFU LIVE SESSION REPORT V1.0B.6C.1
+     INITIAL VIEWER SYNCHRONIZATION
+  ========================================== */
+
+  for (const viewerSocketId of safeSet(room.viewers)) {
+
+    const viewerSocket =
+      io.sockets.sockets.get(viewerSocketId);
+
+    if (
+      !viewerSocket?.connected ||
+      viewerSocket.data.authenticated !== true ||
+      !viewerSocket.data.uid ||
+      String(viewerSocket.data.roomId) !== String(roomId) ||
+      String(viewerSocket.data.uid) === String(room.ownerUid) ||
+      !["viewer", "admin"].includes(viewerSocket.data.role)
+    ) {
+      continue;
+    }
+
+    const viewerUid = String(viewerSocket.data.uid);
+
+    const currentProfile =
+      room.viewerProfiles?.get(viewerUid);
+
+    if (
+      currentProfile?.socketId &&
+      currentProfile.socketId !== viewerSocketId
+    ) {
+      continue;
+    }
+
+    if (
+      room.liveSessionReport.activeViewers.has(viewerUid)
+    ) {
+      continue;
+    }
+
+    sfuReportViewerJoin(
+      room,
+      viewerUid,
+      viewerSocketId
+    );
+
+  }
 
   // RESET PIN CONTENT
 
@@ -42807,41 +43681,416 @@ room.giftByUser = new Map();
 
 
 
-lspPersistLiveState();
+/* SFU SESSION REPORT V1.0H.2B.2D.4F.2D.1
+   LIVE START PERSISTENCE CONFIRMATION */
+
+const startPersistenceConfirmed =
+  lspPersistLiveState() === true &&
+  lspHasPersistedReportIdentity(roomId, room);
+
+if (!startPersistenceConfirmed) {
+
+  console.error(
+    "[SFU SESSION] START_PERSISTENCE_FAILED",
+    String(roomId)
+  );
+
+}
 
 // Thông báo livestream đã bắt đầu
 // tới Host và tất cả Viewer trong phòng.
+
+
 
 io.to(roomId).emit("sfu:chat:live-state", {
   roomId,
   live: true
 });
 
-emitLobbyUpdate();
+/* SFU SESSION REPORT V1.0H.2B.2B
+   HOST SESSION ID SYNCHRONIZATION */
 
+const activeReport = room.liveSessionReport;
+
+if (
+  startPersistenceConfirmed &&
+  activeReport &&
+  lspValidLiveReportSessionId(
+    room.liveReportSessionId
+  ) &&
+  activeReport.sessionId === room.liveReportSessionId &&
+  activeReport.version === 1 &&
+  activeReport.finalized === false &&
+  activeReport.roomId === String(roomId) &&
+  activeReport.ownerUid === String(room.ownerUid) &&
+  activeReport.startedAt === room.liveStartTs &&
+  typeof activeReport.sessionId === "string" &&
+  /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(
+    activeReport.sessionId
+  )
+) {
+
+socket.emit("sfu:session:identity", {
+  version: 1,
+  roomId: String(roomId),
+  sessionId: activeReport.sessionId,
+  startedAt: activeReport.startedAt,
+  startRequestId:
+    room.liveReportStartRequestId ?? null
+});
+
+}
+
+emitLobbyUpdate();
 
 });
 
 
 
-socket.on("live-stop", ({ roomId }) => {
-  if (!roomId) return;
-  const room = getRoom(roomId);
-  if (room.broadcasterId !== socket.id) return;
+socket.on("live-stop", (payload) => {
 
-pkEndForRoom(
-  roomId,
-  "host_stopped"
+  if (
+    !payload ||
+    typeof payload !== "object" ||
+    Array.isArray(payload)
+  ) {
+    return;
+  }
+
+
+
+    /* ==========================================
+     SFU LIVE SESSION REPORT V1.0F.2A
+     STOP REQUEST CORRELATION
+  ========================================== */
+
+  const reportRequestId =
+    payload.requestId === undefined
+      ? null
+      : payload.requestId;
+
+  if (
+    reportRequestId !== null &&
+    (
+      typeof reportRequestId !== "string" ||
+      !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(
+        reportRequestId
+      )
+    )
+  ) {
+    return;
+  }
+
+
+
+
+    /* SFU SESSION REPORT V1.0H.2B.2B
+     STOP SESSION ID VALIDATION */
+
+  const requestedSessionId =
+    payload.sessionId === undefined
+      ? null
+      : payload.sessionId;
+
+  if (
+    requestedSessionId !== null &&
+    (
+      typeof requestedSessionId !== "string" ||
+      !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(
+        requestedSessionId
+      )
+    )
+  ) {
+    return;
+  }
+
+
+
+  /* SFU SESSION REPORT V1.0H.2B.3B.3B.2B.2
+   STOP START REQUEST VALIDATION */
+
+const requestedStartRequestId =
+  payload.startRequestId === undefined
+    ? null
+    : payload.startRequestId;
+
+if (
+  requestedStartRequestId !== null &&
+  !lspValidLiveReportSessionId(
+    requestedStartRequestId
+  )
+) {
+  return;
+}
+
+
+
+let roomId = normRoomId(payload.roomId);
+
+if (!roomId) return;
+
+/* SFU SESSION REPORT FINAL — PRIVATE REPORT REPLAY */
+
+const cachedReport = socket.data.sfuFinalReportReplay;
+
+if (
+  cachedReport &&
+  cachedReport.expiresAt <= Date.now()
+) {
+  delete socket.data.sfuFinalReportReplay;
+}
+
+if (
+  cachedReport &&
+  cachedReport.expiresAt > Date.now() &&
+  socket.data.authenticated === true &&
+  socket.data.uid &&
+  cachedReport.ownerUid === String(socket.data.uid) &&
+  cachedReport.socketId === socket.id &&
+  cachedReport.roomId === String(roomId) &&
+  reportRequestId !== null &&
+  cachedReport.requestId === reportRequestId &&
+  cachedReport.requestedSessionId === requestedSessionId &&
+  cachedReport.requestedStartRequestId === requestedStartRequestId &&
+  (
+    requestedSessionId !== null ||
+    requestedStartRequestId !== null
+  )
+) {
+  socket.emit("live-ended-stats", cachedReport.stats);
+  return;
+}
+
+const room = rooms.get(roomId);
+
+  if (
+    !room ||
+    !Number.isSafeInteger(room.liveStartTs) ||
+    room.liveStartTs <= 0 ||
+    room.liveSessionReport?.finalized === true ||
+    socket.data.authenticated !== true ||
+    !socket.data.uid ||
+    !room.ownerUid ||
+    String(room.ownerUid) !== String(socket.data.uid) ||
+    room.broadcasterId !== socket.id
+  ) {
+    return;
+  }
+
+
+/* ==========================================
+   SFU LIVE SESSION REPORT V1.0A.2
+   SESSION FINALIZATION ENGINE
+========================================== */
+
+const endedAt = Date.now();
+
+/* SFU SESSION REPORT V1.0H.1B
+   STRICT SESSION BINDING */
+
+const candidateReport = room.liveSessionReport;
+
+const reportBindingValid = Boolean(
+  candidateReport &&
+  candidateReport.version === 1 &&
+  candidateReport.finalized === false &&
+  typeof candidateReport.sessionId === "string" &&
+  /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(
+    candidateReport.sessionId
+  ) &&
+  candidateReport.roomId === String(roomId) &&
+  candidateReport.ownerUid === String(room.ownerUid) &&
+  candidateReport.startedAt === room.liveStartTs &&
+lspValidLiveReportSessionId(
+  room.liveReportSessionId
+) &&
+candidateReport.sessionId === room.liveReportSessionId &&
+  candidateReport.startedAt <= endedAt &&
+  candidateReport.activeViewers instanceof Map &&
+  candidateReport.uniqueViewers instanceof Set
 );
 
-// 📊 Thống kê buổi live
-  const stats = {
-    durationMs: room.liveStartTs ? Date.now() - room.liveStartTs : 0,
-    viewers: safeSet(room.viewers).size,
+const report = reportBindingValid
+  ? candidateReport
+  : null;
 
-    giftsCoins: room.giftTotal || 0,
-    topDonors: roomGiftTop(room, 5),
-  };
+/* SFU SESSION REPORT V1.0H.2B.2B
+   CROSS SESSION REPLAY PROTECTION */
+
+const persistentSessionId =
+  lspValidLiveReportSessionId(
+    room.liveReportSessionId
+  )
+    ? room.liveReportSessionId
+    : null;
+
+/* SFU SESSION REPORT V1.0H.2B.3B.3B.2B.2
+   DUAL SESSION BINDING */
+
+if (
+  requestedSessionId !== null &&
+  requestedSessionId !== persistentSessionId
+) {
+  return;
+}
+
+const boundStartRequestId =
+  lspValidLiveReportSessionId(
+    room.liveReportStartRequestId
+  )
+    ? room.liveReportStartRequestId
+    : null;
+
+if (
+  requestedStartRequestId !== null &&
+  requestedStartRequestId !== boundStartRequestId
+) {
+  return;
+}
+
+/* Modern sessions require a valid session binding. */
+
+if (
+  boundStartRequestId !== null &&
+  requestedSessionId === null &&
+  requestedStartRequestId === null
+) {
+  return;
+}
+
+/* ==========================================
+   SFU LIVE SESSION REPORT V1.0B.3
+   VIEWER STATISTICS FINALIZATION
+========================================== */
+
+if (report) {
+
+  sfuReportSweepViewers(report, endedAt);
+
+  for (const entry of report.activeViewers.values()) {
+
+    if (entry.disconnectedAt === null) {
+
+      report.viewerWatchMs += Math.max(
+        0,
+        endedAt - entry.joinedAt
+      );
+
+    } else {
+
+      report.viewerLeaves++;
+
+    }
+
+  }
+
+  report.activeViewers.clear();
+
+}
+
+const stats = {
+  version: 1,
+  requestId: reportRequestId,
+  startRequestId: boundStartRequestId,
+
+  roomId: String(roomId),
+
+  sessionId: persistentSessionId,
+
+  startedAt: room.liveStartTs || null,
+
+  endedAt,
+
+  durationMs: room.liveStartTs
+    ? Math.max(0, endedAt - room.liveStartTs)
+    : 0,
+
+  viewers: safeSet(room.viewers).size,
+
+  viewerJoins: report?.viewerJoins ?? null,
+
+  viewerLeaves: report?.viewerLeaves ?? null,
+
+  uniqueViewers: report?.uniqueViewersTruncated
+    ? null
+    : (report?.uniqueViewers?.size ?? null),
+
+  uniqueViewersTruncated:
+    report?.uniqueViewersTruncated === true,
+
+  peakViewers: report?.peakViewers ?? null,
+
+  diamondsReceived: report?.diamondTrackingIncomplete
+    ? null
+    : (report?.diamondsReceived ?? null),
+
+  diamondTrackingIncomplete:
+    !report ||
+    report.diamondTrackingIncomplete === true,
+
+  commentsReceived: report?.commentTrackingIncomplete
+    ? null
+    : (report?.commentsReceived ?? null),
+
+  commentTrackingIncomplete:
+    !report ||
+    report.commentTrackingIncomplete === true,
+
+  viewerWatchMs: report?.viewerWatchMs ?? null,
+
+  hostReconnects: report?.hostTrackingIncomplete
+    ? null
+    : (report?.hostReconnects ?? null),
+
+  hostTrackingIncomplete:
+    !report ||
+    report.hostTrackingIncomplete === true ||
+    report.hostRecoveryPending === true,
+
+  giftsCoins: report
+    ? (room.giftTotal || 0)
+    : null,
+
+  topDonors: report
+    ? roomGiftTop(room, 5)
+    : [],
+
+    viewerTrackingTruncated:
+    report?.viewerTrackingTruncated === true,
+
+  statisticsComplete: Boolean(
+    report &&
+    typeof report.sessionId === "string" &&
+    /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(
+      report.sessionId
+    ) &&
+    report.roomId === String(roomId) &&
+    report.ownerUid === String(room.ownerUid) &&
+    report.startedAt === room.liveStartTs &&
+    !report.finalized &&
+    !report.viewerTrackingTruncated &&
+    !report.uniqueViewersTruncated &&
+    !report.diamondTrackingIncomplete &&
+    !report.commentTrackingIncomplete &&
+    !report.hostTrackingIncomplete &&
+    !report.hostRecoveryPending
+  )
+
+};
+
+/* ==========================================
+   SFU LIVE SESSION REPORT V1.0D.3A
+   FINAL PERFORMANCE RATING
+========================================== */
+
+stats.rating = sfuCalculateSessionRating(stats);
+if (report) {
+
+  report.endedAt = endedAt;
+
+  report.finalized = true;
+
+}
 
  // ⛔ dừng live
 room.liveStartTs = null;
@@ -42852,13 +44101,61 @@ io.to(roomId).emit("sfu:chat:live-state", {
   live: false
 });
 
-  // 🔔 gửi cho riêng HOST
-  socket.emit("live-ended-stats", stats);
+/* ==========================================
+   SFU LIVE SESSION REPORT V1.0H.1C
+   CLOSE BEFORE REPORT DELIVERY
+========================================== */
 
-  emitLobbyUpdate();
+/* SFU SESSION REPORT V1.0H.2B.2D.4F.2A
+   PERSISTENCE CONFIRMATION GUARD */
 
+const persistenceConfirmed =
+  closeRoom(roomId, "host_stop");
 
-closeRoom(roomId, "host_stop");
+if (persistenceConfirmed !== true) {
+
+  console.error(
+    "[SFU SESSION] REPORT_DELIVERY_BLOCKED",
+    String(roomId)
+  );
+
+  return;
+
+}
+
+/* Cache only after successful room closure and persistence. */
+
+if (
+  reportRequestId !== null &&
+  (
+    requestedSessionId !== null ||
+    requestedStartRequestId !== null
+  )
+) {
+  const replay = {
+    ownerUid: String(socket.data.uid),
+    socketId: socket.id,
+    roomId: String(roomId),
+    requestId: reportRequestId,
+    requestedSessionId,
+    requestedStartRequestId,
+    expiresAt: Date.now() + 15000,
+    stats
+  };
+
+  socket.data.sfuFinalReportReplay = replay;
+
+  const replayTimer = setTimeout(() => {
+    if (socket.data.sfuFinalReportReplay === replay) {
+      delete socket.data.sfuFinalReportReplay;
+    }
+  }, 15000);
+
+  replayTimer?.unref?.();
+}
+
+// Deliver finalized statistics only to the authorized host.
+socket.emit("live-ended-stats", stats);
 
 });
 
@@ -43256,6 +44553,41 @@ room.hostProfile = {
 
     if (role === "viewer") {
       room.viewers.add(socket.id);
+
+      /* ==========================================
+         SFU LIVE SESSION REPORT V1.0B.5C
+         LEGACY JOIN PROTECTION
+      ========================================== */
+
+      if (
+        room.mediaMode === "sfu" &&
+        room.streamReady === true &&
+        room.liveStartTs &&
+        socket.data.authenticated === true &&
+        socket.data.uid
+      ) {
+
+        const uid = String(socket.data.uid);
+
+        const existing =
+          room.liveSessionReport?.activeViewers.get(uid);
+
+        if (
+          !existing ||
+          existing.disconnectedAt !== null ||
+          existing.socketId === socket.id
+        ) {
+
+          sfuReportViewerJoin(
+            room,
+            uid,
+            socket.id
+          );
+
+        }
+
+      }
+
       emitViewerCount(roomId);
       emitLobbyUpdate();
 
@@ -43408,11 +44740,63 @@ if (
 
 }
 
+/* ==========================================
+   SFU LIVE SESSION REPORT V1.0D.2A
+   HOST RECOVERY ACCOUNTING
+========================================== */
+
+const recoveryReport = room.liveSessionReport;
+
+if (
+  recoveryReport &&
+  !recoveryReport.finalized &&
+  room.liveStartTs &&
+  room.streamReady !== true &&
+  recoveryReport.hostRecoveryPending === true &&
+  recoveryReport.roomId === String(roomId) &&
+  recoveryReport.ownerUid === String(room.ownerUid) &&
+  recoveryReport.startedAt === room.liveStartTs
+) {
+
+  recoveryReport.hostRecoveryPending = false;
+
+  if (
+    Number.isSafeInteger(recoveryReport.hostReconnects) &&
+    recoveryReport.hostReconnects >= 0 &&
+    recoveryReport.hostReconnects < Number.MAX_SAFE_INTEGER
+  ) {
+
+    recoveryReport.hostReconnects++;
+
+  } else {
+
+    recoveryReport.hostTrackingIncomplete = true;
+
+  }
+
+}
+
 room.streamReady = true;
+
+/* SFU SESSION REPORT V1.0H.2B.2D.4F.2D.2
+   RECOVERY PERSISTENCE CONFIRMATION */
+
+let recoveryPersistenceConfirmed = false;
 
 if (room.liveStartTs) {
 
-  lspPersistLiveState();
+recoveryPersistenceConfirmed =
+  lspPersistLiveState() === true &&
+  lspHasPersistedReportIdentity(roomId, room);
+
+  if (!recoveryPersistenceConfirmed) {
+
+    console.error(
+      "[SFU SESSION] RECOVERY_PERSISTENCE_FAILED",
+      String(roomId)
+    );
+
+  }
 
   emitLobbyUpdate();
 
@@ -43420,11 +44804,32 @@ if (room.liveStartTs) {
 
 io.to(roomId).emit("host-stream-ready");
 
+/* SFU SESSION REPORT V1.0H.2B.2D.2
+   RECOVERY SESSION IDENTITY */
 
-  reply({
-    ok: true,
-    roomId
-  });
+const reportIdentity = (
+  recoveryPersistenceConfirmed &&
+  lspValidLiveReportSessionId(
+    room.liveReportSessionId
+  ) &&
+  Number.isSafeInteger(room.liveStartTs) &&
+  room.liveStartTs > 0 &&
+  room.liveStartTs <= Date.now()
+) ? {
+  version: 1,
+  roomId: String(roomId),
+sessionId: room.liveReportSessionId,
+startedAt: room.liveStartTs,
+startRequestId:
+  room.liveReportStartRequestId ?? null
+} : null;
+
+reply({
+  ok: true,
+  roomId,
+  reportIdentity
+});
+
 });
 
 
@@ -43439,8 +44844,54 @@ io.to(roomId).emit("host-stream-ready");
   const room = rooms.get(roomId);
   if (!room) return;
 
+  /* ==========================================
+     SFU LIVE SESSION REPORT V1.0B.6C.2
+     ADMIN & LEGACY DISCONNECT PROTECTION
+  ========================================== */
+
+  const leaveIntent =
+    socket.data.sfuReportLeaveIntent;
+
+  delete socket.data.sfuReportLeaveIntent;
+
+  if (
+    socket.data.authenticated === true &&
+    socket.data.uid &&
+    ["viewer", "admin"].includes(role) &&
+    room.broadcasterId !== socket.id
+  ) {
+
+    const report = room.liveSessionReport;
+
+    const uid = String(socket.data.uid);
+
+    const now = Date.now();
+
+    const explicitLeave = Boolean(
+      leaveIntent &&
+      report &&
+      !report.finalized &&
+      report.sessionId &&
+      leaveIntent.sessionId === report.sessionId &&
+      leaveIntent.roomId === roomId &&
+      leaveIntent.uid === uid &&
+      leaveIntent.socketId === socket.id &&
+      leaveIntent.expiresAt > now &&
+      room.viewers.has(socket.id) &&
+      report.activeViewers.get(uid)?.socketId === socket.id
+    );
+
+    sfuReportViewerLeave(
+      room,
+      uid,
+      socket.id,
+      explicitLeave
+    );
+
+  }
   /* ========= VIEWER ========= */
   if (role === "viewer") {
+
     // xoá khỏi viewers set
     room.viewers.delete(socket.id);
 
@@ -43497,6 +44948,27 @@ pkEndForRoom(
 
 
 const wasStreamReady = room.streamReady === true;
+
+/* ==========================================
+   SFU LIVE SESSION REPORT V1.0D.2A
+   HOST RECOVERY PENDING
+========================================== */
+
+const disconnectReport = room.liveSessionReport;
+
+if (
+  disconnectReport &&
+  !disconnectReport.finalized &&
+  room.liveStartTs &&
+  wasStreamReady &&
+  disconnectReport.roomId === String(roomId) &&
+  disconnectReport.ownerUid === String(room.ownerUid) &&
+  disconnectReport.startedAt === room.liveStartTs
+) {
+
+  disconnectReport.hostRecoveryPending = true;
+
+}
 
 room.broadcasterId = null;
 room.streamReady = false;
@@ -45362,10 +46834,17 @@ lspPersistLiveState();
     });
 
 
+    /* SFU SESSION REPORT - IMMEDIATE KICK */
+
+    sfuReportViewerLeave(
+      room,
+      targetUid,
+      targetSocket.id,
+      true
+    );
+
     targetSocket.leave(id);
-
     room.viewers.delete(targetSocket.id);
-
     room.viewerProfiles.delete(targetUid);
 
 
@@ -46129,6 +47608,41 @@ if (chatPkMatch) {
     "sfu:chat:new",
     message
   );
+}
+
+/* ==========================================
+   SFU LIVE SESSION REPORT V1.0D.2A
+   VERIFIED COMMENT ACCOUNTING
+========================================== */
+
+const commentReport = access.room.liveSessionReport;
+
+if (
+  commentReport &&
+  !commentReport.finalized &&
+  !access.isHost &&
+  socket.data.authenticated === true &&
+  String(socket.data.uid) === String(access.uid) &&
+  String(access.uid) !== String(access.room.ownerUid) &&
+  commentReport.roomId === String(access.id) &&
+  commentReport.ownerUid === String(access.room.ownerUid) &&
+  commentReport.startedAt === access.room.liveStartTs
+) {
+
+  if (
+    Number.isSafeInteger(commentReport.commentsReceived) &&
+    commentReport.commentsReceived >= 0 &&
+    commentReport.commentsReceived < Number.MAX_SAFE_INTEGER
+  ) {
+
+    commentReport.commentsReceived++;
+
+  } else {
+
+    commentReport.commentTrackingIncomplete = true;
+
+  }
+
 }
 
 ack({
@@ -47677,6 +49191,25 @@ saveUsers(db, true);
 } catch (error) {
   console.error("[SFU GIFT SAVE]", error);
 
+  /* ==========================================
+     SFU LIVE SESSION REPORT V1.0C.5
+     UNCERTAIN COMMIT PROTECTION
+  ========================================== */
+
+  const uncertainReport = room.liveSessionReport;
+
+  if (
+    uncertainReport &&
+    !uncertainReport.finalized &&
+    uncertainReport.roomId === String(access.id) &&
+    uncertainReport.ownerUid === hostUid &&
+    uncertainReport.startedAt === room.liveStartTs
+  ) {
+
+    uncertainReport.diamondTrackingIncomplete = true;
+
+  }
+
   return ack({
     ok: false,
     committed: false,
@@ -47688,11 +49221,45 @@ saveUsers(db, true);
 
   socket.data.lastSfuGiftAt = now;
 
+  /* ==========================================
+     SFU LIVE SESSION REPORT V1.0C.2
+     COMMITTED DIAMOND ACCOUNTING
+  ========================================== */
+
+  const sessionReport = room.liveSessionReport;
+
+  if (
+    sessionReport &&
+    !sessionReport.finalized &&
+    sessionReport.roomId === String(access.id) &&
+    sessionReport.ownerUid === hostUid &&
+    sessionReport.startedAt === room.liveStartTs
+  ) {
+
+    if (
+      Number.isSafeInteger(cost) &&
+      cost > 0 &&
+      Number.isSafeInteger(sessionReport.diamondsReceived) &&
+      sessionReport.diamondsReceived >= 0 &&
+      Number.isSafeInteger(
+        sessionReport.diamondsReceived + cost
+      )
+    ) {
+
+      sessionReport.diamondsReceived += cost;
+
+    } else {
+
+      sessionReport.diamondTrackingIncomplete = true;
+
+    }
+
+  }
+
 
   /* LSP SFU GIFT POST COMMIT PROTECTION V1 */
 
 try {
-
 
   // Update both real profile wallets.
   emitCoinUpdate(access.uid);

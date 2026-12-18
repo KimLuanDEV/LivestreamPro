@@ -14745,6 +14745,294 @@ body.sfu-role-viewer #sfuPkPeerMedia {
 
 
 
+/* ==========================================
+   SFU LIVE SESSION REPORT V1.0E.2
+   PREMIUM REPORT UI
+========================================== */
+
+#sfuSessionReport[hidden] {
+  display: none !important;
+}
+
+#sfuSessionReport {
+  position: fixed;
+  inset: 0;
+  z-index: 2147483000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  padding-top: max(16px, env(safe-area-inset-top));
+  padding-bottom: max(16px, env(safe-area-inset-bottom));
+  background: rgba(5, 5, 10, .92);
+  backdrop-filter: blur(16px);
+  box-sizing: border-box;
+  overscroll-behavior: contain;
+}
+
+#sfuSessionReport * {
+  box-sizing: border-box;
+}
+
+.sfu-report-card {
+  width: 100%;
+  max-width: 420px;
+  max-height: 100%;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 22px;
+  border: 1px solid rgba(224, 190, 113, .25);
+  border-radius: 26px;
+  background: linear-gradient(160deg, #202028, #111116);
+  color: #fff;
+  box-shadow: 0 24px 80px rgba(0, 0, 0, .5);
+  font-family: inherit;
+  -webkit-overflow-scrolling: touch;
+}
+
+.sfu-report-header {
+  text-align: center;
+  margin-bottom: 18px;
+}
+
+.sfu-report-check {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  margin: 0 auto 12px;
+  border-radius: 50%;
+  background: rgba(224, 190, 113, .12);
+  color: #e6c477;
+  font-size: 24px;
+}
+
+.sfu-report-title {
+  margin: 0;
+  font-size: 21px;
+  font-weight: 750;
+  color: #fff;
+}
+
+.sfu-report-subtitle {
+  margin: 6px 0 0;
+  font-size: 12px;
+  color: #a1a1b0;
+}
+
+.sfu-report-rating {
+  --report-accent: #a1a1aa;
+  padding: 16px;
+  margin-bottom: 12px;
+  border: 1px solid rgba(255, 255, 255, .07);
+  border-radius: 20px;
+  text-align: center;
+  background: radial-gradient(
+    ellipse at top,
+    #303038,
+    #18181e 75%
+  );
+}
+
+.sfu-report-rating[data-grade="S"] {
+  --report-accent: #f4ce77;
+}
+
+.sfu-report-rating[data-grade="A"] {
+  --report-accent: #c4a0ff;
+}
+
+.sfu-report-rating[data-grade="B"] {
+  --report-accent: #79baff;
+}
+
+.sfu-report-rating[data-grade="C"] {
+  --report-accent: #73d8ac;
+}
+
+.sfu-report-rating[data-grade="D"] {
+  --report-accent: #a1a1aa;
+}
+
+.sfu-report-rating-caption {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 1.8px;
+  color: #aaaab7;
+}
+
+.sfu-report-grade {
+  display: grid;
+  place-items: center;
+  width: 82px;
+  height: 82px;
+  margin: 12px auto;
+  border: 2px solid var(--report-accent);
+  border-radius: 50%;
+  color: var(--report-accent);
+  font-size: 48px;
+  font-weight: 850;
+  line-height: 1;
+  box-shadow: 0 0 24px rgba(255, 255, 255, .06);
+}
+
+.sfu-report-grade-name {
+  color: var(--report-accent);
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.sfu-report-score {
+  margin-top: 5px;
+  color: #aaaab7;
+  font-size: 12px;
+}
+
+.sfu-report-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 9px;
+}
+
+.sfu-report-stat {
+  min-width: 0;
+  padding: 13px;
+  border: 1px solid rgba(255, 255, 255, .06);
+  border-radius: 15px;
+  background: #25252e;
+}
+
+.sfu-report-stat-icon {
+  margin-bottom: 7px;
+  color: #b9b9c8;
+  font-size: 17px;
+}
+
+.sfu-report-label {
+  display: block;
+  margin-bottom: 5px;
+  color: #a7a7b5;
+  font-size: 11px;
+}
+
+.sfu-report-value {
+  display: block;
+  font-size: 20px;
+  font-weight: 750;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.sfu-report-diamonds {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-top: 10px;
+  padding: 15px;
+  border: 1px solid rgba(110, 211, 255, .15);
+  border-radius: 16px;
+  background: linear-gradient(135deg, #19303e, #19232d);
+}
+
+.sfu-report-diamond-icon {
+  font-size: 32px;
+}
+
+.sfu-report-diamond-value {
+  color: #79d9ff;
+  font-size: 26px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.sfu-report-breakdown {
+  margin-top: 18px;
+}
+
+.sfu-report-breakdown-title {
+  margin-bottom: 12px;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.sfu-report-metric {
+  margin-bottom: 10px;
+}
+
+.sfu-report-metric-label {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 5px;
+  color: #b9b9c7;
+  font-size: 11px;
+}
+
+.sfu-report-progress {
+  height: 5px;
+  overflow: hidden;
+  border-radius: 10px;
+  background: #35353e;
+}
+
+.sfu-report-progress > span {
+  display: block;
+  width: 0;
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, #ad8844, #f4ce77);
+}
+
+.sfu-report-notice {
+  margin-top: 12px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: rgba(244, 206, 119, .08);
+  color: #d9c393;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+#sfuReportLobbyBtn {
+  width: 100%;
+  min-height: 48px;
+  margin-top: 16px;
+  border: 0;
+  border-radius: 14px;
+  background: linear-gradient(135deg, #f4d58b, #c49a50);
+  color: #21190e;
+  font-family: inherit;
+  font-size: 14px;
+  font-weight: 800;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+#sfuReportLobbyBtn:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: 3px;
+}
+
+#sfuReportLobbyBtn:active {
+  transform: scale(.98);
+}
+
+@media (max-width: 380px) {
+  .sfu-report-card {
+    padding: 16px;
+    border-radius: 20px;
+  }
+
+  .sfu-report-value {
+    font-size: 18px;
+  }
+}
+
+
+
+
+
 </style>
 
 
@@ -17146,6 +17434,25 @@ import {
 /* SFU DYNAMIC I18N V1.0M.2 */
 
 const lspSfuDynamicDictionary = Object.freeze({
+    /* SFU SESSION REPORT I18N V1.0G */
+
+  "Live Duration": "sfu.report.v1.duration",
+  "Audience": "sfu.report.v1.audience",
+  "Viewer Retention": "sfu.report.v1.retention",
+  "Engagement": "sfu.report.v1.engagement",
+  "Stability": "sfu.report.v1.stability",
+
+  "Outstanding": "sfu.report.v1.gradeS",
+  "Excellent": "sfu.report.v1.gradeA",
+  "Good": "sfu.report.v1.gradeB",
+  "Fair": "sfu.report.v1.gradeC",
+  "Needs Improvement": "sfu.report.v1.gradeD",
+
+  "Unavailable": "sfu.report.v1.unavailable",
+
+  "Some session statistics are unavailable.": "sfu.report.v1.incomplete",
+
+  "The server could not confirm your session report.": "sfu.report.v1.unconfirmed",
   "CONNECTED": "sfu.v10m.connected",
   "DISCONNECTED": "sfu.v10m.disconnected",
   "LIVE": "sfu.v10m.live",
@@ -17558,6 +17865,11 @@ function lspSfuRefreshDynamicLanguage() {
   for (const [id, raw] of lspSfuStudioLabels) {
     setStudioButtonText(id, lspSfuTranslate(raw));
   }
+
+  /* SFU SESSION REPORT NUMBER REFRESH */
+
+  sfuReportRefreshNumbers();
+
 }
 
 const qs = new URLSearchParams(location.search);
@@ -23980,8 +24292,20 @@ function setHostButtons(live) {
 
 }
 
-function goLobby() {
+/* SFU TERMINAL REPORT NAVIGATION GUARD */
+
+function goLobby(reportConfirmed = false) {
+
+  if (
+    !isViewer &&
+    stopping &&
+    reportConfirmed !== true
+  ) return;
+
+  if (sfuRecoveryTerminated) return;
+
   window.location.href = "/lobby.html";
+
 }
 
 
@@ -24114,16 +24438,43 @@ function terminateSfuRecovery(
   loginRequired = false
 ) {
 
+  /* TERMINAL SECURITY PRIORITY */
+
+  const securityOverride =
+    loginRequired === true ||
+    code === "FORCE_LOGOUT" ||
+    code === "AUTH_ERROR" ||
+    code === "FORCE_DISCONNECT";
+
   if (
     sfuRecoveryTerminated ||
-    viewerLeaving ||
-    sfuEndStarted ||
-    stopping
+    (
+      !securityOverride &&
+      (
+        viewerLeaving ||
+        sfuEndStarted ||
+        stopping
+      )
+    )
   ) return;
 
   // Set terminal flags before disconnect events.
 
   sfuRecoveryTerminated = true;
+
+  /* TERMINAL REPORT SECURITY INVALIDATION */
+
+  const sessionReportModal = $("sfuSessionReport");
+
+  if (sessionReportModal) {
+    sessionReportModal.hidden = true;
+  }
+
+  const sessionReportLobbyBtn = $("sfuReportLobbyBtn");
+
+  if (sessionReportLobbyBtn) {
+    sessionReportLobbyBtn.disabled = true;
+  }
 
   viewerLeaving = true;
   viewerConnected = false;
@@ -30871,6 +31222,8 @@ class SfuBeautyVideoProcessor {
 
     this.destroyed = false;
 
+    this.lifecycleEpoch = 0;
+
     this.lastDraw = -Infinity;
 
     this.fps = SFU_VIDEO_PROFILE.fps;
@@ -30878,6 +31231,13 @@ class SfuBeautyVideoProcessor {
   }
 
   async init(options) {
+
+    if (sfuHostMediaTerminated()) {
+      options.track?.stop();
+      throw new Error("Beauty session terminated.");
+    }
+
+    const epoch = ++this.lifecycleEpoch;
 
     this.destroyed = false;
 
@@ -30918,6 +31278,18 @@ class SfuBeautyVideoProcessor {
 
       await this.restart(options);
 
+      if (
+        this.destroyed ||
+        this.lifecycleEpoch !== epoch ||
+        sfuHostMediaTerminated()
+      ) {
+        if (sfuHostMediaTerminated()) {
+          options.track?.stop();
+        }
+
+        throw new Error("Beauty initialization cancelled.");
+      }
+
       this.stream =
         canvas.captureStream(this.fps);
 
@@ -30934,7 +31306,11 @@ class SfuBeautyVideoProcessor {
 
       const draw = timestamp => {
 
-        if (this.destroyed) return;
+        if (
+          this.destroyed ||
+          this.lifecycleEpoch !== epoch ||
+          sfuHostMediaTerminated()
+        ) return;
 
         if (
 
@@ -30981,8 +31357,10 @@ class SfuBeautyVideoProcessor {
 
   this.destroyed = true;
 
+  const recoveryRoom = lkRoom;
+
   const publication =
-    lkRoom?.localParticipant
+    recoveryRoom?.localParticipant
       ?.getTrackPublication(Track.Source.Camera);
 
   const track = publication?.videoTrack;
@@ -30994,6 +31372,11 @@ class SfuBeautyVideoProcessor {
     track.stopProcessor()
 
       .then(() => {
+
+        if (
+          sfuHostMediaTerminated() ||
+          lkRoom !== recoveryRoom
+        ) return;
 
         syncSfuBeautyUI();
 
@@ -31028,7 +31411,11 @@ class SfuBeautyVideoProcessor {
 
       const schedule = () => {
 
-        if (this.destroyed) return;
+        if (
+          this.destroyed ||
+          this.lifecycleEpoch !== epoch ||
+          sfuHostMediaTerminated()
+        ) return;
 
         if (
           typeof video.requestVideoFrameCallback
@@ -31061,16 +31448,45 @@ class SfuBeautyVideoProcessor {
 
   async restart(options) {
 
-    if (!this.video) return;
+    if (sfuHostMediaTerminated()) {
+      options.track?.stop();
+      throw new Error("Beauty session terminated.");
+    }
 
-    this.video.srcObject =
+    if (!this.video || this.destroyed) return;
+
+    const epoch = this.lifecycleEpoch;
+    const video = this.video;
+
+    video.srcObject =
       new MediaStream([options.track]);
 
-    await this.video.play();
+    try {
+
+      await video.play();
+
+    } finally {
+
+      if (sfuHostMediaTerminated()) {
+        options.track?.stop();
+      }
+
+    }
+
+    if (
+      this.destroyed ||
+      this.lifecycleEpoch !== epoch ||
+      this.video !== video ||
+      sfuHostMediaTerminated()
+    ) {
+      throw new Error("Beauty restart cancelled.");
+    }
 
   }
 
   async destroy() {
+
+    this.lifecycleEpoch++;
 
     this.destroyed = true;
 
@@ -31091,6 +31507,29 @@ class SfuBeautyVideoProcessor {
     }
 
     if (this.video) {
+
+      /* TERMINAL RAW CAMERA RELEASE */
+
+      if (sfuHostMediaTerminated()) {
+
+        const rawTracks =
+          this.video.srcObject?.getTracks?.() || [];
+
+        for (const rawTrack of rawTracks) {
+
+          try {
+
+            rawTrack.stop();
+
+          } catch (error) {
+
+            console.warn("[SFU RAW CAMERA RELEASE]", error);
+
+          }
+
+        }
+
+      }
 
       this.video.pause();
 
@@ -31159,11 +31598,14 @@ async function applySfuBeautyFilter() {
   if (
     isViewer ||
     !lkRoom ||
-    !cameraOn
+    !cameraOn ||
+    sfuHostMediaTerminated()
   ) return;
 
+  const mediaRoom = lkRoom;
+
   const publication =
-    lkRoom.localParticipant
+    mediaRoom.localParticipant
       .getTrackPublication(Track.Source.Camera);
 
   const track = publication?.videoTrack;
@@ -31178,8 +31620,20 @@ async function applySfuBeautyFilter() {
     if (
       existing?.name === "livestreampro-beauty"
     ) {
+      try {
 
-      await track.stopProcessor();
+        await track.stopProcessor();
+
+      } finally {
+
+        sfuReleaseLateHostMedia(mediaRoom, track);
+
+      }
+
+      if (
+        sfuHostMediaTerminated() ||
+        lkRoom !== mediaRoom
+      ) return;
 
       attachLocalCamera();
 
@@ -31205,11 +31659,43 @@ async function applySfuBeautyFilter() {
 
   try {
 
-    await track.setProcessor(processor, true);
+    try {
+
+      await track.setProcessor(processor, true);
+
+    } finally {
+
+      if (sfuHostMediaTerminated()) {
+
+        sfuReleaseLateHostMedia(mediaRoom, track);
+
+        try {
+
+          await processor.destroy();
+
+        } catch (error) {
+
+          console.warn("[SFU BEAUTY TERMINAL CLEANUP]", error);
+
+        }
+
+      }
+
+    }
+
+    if (
+      sfuHostMediaTerminated() ||
+      lkRoom !== mediaRoom
+    ) return;
 
     attachLocalCamera();
 
   } catch (error) {
+
+    if (
+      sfuHostMediaTerminated() ||
+      lkRoom !== mediaRoom
+    ) return;
 
     console.warn(
       "[SFU BEAUTY] Filter unavailable:",
@@ -31219,6 +31705,11 @@ async function applySfuBeautyFilter() {
     try {
       await track.stopProcessor();
     } catch {}
+
+    if (
+      sfuHostMediaTerminated() ||
+      lkRoom !== mediaRoom
+    ) return;
 
     sfuBeautyMode = "off";
 
@@ -32037,16 +32528,26 @@ async function resumeHostCamera(
     };
 
 
-    if (track) {
+    try {
 
-      await track.restartTrack(options);
+      if (track) {
 
-    } else {
+        await track.restartTrack(options);
 
-      await room.localParticipant
-        .setCameraEnabled(true, options);
+      } else {
+
+        await room.localParticipant
+          .setCameraEnabled(true, options);
+
+      }
+
+    } finally {
+
+      sfuReleaseLateHostMedia(room, track);
 
     }
+
+    if (sfuHostMediaTerminated()) return;
 
 
     if (
@@ -32080,10 +32581,18 @@ async function resumeHostCamera(
     }
 
 
-    await applySfuBeautyFilter();
+    try {
 
+      await applySfuBeautyFilter();
+
+    } finally {
+
+      sfuReleaseLateHostMedia(room);
+
+    }
 
     if (
+      sfuHostMediaTerminated() ||
       !isHostCameraResumeCurrent(room, epoch)
     ) return;
 
@@ -32097,6 +32606,8 @@ async function resumeHostCamera(
 
 
   } catch (error) {
+
+    if (sfuHostMediaTerminated()) return;
 
     console.warn(
       "[SFU HOST CAMERA RESUME]",
@@ -32411,18 +32922,60 @@ if (
       assertSfuSessionActive();
 
       // Restore previous camera / microphone state.
-      await lkRoom.localParticipant
-        .setCameraEnabled(cameraOn);
+      const mediaRoom = lkRoom;
+
+      try {
+
+        await mediaRoom.localParticipant
+          .setCameraEnabled(cameraOn);
+
+      } finally {
+
+        sfuReleaseLateHostMedia(mediaRoom);
+
+      }
+
       assertSfuSessionActive();
 
-      await lkRoom.localParticipant
-        .setMicrophoneEnabled(micOn);
+      if (lkRoom !== mediaRoom) {
+        throw new Error("Recovery media room changed.");
+      }
+
+      try {
+
+        await mediaRoom.localParticipant
+          .setMicrophoneEnabled(micOn);
+
+      } finally {
+
+        sfuReleaseLateHostMedia(mediaRoom);
+
+      }
+
       assertSfuSessionActive();
+
+      if (lkRoom !== mediaRoom) {
+        throw new Error("Recovery media room changed.");
+      }
 
 
 if (cameraOn) {
 
-  await applySfuBeautyFilter();
+  try {
+
+    await applySfuBeautyFilter();
+
+  } finally {
+
+    sfuReleaseLateHostMedia(mediaRoom);
+
+  }
+
+  assertSfuSessionActive();
+
+  if (lkRoom !== mediaRoom) {
+    throw new Error("Recovery media room changed.");
+  }
 
   attachLocalCamera();
 
@@ -32459,8 +33012,34 @@ if (cameraOn) {
       );
     }
 
-    // Restore camera orientation after reconnect
+/* SFU SESSION REPORT V1.0H.2B.2D.2
+   RECOVERY IDENTITY REVALIDATION */
+
+if (ready.reportIdentity) {
+
+  if (!sfuApplyReportIdentity(ready.reportIdentity)) {
+
+    terminateSfuRecovery(
+      "ROOM_ENDED",
+      "Your livestream session cannot be verified."
+    );
+
+    return;
+
+  }
+
+} else {
+
+  console.warn(
+    "[SFU REPORT] Recovery identity unavailable."
+  );
+
+}
+
+// Restore camera orientation after reconnect
 await syncCameraFacingToServer();
+
+assertSfuSocketCurrent(signalingId);
 
     // Restore chat and PK state.
     loadSfuChatHistory();
@@ -32479,7 +33058,9 @@ await syncCameraFacingToServer();
     console.log("[HOST RECOVERY] Restored");
 
   } catch (error) {
-    if (sfuRecoveryTerminated) return;
+
+    if (sfuHostMediaTerminated()) return;
+
     console.warn(
       "[HOST RECOVERY]",
       hostRecoveryAttempts,
@@ -32606,6 +33187,172 @@ socket.on("room-closed", () => {
 
 
 
+
+/* ==========================================
+   SFU LIVE SESSION REPORT V1.0F.2B.6B
+   TERMINAL MEDIA RACE GUARD
+========================================== */
+
+function sfuHostMediaTerminated() {
+
+  return (
+    stopping ||
+    hostSessionEnded ||
+    sfuRecoveryTerminated
+  );
+
+}
+
+
+/* ==========================================
+   SFU TERMINAL TRACK RELEASE V1.0
+========================================== */
+
+function sfuReleaseTerminalTrack(track) {
+
+  if (!track || !sfuHostMediaTerminated()) return;
+
+  const tracks = new Set();
+
+  let processor = null;
+
+  try {
+
+    processor = track.getProcessor?.();
+
+    if (processor?.name === "livestreampro-beauty") {
+
+      const rawTracks =
+        processor.video?.srcObject?.getTracks?.() || [];
+
+      for (const rawTrack of rawTracks) {
+        tracks.add(rawTrack);
+      }
+
+      if (processor.processedTrack) {
+        tracks.add(processor.processedTrack);
+      }
+
+    }
+
+  } catch (error) {
+
+    console.warn("[SFU PROCESSOR INSPECTION]", error);
+
+  }
+
+  try {
+
+    if (track.mediaStreamTrack) {
+      tracks.add(track.mediaStreamTrack);
+    }
+
+  } catch (error) {
+
+    console.warn("[SFU TRACK INSPECTION]", error);
+
+  }
+
+  for (const mediaTrack of tracks) {
+
+    try {
+
+      mediaTrack.stop();
+
+    } catch (error) {
+
+      console.warn("[SFU TERMINAL TRACK STOP]", error);
+
+    }
+
+  }
+
+  if (processor?.name === "livestreampro-beauty") {
+
+    try {
+
+      void Promise.resolve(processor.destroy())
+        .catch(error => {
+          console.warn("[SFU TERMINAL PROCESSOR]", error);
+        });
+
+    } catch (error) {
+
+      console.warn("[SFU TERMINAL PROCESSOR]", error);
+
+    }
+
+  }
+
+}
+
+
+
+function sfuReleaseLateHostMedia(room, track = null) {
+
+  if (!sfuHostMediaTerminated()) return false;
+
+  try {
+
+        sfuReleaseTerminalTrack(track);
+
+  } catch (error) {
+
+    console.warn("[SFU LATE TRACK]", error);
+
+  }
+
+  if (!room) return true;
+
+  try {
+
+    const publications =
+      room.localParticipant?.trackPublications;
+
+    if (publications) {
+
+      for (const publication of publications.values()) {
+
+        try {
+
+                  sfuReleaseTerminalTrack(publication.track);
+
+        } catch (error) {
+
+          console.warn("[SFU LATE MEDIA]", error);
+
+        }
+
+      }
+
+    }
+
+  } catch (error) {
+
+    console.warn("[SFU LATE RELEASE]", error);
+
+  }
+
+  try {
+
+    void room.disconnect(true).catch(error => {
+
+      console.warn("[SFU LATE DISCONNECT]", error);
+
+    });
+
+  } catch (error) {
+
+    console.warn("[SFU LATE ROOM]", error);
+
+  }
+
+  return true;
+
+}
+
+
+
 async function startLive() {
 
   if (
@@ -32616,9 +33363,27 @@ async function startLive() {
     sfuStarting
   ) return;
 
-  sfuStarting = true;
+sfuStarting = true;
 
-  showMessage("Starting livestream...");
+try {
+
+  sfuReportStartRequestId = crypto.randomUUID();
+
+  sfuActiveReportIdentity = null;
+
+} catch (error) {
+
+  sfuStarting = false;
+
+  console.warn("[SFU START IDENTITY]", error);
+
+  showMessage("Unable to initialize livestream session.");
+
+  return;
+
+}
+
+showMessage("Starting livestream...");
 
   try {
 
@@ -32627,18 +33392,60 @@ async function startLive() {
     assertSfuSessionActive();
 
 
-await lkRoom.localParticipant.setCameraEnabled(true);
+const mediaRoom = lkRoom;
+
+try {
+
+  await mediaRoom.localParticipant.setCameraEnabled(true);
+
+} finally {
+
+  sfuReleaseLateHostMedia(mediaRoom);
+
+}
+
 assertSfuSessionActive();
-await lkRoom.localParticipant.setMicrophoneEnabled(true);
+
+if (lkRoom !== mediaRoom) {
+  throw new Error("Host media room changed.");
+}
+
+try {
+
+  await mediaRoom.localParticipant.setMicrophoneEnabled(true);
+
+} finally {
+
+  sfuReleaseLateHostMedia(mediaRoom);
+
+}
+
 assertSfuSessionActive();
+
+if (lkRoom !== mediaRoom) {
+  throw new Error("Host media room changed.");
+}
 
 started = true;
 cameraOn = true;
 micOn = true;
 
 // Apply selected beauty preset
-await applySfuBeautyFilter();
+try {
+
+  await applySfuBeautyFilter();
+
+} finally {
+
+  sfuReleaseLateHostMedia(mediaRoom);
+
+}
+
 assertSfuSessionActive();
+
+if (lkRoom !== mediaRoom) {
+  throw new Error("Host media room changed.");
+}
 
 // Show filtered local camera
 attachLocalCamera();
@@ -32670,10 +33477,8 @@ cameraSwitching = false;
 updateCameraMirror();
 
 
-    setHostButtons(true);
-    setStatus("LIVE", true);
-
-    $("videoBadge").textContent = "LIVE · SFU";
+setHostButtons(false);
+setStatus("STARTING");
 
 
 // Confirm livestream readiness first
@@ -32711,14 +33516,66 @@ if (!cameraSynced) {
 }
 
 assertSfuSessionActive();
-socket.emit("live-start", { roomId });
 
+/* SFU SESSION REPORT V1.0H.2B.3B.3B.2B.3
+   SEND START HANDSHAKE */
 
-    showMessage("Your livestream is now active.");
+if (
+  !socket.connected ||
+  !sfuReportValidSessionId(sfuReportStartRequestId)
+) {
+  throw new Error("Livestream session identity unavailable.");
+}
+
+socket.volatile.emit("live-start", {
+  roomId,
+  startRequestId: sfuReportStartRequestId
+});
+
+/* FINAL START CONFIRMATION */
+
+const confirmationDeadline = Date.now() + 6000;
+
+while (
+  !sfuActiveReportIdentity &&
+  Date.now() < confirmationDeadline
+) {
+  assertSfuSessionActive();
+
+  if (!socket.connected) break;
+
+  await new Promise(resolve => setTimeout(resolve, 100));
+}
+
+assertSfuSessionActive();
+
+if (
+  !socket.connected ||
+  !sfuActiveReportIdentity ||
+  sfuActiveReportIdentity.startRequestId !==
+    sfuReportStartRequestId
+) {
+  console.warn("[SFU START] Session confirmation unavailable");
+
+  sfuStarting = false;
+
+  await stopLive();
+
+  return;
+}
+
+setHostButtons(true);
+setStatus("LIVE", true);
+
+$("videoBadge").textContent = "LIVE · SFU";
+
+showMessage("Your livestream is now active.");
 
 
 } catch (error) {
-  if (sfuRecoveryTerminated) return;
+
+  if (sfuHostMediaTerminated()) return;
+
   console.error("[SFU HOST]", error);
 
   if (lkRoom) {
@@ -32754,9 +33611,26 @@ async function toggleCamera() {
   ) return;
 
   try {
+    const mediaRoom = lkRoom;
+
+    if (sfuHostMediaTerminated()) return;
+
     const next = !cameraOn;
 
-    await lkRoom.localParticipant.setCameraEnabled(next);
+    try {
+
+      await mediaRoom.localParticipant.setCameraEnabled(next);
+
+    } finally {
+
+      sfuReleaseLateHostMedia(mediaRoom);
+
+    }
+
+    if (
+      sfuHostMediaTerminated() ||
+      lkRoom !== mediaRoom
+    ) return;
 
     cameraOn = next;
 
@@ -32773,7 +33647,20 @@ lspSfuStudioButtonText(
 
 if (cameraOn) {
 
-  await applySfuBeautyFilter();
+  try {
+
+    await applySfuBeautyFilter();
+
+  } finally {
+
+    sfuReleaseLateHostMedia(mediaRoom);
+
+  }
+
+  if (
+    sfuHostMediaTerminated() ||
+    lkRoom !== mediaRoom
+  ) return;
 
   attachLocalCamera();
 
@@ -32812,6 +33699,10 @@ async function flipCamera() {
     return;
   }
 
+  const mediaRoom = lkRoom;
+
+  if (sfuHostMediaTerminated()) return;
+
   const button = $("flipCameraBtn");
 
   cameraSwitching = true;
@@ -32838,17 +33729,33 @@ async function flipCamera() {
     }
 
     // LiveKit thay nguồn camera trên track hiện tại.
-await cameraTrack.restartTrack({
+try {
 
-  facingMode: nextFacing,
+  await cameraTrack.restartTrack({
 
-  resolution:
-    SFU_VIDEO_PROFILE.resolution,
+    facingMode: nextFacing,
 
-  frameRate:
-    SFU_VIDEO_PROFILE.fps
+    resolution:
+      SFU_VIDEO_PROFILE.resolution,
 
-});
+    frameRate:
+      SFU_VIDEO_PROFILE.fps
+
+  });
+
+} finally {
+
+  sfuReleaseLateHostMedia(
+    mediaRoom,
+    cameraTrack
+  );
+
+}
+
+if (
+  sfuHostMediaTerminated() ||
+  lkRoom !== mediaRoom
+) return;
     // Kiểm tra camera được trình duyệt chọn.
     const actualFacing =
       cameraTrack.mediaStreamTrack
@@ -32901,12 +33808,28 @@ async function toggleMic() {
   if (!lkRoom || !started) return;
 
   try {
+    const mediaRoom = lkRoom;
+
+    if (sfuHostMediaTerminated()) return;
+
     const next = !micOn;
 
-    await lkRoom.localParticipant.setMicrophoneEnabled(next);
+    try {
+
+      await mediaRoom.localParticipant.setMicrophoneEnabled(next);
+
+    } finally {
+
+      sfuReleaseLateHostMedia(mediaRoom);
+
+    }
+
+    if (
+      sfuHostMediaTerminated() ||
+      lkRoom !== mediaRoom
+    ) return;
 
     micOn = next;
-
 lspSfuStudioButtonText(
   "micBtn",
   micOn ? "MICROPHONE ON" : "MICROPHONE OFF"
@@ -32920,35 +33843,1015 @@ lspSfuStudioButtonText(
 }
 
 
-async function stopLive() {
 
+/* ==========================================
+   SFU LIVE SESSION REPORT V1.0E.3
+   DATA VALIDATION & RENDERING ENGINE
+========================================== */
 
-  if (stopping) return;
+const SFU_REPORT_METRICS = Object.freeze([
+  { key: "duration", label: "Live Duration", max: 25 },
+  { key: "audience", label: "Audience", max: 25 },
+  { key: "retention", label: "Viewer Retention", max: 20 },
+  { key: "engagement", label: "Engagement", max: 20 },
+  { key: "stability", label: "Stability", max: 10 }
+]);
 
-  if (pkMatch && socket.connected) {
-  socket.emit("sfu:pk:stop", { roomId }, () => {});
+const SFU_REPORT_GRADE_NAMES = Object.freeze({
+  S: "Outstanding",
+  A: "Excellent",
+  B: "Good",
+  C: "Fair",
+  D: "Needs Improvement"
+});
+
+function sfuReportValidNumber(value) {
+
+  return (
+    Number.isSafeInteger(value) &&
+    value >= 0
+  );
+
 }
 
-  stopping = true;
-  setSfuChatLive(false);
+/* SFU SESSION REPORT NUMBER I18N V1.0G */
+
+const sfuReportNumberValues = new Map();
+
+function sfuReportFormatNumber(value) {
+
+  if (!sfuReportValidNumber(value)) {
+    return "—";
+  }
+
+  let language = "en";
 
   try {
-    if (started) {
-      socket.emit("live-stop", { roomId });
+
+    language =
+      globalThis.LSPi18n?.getLanguage() || "en";
+
+  } catch {}
+
+  const locale = language === "vi"
+    ? "vi-VN"
+    : "en-US";
+
+  return value.toLocaleString(locale);
+
+}
+
+function sfuReportSetNumber(id, value) {
+
+  const element = $(id);
+
+  if (!element) return;
+
+  const valid = sfuReportValidNumber(value);
+
+  if (valid) {
+
+    sfuReportNumberValues.set(id, value);
+
+  } else {
+
+    sfuReportNumberValues.delete(id);
+
+  }
+
+  element.textContent = sfuReportFormatNumber(value);
+
+}
+
+function sfuReportRefreshNumbers() {
+
+  for (const [id, value] of sfuReportNumberValues) {
+
+    const element = $(id);
+
+    if (!element) continue;
+
+    element.textContent =
+      sfuReportFormatNumber(value);
+
+  }
+
+}
+
+function sfuReportFormatDuration(value) {
+
+  if (!sfuReportValidNumber(value)) {
+    return "—";
+  }
+
+  const seconds = Math.floor(value / 1000);
+
+  const hours = Math.floor(seconds / 3600);
+
+  const minutes = Math.floor(
+    (seconds % 3600) / 60
+  );
+
+  const remaining = seconds % 60;
+
+  return [
+    hours,
+    minutes,
+    remaining
+  ].map(n => String(n).padStart(2, "0")).join(":");
+
+}
+
+function sfuReportValidateRating(rating) {
+
+  if (
+    !rating ||
+    rating.version !== 1 ||
+    rating.available !== true ||
+    !sfuReportValidNumber(rating.score) ||
+    rating.score > 100 ||
+    !rating.breakdown ||
+    typeof rating.breakdown !== "object" ||
+    Array.isArray(rating.breakdown)
+  ) {
+    return false;
+  }
+
+  const expectedGrade =
+    rating.score >= 90 ? "S" :
+    rating.score >= 70 ? "A" :
+    rating.score >= 55 ? "B" :
+    rating.score >= 40 ? "C" : "D";
+
+  if (rating.grade !== expectedGrade) {
+    return false;
+  }
+
+  let total = 0;
+
+  for (const metric of SFU_REPORT_METRICS) {
+
+    const value = rating.breakdown[metric.key];
+
+    if (
+      !sfuReportValidNumber(value) ||
+      value > metric.max
+    ) {
+      return false;
     }
 
-    if (lkRoom) {
-      await lkRoom.disconnect();
-      lkRoom = null;
+    total += value;
+
+  }
+
+  return total === rating.score;
+
+}
+
+function sfuReportValidatePayload(data) {
+
+  if (
+    !data ||
+    typeof data !== "object" ||
+    Array.isArray(data) ||
+    data.version !== 1 ||
+    typeof data.roomId !== "string" ||
+    data.roomId !== String(roomId) ||
+    !sfuReportValidNumber(data.endedAt) ||
+    data.endedAt === 0
+  ) {
+    return false;
+  }
+
+  return true;
+
+}
+
+function sfuReportSetText(id, value) {
+
+  const element = $(id);
+
+  if (element) {
+    element.textContent = String(value);
+  }
+
+}
+
+function sfuReportRenderMetrics(rating) {
+
+  const container = $("sfuReportMetrics");
+
+  container.replaceChildren();
+
+  for (const metric of SFU_REPORT_METRICS) {
+
+    const value = rating.breakdown[metric.key];
+
+    const item = document.createElement("div");
+
+    item.className = "sfu-report-metric";
+
+    const label = document.createElement("div");
+
+    label.className = "sfu-report-metric-label";
+
+    const name = document.createElement("span");
+
+    lspSfuSetText(name, metric.label);
+
+    const score = document.createElement("span");
+
+    score.textContent = `${value}/${metric.max}`;
+
+    label.append(name, score);
+
+    const progress = document.createElement("div");
+
+    progress.className = "sfu-report-progress";
+
+    progress.setAttribute("role", "progressbar");
+
+    lspSfuSetInterfaceAttr(
+  progress,
+  "aria-label",
+  metric.label
+);
+
+    progress.setAttribute("aria-valuemin", "0");
+
+    progress.setAttribute(
+      "aria-valuemax",
+      String(metric.max)
+    );
+
+    progress.setAttribute(
+      "aria-valuenow",
+      String(value)
+    );
+
+    const bar = document.createElement("span");
+
+    bar.style.width = `${value / metric.max * 100}%`;
+
+    progress.append(bar);
+
+    item.append(label, progress);
+
+    container.append(item);
+
+  }
+
+}
+
+function sfuRenderSessionReport(data) {
+
+  if (
+    isViewer ||
+    !sfuReportValidatePayload(data)
+  ) {
+    return false;
+  }
+
+  const validSessionId =
+    typeof data.sessionId === "string" &&
+    /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(
+      data.sessionId
+    );
+
+  const validDuration =
+    sfuReportValidNumber(data.startedAt) &&
+    data.startedAt > 0 &&
+    data.endedAt >= data.startedAt &&
+    data.durationMs === data.endedAt - data.startedAt;
+
+  /* ==========================================
+     SFU LIVE SESSION REPORT V1.0E.5A
+     COUNTER CONSISTENCY PROTECTION
+  ========================================== */
+
+  const validViewerCounters =
+    sfuReportValidNumber(data.viewerJoins) &&
+    sfuReportValidNumber(data.viewerLeaves) &&
+    data.viewerLeaves <= data.viewerJoins;
+
+  const validUniqueCounter =
+    sfuReportValidNumber(data.uniqueViewers) &&
+    data.uniqueViewers <= data.viewerJoins &&
+    (
+      data.viewerJoins === 0 ||
+      data.uniqueViewers > 0
+    );
+
+  const viewerComplete =
+    validSessionId &&
+    data.viewerTrackingTruncated === false &&
+    validViewerCounters;
+
+  const uniqueComplete =
+    viewerComplete &&
+    data.uniqueViewersTruncated === false &&
+    validUniqueCounter;
+
+  const diamondComplete =
+    validSessionId &&
+    data.diamondTrackingIncomplete === false &&
+    sfuReportValidNumber(data.diamondsReceived);
+
+  sfuReportSetText(
+    "sfuReportDuration",
+    validDuration
+      ? sfuReportFormatDuration(data.durationMs)
+      : "—"
+  );
+
+  sfuReportSetNumber(
+    "sfuReportUnique",
+    uniqueComplete
+      ? data.uniqueViewers
+      : null
+  );
+
+  sfuReportSetNumber(
+    "sfuReportJoins",
+    viewerComplete
+      ? data.viewerJoins
+      : null
+  );
+
+  sfuReportSetNumber(
+    "sfuReportLeaves",
+    viewerComplete
+      ? data.viewerLeaves
+      : null
+  );
+
+  sfuReportSetNumber(
+    "sfuReportDiamonds",
+    diamondComplete
+      ? data.diamondsReceived
+      : null
+  );
+
+  const rating = data.rating;
+
+  const ratingAvailable =
+    validSessionId &&
+    validDuration &&
+    data.durationMs > 0 &&
+    viewerComplete &&
+    uniqueComplete &&
+    diamondComplete &&
+    data.statisticsComplete === true &&
+    data.commentTrackingIncomplete === false &&
+    data.hostTrackingIncomplete === false &&
+    sfuReportValidateRating(rating);
+
+  const ratingElement = $("sfuReportRating");
+  const breakdown = $("sfuReportBreakdown");
+  const notice = $("sfuReportNotice");
+
+  ratingElement.dataset.grade = ratingAvailable
+    ? rating.grade
+    : "NA";
+
+  sfuReportSetText(
+    "sfuReportGrade",
+    ratingAvailable ? rating.grade : "—"
+  );
+
+lspSfuSetText(
+  $("sfuReportGradeName"),
+  ratingAvailable
+    ? SFU_REPORT_GRADE_NAMES[rating.grade]
+    : "Unavailable"
+);
+
+  sfuReportSetText(
+    "sfuReportScore",
+    ratingAvailable
+      ? `${rating.score} / 100`
+      : "— / 100"
+  );
+
+  $("sfuReportMetrics").replaceChildren();
+
+  breakdown.hidden = !ratingAvailable;
+
+  if (ratingAvailable) {
+
+    sfuReportRenderMetrics(rating);
+
+  }
+
+  const incomplete =
+    !ratingAvailable ||
+    !sfuReportValidNumber(data.viewerJoins) ||
+    !sfuReportValidNumber(data.viewerLeaves) ||
+    !sfuReportValidNumber(data.uniqueViewers) ||
+    !sfuReportValidNumber(data.diamondsReceived);
+
+  notice.hidden = !incomplete;
+
+lspSfuSetText(
+  notice,
+  incomplete
+    ? "Some session statistics are unavailable."
+    : ""
+);
+
+  return true;
+
+}
+
+
+/* ==========================================
+   SFU LIVE SESSION REPORT V1.0F.2B.2
+   HOST STOP REPORT CONTROLLER
+========================================== */
+
+const SFU_REPORT_WAIT_MS = 6000;
+
+/* SFU SESSION REPORT V1.0H.2B.3B.3B.1
+   BOUNDED STOP RETRY */
+
+const SFU_REPORT_RETRY_MS = 500;
+const SFU_REPORT_MAX_ATTEMPTS = 10;
+
+let sfuPendingStopReport = null;
+
+/* SFU SESSION REPORT V1.0H.2B.2C
+   HOST SESSION IDENTITY CONTROLLER */
+
+let sfuActiveReportIdentity = null;
+
+/* SFU SESSION REPORT V1.0H.2B.3B.3B.2B.3
+   CLIENT START REQUEST IDENTITY */
+
+let sfuReportStartRequestId = null;
+
+function sfuReportValidSessionId(value) {
+
+  return (
+    typeof value === "string" &&
+    /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value)
+  );
+
+}
+
+/* SFU SESSION REPORT V1.0H.2B.2D.2
+   SHARED SESSION IDENTITY VALIDATION */
+
+function sfuApplyReportIdentity(data) {
+
+  if (
+    isViewer ||
+    !started ||
+    stopping ||
+    hostSessionEnded ||
+    sfuRecoveryTerminated ||
+    !socket.connected ||
+    !data ||
+    data.version !== 1 ||
+    data.roomId !== String(roomId) ||
+    !sfuReportValidSessionId(data.sessionId) ||
+    !Number.isSafeInteger(data.startedAt) ||
+    data.startedAt <= 0
+  ) {
+    return false;
+  }
+
+
+  /* SFU SESSION REPORT V1.0H.2B.3B.3B.2B.4C
+   INCOMING START IDENTITY PROTECTION */
+
+const expectedStartRequestId =
+  sfuReportStartRequestId;
+
+const incomingStartRequestId =
+  data.startRequestId ?? null;
+
+if (
+  incomingStartRequestId !== null &&
+  !sfuReportValidSessionId(incomingStartRequestId)
+) {
+  return false;
+}
+
+if (
+  expectedStartRequestId !== null &&
+  (
+    !sfuReportValidSessionId(expectedStartRequestId) ||
+    incomingStartRequestId !== expectedStartRequestId
+  )
+) {
+  return false;
+}
+
+
+  if (
+    sfuActiveReportIdentity &&
+    (
+      sfuActiveReportIdentity.sessionId !== data.sessionId ||
+      sfuActiveReportIdentity.startedAt !== data.startedAt
+    )
+  ) {
+    return false;
+  }
+
+sfuActiveReportIdentity = Object.freeze({
+  sessionId: data.sessionId,
+  startedAt: data.startedAt,
+  startRequestId: incomingStartRequestId
+});
+
+  return true;
+
+}
+
+socket.on("sfu:session:identity", data => {
+
+  sfuApplyReportIdentity(data);
+
+});
+
+function sfuRequestStopReport() {
+
+  return new Promise(resolve => {
+
+    if (
+      isViewer ||
+      !socket.connected ||
+      sfuPendingStopReport
+    ) {
+      resolve(null);
+      return;
     }
 
-    started = false;
-    setStatus("OFFLINE");
-    $("videoBadge").textContent = "ENDED";
+    let requestId;
+
+    try {
+      requestId = crypto.randomUUID();
+    } catch (error) {
+
+// Preserve stop compatibility with session binding.
+/* SFU SESSION REPORT V1.0H.2B.3B.2
+   NON BUFFERED FALLBACK STOP */
+
+if (socket.connected && !sfuRecoveryTerminated) {
+
+socket.volatile.emit("live-stop", {
+  roomId,
+  sessionId: sfuActiveReportIdentity?.sessionId ?? null,
+  startRequestId: sfuReportStartRequestId ?? null
+});
+
+}
+
+      resolve(null);
+      return;
+
+    }
+
+   const expectedSocketId = socket.id;
+
+const expectedSessionId =
+  sfuActiveReportIdentity?.sessionId ?? null;
+
+const expectedStartedAt =
+  sfuActiveReportIdentity?.startedAt ?? null;
+
+
+  /* SFU SESSION REPORT V1.0H.2B.3B.3B.2B.4A
+   STOP START IDENTITY BINDING */
+
+const expectedStartRequestId =
+  sfuReportValidSessionId(sfuReportStartRequestId)
+    ? sfuReportStartRequestId
+    : null;
+
+
+let timer = null;
+let retryTimer = null;
+let attempts = 0;
+let settled = false;
+
+    function finish(data) {
+
+      if (settled) return;
+
+      settled = true;
+
+      clearTimeout(timer);
+clearTimeout(retryTimer);
+
+timer = null;
+retryTimer = null;
+
+      socket.off("live-ended-stats", onReport);
+      socket.off("disconnect", onDisconnect);
+
+      if (
+        sfuPendingStopReport?.requestId === requestId
+      ) {
+        sfuPendingStopReport = null;
+      }
+
+      resolve(data);
+
+    }
+
+
+/* SFU SESSION REPORT V1.0H.2B.3B.3B.2B.4B
+   DUAL IDENTITY RESPONSE VALIDATION */
+
+function matchesStopIdentity(data) {
+
+  if (
+    !data ||
+    !sfuReportValidSessionId(data.sessionId) ||
+    !Number.isSafeInteger(data.startedAt) ||
+    data.startedAt <= 0 ||
+    !Number.isSafeInteger(data.endedAt) ||
+    data.endedAt < data.startedAt
+  ) {
+    return false;
+  }
+
+  const hasSessionIdentity =
+    sfuReportValidSessionId(expectedSessionId);
+
+  const hasStartIdentity =
+    sfuReportValidSessionId(expectedStartRequestId);
+
+  if (!hasSessionIdentity && !hasStartIdentity) {
+    return false;
+  }
+
+  if (
+    hasSessionIdentity &&
+    (
+      data.sessionId !== expectedSessionId ||
+      data.startedAt !== expectedStartedAt
+    )
+  ) {
+    return false;
+  }
+
+  if (
+    hasStartIdentity &&
+    data.startRequestId !== expectedStartRequestId
+  ) {
+    return false;
+  }
+
+  return true;
+
+}
+
+    function onReport(data) {
+
+      if (
+        !stopping ||
+        !socket.connected ||
+        socket.id !== expectedSocketId ||
+        !sfuReportValidatePayload(data) ||
+/* SFU SESSION REPORT V1.0H.2B.3B.1
+   STRICT RESPONSE SESSION BINDING */
+
+sfuRecoveryTerminated ||
+data.requestId !== requestId ||
+
+!matchesStopIdentity(data) ||
+
+sfuPendingStopReport?.requestId !== requestId ||
+sfuPendingStopReport?.socketId !== expectedSocketId ||
+sfuPendingStopReport?.sessionId !== expectedSessionId ||
+sfuPendingStopReport?.startedAt !== expectedStartedAt ||
+sfuPendingStopReport?.startRequestId !== expectedStartRequestId
+      ) {
+        return;
+      }
+
+      finish(data);
+
+    }
+
+    function onDisconnect() {
+      finish(null);
+    }
+
+sfuPendingStopReport = {
+  requestId,
+  socketId: expectedSocketId,
+  sessionId: expectedSessionId,
+  startedAt: expectedStartedAt,
+  startRequestId: expectedStartRequestId
+};
+
+    socket.on("live-ended-stats", onReport);
+    socket.on("disconnect", onDisconnect);
+
+    timer = setTimeout(() => {
+
+      console.warn("[SFU REPORT] Response timeout");
+
+      finish(null);
+
+    }, SFU_REPORT_WAIT_MS);
+
+/* SFU SESSION REPORT V1.0H.2B.3B.3B.1
+   RELIABLE STOP TRANSPORT */
+
+function sendStopAttempt() {
+
+  if (settled) return;
+
+  if (
+    !socket.connected ||
+    socket.id !== expectedSocketId ||
+    sfuRecoveryTerminated ||
+    !stopping ||
+    sfuPendingStopReport?.requestId !== requestId
+  ) {
+
+    finish(null);
+    return;
+
+  }
+
+  if (attempts >= SFU_REPORT_MAX_ATTEMPTS) {
+    return;
+  }
+
+  attempts++;
+
+  try {
+
+socket.volatile.emit("live-stop", {
+  roomId,
+  requestId,
+  sessionId: expectedSessionId,
+  startRequestId: expectedStartRequestId
+});
+
+  } catch (error) {
+
+    console.warn("[SFU STOP RETRY]", error);
+
+  }
+
+/* DUAL IDENTITY RETRY PROTECTION */
+
+if (
+  !settled &&
+  (
+    (
+      sfuReportValidSessionId(expectedSessionId) &&
+      Number.isSafeInteger(expectedStartedAt) &&
+      expectedStartedAt > 0
+    ) ||
+    sfuReportValidSessionId(expectedStartRequestId)
+  ) &&
+  attempts < SFU_REPORT_MAX_ATTEMPTS
+) {
+
+    retryTimer = setTimeout(
+      sendStopAttempt,
+      SFU_REPORT_RETRY_MS
+    );
+
+  }
+
+}
+
+sendStopAttempt();
+
+  });
+
+}
+
+/* ==========================================
+   SFU LIVE SESSION REPORT V1.0F.2B.4
+   HOST STOP & MEDIA RELEASE
+========================================== */
+
+async function stopLive() {
+
+ if (isViewer || stopping || sfuStarting) return;
+
+  if (!started) {
+    goLobby();
+    return;
+  }
+
+  /* TERMINAL STATE */
+
+  stopping = true;
+  hostSessionEnded = true;
+  started = false;
+
+  clearTimeout(hostRecoveryTimer);
+  hostRecoveryTimer = null;
+
+    /* TERMINAL CAMERA RESUME INVALIDATION */
+
+  hostCameraResumeEpoch++;
+
+  clearTimeout(hostCameraResumeTimer);
+  hostCameraResumeTimer = null;
+
+
+  resetSfuFreezeWatch();
+
+  setSfuChatLive(false);
+  setChatReady(false);
+
+  setHostButtons(false);
+
+  $("stopBtn").disabled = true;
+  $("backBtn").disabled = true;
+
+  $("sfuRecoveryOverlay")?.classList.add("hidden");
+
+  closeStudioSettings();
+
+  setStatus("OFFLINE");
+
+  $("videoBadge").textContent = "ENDED";
+
+  /* REQUEST SERVER REPORT BEFORE DISCONNECT */
+
+  const reportPromise = sfuRequestStopReport()
+    .catch(error => {
+
+      console.warn("[SFU STOP REPORT]", error);
+
+      return null;
+
+    });
+
+  /* INVALIDATE PENDING PK CONNECTIONS */
+
+  pkConnectEpoch++;
+
+  /* TERMINAL PK STATE INVALIDATION */
+
+  pkMatch = null;
+  pkInvite = null;
+  pkRematchInvite = null;
+
+  pkAudioEnabled = false;
+
+  clearInterval(pkTimerInterval);
+  pkTimerInterval = null;
+
+  const primary = lkRoom;
+  const peer = pkPeerRoom;
+
+  lkRoom = null;
+  pkPeerRoom = null;
+
+  /* IMMEDIATE LOCAL MEDIA RELEASE */
+
+  for (const room of new Set([primary, peer])) {
+
+    if (!room) continue;
+
+    try {
+
+      const publications =
+        room.localParticipant?.trackPublications;
+
+      if (publications) {
+
+        for (const publication of publications.values()) {
+
+          try {
+
+                    sfuReleaseTerminalTrack(publication.track);
+
+          } catch (error) {
+
+            console.warn("[SFU TRACK STOP]", error);
+
+          }
+
+        }
+
+      }
+
+    } catch (error) {
+
+      console.warn("[SFU MEDIA RELEASE]", error);
+
+    }
+
+    try {
+
+      clearSfuRemoteMedia(room);
+
+    } catch (error) {
+
+      console.warn("[SFU REMOTE CLEANUP]", error);
+
+    }
+
+    try {
+
+      void room.disconnect(true).catch(error => {
+
+        console.warn("[SFU ROOM DISCONNECT]", error);
+
+      });
+
+    } catch (error) {
+
+      console.warn("[SFU DISCONNECT]", error);
+
+    }
+
+  }
+
+  /* WAIT FOR AUTHORITATIVE SERVER REPORT */
+
+  let report = null;
+
+  try {
+
+    report = await reportPromise;
 
   } finally {
-    goLobby();
+
+    socket.disconnect();
+
   }
+
+  /* TERMINAL REPORT SECURITY REVALIDATION */
+
+  if (sfuRecoveryTerminated) return;
+
+  /* RENDER REPORT OR UNAVAILABLE FALLBACK */
+
+  const fallback = {
+    version: 1,
+    roomId: String(roomId),
+    sessionId: null,
+    endedAt: Date.now(),
+    statisticsComplete: false,
+    rating: null
+  };
+
+  let rendered = false;
+
+  try {
+
+    rendered = sfuRenderSessionReport(
+      report || fallback
+    );
+
+  } catch (error) {
+
+    console.warn("[SFU REPORT RENDER]", error);
+
+  }
+
+  if (!rendered) {
+
+    sfuRenderSessionReport(fallback);
+
+  }
+
+  if (!report) {
+
+lspSfuSetText(
+  $("sfuReportNotice"),
+  "The server could not confirm your session report."
+);
+    $("sfuReportNotice").hidden = false;
+
+  }
+
+  /* HOST CONTROLLED LOBBY NAVIGATION */
+
+  const modal = $("sfuSessionReport");
+  const lobbyButton = $("sfuReportLobbyBtn");
+
+  lobbyButton.onclick = () => {
+
+    if (sfuRecoveryTerminated) return;
+
+    lobbyButton.disabled = true;
+
+    goLobby(true);
+
+  };
+
+  modal.hidden = false;
+
+  lobbyButton.focus({
+    preventScroll: true
+  });
+
 }
 
 
@@ -34601,29 +36504,101 @@ socket.on("room-closed", () => {
 
 async function exitViewer() {
 
+  if (viewerLeaving) return;
+
   viewerLeaving = true;
   viewerConnected = false;
 
+  /* ==========================================
+     SFU LIVE SESSION REPORT V1.0B.6D.3
+     CLIENT EXIT LIFECYCLE PROTECTION
+  ========================================== */
+
   if (viewerRecoveryTimer) {
+
     clearTimeout(viewerRecoveryTimer);
     viewerRecoveryTimer = null;
+
   }
 
   try {
-    if (lkRoom) {
-      await lkRoom.disconnect();
-      lkRoom = null;
+
+    if (socket.connected) {
+
+      await new Promise(resolve => {
+
+        socket.timeout(1000).emit(
+          "sfu:viewer:leave",
+          { roomId },
+          () => resolve()
+        );
+
+      });
+
     }
+
   } catch (error) {
-    console.warn("[SFU EXIT]", error);
+
+    console.warn("[SFU LEAVE INTENT]", error);
+
+  } finally {
+
+    socket.disconnect();
+
   }
 
-  socket.disconnect();
+  /* ==========================================
+     SFU LIVE SESSION REPORT V1.0B.6D.5
+     BOUNDED LIVEKIT DISCONNECT
+  ========================================== */
 
-  goLobby();
+  let disconnectTimer = null;
+
+  try {
+
+    const leavingRoom = lkRoom;
+
+    lkRoom = null;
+
+    if (leavingRoom) {
+
+      await Promise.race([
+
+        leavingRoom.disconnect(),
+
+        new Promise(resolve => {
+
+          disconnectTimer = setTimeout(() => {
+
+            console.warn("[SFU EXIT] Disconnect timeout");
+
+            resolve();
+
+          }, 3000);
+
+        })
+
+      ]);
+
+    }
+
+  } catch (error) {
+
+    console.warn("[SFU EXIT]", error);
+
+  } finally {
+
+    if (disconnectTimer !== null) {
+
+      clearTimeout(disconnectTimer);
+
+    }
+
+    goLobby();
+
+  }
+
 }
-
-
 
 $("cameraBtn").onclick = toggleCamera;
 $("flipCameraBtn").onclick = flipCamera;
@@ -34633,9 +36608,14 @@ $("micBtn").onclick = toggleMic;
 $("stopBtn").onclick = stopLive;
 
 $("backBtn").onclick = () => {
+
+  if (stopping || sfuRecoveryTerminated) return;
+
   if (started) stopLive();
   else goLobby();
+
 };
+
 
 $("viewerExitBtn").onclick = exitViewer;
 
@@ -36484,6 +38464,8 @@ pkCancel.addEventListener("click", async () => {
 
 socket.on("sfu:pk:rematch-invite", data => {
 
+    if (!isViewer && sfuHostMediaTerminated()) return;
+
   if (
     isViewer ||
     !pkMatch ||
@@ -36507,10 +38489,16 @@ socket.on("sfu:pk:rematch-invite", data => {
 });
 
 socket.on("sfu:pk:rematch-declined", () => {
+
+    if (!isViewer && sfuHostMediaTerminated()) return;
+
+
   showMessage("Opponent declined the rematch.");
 });
 
 socket.on("sfu:pk:rematch-expired", () => {
+
+    if (!isViewer && sfuHostMediaTerminated()) return;
 
   if (pkRematchInvite) {
     pkRematchInvite = null;
@@ -36523,6 +38511,10 @@ socket.on("sfu:pk:rematch-expired", () => {
 
 
 socket.on("sfu:pk:invite", data => {
+
+    if (!isViewer && sfuHostMediaTerminated()) return;
+
+
   if (isViewer || !started || pkMatch) return;
 
   pkInvite = data;
@@ -36539,6 +38531,8 @@ socket.on("sfu:pk:invite", data => {
 
 socket.on("sfu:pk:declined", () => {
 
+    if (!isViewer && sfuHostMediaTerminated()) return;
+
   showPkResultModal({
     type: "error",
     title: "INVITATION DECLINED",
@@ -36552,6 +38546,8 @@ socket.on("sfu:pk:declined", () => {
 
 
 socket.on("sfu:pk:cancelled", () => {
+
+    if (!isViewer && sfuHostMediaTerminated()) return;
 
   if (pkInvite) {
     pkInvite = null;
@@ -36578,6 +38574,10 @@ showPkResultModal({
 ========================================== */
 
 async function pkConnectPeer(match) {
+
+  /* PK TERMINAL CONNECTION GUARD */
+
+  if (!isViewer && sfuHostMediaTerminated()) return;
 
   if (pkConnecting || pkPeerRoom) return;
 
@@ -36619,6 +38619,7 @@ async function pkConnectPeer(match) {
 
     // Ignore an expired PK token response.
     if (
+      (!isViewer && sfuHostMediaTerminated()) ||
       pkMatch?.id !== match.id ||
       connectEpoch !== pkConnectEpoch
     ) return;
@@ -36642,6 +38643,7 @@ async function pkConnectPeer(match) {
       (track, publication, participant) => {
 
         if (
+          (!isViewer && sfuHostMediaTerminated()) ||
           pkMatch?.id !== match.id ||
           connectEpoch !== pkConnectEpoch ||
           !participant.identity.startsWith("host_")
@@ -36726,9 +38728,11 @@ async function pkConnectPeer(match) {
     /* REVALIDATE PK AFTER CONNECT */
 
     if (
+      (!isViewer && sfuHostMediaTerminated()) ||
       pkMatch?.id !== match.id ||
       connectEpoch !== pkConnectEpoch
     ) {
+
 
       clearSfuRemoteMedia(room);
 
@@ -36748,7 +38752,9 @@ async function pkConnectPeer(match) {
       pkPeerRoom = null;
 
       if (
+        (isViewer || !sfuHostMediaTerminated()) &&
         pkMatch?.id === match.id &&
+        connectEpoch === pkConnectEpoch &&
         socket.connected
       ) {
 
@@ -36759,7 +38765,10 @@ async function pkConnectPeer(match) {
         setTimeout(() => {
 
           if (
+            (isViewer || !sfuHostMediaTerminated()) &&
             pkMatch?.id === match.id &&
+            connectEpoch === pkConnectEpoch &&
+            socket.connected &&
             !pkPeerRoom
           ) {
 
@@ -36787,6 +38796,8 @@ async function pkConnectPeer(match) {
 
     }
 
+    if (!isViewer && sfuHostMediaTerminated()) return;
+
     console.error("[SFU PK PEER]", error);
 
     showMessage(
@@ -36803,6 +38814,8 @@ async function pkConnectPeer(match) {
 
 
 async function pkBegin(state) {
+
+  if (!isViewer && sfuHostMediaTerminated()) return;
 
   if (
     !state ||
@@ -36864,6 +38877,9 @@ pkAudioBtn.classList.remove("hidden");
 }
 
 async function pkEnd(data) {
+
+  if (!isViewer && sfuHostMediaTerminated()) return;
+
   if (!pkMatch || (data?.id && data.id !== pkMatch.id)) {
     return;
   }
@@ -36958,11 +38974,16 @@ if (
 
 socket.on("sfu:pk:started", async (state) => {
 
+  if (!isViewer && sfuHostMediaTerminated()) return;
+
   closePkResultModal();
 
   try {
     await pkBegin(state);
   } catch (error) {
+
+    if (!isViewer && sfuHostMediaTerminated()) return;
+
     console.error("[PK START]", error);
 
     showPkResultModal({
@@ -36985,6 +39006,8 @@ socket.on("sfu:pk:started", async (state) => {
 ========================================== */
 
 socket.on("sfu:pk:round-ended", state => {
+
+  if (!isViewer && sfuHostMediaTerminated()) return;
 
   if (!pkMatch || pkMatch.id !== state?.id) {
     return;
@@ -37033,6 +39056,8 @@ if (
 ========================================== */
 
 socket.on("sfu:pk:rematch-started", state => {
+
+  if (!isViewer && sfuHostMediaTerminated()) return;
 
   if (!state?.rooms?.includes(roomId)) return;
 
@@ -37091,6 +39116,8 @@ socket.on("sfu:pk:rematch-started", state => {
 
 socket.on("sfu:pk:score", data => {
 
+    if (!isViewer && sfuHostMediaTerminated()) return;
+
   if (!pkMatch || pkMatch.id !== data?.id) {
     return;
   }
@@ -37126,6 +39153,8 @@ socket.on("sfu:pk:ended", pkEnd);
 
 async function syncPK() {
 
+  if (!isViewer && sfuHostMediaTerminated()) return;
+
   if (!socket.connected) return;
 
   const previousMatch = pkMatch;
@@ -37143,6 +39172,7 @@ async function syncPK() {
     /* IGNORE STALE RESPONSES */
 
     if (
+      (!isViewer && sfuHostMediaTerminated()) ||
       !socket.connected ||
       socket.id !== previousSocketId ||
       pkMatch !== previousMatch
@@ -39797,6 +41827,199 @@ if (watchPlayButton) {
   </div>
 
 </div>
+
+
+<!-- ==========================================
+     SFU LIVE SESSION REPORT V1.0E.2
+     PREMIUM REPORT MODAL
+=========================================== -->
+
+<div id="sfuSessionReport" hidden>
+
+  <section
+    class="sfu-report-card"
+    role="dialog"
+    aria-modal="true"
+    aria-labelledby="sfuReportTitle"
+    tabindex="-1"
+  >
+
+    <header class="sfu-report-header">
+
+      <div class="sfu-report-check" aria-hidden="true">
+        ✓
+      </div>
+
+      <h2
+        id="sfuReportTitle" data-i18n="sfu.report.v1.title"
+        class="sfu-report-title"
+      >
+        Livestream Ended
+      </h2>
+
+      <p
+        id="sfuReportSubtitle" data-i18n="sfu.report.v1.subtitle"
+        class="sfu-report-subtitle"
+      >
+        Thank you for going live!
+      </p>
+
+    </header>
+
+    <div
+      id="sfuReportRating"
+      class="sfu-report-rating"
+      data-grade="NA"
+    >
+
+      <div
+        id="sfuReportRatingCaption" data-i18n="sfu.report.v1.rating"
+        class="sfu-report-rating-caption"
+      >
+        SESSION RATING
+      </div>
+
+      <div
+        id="sfuReportGrade"
+        class="sfu-report-grade"
+      >—</div>
+
+      <div
+        id="sfuReportGradeName"
+        class="sfu-report-grade-name"
+      >Unavailable</div>
+
+      <div
+        id="sfuReportScore"
+        class="sfu-report-score"
+      >— / 100</div>
+
+    </div>
+
+    <div class="sfu-report-grid">
+
+      <div class="sfu-report-stat">
+
+        <div class="sfu-report-stat-icon">◷</div>
+
+        <span
+          id="sfuReportDurationLabel" data-i18n="sfu.report.v1.duration"
+          class="sfu-report-label"
+        >Live Duration</span>
+
+        <strong
+          id="sfuReportDuration"
+          class="sfu-report-value"
+        >—</strong>
+
+      </div>
+
+      <div class="sfu-report-stat">
+
+        <div class="sfu-report-stat-icon">♙</div>
+
+        <span
+          id="sfuReportUniqueLabel" data-i18n="sfu.report.v1.uniqueViewers"
+          class="sfu-report-label"
+        >Unique Viewers</span>
+
+        <strong
+          id="sfuReportUnique"
+          class="sfu-report-value"
+        >—</strong>
+
+      </div>
+
+      <div class="sfu-report-stat">
+
+        <div class="sfu-report-stat-icon">↗</div>
+
+        <span
+          id="sfuReportJoinsLabel" data-i18n="sfu.report.v1.viewerJoins"
+          class="sfu-report-label"
+        >Viewer Joins</span>
+
+        <strong
+          id="sfuReportJoins"
+          class="sfu-report-value"
+        >—</strong>
+
+      </div>
+
+      <div class="sfu-report-stat">
+
+        <div class="sfu-report-stat-icon">↘</div>
+
+        <span
+          id="sfuReportLeavesLabel" data-i18n="sfu.report.v1.viewerLeaves"
+          class="sfu-report-label"
+        >Viewer Leaves</span>
+
+        <strong
+          id="sfuReportLeaves"
+          class="sfu-report-value"
+        >—</strong>
+
+      </div>
+
+    </div>
+
+    <div class="sfu-report-diamonds">
+
+      <div
+        class="sfu-report-diamond-icon"
+        aria-hidden="true"
+      >💎</div>
+
+      <div>
+
+        <span
+          id="sfuReportDiamondsLabel" data-i18n="sfu.report.v1.diamonds"
+          class="sfu-report-label"
+        >Diamonds Received</span>
+
+        <strong
+          id="sfuReportDiamonds"
+          class="sfu-report-diamond-value"
+        >—</strong>
+
+      </div>
+
+    </div>
+
+    <div
+      id="sfuReportBreakdown"
+      class="sfu-report-breakdown"
+      hidden
+    >
+
+      <div
+        id="sfuReportBreakdownTitle" data-i18n="sfu.report.v1.performance"
+        class="sfu-report-breakdown-title"
+      >Session Performance</div>
+
+      <div id="sfuReportMetrics"></div>
+
+    </div>
+
+    <div
+      id="sfuReportNotice"
+      class="sfu-report-notice"
+      role="status"
+      hidden
+    ></div>
+
+    <button
+      id="sfuReportLobbyBtn" data-i18n="sfu.report.v1.backLobby"
+      type="button"
+    >
+      Back to Lobby
+    </button>
+
+  </section>
+
+</div>
+
 
 </body>
 </html>
