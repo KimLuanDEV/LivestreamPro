@@ -9711,42 +9711,93 @@ body.social-page
 
 
 
+<style>
+html.social-ios-viewport-fix body.social-page .lp-tabbar,
+html.social-ios-viewport-fix body.social-page .lp-tabbar.hide {
+  bottom: calc(
+    var(--social-tabbar-gap)
+    + var(--social-safe-bottom)
+    - var(--social-viewport-offset, 0px)
+  ) !important;
+}
+</style>
+
 <script>
-(function socialViewportDiagnostic() {
+/* SOCIAL IOS VIEWPORT STABILIZATION V1.0 */
+
+(function initSocialIOSViewport() {
   if (!/iPhone|iPad|iPod/i.test(navigator.userAgent)) return;
   if (navigator.standalone !== true) return;
 
-  const nav = document.querySelector(".lp-tabbar");
-  if (!nav) return;
+  const root = document.documentElement;
+  const probe = document.createElement("div");
 
-  const panel = document.createElement("pre");
+  probe.style.cssText =
+    "position:fixed;visibility:hidden;pointer-events:none;" +
+    "padding-top:env(safe-area-inset-top,0px);";
 
-  panel.style.cssText =
-    "position:fixed;top:100px;left:8px;" +
-    "z-index:2147483647;background:#000;color:#0f0;" +
-    "padding:8px;font-size:10px;pointer-events:none;";
+  document.body.appendChild(probe);
 
-  document.body.appendChild(panel);
+  function syncViewport() {
+    const safeTop =
+      parseFloat(getComputedStyle(probe).paddingTop) || 0;
 
-  const start = performance.now();
-  const logs = [];
+    const missingHeight =
+      screen.height - window.innerHeight;
 
-  [0, 100, 300, 600, 1000, 2000, 3000].forEach(delay => {
-    setTimeout(() => {
-      logs.push(
-        Math.round(performance.now() - start) + "ms" +
-        " I:" + window.innerHeight +
-        " V:" + Math.round(window.visualViewport?.height || 0) +
-        " S:" + screen.height +
-        " B:" + getComputedStyle(nav).bottom +
-        " N:" + Math.round(nav.getBoundingClientRect().bottom)
+    const portrait =
+      window.matchMedia("(orientation: portrait)").matches;
+
+    const active = document.activeElement;
+
+    const editing = active?.matches(
+      "input,textarea,[contenteditable='true']"
+    );
+
+    const needsFix =
+      portrait &&
+      !editing &&
+      safeTop > 0 &&
+      missingHeight > 0 &&
+      Math.abs(missingHeight - safeTop) <= 3;
+
+    root.classList.toggle(
+      "social-ios-viewport-fix",
+      needsFix
+    );
+
+    if (needsFix) {
+      root.style.setProperty(
+        "--social-viewport-offset",
+        `${missingHeight}px`
       );
+    } else {
+      root.style.removeProperty(
+        "--social-viewport-offset"
+      );
+    }
+  }
 
-      panel.textContent = logs.join("\n");
-    }, delay);
+  syncViewport();
+
+  window.addEventListener("resize", syncViewport);
+  window.addEventListener("pageshow", syncViewport);
+
+  window.visualViewport?.addEventListener(
+    "resize",
+    syncViewport
+  );
+
+  document.addEventListener("focusin", syncViewport);
+  document.addEventListener("focusout", syncViewport);
+
+  [0, 100, 300, 600, 1000, 1500].forEach(delay => {
+    setTimeout(syncViewport, delay);
   });
 })();
 </script>
+
+
 
 
 </body>
