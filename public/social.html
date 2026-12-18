@@ -9708,5 +9708,46 @@ body.social-page
 <script src="/social.js?v=20261212-i18n-v10e"></script>
 <script src="/push-init.js?v=20261207-v12f3"></script>
 
+
+
+
+<script>
+(function socialViewportDiagnostic() {
+  if (!/iPhone|iPad|iPod/i.test(navigator.userAgent)) return;
+  if (navigator.standalone !== true) return;
+
+  const nav = document.querySelector(".lp-tabbar");
+  if (!nav) return;
+
+  const panel = document.createElement("pre");
+
+  panel.style.cssText =
+    "position:fixed;top:100px;left:8px;" +
+    "z-index:2147483647;background:#000;color:#0f0;" +
+    "padding:8px;font-size:10px;pointer-events:none;";
+
+  document.body.appendChild(panel);
+
+  const start = performance.now();
+  const logs = [];
+
+  [0, 100, 300, 600, 1000, 2000, 3000].forEach(delay => {
+    setTimeout(() => {
+      logs.push(
+        Math.round(performance.now() - start) + "ms" +
+        " I:" + window.innerHeight +
+        " V:" + Math.round(window.visualViewport?.height || 0) +
+        " S:" + screen.height +
+        " B:" + getComputedStyle(nav).bottom +
+        " N:" + Math.round(nav.getBoundingClientRect().bottom)
+      );
+
+      panel.textContent = logs.join("\n");
+    }, delay);
+  });
+})();
+</script>
+
+
 </body>
 </html>
