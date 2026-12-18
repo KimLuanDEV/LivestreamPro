@@ -115,6 +115,14 @@
     0 0 15px rgba(223,190,131,.25);
 }
 
+#sfuViewerJoinAvatar {
+  visibility: hidden;
+}
+
+#sfuViewerJoinAvatar.is-ready {
+  visibility: visible;
+}
+
 .sfu-viewer-join-content {
   min-width: 0;
   flex: 1;
@@ -37451,13 +37459,41 @@ function processSfuViewerJoinQueue() {
 
   sfuViewerJoinEffectBusy = true;
 
-  avatar.onerror = () => {
-    avatar.onerror = null;
-    avatar.src = "/icons/icon-192.png";
+  /* SFU VIEWER JOIN AVATAR RACE FIX V1.0C */
+
+  avatar.classList.remove("is-ready");
+
+  avatar.onload = null;
+  avatar.onerror = null;
+
+  avatar.removeAttribute("src");
+
+  const avatarUrl =
+    viewer.avatar || "/icons/icon-192.png";
+
+  avatar.onload = () => {
+
+    if (avatar.complete && avatar.naturalWidth > 0) {
+      avatar.classList.add("is-ready");
+    }
+
   };
 
-  avatar.src =
-    viewer.avatar || "/icons/icon-192.png";
+  avatar.onerror = () => {
+
+    avatar.classList.remove("is-ready");
+
+    avatar.onerror = null;
+
+    avatar.src = "/icons/icon-192.png";
+
+  };
+
+  avatar.src = avatarUrl;
+
+  if (avatar.complete && avatar.naturalWidth > 0) {
+    avatar.classList.add("is-ready");
+  }
 
   name.textContent = viewer.name;
 
