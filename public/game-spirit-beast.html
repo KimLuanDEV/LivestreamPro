@@ -94,10 +94,75 @@ content="width=device-width, initial-scale=1, viewport-fit=cover">
 
   }
 
+// Apply before first render.
+applyScreenHeight();
 
-  // Apply before first render.
-  applyScreenHeight();
+/* SPIRIT IOS VIEWPORT READY GUARD V1.0 */
 
+(function waitForStableViewport() {
+
+  if (!root.classList.contains("ios-spirit-stable")) return;
+
+  const expectedHeight = Math.max(
+    screen.width,
+    screen.height
+  );
+
+  function viewportReady() {
+    return Math.abs(
+      window.innerHeight - expectedHeight
+    ) <= 3;
+  }
+
+  if (viewportReady()) return;
+
+  root.classList.add(
+    "ios-spirit-viewport-pending"
+  );
+
+  let timeoutId;
+
+  function releaseViewport() {
+
+    root.classList.remove(
+      "ios-spirit-viewport-pending"
+    );
+
+    window.removeEventListener(
+      "resize",
+      checkViewport
+    );
+
+    window.visualViewport?.removeEventListener(
+      "resize",
+      checkViewport
+    );
+
+    clearTimeout(timeoutId);
+  }
+
+  function checkViewport() {
+    if (viewportReady()) {
+      releaseViewport();
+    }
+  }
+
+  window.addEventListener(
+    "resize",
+    checkViewport
+  );
+
+  window.visualViewport?.addEventListener(
+    "resize",
+    checkViewport
+  );
+
+  // Fail-safe: không để Game Board bị ẩn vĩnh viễn.
+  timeoutId = setTimeout(releaseViewport, 1500);
+
+  checkViewport();
+
+})();
 
   // Update only when screen orientation changes.
   window.addEventListener(
@@ -2935,6 +3000,15 @@ html.ios-spirit-stable .overlay {
 
 </style>
 
+<style>
+/* SPIRIT IOS VIEWPORT READY GUARD V1.0 */
+
+html.ios-spirit-viewport-pending .realm-board {
+  visibility: hidden !important;
+}
+</style>
+
+
 </head>
 
 <body>
@@ -5160,39 +5234,6 @@ setInterval(() => {
 
 
 
-<script>
-(function spiritViewportDiagnostic() {
-  if (!/iPhone|iPad|iPod/i.test(navigator.userAgent)) return;
 
-  const root = document.documentElement;
-  const board = document.querySelector(".realm-board");
-  const panel = document.createElement("pre");
-
-  panel.style.cssText =
-    "position:fixed;top:110px;left:5px;" +
-    "z-index:2147483647;background:#000;color:#0f0;" +
-    "padding:8px;font-size:10px;pointer-events:none;";
-
-  document.body.appendChild(panel);
-
-  const logs = [];
-
-  [0, 100, 300, 600, 1000, 2000, 3000].forEach(delay => {
-    setTimeout(() => {
-      logs.push(
-        delay + "ms" +
-        " I:" + window.innerHeight +
-        " V:" + Math.round(window.visualViewport?.height || 0) +
-        " S:" + screen.height +
-        " G:" + Math.round(board?.getBoundingClientRect().height || 0) +
-        " L:" + Number(root.classList.contains("ios-spirit-stable")) +
-        " F:" + Number(window.self !== window.top)
-      );
-
-      panel.textContent = logs.join("\n");
-    }, delay);
-  });
-})();
-</script>
 </body>
 </html>
