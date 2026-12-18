@@ -4251,6 +4251,21 @@ html.msg-ios-viewport-fix body.page-messages {
     const portrait =
       window.matchMedia("(orientation: portrait)").matches;
 
+
+      const viewportBase = Number(
+  root.dataset.msgViewportBase || 0
+);
+
+if (
+  portrait &&
+  root.classList.contains("msg-ios-viewport-fix") &&
+  viewportBase > 0 &&
+  window.innerHeight < viewportBase - 30
+) {
+  return;
+}
+
+
     const needsFix =
       portrait &&
       safeTop > 0 &&
@@ -4274,14 +4289,42 @@ if (needsFix) {
 
   }
 
-  syncViewport();
+let recoveryTimers = [];
 
-  window.addEventListener("resize", syncViewport);
-  window.addEventListener("pageshow", syncViewport);
+function scheduleViewportRecovery() {
 
-  setTimeout(syncViewport, 300);
-  setTimeout(syncViewport, 1000);
+  recoveryTimers.forEach(clearTimeout);
 
+  recoveryTimers = [0, 100, 300, 600, 1000].map(
+    delay => setTimeout(() => {
+
+      syncViewport();
+
+      if (typeof requestChatViewportUpdate === "function") {
+        requestChatViewportUpdate();
+      }
+
+    }, delay)
+  );
+
+}
+
+syncViewport();
+
+window.addEventListener("resize", scheduleViewportRecovery);
+window.addEventListener("pageshow", scheduleViewportRecovery);
+
+window.visualViewport?.addEventListener(
+  "resize",
+  scheduleViewportRecovery
+);
+
+document.addEventListener(
+  "focusout",
+  scheduleViewportRecovery
+);
+
+scheduleViewportRecovery();
 })();
 </script>
 
