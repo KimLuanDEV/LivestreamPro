@@ -5,7 +5,7 @@
 
   <!-- PWA iOS -->
 <meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 
 <meta name="theme-color" content="#FAF6E9">
 
@@ -2449,8 +2449,6 @@ body.page-messages #chatModal .chat-time.time-group-hidden {
 
 body.page-messages {
 
-  position: relative;
-
   --msg-nav-height: 68px;
   --msg-nav-gap: 10px;
   --msg-nav-safe: env(safe-area-inset-bottom, 0px);
@@ -2532,7 +2530,7 @@ body.page-messages .msg-title .dot:not(.active) {
 
 body.page-messages .msg-bottom-bar {
 
-  position: absolute !important;
+  position: fixed !important;
 
   top: auto !important;
 
