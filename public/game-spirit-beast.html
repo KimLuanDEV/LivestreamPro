@@ -2932,16 +2932,25 @@ html.ios-spirit-stable .app {
 }
 
 
-/* FULL SCREEN GAME BOARD */
+/* SPIRIT BEAST IOS SAFE AREA LAYOUT V1.1 */
 
 html.ios-spirit-stable .realm-board {
 
   position: absolute !important;
 
-  inset: 0 !important;
+  inset:
+    env(safe-area-inset-top, 0px)
+    0
+    env(safe-area-inset-bottom, 0px)
+    0 !important;
 
   width: 100% !important;
-  height: 100% !important;
+
+  height: calc(
+    100%
+    - env(safe-area-inset-top, 0px)
+    - env(safe-area-inset-bottom, 0px)
+  ) !important;
 
   min-height: 0 !important;
   max-height: none !important;
@@ -2955,7 +2964,6 @@ html.ios-spirit-stable .realm-board {
 
   transition: none !important;
 }
-
 
 /* FULL SCREEN LOADING */
 
