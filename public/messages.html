@@ -4195,5 +4195,45 @@ body.page-messages #chatModal
 <script src="/push-init.js?v=20261207-v12f3"></script>
 <script src="/app-entry-guard.js"></script>
 
+
+
+<script>
+if (
+  /iPhone|iPad|iPod/i.test(navigator.userAgent) &&
+  navigator.standalone === true
+) {
+  setTimeout(() => {
+    const probe = document.createElement("div");
+
+    probe.style.cssText =
+      "position:fixed;visibility:hidden;" +
+      "padding-top:env(safe-area-inset-top);" +
+      "padding-bottom:env(safe-area-inset-bottom);";
+
+    document.body.appendChild(probe);
+
+    const css = getComputedStyle(probe);
+    const nav = document.querySelector(".msg-bottom-bar");
+
+    alert([
+      "IOS PWA VIEWPORT",
+      "Screen: " + screen.height,
+      "Inner: " + window.innerHeight,
+      "Client: " + document.documentElement.clientHeight,
+      "Visual: " + window.visualViewport?.height,
+      "Offset: " + window.visualViewport?.offsetTop,
+      "Body: " + document.body.getBoundingClientRect().height,
+      "Safe Top: " + css.paddingTop,
+      "Safe Bottom: " + css.paddingBottom,
+      "Nav Bottom: " + nav?.getBoundingClientRect().bottom,
+      "DPR: " + window.devicePixelRatio
+    ].join("\n"));
+
+    probe.remove();
+  }, 1500);
+}
+</script>
+
+
 </body>
 </html>
