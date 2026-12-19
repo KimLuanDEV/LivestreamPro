@@ -15031,6 +15031,125 @@ body.sfu-role-viewer #sfuPkPeerMedia {
 
 
 
+/* ==========================================
+   LSP DRAGON EMOJI V1.0
+========================================== */
+
+#sfuChatForm {
+  position: relative;
+}
+
+.sfu-dragon-sticker {
+  display: inline-block;
+  width: 64px;
+  height: 64px;
+  flex-shrink: 0;
+  vertical-align: middle;
+  background-image: url('/assets/emoji/dragon-v1/dragon-sheet.png');
+  background-size: 400% 300%;
+  background-repeat: no-repeat;
+}
+
+#sfuEmojiToggle {
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  flex-shrink: 0;
+  padding: 0;
+  border: 1px solid rgba(223,190,131,.35);
+  border-radius: 12px;
+  background: rgba(20,24,33,.85);
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+#sfuEmojiToggle .sfu-dragon-sticker {
+  width: 32px;
+  height: 32px;
+}
+
+#sfuEmojiToggle:disabled {
+  opacity: .4;
+  cursor: not-allowed;
+}
+
+#sfuEmojiPanel {
+  position: absolute;
+  bottom: calc(100% + 10px);
+  right: 0;
+  width: min(320px, 80vw);
+  max-width: 100%;
+  box-sizing: border-box;
+  padding: 10px;
+  z-index: 100;
+  background: rgba(18,22,30,.97);
+  border: 1px solid rgba(223,190,131,.55);
+  border-radius: 18px;
+  box-shadow: 0 8px 30px rgba(0,0,0,.45);
+}
+
+#sfuEmojiPanel[hidden],
+#sfuEmojiPreview[hidden] {
+  display: none !important;
+}
+
+.sfu-dragon-title {
+  margin-bottom: 8px;
+  color: #dfbe83;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 1px;
+}
+
+#sfuEmojiGrid {
+  display: grid;
+  grid-template-columns: repeat(4,minmax(0,1fr));
+  gap: 4px;
+}
+
+#sfuEmojiGrid button {
+  display: grid;
+  place-items: center;
+  min-width: 0;
+  padding: 2px;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  background: rgba(255,255,255,.04);
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+#sfuEmojiGrid button:active {
+  background: rgba(223,190,131,.2);
+  transform: scale(.94);
+}
+
+#sfuEmojiGrid .sfu-dragon-sticker {
+  width: 100%;
+  height: auto;
+  aspect-ratio: 1;
+}
+
+#sfuEmojiPreview {
+  position: absolute;
+  bottom: calc(100% + 6px);
+  left: 0;
+  right: 0;
+  padding: 6px;
+  border-radius: 12px;
+  background: rgba(18,22,30,.95);
+  color: #fff;
+  overflow-wrap: anywhere;
+  pointer-events: none;
+}
+
+#sfuEmojiPreview .sfu-dragon-sticker {
+  width: 44px;
+  height: 44px;
+}
+
+
 
 
 </style>
@@ -16236,6 +16355,41 @@ body.sfu-role-viewer #sfuPkPeerMedia {
   required data-sfu-placeholder="sfu.v10m.commentPlaceholder" data-sfu-aria-label="sfu.v10m.commentText">
 
  
+
+
+<!-- LSP DRAGON EMOJI V1.0 -->
+
+<div id="sfuEmojiPreview" hidden></div>
+
+<div id="sfuEmojiPanel" hidden>
+
+  <div class="sfu-dragon-title">
+    LSP DRAGON COLLECTION
+  </div>
+
+  <div id="sfuEmojiGrid"></div>
+
+</div>
+
+<button
+  type="button"
+  id="sfuEmojiToggle"
+  aria-label="Dragon stickers"
+  aria-controls="sfuEmojiPanel"
+  aria-expanded="false"
+  title="Dragon stickers"
+  disabled>
+
+  <span
+    class="sfu-dragon-sticker"
+    style="background-position:0% 0%"
+    aria-hidden="true">
+  </span>
+
+</button>
+
+
+
 <!-- PREMIUM SEND COMMENT BUTTON -->
 <button
   id="sfuChatSend"
@@ -22228,6 +22382,209 @@ setChatReady(false);
 
 const sfuChatItems = new Map();
 
+
+
+/* ==========================================
+   LSP DRAGON EMOJI ENGINE V1.0
+========================================== */
+
+const sfuEmojiPack = Object.freeze([
+  "hello", "love", "haha", "wow",
+  "gg", "thanks", "vip", "gogo",
+  "sad", "angry", "sleep", "congrats"
+]);
+
+const sfuEmojiToggle =
+  document.getElementById("sfuEmojiToggle");
+
+const sfuEmojiPanel =
+  document.getElementById("sfuEmojiPanel");
+
+const sfuEmojiGrid =
+  document.getElementById("sfuEmojiGrid");
+
+const sfuEmojiPreview =
+  document.getElementById("sfuEmojiPreview");
+
+function createSfuDragonSticker(name) {
+
+  const index = sfuEmojiPack.indexOf(name);
+
+  if (index === -1) return null;
+
+  const sticker = document.createElement("span");
+
+  sticker.className = "sfu-dragon-sticker";
+
+  sticker.style.backgroundPosition =
+    `${(index % 4) * 100 / 3}% ${Math.floor(index / 4) * 50}%`;
+
+  sticker.setAttribute("role", "img");
+
+  sticker.setAttribute(
+    "aria-label",
+    name.toUpperCase()
+  );
+
+  sticker.title = name.toUpperCase();
+
+  return sticker;
+}
+
+function renderSfuEmojiText(target, value) {
+
+  const text = String(value || "");
+
+  const pattern = /:lsp_([a-z]+):/g;
+
+  const fragment = document.createDocumentFragment();
+
+  let lastIndex = 0;
+  let match;
+
+  while ((match = pattern.exec(text)) !== null) {
+
+    fragment.appendChild(
+      document.createTextNode(
+        text.slice(lastIndex, match.index)
+      )
+    );
+
+    const sticker =
+      createSfuDragonSticker(match[1]);
+
+    fragment.appendChild(
+      sticker || document.createTextNode(match[0])
+    );
+
+    lastIndex = pattern.lastIndex;
+  }
+
+  fragment.appendChild(
+    document.createTextNode(text.slice(lastIndex))
+  );
+
+  target.replaceChildren(fragment);
+}
+
+function updateSfuEmojiPreview() {
+
+  const text = chatInput.value;
+
+  const hasSticker = sfuEmojiPack.some(
+    name => text.includes(`:lsp_${name}:`)
+  );
+
+  renderSfuEmojiText(sfuEmojiPreview, text);
+
+  sfuEmojiPreview.hidden =
+    !hasSticker ||
+    !sfuEmojiPanel.hidden ||
+    chatInput.disabled;
+}
+
+function closeSfuEmojiPanel() {
+
+  sfuEmojiPanel.hidden = true;
+
+  sfuEmojiToggle.setAttribute(
+    "aria-expanded",
+    "false"
+  );
+
+  updateSfuEmojiPreview();
+}
+
+function insertSfuDragonSticker(name) {
+
+  if (
+    chatInput.disabled ||
+    chatSend.disabled ||
+    !sfuEmojiPack.includes(name)
+  ) return;
+
+  const token = `:lsp_${name}:`;
+
+  const start =
+    chatInput.selectionStart ?? chatInput.value.length;
+
+  const end =
+    chatInput.selectionEnd ?? start;
+
+  const nextLength =
+    chatInput.value.length - (end - start) + token.length;
+
+  if (nextLength > 300) return;
+
+  chatInput.setRangeText(
+    token,
+    start,
+    end,
+    "end"
+  );
+
+  chatInput.dispatchEvent(
+    new Event("input", { bubbles: true })
+  );
+
+  closeSfuEmojiPanel();
+}
+
+sfuEmojiPack.forEach(name => {
+
+  const button = document.createElement("button");
+
+  button.type = "button";
+
+  button.title = name.toUpperCase();
+
+  button.setAttribute(
+    "aria-label",
+    name.toUpperCase()
+  );
+
+  button.appendChild(
+    createSfuDragonSticker(name)
+  );
+
+  button.addEventListener("click", () => {
+    insertSfuDragonSticker(name);
+  });
+
+  sfuEmojiGrid.appendChild(button);
+});
+
+sfuEmojiToggle.addEventListener("click", () => {
+
+  if (chatInput.disabled || chatSend.disabled) return;
+
+  sfuEmojiPanel.hidden = !sfuEmojiPanel.hidden;
+
+  sfuEmojiToggle.setAttribute(
+    "aria-expanded",
+    String(!sfuEmojiPanel.hidden)
+  );
+
+  updateSfuEmojiPreview();
+});
+
+chatInput.addEventListener(
+  "input",
+  updateSfuEmojiPreview
+);
+
+document.addEventListener("click", event => {
+
+  if (
+    !sfuEmojiPanel.hidden &&
+    !sfuEmojiPanel.contains(event.target) &&
+    !sfuEmojiToggle.contains(event.target)
+  ) {
+    closeSfuEmojiPanel();
+  }
+});
+
+
 function setChatError(message = "") {
   lspSfuSetText(chatError, String(message));
 }
@@ -22250,6 +22607,13 @@ function setChatReady(ready) {
     !sfuChatReady ||
     sfuChatSending ||
     blocked;
+
+
+      sfuEmojiToggle.disabled = chatInput.disabled;
+
+  if (chatInput.disabled) {
+    closeSfuEmojiPanel();
+  }
 
 
   if (blocked) {
@@ -23405,9 +23769,11 @@ if (message.uid && message.system !== true) {
 
     const body = document.createElement("span");
     body.className = "sfu-chat-text";
-    body.textContent = String(message.text || "");
+
+    renderSfuEmojiText(body, message.text);
 
     content.append(author, body);
+
     item.append(avatarWrap, content);
 
     fragment.appendChild(item);
@@ -23503,6 +23869,9 @@ function openSfuChat() {
 }
 
 function closeSfuChat() {
+
+  closeSfuEmojiPanel();
+
   chatPanel.classList.add("hidden");
   chatToggle.classList.remove("active");
 
@@ -23754,6 +24123,9 @@ setChatReady(sfuChatReady);
     }
 
     chatInput.value = "";
+closeSfuEmojiPanel();
+updateSfuEmojiPreview();
+
     setChatError("");
     chatInput.focus();
   }
