@@ -8666,6 +8666,9 @@ let roundResults = {}
 
 
 const myBets = [0,0,0,0,0,0,0,0]
+/* MILITARY RESULT BET DISPLAY V1.0 */
+
+let w8HoldBetDisplay = false;
 const slots = document.querySelectorAll(".slot")
 
 
@@ -10168,6 +10171,8 @@ socket.on("wheel8-result",(data)=>{
 
   w8ScratchSettled = true;
 
+  // Giữ hiển thị kim cương của phiên vừa kết thúc
+  w8HoldBetDisplay = true;
 
 
   // Bảo đảm lịch sử bị che trước khi xử lý kết quả
@@ -10494,8 +10499,25 @@ function closeResult() {
   document.getElementById("resultModal")
     .style.display = "none";
 
-}
+  /* MILITARY RESULT BET DISPLAY V1.0 */
 
+  clearTimeout(w8ScratchModalTimer);
+  w8ScratchModalTimer = null;
+
+  // Cho phép cập nhật lại giao diện slot
+  w8HoldBetDisplay = false;
+
+  // Hiển thị dữ liệu chính xác của phiên hiện tại
+  w8ApplyMyBets([...myBets]);
+
+  // Xóa hiệu ứng thắng của phiên cũ
+  slots.forEach(el => {
+    el.classList.remove("win");
+  });
+
+  resultShowing = false;
+
+}
 
 socket.on("wheel8-pool-update",(pool)=>{
 
@@ -10586,7 +10608,11 @@ function w8ApplyMyBets(bets) {
 
     const value = bets[i];
 
+    // Luôn đồng bộ dữ liệu cược từ server
     myBets[i] = value;
+
+    // Chưa đóng kết quả thì giữ nguyên giao diện slot
+    if (w8HoldBetDisplay) continue;
 
     const el =
       document.getElementById(
