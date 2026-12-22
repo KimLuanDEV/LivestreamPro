@@ -13656,7 +13656,8 @@ const LSP_SOCKET_OBJECT_EVENTS = new Set([
   "lp-delete-reply-child",
   "lp-like-reply-child",
 
-   "private-message",
+  "private-message",
+  "lsp-group-chat:request",
   "chat-message-like",
   "msg-seen",
   "auth-ping",
@@ -33132,6 +33133,68 @@ lspNativePushChallenge.revokeAccount(String(uid));
 /* ==========================================
    ACCOUNT DELETION V3 - ONLINE WORKER
 ========================================== */
+
+
+/* ==========================================
+   LIVESTREAMPRO
+   GROUP CHAT ENGINE V1.0
+========================================== */
+
+const {
+  createGroupChat,
+  attachGroupChatSocket
+} = require("./lsp-group-chat");
+
+const lspGroupChat = createGroupChat({
+
+  dataDir: lspDeletionDataDir,
+
+  loadUsers: loadUsersReadOnly,
+
+  isDeleted: uid =>
+    lspDeletionTombstones.has(uid),
+
+  enabled: () =>
+    process.env.LSP_GROUP_CHAT_ENABLED === "true",
+
+  publish(uid) {
+
+    for (const sid of activeUsers.get(uid) || []) {
+
+      const client =
+        io.sockets.sockets.get(sid);
+
+      if (
+        client?.data.authenticated === true &&
+        client.data.uid === uid &&
+        securityAuth.getSocketIdentity(client)?.uid === uid
+      ) {
+
+        client.emit(
+          "lsp-group-chat:changed",
+          {}
+        );
+
+      }
+
+    }
+
+  }
+
+});
+
+io.on("connection", client => {
+
+  attachGroupChatSocket(
+    client,
+    lspGroupChat,
+    s => securityAuth.getSocketIdentity(s)
+  );
+
+});
+
+
+
 function lspDeletionReadJson(filename, fallback, validate) {
   let value;
   try { value = JSON.parse(fs.readFileSync(filename, "utf8")); }
@@ -33227,8 +33290,13 @@ function lspRunDeletionQueue() {
     if ([...io.sockets.sockets.values()].some(s => s.data.uid === uid)) throw new Error("Account still connected");
     // Validate disk data, then pass authoritative RAM snapshots so unsaved inbox
     // notifications and seen flags belonging to other users are preserved.
-    lspDeletionReadCaches();
-    const liveCaches = {
+lspDeletionReadCaches();
+
+/* GROUP CHAT ACCOUNT DELETION V1.0 */
+
+lspGroupChat.purge(uid);
+
+const liveCaches = {
       social: lpPosts,
       inbox: Object.fromEntries(userInbox),
       wheel: wheel8UserHistory
