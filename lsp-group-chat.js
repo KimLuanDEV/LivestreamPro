@@ -127,6 +127,70 @@ function createGroupChat({ dataDir, loadUsers, isDeleted, enabled = () => false,
     const p = account(users, uid);
     return typeof p?.name === "string" ? p.name.slice(0, 120) : "Former member";
   };
+
+  /* ===== V1.3 PROFILE AVATAR PROJECTION ===== */
+
+  const profileAvatar = (users, uid) => {
+    if (!available(users, uid)) return {};
+
+    const value = account(users, uid)?.avatar;
+
+    if (
+      typeof value !== "string" ||
+      !value.trim() ||
+      value.length > 2048 ||
+      /[\u0000-\u0020\u007f\\]/.test(value)
+    ) {
+      return {};
+    }
+
+if (
+  value === "/icons/icon-192.png" ||
+  value === "/assets/default-cover.png"
+) {
+  return { avatar: "/icons/icon-192.png" };
+}
+
+if (value.startsWith("/avatars/")) {
+  try {
+    const url = new URL(
+      value,
+      "https://avatar-validation.invalid"
+    );
+
+    if (
+      !url.pathname.startsWith("/avatars/") ||
+      /%2f|%5c/i.test(url.pathname)
+    ) {
+      return {};
+    }
+
+    return { avatar: url.pathname + url.search };
+
+  } catch {
+    return {};
+  }
+}
+
+    try {
+      const url = new URL(value);
+
+      if (
+        !["https:", "http:"].includes(url.protocol) ||
+        url.username ||
+        url.password
+      ) {
+        return {};
+      }
+
+      return { avatar: url.href };
+
+    } catch {
+      return {};
+    }
+  };
+
+
   const member = (g, uid) => g.members.find(m => m.uid === uid);
   const involved = (g, uid) => member(g, uid) || g.invites.some(i => i.uid === uid);
   const count = (db, uid) => db.groups.filter(g => involved(g, uid)).length;
@@ -188,7 +252,16 @@ function list(db, users, uid, now) {
         memberCount:g.members.filter(m => available(users,m.uid) && !blocked(users,uid,m.uid)).length
       })),
       invites: db.groups.filter(g => g.invites.some(i => i.uid === uid && i.expires > now) &&
-        eligible(users,g,uid)).map(g => ({id:g.id,name:g.name,inviter:display(users,g.owner)}))
+       eligible(users,g,uid)).map(g => {
+  const { avatar } = profileAvatar(users, g.owner);
+
+  return {
+    id:g.id,
+    name:g.name,
+    inviter:display(users,g.owner),
+    ...(avatar ? { inviterAvatar:avatar } : {})
+  };
+})
     };
   }
   function execute(uid, payload) {
@@ -215,13 +288,21 @@ accept:["id"],decline:["id"],send:["id","text","clientId","baseSeq"],leave:["id"
 id:g.id,name:g.name,owner:g.owner === uid,
 nextSeq:g.nextSeq,
 members:g.members.filter(m => visible(m.uid)).map(m => ({
-          uid:m.uid,name:display(users,m.uid),owner:m.uid===g.owner,me:m.uid===uid
+          uid:m.uid,name:display(users,m.uid),
+...profileAvatar(users,m.uid),
+owner:m.uid===g.owner,me:m.uid===uid
         })),
         pending:g.owner===uid ? g.invites.filter(i => i.expires>now && eligible(users,g,i.uid))
-          .map(i=>({uid:i.uid,name:display(users,i.uid)})) : [],
+          .map(i=>({
+  uid:i.uid,
+  name:display(users,i.uid),
+  ...profileAvatar(users,i.uid)
+})) : [],
         messages:g.messages.filter(m => m.seq>=since && account(users,m.from) &&
           !blocked(users,uid,m.from)).map(m=>({
-          seq:m.seq,name:display(users,m.from),me:m.from===uid,text:m.text,time:m.time
+         seq:m.seq,name:display(users,m.from),
+...profileAvatar(users,m.from),
+me:m.from===uid,text:m.text,time:m.time
         }))
       };
     }
@@ -232,7 +313,13 @@ members:g.members.filter(m => visible(m.uid)).map(m => ({
       const rows = Array.isArray(ids) ? [...new Set(ids)].filter(x => uidOK(x) &&
         friends(users,uid,x) && (!g || (!member(g,x) &&
           !g.invites.some(i=>i.uid===x && i.expires>now) && eligible(users,g,x)))) : [];
-      return { friends:rows.slice(0,500).map(x=>({uid:x,name:display(users,x)})) };
+  return {
+  friends: rows.slice(0,500).map(x => ({
+    uid:x,
+    name:display(users,x),
+    ...profileAvatar(users,x)
+  }))
+};
     }
 
     // Synchronous copy-on-write: no await between checks and fsync/rename.
@@ -354,6 +441,88 @@ members:g.members.filter(m => visible(m.uid)).map(m => ({
         return {ok:false,error:e instanceof GroupError ? e.message : "GROUP_UNAVAILABLE"};
       }
     },
+
+
+    /* ===== V1.3 PROFILE AVATAR INVALIDATION ===== */
+
+profileAvatarChanged(uid, expectedAvatar) {
+  try {
+    if (
+      !enabled() ||
+      !uidOK(uid) ||
+      typeof expectedAvatar !== "string"
+    ) {
+      return;
+    }
+
+    const users = loadUsers();
+
+    if (
+      !available(users, uid) ||
+      account(users, uid)?.avatar !== expectedAvatar
+    ) {
+      return;
+    }
+
+    const db = read();
+    const now = Date.now();
+    const recipients = new Set();
+
+    for (const g of db.groups) {
+      const changedMember = !!member(g, uid);
+
+      const changedPending =
+        g.invites.some(i =>
+          i.uid === uid &&
+          i.expires > now
+        ) &&
+        eligible(users, g, uid);
+
+      for (const viewer of g.members) {
+        if (
+          !available(users, viewer.uid) ||
+          blocked(users, viewer.uid, uid)
+        ) {
+          continue;
+        }
+
+        const seesHistory = g.messages.some(m =>
+          m.from === uid &&
+          m.seq >= viewer.since
+        );
+
+        if (
+          changedMember ||
+          seesHistory ||
+          (changedPending && viewer.uid === g.owner)
+        ) {
+          recipients.add(viewer.uid);
+        }
+      }
+
+      if (g.owner === uid) {
+        for (const invite of g.invites) {
+          if (
+            invite.expires > now &&
+            eligible(users, g, invite.uid)
+          ) {
+            recipients.add(invite.uid);
+          }
+        }
+      }
+    }
+
+    signal([...recipients]);
+
+  } catch (e) {
+    console.error(
+      "[GROUP CHAT] Avatar refresh failed",
+      e.code || e.name
+    );
+  }
+},
+
+
     // Must run before core account deletion commits, even when feature is disabled.
     purge(uid) {
       if (!uidOK(uid)) throw new Error("GROUP_INVALID_UID");

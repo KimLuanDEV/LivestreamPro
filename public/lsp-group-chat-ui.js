@@ -465,6 +465,76 @@ function createInboxGroupAvatar(name) {
 
 
 
+/* ===== V1.3 PROFILE AVATAR RENDERING ===== */
+
+function attachProfileAvatar(avatar, value) {
+  if (
+    typeof value !== "string" ||
+    !value.trim() ||
+    value.length > 2048 ||
+    /[\u0000-\u0020\u007f\\]/.test(value)
+  ) {
+    return;
+  }
+
+
+  if (
+  value !== "/icons/icon-192.png" &&
+  !value.startsWith("/avatars/") &&
+  !/^https?:\/\//i.test(value)
+) {
+  return;
+}
+
+
+  let source;
+
+  try {
+    const resolved =
+      typeof fixMedia === "function"
+        ? fixMedia(value)
+        : value;
+
+    const url = new URL(resolved, location.origin);
+
+    if (
+      !["https:", "http:"].includes(url.protocol) ||
+      url.username ||
+      url.password
+    ) {
+      return;
+    }
+
+    source = url.href;
+
+  } catch {
+    return;
+  }
+
+  const fallback = avatar.textContent;
+
+  const image = document.createElement("img");
+
+  image.className = "lsp-gc-profile-avatar-image";
+  image.alt = "";
+  image.draggable = false;
+  image.decoding = "async";
+  image.referrerPolicy = "no-referrer";
+
+  image.addEventListener("load", () => {
+    if (image.naturalWidth > 0) {
+      avatar.replaceChildren(image);
+    }
+  }, { once: true });
+
+  image.addEventListener("error", () => {
+    avatar.textContent = fallback;
+  }, { once: true });
+
+  image.src = source;
+}
+
+
 /* ==========================================
    GROUP CHAT V1.1 - SEARCH NORMALIZATION
 ========================================== */
@@ -892,20 +962,42 @@ function clearGroup() {
 
     for (const invite of data.invites) {
 
-      const row = el("div", "lsp-gc-invitation");
+const row = el("div", "lsp-gc-invitation");
 
-      row.append(
-        el("strong", "", invite.name),
-        dynamicElement(
-          "div",
-          "lsp-gc-muted",
-          () => gcT(
-            "groupChat.invitedBy",
-            "Invited by {name}",
-            { name: invite.inviter }
-          )
-        )
-      );
+const inviterLine = el(
+  "div",
+  "lsp-gc-inviter-line"
+);
+
+const inviterAvatar = createInboxGroupAvatar(
+  invite.inviter
+);
+
+inviterAvatar.className = "lsp-gc-inviter-avatar";
+
+attachProfileAvatar(
+  inviterAvatar,
+  invite.inviterAvatar
+);
+
+inviterLine.append(
+  inviterAvatar,
+  dynamicElement(
+    "div",
+    "lsp-gc-muted",
+    () => gcT(
+      "groupChat.invitedBy",
+      "Invited by {name}",
+      { name: invite.inviter }
+    )
+  )
+);
+
+row.append(
+  el("strong", "", invite.name),
+  inviterLine
+);
+
 
       const actions = el("div", "lsp-gc-actions");
 
@@ -1292,9 +1384,11 @@ function renderGroup(group) {
           message.name
         );
 
-        avatar.className = "lsp-gc-message-avatar";
+avatar.className = "lsp-gc-message-avatar";
 
-        row.append(avatar);
+attachProfileAvatar(avatar, message.avatar);
+
+row.append(avatar);
 
       }
 
@@ -1696,6 +1790,7 @@ renderPendingControl();
       );
 
       avatar.className = "lsp-gc-member-avatar";
+attachProfileAvatar(avatar, member.avatar);
 
       const details = el(
         "div",
@@ -1809,7 +1904,7 @@ renderPendingControl();
       );
 
       avatar.className = "lsp-gc-member-avatar";
-
+attachProfileAvatar(avatar, invite.avatar);
       const details = el(
         "div",
         "lsp-gc-member-details"
@@ -2298,7 +2393,7 @@ renderPendingControl();
         );
 
         avatar.setAttribute("aria-hidden", "true");
-
+attachProfileAvatar(avatar, friend.avatar);
         label.append(
           input,
           avatar,

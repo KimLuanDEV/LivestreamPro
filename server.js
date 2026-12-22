@@ -42081,17 +42081,30 @@ socket.on("profile-update", ({ name, avatar, cover, bio }) => {
     changes.bio = bio.slice(0, 500);
   }
 
-  if (
-    Object.entries(changes).some(
-      ([key, value]) => profile[key] !== value
-    )
-  ) {
+if (
+  Object.entries(changes).some(
+    ([key, value]) => profile[key] !== value
+  )
+) {
 
-    Object.assign(profile, changes);
+  const avatarChanged =
+    Object.hasOwn(changes, "avatar") &&
+    profile.avatar !== changes.avatar;
 
-    saveUsers(db);
+  Object.assign(profile, changes);
 
+  const saved = saveUsers(db);
+
+  /* ===== V1.3 GROUP CHAT AVATAR SYNC ===== */
+
+  if (saved !== false && avatarChanged) {
+    lspGroupChat.profileAvatarChanged(
+      uid,
+      changes.avatar
+    );
   }
+
+}
 
   const level = lspProfileDisplayLevel(profile);
 
