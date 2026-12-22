@@ -1789,3 +1789,617 @@ body.page-messages
   }
 
 }
+
+/* ==========================================================
+   LIVESTREAMPRO GROUP CHAT V1.2 — CHAMPAGNE
+   B.1 Foundation: visual layer only.
+   V1.1 breakpoints, layout tracks, hidden states, menu
+   positioning, touch targets and runtime DOM are preserved.
+========================================================== */
+
+#lspGroupChatPanel {
+  --gc-bg: var(--msg-bg, #FAF6E9);
+  --gc-surface: var(--msg-white, #FFFFFF);
+  --gc-border: var(--msg-line, #EAE0C8);
+  --gc-text: var(--msg-light, #29251D);
+  --gc-muted: var(--msg-muted, #766D5B);
+  --gc-primary: var(--msg-primary, #EED69A);
+  --gc-gold: var(--msg-gold, #947025);
+  --gc-cream: var(--msg-cream, #F8F3E6);
+  --gc-champagne: var(--msg-champagne, #F8EBC9);
+  --gc-selected: #F1DDA6;
+  --gc-selected-text: #40331C;
+  --gc-focus: #947025;
+  --gc-danger: #AF514A;
+  --gc-danger-bg: #FFF0ED;
+  color-scheme: light;
+  font-family: inherit;
+  background: var(--gc-bg);
+  color: var(--gc-text);
+}
+
+/* Unified Inbox — match the existing private conversation list. */
+body.page-messages .lsp-inbox-tabs {
+  border-color: var(--msg-line, #EAE0C8);
+  background: var(--msg-cream, #F8F3E6);
+}
+
+body.page-messages .lsp-inbox-tabs .lsp-inbox-tab {
+  color: var(--msg-muted, #766D5B);
+}
+
+body.page-messages .lsp-inbox-tabs .lsp-inbox-tab.is-active {
+  color: #765717;
+  background: var(--msg-champagne, #F8EBC9);
+  border-color: #E6D3A5;
+}
+
+body.page-messages .lsp-inbox-tabs .lsp-inbox-tab:hover:not(.is-active) {
+  background: #FFFDF7;
+}
+
+body.page-messages #lspInboxGroups {
+  color: var(--msg-light, #29251D);
+}
+
+body.page-messages #lspInboxGroups .lsp-inbox-group-row {
+  min-height: 72px;
+  margin-bottom: 8px;
+  padding: 11px 13px;
+  background: var(--msg-white, #FFFFFF);
+  border-color: var(--msg-line, #EAE0C8);
+  border-radius: 15px;
+  color: var(--msg-light, #29251D);
+  box-shadow: 0 2px 8px rgba(112,85,28,.035);
+}
+
+body.page-messages #lspInboxGroups .lsp-inbox-group-row:hover {
+  background: #FFFDF7;
+  border-color: #D6BD84;
+}
+
+body.page-messages #lspInboxGroups .lsp-inbox-group-row:active {
+  background: var(--msg-champagne, #F8EBC9);
+}
+
+body.page-messages #lspInboxGroups .lsp-inbox-group-avatar {
+  width: 49px;
+  height: 49px;
+  background: #F8EBC9;
+  color: #765717;
+  border: 1.5px solid #E6D3A5;
+}
+
+body.page-messages #lspInboxGroups .lsp-inbox-group-preview,
+body.page-messages #lspInboxGroups .lsp-inbox-group-arrow,
+body.page-messages #lspInboxGroups .lsp-inbox-group-empty,
+body.page-messages #lspInboxGroups .lsp-inbox-group-heading small,
+body.page-messages #lspInboxGroupStatus {
+  color: var(--msg-muted, #766D5B);
+  opacity: 1;
+}
+
+body.page-messages #lspInboxCreateGroup,
+body.page-messages #lspInboxGroups .lsp-inbox-invitation-link {
+  background: #FFF9E9;
+  border-color: #E5D6B1;
+  color: #765717;
+}
+
+body.page-messages #lspInboxCreateGroup:hover,
+body.page-messages #lspInboxGroups .lsp-inbox-invitation-link:hover {
+  background: var(--msg-champagne, #F8EBC9);
+}
+
+body.page-messages .lsp-inbox-tabs .lsp-inbox-tab:focus-visible,
+body.page-messages #lspInboxCreateGroup:focus-visible,
+body.page-messages .lsp-inbox-group-row:focus-visible,
+body.page-messages .lsp-inbox-invitation-link:focus-visible {
+  outline: 2px solid #947025;
+}
+
+/* Compact top bar. Keep the existing close control and localized label. */
+#lspGroupChatPanel .lsp-gc-topbar {
+  gap: 12px;
+  padding: 10px 16px;
+  padding-top: max(10px, env(safe-area-inset-top));
+  background: linear-gradient(120deg, #FFFDF7, #F8EBC9);
+  border-bottom-color: var(--gc-border);
+}
+
+#lspGroupChatPanel .lsp-gc-brand {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+#lspGroupChatPanel .lsp-gc-brand strong {
+  font-size: 18px;
+  line-height: 1.35;
+  font-weight: 750;
+  overflow-wrap: anywhere;
+}
+
+#lspGroupChatPanel .lsp-gc-brand small {
+  display: none;
+}
+
+#lspGroupChatPanel #lspGroupClose {
+  order: -1;
+  flex: 0 0 auto;
+  width: auto;
+  min-width: 44px;
+  max-width: 50%;
+  min-height: 44px;
+  padding: 8px 12px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  border-radius: 12px;
+  background: #FFF9E9;
+  border: 1px solid #E5D6B1;
+  color: #765717;
+}
+
+/* Buttons and group sidebar. */
+#lspGroupChatPanel .lsp-gc-button {
+  background: var(--gc-surface);
+  color: var(--gc-text);
+  border-color: var(--gc-border);
+  border-radius: 12px;
+}
+
+#lspGroupChatPanel .lsp-gc-button:hover {
+  background: var(--gc-cream);
+  border-color: #D6BD84;
+}
+
+#lspGroupChatPanel .lsp-gc-button.primary {
+  background: linear-gradient(145deg, #F8E8B9, #E8CA80);
+  border-color: #DFC58C;
+  color: #654B17;
+}
+
+#lspGroupChatPanel .lsp-gc-button.primary:hover:not(:disabled) {
+  background: #F1DDA6;
+}
+
+#lspGroupChatPanel .lsp-gc-button.danger {
+  color: var(--gc-danger);
+  border-color: #F0D9D3;
+  background: var(--gc-danger-bg);
+}
+
+#lspGroupChatPanel .lsp-gc-sidebar {
+  background: var(--gc-cream);
+}
+
+#lspGroupChatPanel .lsp-gc-section-title {
+  color: var(--gc-muted);
+  letter-spacing: .15px;
+}
+
+#lspGroupChatPanel #lspGroupCreate {
+  min-height: 44px;
+  font-weight: 650;
+}
+
+#lspGroupChatPanel .lsp-gc-group {
+  background: var(--gc-surface);
+  color: var(--gc-text);
+  border-color: var(--gc-border);
+  border-radius: 13px;
+}
+
+#lspGroupChatPanel .lsp-gc-group.active {
+  background: var(--gc-champagne);
+  border-color: #E6D3A5;
+  color: #40331C;
+  font-weight: 650;
+}
+
+#lspGroupChatPanel .lsp-gc-invitation {
+  background: var(--gc-surface);
+}
+
+/* Conversation surface, avatar, bubbles, and composer. */
+#lspGroupChatPanel .lsp-gc-chat-header {
+  background: linear-gradient(120deg, #FFFDF7, #F8EBC9);
+  border-bottom-color: var(--gc-border);
+  color: var(--gc-text);
+}
+
+#lspGroupChatPanel #lspGroupTitle,
+#lspGroupChatPanel #lspGroupInfoName {
+  color: var(--gc-text);
+}
+
+#lspGroupChatPanel .lsp-gc-header-member-count,
+#lspGroupChatPanel .lsp-gc-info-member-count {
+  color: var(--gc-muted);
+}
+
+#lspGroupChatPanel .lsp-gc-header-avatar,
+#lspGroupChatPanel .lsp-gc-message-avatar,
+#lspGroupChatPanel .lsp-gc-info-avatar,
+#lspGroupChatPanel #lspGroupMembers .lsp-gc-member-avatar,
+#lspGroupChatPanel .lsp-gc-picker-avatar {
+  background: #F8EBC9;
+  color: #765717;
+  border: 1px solid #E6D3A5;
+}
+
+#lspGroupChatPanel #lspGroupMembers .lsp-gc-member-pending .lsp-gc-member-avatar {
+  background: #F5EFDF;
+  color: var(--gc-muted);
+  border-color: var(--gc-border);
+}
+
+#lspGroupChatPanel #lspGroupMessages {
+  background: var(--gc-bg);
+  scrollbar-color: #D6C49C transparent;
+}
+
+#lspGroupChatPanel .lsp-gc-bubble {
+  background: var(--gc-surface);
+  color: var(--gc-text);
+  border: 1px solid var(--gc-border);
+  border-radius: 16px;
+  border-bottom-left-radius: 5px;
+}
+
+#lspGroupChatPanel .lsp-gc-message.mine .lsp-gc-bubble {
+  background: var(--gc-selected);
+  color: var(--gc-selected-text);
+  border-color: #E8D099;
+  border-radius: 16px;
+  border-bottom-right-radius: 5px;
+}
+
+#lspGroupChatPanel .lsp-gc-sender {
+  color: #765717;
+}
+
+#lspGroupChatPanel .lsp-gc-time {
+  color: var(--gc-muted);
+  opacity: 1;
+}
+
+#lspGroupChatPanel #lspGroupComposer {
+  background: var(--gc-surface);
+  border-top-color: var(--gc-border);
+}
+
+#lspGroupChatPanel #lspGroupInput {
+  background: var(--gc-cream);
+  color: var(--gc-text);
+  border-color: var(--gc-border);
+  caret-color: var(--gc-gold);
+  border-radius: 22px;
+}
+
+#lspGroupChatPanel #lspGroupInput::placeholder,
+#lspGroupChatPanel #lspGroupName::placeholder,
+#lspGroupChatPanel #lspGroupFriendSearch::placeholder {
+  color: var(--gc-muted);
+  opacity: 1;
+}
+
+#lspGroupChatPanel #lspGroupInput:focus,
+#lspGroupChatPanel #lspGroupName:focus,
+#lspGroupChatPanel #lspGroupFriendSearch:focus {
+  border-color: #C7A45E;
+}
+
+#lspGroupChatPanel .lsp-gc-send-button {
+  background: linear-gradient(145deg, #F8E8B9, #E8CA80);
+  color: #654B17;
+  border: 1px solid #DFC58C;
+  border-radius: 13px;
+}
+
+#lspGroupChatPanel .lsp-gc-send-button:hover:not(:disabled) {
+  background: #F1DDA6;
+}
+
+#lspGroupChatPanel #lspGroupStatus {
+  color: #765717;
+}
+
+#lspGroupChatPanel #lspGroupStatus:not(:empty) {
+  background: #F8EBC9;
+}
+
+/* Information panel; preserve sticky header and menu positioning. */
+#lspGroupChatPanel .lsp-gc-icon-button {
+  background: #FFF9E9;
+  color: #765717;
+  border: 1px solid #E5D6B1;
+  border-radius: 12px;
+}
+
+#lspGroupChatPanel .lsp-gc-icon-button:hover {
+  background: #F8EBC9;
+}
+
+#lspGroupChatPanel #lspGroupInfoPanel,
+#lspGroupChatPanel .lsp-gc-info-header {
+  background: #FFFDF7;
+  color: var(--gc-text);
+}
+
+#lspGroupChatPanel .lsp-gc-info-header,
+#lspGroupChatPanel #lspGroupInfoPanel .lsp-gc-section-title,
+#lspGroupChatPanel .lsp-gc-info-footer {
+  border-color: var(--gc-border);
+}
+
+#lspGroupChatPanel .lsp-gc-info-header h3,
+#lspGroupChatPanel #lspGroupInfoPanel .lsp-gc-section-title,
+#lspGroupChatPanel .lsp-gc-info-action {
+  color: var(--gc-text);
+}
+
+#lspGroupChatPanel #lspGroupInfoClose {
+  color: #765717;
+}
+
+#lspGroupChatPanel .lsp-gc-info-action-icon {
+  background: #F8EBC9;
+  color: #765717;
+}
+
+#lspGroupChatPanel .lsp-gc-info-action:hover .lsp-gc-info-action-icon {
+  background: #F1DDA6;
+}
+
+#lspGroupChatPanel #lspGroupMembers .lsp-gc-member-menu-panel {
+  background: var(--gc-surface);
+  color: var(--gc-text);
+  border-color: var(--gc-border);
+  box-shadow: 0 8px 24px rgba(41,37,29,.12);
+}
+
+#lspGroupChatPanel #lspGroupMembers .lsp-gc-member-menu-item {
+  color: var(--gc-danger);
+}
+
+#lspGroupChatPanel #lspGroupMembers .lsp-gc-member-menu-trigger:hover,
+#lspGroupChatPanel #lspGroupMembers .lsp-gc-member-menu-trigger[aria-expanded="true"] {
+  background: #F8EBC9;
+}
+
+#lspGroupChatPanel .lsp-gc-info-leave {
+  background: var(--gc-danger-bg);
+  color: var(--gc-danger);
+}
+
+#lspGroupChatPanel .lsp-gc-info-leave:hover {
+  background: #F0D9D3;
+}
+
+/* Picker: existing structure, scrolling and actions stay unchanged. */
+#lspGroupChatPanel #lspGroupPicker {
+  background: rgba(41,37,29,.40);
+}
+
+#lspGroupChatPanel .lsp-gc-picker-card {
+  background: #FFFDF7;
+  color: var(--gc-text);
+  border-color: var(--gc-border);
+  box-shadow: 0 16px 45px rgba(41,37,29,.15);
+}
+
+#lspGroupChatPanel #lspGroupName,
+#lspGroupChatPanel #lspGroupFriendSearch {
+  background: var(--gc-surface);
+  color: var(--gc-text);
+  border-color: var(--gc-border);
+}
+
+#lspGroupChatPanel #lspGroupPickerSelectedCount {
+  color: #765717;
+}
+
+#lspGroupChatPanel .lsp-gc-friend:has(input:checked) {
+  background: #F8EBC9;
+  border-color: #E6D3A5;
+}
+
+#lspGroupChatPanel .lsp-gc-friend input {
+  accent-color: #947025;
+}
+
+#lspGroupChatPanel .lsp-gc-picker-status {
+  color: var(--gc-danger);
+}
+
+#lspGroupChatPanel .lsp-gc-button:focus-visible,
+#lspGroupChatPanel input:focus-visible,
+#lspGroupChatPanel .lsp-gc-icon-button:focus-visible,
+#lspGroupChatPanel .lsp-gc-info-action:focus-visible,
+#lspGroupChatPanel .lsp-gc-info-leave:focus-visible,
+#lspGroupChatPanel .lsp-gc-send-button:focus-visible,
+#lspGroupChatPanel #lspGroupMembers .lsp-gc-member-action:focus-visible,
+#lspGroupChatPanel #lspGroupMembers .lsp-gc-member-menu-trigger:focus-visible,
+#lspGroupChatPanel #lspGroupMembers .lsp-gc-member-menu-item:focus-visible,
+#lspGroupChatPanel #lspGroupPicker :focus-visible {
+  outline-color: var(--gc-focus);
+}
+
+@media (max-width: 800px) {
+  #lspGroupChatPanel .lsp-gc-topbar {
+    padding-left: 12px;
+    padding-right: 12px;
+  }
+
+  #lspGroupChatPanel .lsp-gc-brand strong {
+    font-size: 17px;
+  }
+}
+
+
+/* V1.2 B.2: short mobile member menu bottom clearance */
+@media (max-width: 480px) and (max-height: 600px) {
+  #lspGroupChatPanel #lspGroupMembers .lsp-gc-member-menu-panel {
+    top: auto;
+    bottom: 2px;
+    transform: none;
+  }
+}
+
+/* ===== V1.2 C/D - Champagne Inbox and Conversation Layout ===== */
+
+/* The page search rule has important horizontal margins. Account for them
+   explicitly so the search border aligns with the group cards. */
+body.page-messages #lspInboxGroups .lsp-inbox-group-search {
+  width: calc(100% - 24px);
+  max-width: calc(100% - 24px);
+  min-width: 0;
+  margin: 12px 12px !important;
+}
+
+body.page-messages #lspInboxGroups .lsp-inbox-group-heading {
+  padding-left: 12px;
+  padding-right: 12px;
+}
+
+body.page-messages #lspInboxGroups #lspInboxCreateGroup {
+  width: 44px;
+  height: 44px;
+}
+
+#lspGroupChatPanel .lsp-gc-text {
+  font-size: 15px;
+  line-height: 1.5;
+}
+
+#lspGroupChatPanel .lsp-gc-time {
+  font-size: 11px;
+}
+
+#lspGroupChatPanel .lsp-gc-chat-header {
+  background: #FFFDF7;
+}
+
+#lspGroupChatPanel .lsp-gc-group {
+  min-height: 44px;
+}
+
+/* Same 1100px desktop content width as the Messages page.
+   Keep the fixed full-viewport root and the accepted 270/300px grid tracks. */
+@media (min-width: 1101px) {
+  #lspGroupChatPanel {
+    padding: 12px 16px 16px;
+  }
+
+  #lspGroupChatPanel .lsp-gc-topbar,
+  #lspGroupChatPanel .lsp-gc-layout {
+    width: 100%;
+    max-width: 1100px;
+    align-self: center;
+    box-sizing: border-box;
+  }
+
+  #lspGroupChatPanel .lsp-gc-topbar {
+    border: 1px solid var(--gc-border);
+    border-radius: 16px 16px 0 0;
+  }
+
+  #lspGroupChatPanel .lsp-gc-layout {
+    border: 1px solid var(--gc-border);
+    border-top: 0;
+    border-radius: 0 0 16px 16px;
+    background: var(--gc-surface);
+    box-shadow: 0 8px 24px rgba(112, 85, 28, .05);
+  }
+}
+
+@media (min-width: 801px) {
+  #lspGroupChatPanel .lsp-gc-sidebar {
+    background: #F8F3E6;
+  }
+
+  #lspGroupChatPanel #lspGroupMessages {
+    padding: 22px 20px;
+  }
+
+  #lspGroupChatPanel .lsp-gc-message-content {
+    max-width: min(78%, 480px, calc(100% - 43px));
+  }
+
+  #lspGroupChatPanel .lsp-gc-message.mine .lsp-gc-message-content {
+    max-width: min(78%, 480px);
+  }
+}
+
+/* ===== V1.2 F - Mobile focused conversation =====
+   The existing Information trigger is unhidden only after a valid group is
+   rendered. Use that state without changing the controller or API.
+   No selected group, loading/error, and Information retain their old layout.
+*/
+@media (max-width: 800px) {
+  #lspGroupChatPanel:not(.lsp-gc-info-open):has(#lspGroupInfoOpen:not([hidden])) .lsp-gc-layout {
+    grid-template-rows: minmax(0, 1fr);
+  }
+
+  #lspGroupChatPanel:not(.lsp-gc-info-open):has(#lspGroupInfoOpen:not([hidden])) .lsp-gc-sidebar {
+    display: none;
+  }
+
+  #lspGroupChatPanel:not(.lsp-gc-info-open):has(#lspGroupInfoOpen:not([hidden])) .lsp-gc-topbar {
+    position: absolute;
+    top: calc(10px + env(safe-area-inset-top, 0px));
+    left: max(12px, env(safe-area-inset-left, 0px));
+    z-index: 3;
+    width: 44px;
+    height: 44px;
+    padding: 0;
+    gap: 0;
+    border: 0;
+    background: transparent;
+  }
+
+  #lspGroupChatPanel:not(.lsp-gc-info-open):has(#lspGroupInfoOpen:not([hidden])) .lsp-gc-brand {
+    display: none;
+  }
+
+  #lspGroupChatPanel:not(.lsp-gc-info-open):has(#lspGroupInfoOpen:not([hidden])) #lspGroupClose {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 44px;
+    min-width: 44px;
+    max-width: 44px;
+    height: 44px;
+    padding: 0;
+    font-size: 0;
+    flex-shrink: 0;
+  }
+
+  /* Arrow is decorative; the original localized Back text remains its name. */
+  #lspGroupChatPanel:not(.lsp-gc-info-open):has(#lspGroupInfoOpen:not([hidden])) #lspGroupClose::before {
+    content: "";
+    width: 11px;
+    height: 11px;
+    border-left: 2px solid currentColor;
+    border-bottom: 2px solid currentColor;
+    transform: translateX(2px) rotate(45deg);
+  }
+
+  #lspGroupChatPanel:not(.lsp-gc-info-open):has(#lspGroupInfoOpen:not([hidden])) .lsp-gc-chat-header {
+    min-height: calc(64px + env(safe-area-inset-top, 0px));
+    padding-top: calc(10px + env(safe-area-inset-top, 0px));
+    padding-bottom: 10px;
+    padding-left: calc(64px + env(safe-area-inset-left, 0px));
+    padding-right: max(12px, env(safe-area-inset-right, 0px));
+  }
+
+  #lspGroupChatPanel:not(.lsp-gc-info-open):has(#lspGroupInfoOpen:not([hidden])) #lspGroupInfoOpen {
+    width: 44px;
+    height: 44px;
+  }
+
+  #lspGroupChatPanel #lspGroupComposer {
+    padding-left: max(12px, env(safe-area-inset-left, 0px));
+    padding-right: max(12px, env(safe-area-inset-right, 0px));
+  }
+}
