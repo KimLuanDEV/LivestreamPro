@@ -2773,9 +2773,128 @@ function lspToggleMessageLike(peer, msgId) {
 }
 
 
+
+/* ==========================================
+   PRIVATE CHAT - COPY MESSAGE V1.0
+========================================== */
+
+function lspCanCopyMessage(message) {
+
+  return Boolean(
+    message &&
+    !message.revoked &&
+    typeof message.text === "string" &&
+    message.text.trim() &&
+    message.text !== "__REVOKED__" &&
+    !/^\/(img|video|album|location) /.test(
+      message.text
+    )
+  );
+
+}
+
+async function lspCopyChatMessage(peer, msgId) {
+
+  try {
+
+    if (peer !== currentTargetUID) return;
+
+    const message = lspFindChatMessage(
+      peer,
+      msgId
+    );
+
+    if (!lspCanCopyMessage(message)) return;
+
+    if (
+      isDeletedChatMessage(
+        peer,
+        message.time,
+        message.id
+      )
+    ) return;
+
+    const text = message.text;
+
+    if (
+      navigator.clipboard &&
+      typeof navigator.clipboard.writeText === "function"
+    ) {
+
+      await navigator.clipboard.writeText(text);
+
+    } else {
+
+      const input = document.createElement("textarea");
+
+      input.value = text;
+      input.readOnly = true;
+      input.style.position = "fixed";
+      input.style.opacity = "0";
+      input.style.pointerEvents = "none";
+
+      const previousFocus = document.activeElement;
+
+      document.body.appendChild(input);
+
+      try {
+
+        input.focus();
+        input.select();
+        input.setSelectionRange(0, text.length);
+
+        if (!document.execCommand("copy")) {
+          throw new Error("COPY_FAILED");
+        }
+
+      } finally {
+
+        input.remove();
+        previousFocus?.focus();
+
+      }
+
+    }
+
+    showToast(
+      lspMessagesT(
+        "messages.v10g.copySuccess",
+        "Message copied"
+      ),
+      "success",
+      1800
+    );
+
+  } catch {
+
+    showToast(
+      lspMessagesT(
+        "messages.v10g.copyFailed",
+        "Unable to copy message"
+      ),
+      "error"
+    );
+
+  }
+
+}
+
+
+
 /* ACTION MENU ICONS */
 
 const LSP_CHAT_ACTION_ICONS = {
+
+  copy: `
+    <svg viewBox="0 0 24 24">
+      <rect x="8" y="8" width="12"
+            height="12" rx="2"/>
+      <path d="M16 8V6a2 2 0 0 0-2-2H6
+               a2 2 0 0 0-2 2v8
+               a2 2 0 0 0 2 2h2"/>
+    </svg>
+  `,
+
 
   heart: `
     <svg viewBox="0 0 24 24">
@@ -2918,6 +3037,31 @@ function lspOpenMessageActions(
     )
 
   );
+
+
+    /* COPY TEXT MESSAGE */
+
+  if (lspCanCopyMessage(message)) {
+
+    addAction(
+
+      "copy",
+
+      lspMessagesT(
+        "messages.v10g.copy",
+        "Copy message"
+      ),
+
+      "lsp-action-copy",
+
+      () => lspCopyChatMessage(
+        peer,
+        msgId
+      )
+
+    );
+
+  }
 
   /* UNSEND ONLY OWN MESSAGE */
 
