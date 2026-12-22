@@ -16,9 +16,42 @@
   const root = $("lspGroupChatPanel");
   const launch = $("lspGroupChatOpen");
 
-  if (!root || !launch) return;
+if (!root || !launch) return;
 
-  let activeId = null;
+/* ==========================================
+   GROUP CHAT V1.1
+   UNIFIED INBOX CONTROLLER
+========================================== */
+
+const inboxPrivateTab = $("lspInboxPrivateTab");
+const inboxGroups = $("lspInboxGroups");
+const inboxGroupList = $("lspInboxGroupList");
+const inboxGroupInvites = $("lspInboxGroupInvites");
+const inboxGroupStatus = $("lspInboxGroupStatus");
+const inboxCreateGroup = $("lspInboxCreateGroup");
+const inboxGroupSearch = $("lspInboxGroupSearch");
+
+if (!inboxGroupSearch) {
+  return;
+}
+
+let inboxSearchData = null;
+const privateUserList = $("userList");
+
+if (
+  !inboxPrivateTab ||
+  !inboxGroups ||
+  !inboxGroupList ||
+  !inboxGroupInvites ||
+  !inboxGroupStatus ||
+  !inboxCreateGroup ||
+  !privateUserList
+) return;
+
+let inboxMode = "private";
+let inboxGeneration = 0;
+
+let activeId = null;
   let currentGroup = null;
   let opened = false;
   let busy = false;
@@ -69,50 +102,123 @@ function getPendingMessage(id) {
 
 }
 
-  const errors = {
-
-MESSAGE_SEQUENCE_INVALID:
-  "Trạng thái nhóm đã thay đổi.",
-
-MESSAGE_RETRY_EXPIRED:
-  "Tin nhắn chờ không còn đủ điều kiện gửi lại.",
-
-MESSAGE_RETRY_UNCERTAIN:
-  "Chưa xác định được kết quả gửi. Vui lòng kiểm tra lịch sử nhóm.",
-
-MESSAGE_CONFLICT:
-  "Nội dung tin nhắn chờ không khớp.",
 
 
-    GROUP_DISABLED: "Chat nhóm chưa được kích hoạt.",
-    GROUP_OFFLINE: "Mất kết nối. Vui lòng thử lại.",
-    GROUP_TIMEOUT: "Máy chủ chưa phản hồi.",
-    GROUP_CONNECTION_CHANGED: "Kết nối đã thay đổi.",
-    GROUP_DENIED: "Bạn không còn quyền truy cập nhóm.",
-    INVITE_DENIED: "Không thể gửi lời mời.",
-    GROUP_FULL: "Nhóm đã đủ thành viên.",
-    GROUP_LIMIT: "Đã đạt giới hạn số nhóm.",
-    INVALID_PAYLOAD: "Thông tin không hợp lệ.",
-    RATE_LIMIT: "Thao tác quá nhanh. Vui lòng thử lại sau.",
-    AUTH_REQUIRED: "Vui lòng đăng nhập lại.",
-    SESSION_EXPIRED: "Phiên đăng nhập đã hết hạn.",
-    GROUP_UNAVAILABLE: "Chat nhóm tạm thời không khả dụng."
-  };
+
+
+  /* ==========================================
+     GROUP CHAT V1.1
+     BILINGUAL TRANSLATION HELPER
+  ========================================== */
+
+  function gcT(key, fallback, params = {}) {
+
+    return lspMessagesT(key, fallback, params);
+
+  }
+
+  function gcLocale() {
+
+    return window.LSPi18n?.getLanguage() === "vi"
+      ? "vi-VN"
+      : "en-US";
+
+  }
+
+  const errors = Object.freeze({
+
+    MESSAGE_SEQUENCE_INVALID:
+      ["groupChat.error.stateChanged", "The group state has changed."],
+
+    MESSAGE_RETRY_EXPIRED:
+      ["groupChat.error.retryInvalid", "The pending message is no longer eligible for retry."],
+
+    MESSAGE_RETRY_UNCERTAIN:
+      ["groupChat.error.retryUncertain", "The delivery result is uncertain. Please check the group history."],
+
+    MESSAGE_CONFLICT:
+      ["groupChat.error.retryConflict", "The pending message content does not match."],
+
+    GROUP_DISABLED:
+      ["groupChat.error.disabled", "Group chat is currently unavailable."],
+
+    GROUP_OFFLINE:
+      ["groupChat.error.offline", "You are offline."],
+
+    GROUP_TIMEOUT:
+      ["groupChat.error.timeout", "The request timed out. Please check before trying again."],
+
+    GROUP_CONNECTION_CHANGED:
+      ["groupChat.error.connectionChanged", "The connection has changed."],
+
+    GROUP_DENIED:
+      ["groupChat.error.accessDenied", "You cannot access this group."],
+
+    INVITE_DENIED:
+      ["groupChat.error.inviteDenied", "Unable to send the invitation."],
+
+    GROUP_FULL:
+      ["groupChat.error.groupFull", "The group has reached its member limit."],
+
+    GROUP_LIMIT:
+      ["groupChat.error.groupLimit", "You have reached the group limit."],
+
+    INVALID_PAYLOAD:
+      ["groupChat.error.invalidPayload", "Invalid information."],
+
+    RATE_LIMIT:
+      ["groupChat.error.rateLimit", "Too many requests. Please try again later."],
+
+    AUTH_REQUIRED:
+      ["groupChat.error.authRequired", "Please sign in again."],
+
+    SESSION_EXPIRED:
+      ["groupChat.error.sessionExpired", "Your session has expired."],
+
+    GROUP_UNAVAILABLE:
+      ["groupChat.error.disabled", "Group chat is currently unavailable."]
+
+  });
+
+  let currentStatusTranslation = null;
 
   function status(text = "") {
+
+    currentStatusTranslation = null;
 
     $("lspGroupStatus").textContent = text;
 
   }
 
-  function showError(err) {
+  function localizedStatus(key, fallback, params = {}) {
 
-    status(
-      errors[err?.message] ||
-      "Không thể thực hiện thao tác."
-    );
+    currentStatusTranslation = {
+      key,
+      fallback,
+      params: { ...params }
+    };
+
+    $("lspGroupStatus").textContent =
+      gcT(key, fallback, params);
 
   }
+
+  function showError(err) {
+
+    const code = err?.message;
+
+    const entry = Object.hasOwn(errors, code)
+      ? errors[code]
+      : [
+          "groupChat.error.generic",
+          "Something went wrong. Please try again."
+        ];
+
+    localizedStatus(entry[0], entry[1]);
+
+  }
+
+
 
   function el(tag, className, text) {
 
@@ -130,6 +236,120 @@ MESSAGE_CONFLICT:
 
   }
 
+
+
+
+  /* ===== DYNAMIC LANGUAGE BINDING ===== */
+
+  const gcLanguageBindings = new WeakMap();
+
+  function bindLanguageText(node, renderText) {
+
+    gcLanguageBindings.set(node, renderText);
+
+    node.setAttribute(
+      "data-lsp-gc-language",
+      ""
+    );
+
+    const text = String(renderText());
+
+    if (node.textContent !== text) {
+      node.textContent = text;
+    }
+
+    return node;
+
+  }
+
+  function dynamicElement(tag, className, renderText) {
+
+    return bindLanguageText(
+      el(tag, className),
+      renderText
+    );
+
+  }
+
+  function refreshGroupLanguage() {
+
+    for (const scope of [root, inboxGroups]) {
+
+      const nodes = scope.querySelectorAll(
+        "[data-lsp-gc-language]"
+      );
+
+      for (const node of nodes) {
+
+        const renderText = gcLanguageBindings.get(node);
+
+        if (!renderText) continue;
+
+        const text = String(renderText());
+
+        if (node.textContent !== text) {
+          node.textContent = text;
+        }
+
+      }
+
+    }
+
+    if (currentStatusTranslation) {
+
+      const { key, fallback, params } =
+        currentStatusTranslation;
+
+      const node = $("lspGroupStatus");
+      const text = gcT(key, fallback, params);
+
+      if (node.textContent !== text) {
+        node.textContent = text;
+      }
+
+    }
+
+  }
+
+
+
+  function localizedElement(
+    tag,
+    className,
+    key,
+    fallback
+  ) {
+
+    return dynamicElement(
+      tag,
+      className,
+      () => gcT(key, fallback)
+    );
+
+  }
+
+  function localizedButton(
+    key,
+    fallback,
+    action,
+    className = ""
+  ) {
+
+    const node = button(
+      gcT(key, fallback),
+      action,
+      className
+    );
+
+    return bindLanguageText(
+      node,
+      () => gcT(key, fallback)
+    );
+
+  }
+
+
+
   function button(text, action, className = "") {
 
     const node = el(
@@ -145,7 +365,452 @@ MESSAGE_CONFLICT:
 
   }
 
-  function clearGroup() {
+
+/* ===== UNIFIED INBOX TAB STATE ===== */
+
+function setInboxMode(mode) {
+
+  const isGroup =
+    mode === "group" &&
+    api.isEnabled() &&
+    Boolean(api.getAccountUid());
+
+  inboxGeneration++;
+inboxSearchData = null;
+inboxGroupSearch.value = "";
+
+  gcLanguageBindings.delete(inboxGroupStatus);
+
+  inboxGroupStatus.removeAttribute(
+    "data-lsp-gc-language"
+  );
+
+  inboxGroupStatus.textContent = "";
+
+  inboxMode = isGroup ? "group" : "private";
+
+  document.body.classList.toggle(
+    "lsp-inbox-group-mode",
+    isGroup
+  );
+
+  inboxGroups.hidden = !isGroup;
+  inboxPrivateTab.classList.toggle(
+    "is-active",
+    !isGroup
+  );
+
+  launch.classList.toggle(
+    "is-active",
+    isGroup
+  );
+
+  inboxPrivateTab.setAttribute(
+    "aria-current",
+    String(!isGroup)
+  );
+
+  launch.setAttribute(
+    "aria-current",
+    String(isGroup)
+  );
+
+  if (!isGroup) {
+
+    inboxGroupList.replaceChildren();
+    inboxGroupInvites.replaceChildren();
+    inboxGroupStatus.textContent = "";
+
+  }
+
+}
+
+function resetInboxGroups() {
+
+  setInboxMode("private");
+
+  inboxGroupList.replaceChildren();
+  inboxGroupInvites.replaceChildren();
+  inboxGroupStatus.textContent = "";
+
+}
+
+
+
+
+/* ===== V1.1 INBOX GROUP RENDERING ===== */
+
+function createInboxGroupAvatar(name) {
+
+  const avatar = el(
+    "span",
+    "lsp-inbox-group-avatar"
+  );
+
+  const initials = String(name || "")
+    .trim()
+    .split(/\s+/)
+    .slice(0, 2)
+    .map(word => Array.from(word)[0] || "")
+    .join("")
+    .toUpperCase();
+
+  avatar.textContent = initials || "G";
+
+  avatar.setAttribute("aria-hidden", "true");
+
+  return avatar;
+
+}
+
+
+
+/* ==========================================
+   GROUP CHAT V1.1 - SEARCH NORMALIZATION
+========================================== */
+
+function normalizeInboxGroupSearch(value) {
+
+  if (typeof value !== "string") {
+    return "";
+  }
+
+  return value
+    .normalize("NFD")
+    .replace(/\p{M}/gu, "")
+    .toLowerCase()
+    .replace(/đ/g, "d")
+    .replace(/\s+/gu, " ")
+    .trim();
+
+}
+
+function matchesInboxGroupSearch(name, query) {
+
+  const normalizedQuery =
+    normalizeInboxGroupSearch(query);
+
+  if (!normalizedQuery) {
+    return true;
+  }
+
+  const normalizedName =
+    normalizeInboxGroupSearch(name);
+
+  return normalizedQuery
+    .split(" ")
+    .every(token =>
+      normalizedName.includes(token)
+    );
+
+}
+
+
+function renderInboxGroups(data) {
+
+  const uid = api.getAccountUid();
+
+  if (
+    inboxMode !== "group" ||
+    !api.isEnabled() ||
+    !uid ||
+    data.accountUid !== uid
+  ) {
+    resetInboxGroups();
+    return;
+  }
+
+  inboxSearchData = data;
+
+  const filteredGroups = data.groups.filter(
+    group => matchesInboxGroupSearch(
+      group.name,
+      inboxGroupSearch.value
+    )
+  );
+
+  inboxGroupList.replaceChildren();
+  inboxGroupInvites.replaceChildren();
+
+  for (const group of filteredGroups) {
+
+    const row = el(
+      "button",
+      "lsp-inbox-group-row"
+    );
+
+    row.type = "button";
+
+    const content = el(
+      "span",
+      "lsp-inbox-group-content"
+    );
+
+    content.append(
+
+      el(
+        "strong",
+        "lsp-inbox-group-name",
+        group.name
+      ),
+
+      dynamicElement(
+        "span",
+        "lsp-inbox-group-preview",
+        () => gcT(
+          "groupChat.memberCount",
+          "{count} members",
+          { count: group.memberCount }
+        )
+      )
+
+    );
+
+    row.append(
+
+      createInboxGroupAvatar(group.name),
+
+      content,
+
+      el(
+        "span",
+        "lsp-inbox-group-arrow",
+        "›"
+      )
+
+    );
+
+    row.addEventListener("click", () => {
+
+      openInboxGroup(group.id);
+
+    });
+
+    inboxGroupList.append(row);
+
+  }
+
+  if (!filteredGroups.length) {
+
+    const hasGroups = data.groups.length > 0;
+
+    inboxGroupList.append(
+
+      localizedElement(
+        "div",
+        "lsp-inbox-group-empty",
+
+        hasGroups
+          ? "groupChat.inbox.noResults"
+          : "groupChat.inbox.empty",
+
+        hasGroups
+          ? "No matching groups found."
+          : "You have no group chats yet."
+      )
+
+    );
+
+  }
+
+  if (data.invites.length) {
+
+    const invitationButton = dynamicElement(
+
+      "button",
+
+      "lsp-inbox-invitation-link",
+
+      () => gcT(
+        "groupChat.invitationCount",
+        "Group invitations ({count})",
+        { count: data.invites.length }
+      )
+
+    );
+
+    invitationButton.type = "button";
+
+    invitationButton.addEventListener(
+      "click",
+      () => openInboxGroup()
+    );
+
+    inboxGroupInvites.append(invitationButton);
+
+  }
+
+}
+
+
+
+/* ===== V1.1 INBOX TAB REFRESH ===== */
+
+
+
+/* ===== V1.1 INBOX SEARCH CONTROLLER ===== */
+
+inboxGroupSearch.addEventListener("input", () => {
+
+  if (
+    inboxMode !== "group" ||
+    opened ||
+    !api.isEnabled()
+  ) {
+    return;
+  }
+
+  const uid = api.getAccountUid();
+
+  if (!uid) {
+    resetInboxGroups();
+    return;
+  }
+
+  if (!inboxSearchData) {
+    return;
+  }
+
+  if (inboxSearchData.accountUid !== uid) {
+    resetInboxGroups();
+    return;
+  }
+
+  renderInboxGroups(inboxSearchData);
+
+});
+
+
+
+async function refreshInboxGroups() {
+
+  if (
+    inboxMode !== "group" ||
+    !api.isEnabled() ||
+    !api.getAccountUid()
+  ) return;
+
+  const token = ++inboxGeneration;
+inboxSearchData = null;
+  const uid = api.getAccountUid();
+
+  const isCurrent = () => (
+    inboxMode === "group" &&
+    !opened &&
+    inboxGeneration === token &&
+    api.isEnabled() &&
+    api.getAccountUid() === uid
+  );
+
+  bindLanguageText(
+    inboxGroupStatus,
+    () => gcT(
+      "groupChat.inbox.loading",
+      "Loading groups..."
+    )
+  );
+
+  try {
+
+    const data = await api.list();
+
+    if (!isCurrent()) return;
+
+    if (data.accountUid !== uid) {
+
+      resetInboxGroups();
+      return;
+
+    }
+
+    renderInboxGroups(data);
+
+    gcLanguageBindings.delete(inboxGroupStatus);
+
+    inboxGroupStatus.removeAttribute(
+      "data-lsp-gc-language"
+    );
+
+    inboxGroupStatus.textContent = "";
+
+  } catch (err) {
+
+    if (!isCurrent()) return;
+
+inboxSearchData = null;
+
+    inboxGroupList.replaceChildren();
+    inboxGroupInvites.replaceChildren();
+
+    bindLanguageText(
+      inboxGroupStatus,
+      () => gcT(
+        "groupChat.inbox.loadFailed",
+        "Unable to load groups."
+      )
+    );
+
+  }
+
+}
+
+
+function openInboxGroup(id = null) {
+
+  if (
+    inboxMode !== "group" ||
+    !api.isEnabled() ||
+    !api.getAccountUid() ||
+    opened ||
+    busy
+  ) return false;
+
+  inboxGeneration++;
+inboxSearchData = null;
+  opened = true;
+  generation++;
+
+  root.hidden = false;
+
+  status();
+
+  const uid = api.getAccountUid();
+
+  if (id !== null) {
+
+    selectGroup(id).then(() => {
+
+      if (
+        opened &&
+        activeId === id &&
+        api.getAccountUid() === uid
+      ) {
+
+        refresh();
+
+      }
+
+    });
+
+  } else {
+
+    refresh();
+
+  }
+
+  return true;
+
+}
+
+
+
+function clearGroup() {
+
+    closePicker();
+
+    clearGroupInformation();
+
+    clearGroupHeader();
 
     generation++;
 
@@ -153,7 +818,10 @@ MESSAGE_CONFLICT:
     currentGroup = null;
 
 
-    $("lspGroupTitle").textContent = "Chat nhóm";
+    bindLanguageText(
+      $("lspGroupTitle"),
+      () => gcT("groupChat.title", "Group Chat")
+    );
     $("lspGroupMessages").replaceChildren();
     $("lspGroupMembers").replaceChildren();
     $("lspGroupInput").value = "";
@@ -196,7 +864,12 @@ MESSAGE_CONFLICT:
     if (!data.groups.length) {
 
       groups.append(
-        el("div", "lsp-gc-empty", "Bạn chưa có nhóm chat.")
+        localizedElement(
+          "div",
+          "lsp-gc-empty",
+          "groupChat.inbox.empty",
+          "You have no group chats yet."
+        )
       );
 
     }
@@ -223,10 +896,14 @@ MESSAGE_CONFLICT:
 
       row.append(
         el("strong", "", invite.name),
-        el(
+        dynamicElement(
           "div",
           "lsp-gc-muted",
-          invite.inviter + " đã mời bạn"
+          () => gcT(
+            "groupChat.invitedBy",
+            "Invited by {name}",
+            { name: invite.inviter }
+          )
         )
       );
 
@@ -234,19 +911,28 @@ MESSAGE_CONFLICT:
 
       actions.append(
 
-        button("Tham gia", () => mutate(async () => {
+        localizedButton(
+          "groupChat.accept",
+          "Accept",
+          () => mutate(async () => {
 
-          await api.accept(invite.id);
+            await api.accept(invite.id);
 
-          await selectGroup(invite.id);
+            await selectGroup(invite.id);
 
-        }), "primary"),
+          }),
+          "primary"
+        ),
 
-        button("Từ chối", () => mutate(async () => {
+        localizedButton(
+          "groupChat.decline",
+          "Decline",
+          () => mutate(async () => {
 
-          await api.decline(invite.id);
+            await api.decline(invite.id);
 
-        }))
+          })
+        )
 
       );
 
@@ -276,8 +962,9 @@ function renderPendingControl() {
 
   if (!control) {
 
-    control = button(
-      "Hủy tin nhắn chờ",
+    control = localizedButton(
+      "groupChat.discardMessage",
+      "Discard pending message",
       () => {
 
         if (busy || !opened || !activeId) return;
@@ -287,9 +974,10 @@ function renderPendingControl() {
         if (!message) return;
 
         const confirmed = window.confirm(
-          "Tin nhắn có thể đã được gửi. " +
-          "Hãy kiểm tra lịch sử nhóm trước khi hủy. " +
-          "Bạn có muốn bỏ tin nhắn đang chờ không?"
+          gcT(
+            "groupChat.discardWarning",
+            "This message may already have been sent. Check the group history before discarding it. Do you want to discard the pending message?"
+          )
         );
 
         if (!confirmed) return;
@@ -300,7 +988,10 @@ function renderPendingControl() {
 
         renderPendingControl();
 
-        status("Đã bỏ tin nhắn chờ.");
+        localizedStatus(
+          "groupChat.messageDiscarded",
+          "Pending message discarded."
+        );
 
       }
     );
@@ -319,6 +1010,220 @@ function renderPendingControl() {
 
 
 
+/* ==========================================
+   V1.1 CONVERSATION HEADER CONTROLLER
+========================================== */
+
+
+/* ==========================================
+   GROUP CHAT V1.1 - INFORMATION CONTROLLER
+========================================== */
+
+function closeGroupInformation(restoreFocus = false) {
+
+  closeMemberActionMenu();
+
+  const panel = $("lspGroupInfoPanel");
+  const trigger = $("lspGroupInfoOpen");
+
+  panel.hidden = true;
+
+  root.classList.remove("lsp-gc-info-open");
+
+  trigger.setAttribute("aria-expanded", "false");
+
+  if (
+    restoreFocus &&
+    opened &&
+    !trigger.hidden &&
+    !root.hidden
+  ) {
+    trigger.focus();
+  }
+
+}
+
+function clearGroupInformation() {
+
+  closeGroupInformation();
+
+  const trigger = $("lspGroupInfoOpen");
+  const avatar = $("lspGroupInfoAvatar");
+  const name = $("lspGroupInfoName");
+  const count = $("lspGroupInfoMemberCount");
+
+  trigger.hidden = true;
+
+  avatar.replaceChildren();
+
+  name.textContent = "";
+
+  gcLanguageBindings.delete(count);
+
+  count.removeAttribute(
+    "data-lsp-gc-language"
+  );
+
+  count.textContent = "";
+
+  $("lspGroupInfoPanel").scrollTop = 0;
+
+}
+
+function renderGroupInformation(group) {
+
+  const avatar = $("lspGroupInfoAvatar");
+  const name = $("lspGroupInfoName");
+  const count = $("lspGroupInfoMemberCount");
+
+  avatar.textContent = createInboxGroupAvatar(
+    group.name
+  ).textContent;
+
+  name.textContent = group.name;
+
+  bindLanguageText(
+    count,
+    () => gcT(
+      "groupChat.memberCount",
+      "{count} members",
+      {
+        count: group.members.length
+      }
+    )
+  );
+
+  $("lspGroupInfoOpen").hidden = false;
+
+}
+
+function openGroupInformation() {
+
+  const uid = api.getAccountUid();
+
+  if (
+    !opened ||
+    root.hidden ||
+    busy ||
+    !api.isEnabled() ||
+    !uid ||
+    !activeId ||
+    !currentGroup ||
+    currentGroup.id !== activeId ||
+    !currentGroup.members.some(
+      member =>
+        member.me === true &&
+        member.uid === uid
+    )
+  ) {
+    return false;
+  }
+
+  const panel = $("lspGroupInfoPanel");
+  const trigger = $("lspGroupInfoOpen");
+
+  renderGroupInformation(currentGroup);
+
+  panel.hidden = false;
+
+  root.classList.add("lsp-gc-info-open");
+
+  trigger.setAttribute("aria-expanded", "true");
+
+  panel.scrollTop = 0;
+
+  $("lspGroupInfoClose").focus();
+
+  return true;
+
+}
+
+
+
+
+function clearGroupHeader() {
+
+  const avatar = $("lspGroupHeaderAvatar");
+
+  const memberCount = $("lspGroupHeaderMemberCount");
+
+  if (avatar) {
+
+    avatar.replaceChildren();
+
+    const svg = document.createElementNS(
+      "http://www.w3.org/2000/svg",
+      "svg"
+    );
+
+    svg.setAttribute("class", "msg-svg");
+
+    svg.setAttribute("aria-hidden", "true");
+
+    const use = document.createElementNS(
+      "http://www.w3.org/2000/svg",
+      "use"
+    );
+
+    use.setAttribute("href", "#mi-users");
+
+    svg.append(use);
+
+    avatar.append(svg);
+
+  }
+
+  if (memberCount) {
+
+    gcLanguageBindings.delete(memberCount);
+
+    memberCount.removeAttribute(
+      "data-lsp-gc-language"
+    );
+
+    memberCount.textContent = "";
+
+    memberCount.hidden = true;
+
+  }
+
+}
+
+
+
+function renderGroupHeader(group) {
+
+  const avatar = $("lspGroupHeaderAvatar");
+
+  const memberCount = $("lspGroupHeaderMemberCount");
+
+  if (!avatar || !memberCount) {
+    return;
+  }
+
+  const initials = createInboxGroupAvatar(
+    group.name
+  ).textContent;
+
+  avatar.textContent = initials;
+
+  bindLanguageText(
+    memberCount,
+
+    () => gcT(
+      "groupChat.memberCount",
+      "{count} members",
+      {
+        count: group.members.length
+      }
+    )
+  );
+
+  memberCount.hidden = false;
+
+}
+
+
 function renderGroup(group) {
 
   const uid = api.getAccountUid();
@@ -330,7 +1235,10 @@ function renderGroup(group) {
     group.nextSeq < 1
   ) {
     clearGroup();
-    status("Không thể xác minh trạng thái nhóm.");
+    localizedStatus(
+      "groupChat.error.stateUnverified",
+      "Unable to verify the group state."
+    );
     return;
   }
 
@@ -346,8 +1254,16 @@ function renderGroup(group) {
   if (pending) {
     $("lspGroupInput").value = pending.text;
   }
+    gcLanguageBindings.delete($("lspGroupTitle"));
+
+    $("lspGroupTitle").removeAttribute(
+      "data-lsp-gc-language"
+    );
 
     $("lspGroupTitle").textContent = group.name;
+    renderGroupHeader(group);
+
+    renderGroupInformation(group);
 
     $("lspGroupComposer").hidden = false;
     $("lspGroupInviteMore").hidden = !group.owner;
@@ -370,46 +1286,77 @@ function renderGroup(group) {
         (message.me ? " mine" : "")
       );
 
-      const bubble = el("div", "lsp-gc-bubble");
+            if (!message.me) {
+
+        const avatar = createInboxGroupAvatar(
+          message.name
+        );
+
+        avatar.className = "lsp-gc-message-avatar";
+
+        row.append(avatar);
+
+      }
+
+      const content = el(
+        "div",
+        "lsp-gc-message-content"
+      );
+
+      const bubble = el(
+        "div",
+        "lsp-gc-bubble"
+      );
 
       if (!message.me) {
 
-        bubble.append(
-          el("div", "lsp-gc-sender", message.name)
+        content.append(
+          el(
+            "div",
+            "lsp-gc-sender",
+            message.name
+          )
         );
 
       }
 
       bubble.append(
-
-        el("div", "lsp-gc-text", message.text),
-
         el(
           "div",
+          "lsp-gc-text",
+          message.text
+        )
+      );
+
+      content.append(
+        bubble,
+
+        dynamicElement(
+          "div",
           "lsp-gc-time",
-          new Date(message.time).toLocaleTimeString(
-            "vi-VN",
+          () => new Date(message.time).toLocaleTimeString(
+            gcLocale(),
             {
               hour: "2-digit",
               minute: "2-digit"
             }
           )
         )
-
       );
 
-      row.append(bubble);
-      messages.append(row);
+      row.append(content);
 
+      messages.append(row);
     }
 
     if (!group.messages.length) {
 
       messages.append(
-        el(
+        localizedElement(
           "div",
           "lsp-gc-empty",
-          "Hãy gửi lời chào đầu tiên!"
+          "groupChat.firstMessage",
+          "Say hello to start the conversation!"
         )
       );
 
@@ -427,7 +1374,311 @@ renderPendingControl();
 
   }
 
+
+
+  /* ===== GROUP MEMBER ACTION MENU ===== */
+
+  let activeMemberActionMenu = null;
+
+  function closeMemberActionMenu(
+    restoreFocus = false
+  ) {
+
+    const active = activeMemberActionMenu;
+
+    activeMemberActionMenu = null;
+
+    if (!active) return;
+
+    active.panel.hidden = true;
+
+    active.trigger.setAttribute(
+      "aria-expanded",
+      "false"
+    );
+
+    if (
+      restoreFocus &&
+      active.trigger.isConnected &&
+      !$("lspGroupInfoPanel").hidden
+    ) {
+      active.trigger.focus();
+    }
+
+  }
+
+
+
+  /* ===== MEMBER ACTION MENU LIFECYCLE ===== */
+
+  document.addEventListener(
+    "click",
+    event => {
+
+      const active = activeMemberActionMenu;
+
+      if (!active) return;
+
+      if (
+        active.trigger.contains(event.target) ||
+        active.panel.contains(event.target)
+      ) {
+        return;
+      }
+
+      closeMemberActionMenu();
+
+    },
+    true
+  );
+
+  document.addEventListener(
+    "keydown",
+    event => {
+
+      if (
+        event.key !== "Escape" ||
+        !activeMemberActionMenu
+      ) {
+        return;
+      }
+
+      event.preventDefault();
+      event.stopPropagation();
+
+      closeMemberActionMenu(true);
+
+    },
+    true
+  );
+
+  document.addEventListener(
+    "focusin",
+    event => {
+
+      const active = activeMemberActionMenu;
+
+      if (!active) return;
+
+      if (
+        active.trigger.contains(event.target) ||
+        active.panel.contains(event.target)
+      ) {
+        return;
+      }
+
+      closeMemberActionMenu();
+
+    }
+  );
+
+
+
+
+
+  /* ===== MEMBER ACTION MENU RESIZE RECOVERY ===== */
+
+  window.addEventListener(
+    "resize",
+    () => {
+      if (!activeMemberActionMenu) return;
+
+      closeMemberActionMenu(true);
+    }
+  );
+
+
+  function canManageGroupMember(
+    groupId,
+    targetUid,
+    pending
+  ) {
+
+    const uid = api.getAccountUid();
+
+    if (
+      !opened ||
+      root.hidden ||
+      busy ||
+      !api.isEnabled() ||
+      !uid ||
+      $("lspGroupInfoPanel").hidden ||
+      activeId !== groupId ||
+      !currentGroup ||
+      currentGroup.id !== groupId ||
+      currentGroup.owner !== true ||
+      targetUid === uid
+    ) {
+      return false;
+    }
+
+    const ownerVerified =
+      currentGroup.members.some(
+        member =>
+          member.uid === uid &&
+          member.me === true &&
+          member.owner === true
+      );
+
+    if (!ownerVerified) return false;
+
+    if (pending) {
+
+      return (currentGroup.pending || [])
+        .some(invite =>
+          invite.uid === targetUid
+        );
+
+    }
+
+    return currentGroup.members.some(
+      member =>
+        member.uid === targetUid &&
+        !member.me &&
+        !member.owner
+    );
+
+  }
+
+  function createMemberActionMenu(
+    group,
+    target,
+    pending,
+    action
+  ) {
+
+    const wrapper = el(
+      "div",
+      "lsp-gc-member-menu"
+    );
+
+    const token = generation;
+    const accountUid = api.getAccountUid();
+
+    const trigger = button(
+      "⋯",
+      () => {
+
+        if (
+          generation !== token ||
+          api.getAccountUid() !== accountUid ||
+          !wrapper.isConnected ||
+          !canManageGroupMember(
+            group.id,
+            target.uid,
+            pending
+          )
+        ) {
+          closeMemberActionMenu();
+          return;
+        }
+
+        if (
+          activeMemberActionMenu?.trigger ===
+          trigger
+        ) {
+          closeMemberActionMenu(true);
+          return;
+        }
+
+        closeMemberActionMenu();
+
+        panel.hidden = false;
+
+        trigger.setAttribute(
+          "aria-expanded",
+          "true"
+        );
+
+        activeMemberActionMenu = {
+          trigger,
+          panel
+        };
+
+        item.focus();
+
+      },
+      "lsp-gc-member-menu-trigger"
+    );
+
+    trigger.setAttribute(
+      "aria-expanded",
+      "false"
+    );
+
+    bindLanguageText(
+      trigger,
+      () => {
+
+        trigger.setAttribute(
+          "aria-label",
+          gcT(
+            "groupChat.memberActions",
+            "Member actions"
+          ) + ": " + target.name
+        );
+
+        return "⋯";
+
+      }
+    );
+
+    const panel = el(
+      "div",
+      "lsp-gc-member-menu-panel"
+    );
+
+    panel.hidden = true;
+
+    const item = localizedButton(
+      pending
+        ? "groupChat.cancelInvite"
+        : "groupChat.removeMember",
+      pending
+        ? "Cancel invitation"
+        : "Remove member",
+      () => {
+
+        if (
+          generation !== token ||
+          api.getAccountUid() !== accountUid ||
+          !wrapper.isConnected ||
+          activeMemberActionMenu?.trigger !==
+            trigger ||
+          panel.hidden ||
+          !canManageGroupMember(
+            group.id,
+            target.uid,
+            pending
+          )
+        ) {
+          closeMemberActionMenu();
+          return;
+        }
+
+        closeMemberActionMenu(true);
+
+        action();
+
+      },
+      "danger lsp-gc-member-menu-item"
+    );
+
+    panel.append(item);
+
+    wrapper.append(trigger, panel);
+
+    return wrapper;
+
+  }
+
+
+
+
+
   function renderMembers(group) {
+
+    closeMemberActionMenu();
 
     const members = $("lspGroupMembers");
 
@@ -435,36 +1686,112 @@ renderPendingControl();
 
     for (const member of group.members) {
 
-      const row = el("div", "lsp-gc-member");
+      const row = el(
+        "div",
+        "lsp-gc-member"
+      );
 
-      let name = member.name;
+      const avatar = createInboxGroupAvatar(
+        member.name
+      );
 
-      if (member.owner) name += " · Trưởng nhóm";
-      if (member.me) name += " · Bạn";
+      avatar.className = "lsp-gc-member-avatar";
 
-      row.append(el("span", "", name));
+      const details = el(
+        "div",
+        "lsp-gc-member-details"
+      );
 
-      if (group.owner && !member.me) {
+      const name = el(
+        "span",
+        "lsp-gc-member-name",
+        member.name
+      );
 
-        row.append(
+      const role = dynamicElement(
+        "span",
+        "lsp-gc-member-role",
+        () => {
 
-          button("Xóa", () => {
+          const labels = [];
+
+          labels.push(
+            member.owner
+              ? gcT(
+                  "groupChat.owner",
+                  "Group owner"
+                )
+              : gcT(
+                  "groupChat.member",
+                  "Member"
+                )
+          );
+
+          if (member.me) {
+            labels.push(
+              gcT(
+                "groupChat.you",
+                "You"
+              )
+            );
+          }
+
+          return labels.join(" · ");
+
+        }
+      );
+
+      if (member.owner) {
+        role.classList.add(
+          "lsp-gc-member-role-owner"
+        );
+      }
+
+      details.append(name, role);
+
+      row.append(avatar, details);
+
+      if (
+        group.owner === true &&
+        !member.me &&
+        !member.owner
+      ) {
+
+        const menu = createMemberActionMenu(
+          group,
+          member,
+          false,
+          () => {
 
             if (!confirm(
-              "Xóa thành viên này khỏi nhóm?"
+              gcT(
+                "groupChat.removeConfirm",
+                "Remove this member from the group?"
+              )
+            )) return;
+
+            if (!canManageGroupMember(
+              group.id,
+              member.uid,
+              false
             )) return;
 
             mutate(async () => {
 
-              await api.remove(group.id, member.uid);
+              await api.remove(
+                group.id,
+                member.uid
+              );
 
             });
 
-          }, "danger")
-
+          }
         );
 
+        row.append(menu);
+
       }
+
 
       members.append(row);
 
@@ -472,33 +1799,83 @@ renderPendingControl();
 
     for (const invite of group.pending || []) {
 
-      const row = el("div", "lsp-gc-member");
-
-      row.append(
-
-        el(
-          "span",
-          "lsp-gc-muted",
-          invite.name + " · Đang chờ"
-        ),
-
-        button("Hủy mời", () => {
-
-          mutate(async () => {
-
-            await api.remove(group.id, invite.uid);
-
-          });
-
-        })
-
+      const row = el(
+        "div",
+        "lsp-gc-member lsp-gc-member-pending"
       );
+
+      const avatar = createInboxGroupAvatar(
+        invite.name
+      );
+
+      avatar.className = "lsp-gc-member-avatar";
+
+      const details = el(
+        "div",
+        "lsp-gc-member-details"
+      );
+
+      const name = el(
+        "span",
+        "lsp-gc-member-name",
+        invite.name
+      );
+
+      const role = dynamicElement(
+        "span",
+        "lsp-gc-member-role lsp-gc-member-role-pending",
+        () => gcT(
+          "groupChat.pendingShort",
+          "Pending"
+        )
+      );
+
+      details.append(name, role);
+
+
+
+
+
+      row.append(avatar, details);
+
+      if (group.owner === true) {
+
+        const menu = createMemberActionMenu(
+          group,
+          invite,
+          true,
+          () => {
+
+            if (!canManageGroupMember(
+              group.id,
+              invite.uid,
+              true
+            )) return;
+
+            mutate(async () => {
+
+              await api.remove(
+                group.id,
+                invite.uid
+              );
+
+            });
+
+          }
+        );
+
+        row.append(menu);
+
+      }
+
 
       members.append(row);
 
     }
 
   }
+
+
 
   async function refresh() {
 
@@ -524,7 +1901,27 @@ renderPendingControl();
 
       if (!opened || token !== generation) return;
 
+      const uid = api.getAccountUid();
+
+      if (
+        !uid ||
+        data.accountUid !== uid
+      ) {
+
+        resetInboxGroups();
+        closeGroupPanel();
+
+        return;
+
+      }
+
       renderList(data);
+
+      if (inboxMode === "group") {
+
+        renderInboxGroups(data);
+
+      }
 
       if (activeId) {
 
@@ -589,7 +1986,10 @@ renderPendingControl();
 
     const token = generation;
 
-    status("Đang tải nhóm...");
+    localizedStatus(
+      "groupChat.loading",
+      "Loading group..."
+    );
 
     try {
 
@@ -623,6 +2023,8 @@ renderPendingControl();
 
     if (busy || !opened) return;
 
+    closeMemberActionMenu();
+
 busy = true;
 
 renderPendingControl();
@@ -649,15 +2051,212 @@ renderPendingControl();
 
   }
 
+
+    /* ===== GROUP PICKER SESSION LIFECYCLE ===== */
+
+  let pickerGeneration = 0;
+
+  let pickerReturnFocus = null;
+
+  function closePicker(restoreFocus = false) {
+
+    pickerGeneration++;
+
+    $("lspGroupPicker").hidden = true;
+
+    $("lspGroupFriendSearch").oninput = null;
+
+    $("lspGroupName").oninput = null;
+
+    $("lspGroupFriendList").onchange = null;
+
+    $("lspGroupPickerConfirm").onclick = null;
+
+    $("lspGroupPickerConfirm").disabled = true;
+
+    $("lspGroupFriendList").replaceChildren();
+
+    $("lspGroupFriendSearch").value = "";
+
+    $("lspGroupName").value = "";
+
+    $("lspGroupPickerSelectedCount").textContent = "0/19";
+
+    $("lspGroupPickerEmpty").hidden = true;
+
+    const pickerStatus = $("lspGroupPickerStatus");
+
+    gcLanguageBindings.delete(pickerStatus);
+
+    pickerStatus.removeAttribute(
+      "data-lsp-gc-language"
+    );
+
+    pickerStatus.hidden = true;
+
+    pickerStatus.textContent = "";
+
+    const target = pickerReturnFocus;
+
+    pickerReturnFocus = null;
+
+    if (
+      restoreFocus &&
+      opened &&
+      target?.isConnected &&
+      target.getClientRects().length
+    ) {
+      target.focus();
+    }
+
+  }
+
+  /* ===== GROUP PICKER FOCUS BOUNDARY ===== */
+
+  document.addEventListener(
+    "keydown",
+    event => {
+
+      const picker = $("lspGroupPicker");
+
+      if (
+        event.key !== "Tab" ||
+        !opened ||
+        root.hidden ||
+        picker.hidden
+      ) return;
+
+      const focusable = Array.from(
+        picker.querySelectorAll(
+          'button, input, select, textarea, a[href], [tabindex]'
+        )
+      ).filter(node =>
+        !node.disabled &&
+        node.tabIndex >= 0 &&
+        node.getClientRects().length > 0
+      );
+
+      if (!focusable.length) {
+
+        event.preventDefault();
+
+        return;
+
+      }
+
+      const first = focusable[0];
+
+      const last = focusable[focusable.length - 1];
+
+      const active = document.activeElement;
+
+      if (!focusable.includes(active)) {
+
+        event.preventDefault();
+
+        (event.shiftKey ? last : first).focus();
+
+        return;
+
+      }
+
+      if (event.shiftKey && active === first) {
+
+        event.preventDefault();
+
+        last.focus();
+
+      } else if (!event.shiftKey && active === last) {
+
+        event.preventDefault();
+
+        first.focus();
+
+      }
+
+    },
+    true
+  );
+
+
   async function openPicker(id = null) {
 
-    if (busy || !opened) return;
+    if (
+      busy ||
+      !opened ||
+      !api.isConnected() ||
+      !api.getAccountUid()
+    ) return;
+
+    function canUsePickerMode() {
+
+      const uid = api.getAccountUid();
+
+      return (
+        api.isEnabled() &&
+        Boolean(uid) &&
+        (
+          id === null ||
+          (
+            activeId === id &&
+            currentGroup?.id === id &&
+            currentGroup.owner === true &&
+            currentGroup.members.some(member =>
+              member.uid === uid &&
+              member.me === true &&
+              member.owner === true
+            )
+          )
+        )
+      );
+
+    }
+
+    if (!canUsePickerMode()) return;
+
+    const returnFocus = document.activeElement;
+
+    closePicker();
+
+    pickerReturnFocus = returnFocus;
 
     const token = generation;
+
+    const session = pickerGeneration;
+
+    const accountUid = api.getAccountUid();
+
+    function isCurrentPicker() {
+
+      return (
+        opened &&
+        generation === token &&
+        pickerGeneration === session &&
+        api.isConnected() &&
+        api.getAccountUid() === accountUid &&
+        canUsePickerMode()
+      );
+
+    }
 
     const picker = $("lspGroupPicker");
     const list = $("lspGroupFriendList");
     const name = $("lspGroupName");
+
+    const search = $("lspGroupFriendSearch");
+    const selectedCount = $("lspGroupPickerSelectedCount");
+    const empty = $("lspGroupPickerEmpty");
+    const pickerStatus = $("lspGroupPickerStatus");
+    const confirmButton = $("lspGroupPickerConfirm");
+
+    search.value = "";
+    selectedCount.textContent = "0/19";
+
+    empty.hidden = true;
+    pickerStatus.hidden = true;
+    pickerStatus.textContent = "";
+
+    confirmButton.disabled = true;
 
     picker.hidden = true;
 
@@ -670,11 +2269,7 @@ renderPendingControl();
 
       const result = await api.friends(id);
 
-      if (
-        !opened ||
-        generation !== token ||
-        (id !== null && activeId !== id)
-      ) return;
+      if (!isCurrentPicker()) return;
 
       for (const friend of result.friends) {
 
@@ -685,39 +2280,179 @@ renderPendingControl();
         input.type = "checkbox";
         input.value = friend.uid;
 
-        label.append(
-          input,
-          el("span", "", friend.name)
+        const friendName = String(friend.name || "");
+
+        const initials = friendName
+          .trim()
+          .split(/\s+/)
+          .filter(Boolean)
+          .slice(0, 2)
+          .map(part => Array.from(part)[0])
+          .join("")
+          .toUpperCase() || "?";
+
+        const avatar = el(
+          "span",
+          "lsp-gc-picker-avatar",
+          initials
         );
 
+        avatar.setAttribute("aria-hidden", "true");
+
+        label.append(
+          input,
+          avatar,
+          el(
+            "span",
+            "lsp-gc-picker-friend-name",
+            friendName
+          )
+        );
         list.append(label);
 
       }
 
-      if (!result.friends.length) {
+      function normalizeFriendSearch(value) {
 
-        list.append(
-          el(
-            "div",
-            "lsp-gc-empty",
-            "Không có bạn bè phù hợp để mời."
-          )
-        );
+        return String(value || "")
+          .normalize("NFD")
+          .replace(/[\u0300-\u036f]/g, "")
+          .replace(/đ/g, "d")
+          .replace(/Đ/g, "D")
+          .toLowerCase()
+          .trim();
 
       }
 
-      $("lspGroupPickerTitle").textContent =
-        id ? "Mời thêm thành viên" : "Tạo nhóm chat";
+      function updatePickerSelection() {
+
+        const inputs = Array.from(
+          list.querySelectorAll('input[type="checkbox"]')
+        );
+
+        const count = inputs.filter(
+          input => input.checked
+        ).length;
+
+        selectedCount.textContent = count + "/19";
+
+        for (const input of inputs) {
+
+          input.disabled =
+            count >= 19 && !input.checked;
+
+        }
+
+        confirmButton.disabled =
+          busy ||
+          count < 1 ||
+          count > 19 ||
+          (id === null && !name.value.trim());
+
+      }
+
+      function filterPickerFriends() {
+
+        const query = normalizeFriendSearch(
+          search.value
+        );
+
+        const rows = Array.from(
+          list.querySelectorAll(".lsp-gc-friend")
+        );
+
+        let visible = 0;
+
+        for (const row of rows) {
+
+          const friendName = row.querySelector(
+            ".lsp-gc-picker-friend-name"
+          );
+
+          row.hidden = !normalizeFriendSearch(
+            friendName?.textContent
+          ).includes(query);
+
+          if (!row.hidden) visible++;
+
+        }
+
+        empty.hidden = visible !== 0;
+
+        if (!visible) {
+
+          bindLanguageText(
+            empty,
+            () => rows.length
+              ? gcT(
+                  "groupChat.noMatchingFriends",
+                  "No matching friends found."
+                )
+              : gcT(
+                  "groupChat.noEligibleFriends",
+                  "No eligible friends to invite."
+                )
+          );
+
+        }
+
+      }
+
+      search.oninput = filterPickerFriends;
+
+      name.oninput = updatePickerSelection;
+
+      list.onchange = updatePickerSelection;
+
+      filterPickerFriends();
+
+      updatePickerSelection();
+
+      bindLanguageText(
+        $("lspGroupPickerTitle"),
+        () => id !== null
+          ? gcT(
+              "groupChat.inviteMore",
+              "Invite more members"
+            )
+          : gcT(
+              "groupChat.create",
+              "Create group"
+            )
+      );
+
+
+      confirmButton.removeAttribute(
+        "data-messages-i18n"
+      );
+
+      bindLanguageText(
+        confirmButton,
+        () => id === null
+          ? gcT(
+              "groupChat.create",
+              "Create group"
+            )
+          : gcT(
+              "groupChat.inviteMore",
+              "Invite more members"
+            )
+      );
 
       $("lspGroupPickerConfirm").onclick = () => {
 
-        if (
-          !opened ||
-          generation !== token ||
-          (id !== null && activeId !== id)
-        ) {
-          picker.hidden = true;
+        if (busy || picker.hidden) return;
+
+        if (!isCurrentPicker()) {
+
+          if (pickerGeneration === session) {
+
+            closePicker(true);
+
+          }
+
           return;
+
         }
 
         const uids = Array.from(
@@ -727,7 +2462,10 @@ renderPendingControl();
 
         if (!uids.length || uids.length > 19) {
 
-          status("Vui lòng chọn từ 1 đến 19 bạn bè.");
+          localizedStatus(
+            "groupChat.selectFriendLimit",
+            "Please select between 1 and 19 friends."
+          );
 
           return;
 
@@ -737,13 +2475,30 @@ renderPendingControl();
 
         if (!id && !groupName) {
 
-          status("Vui lòng nhập tên nhóm.");
+          localizedStatus(
+            "groupChat.nameRequired",
+            "Please enter a group name."
+          );
 
           return;
 
         }
 
+        confirmButton.disabled = true;
+
+        gcLanguageBindings.delete(pickerStatus);
+
+        pickerStatus.removeAttribute(
+          "data-lsp-gc-language"
+        );
+
+        pickerStatus.hidden = true;
+
+        pickerStatus.textContent = "";
+
         mutate(async () => {
+
+          try {
 
           if (id) {
 
@@ -756,31 +2511,82 @@ renderPendingControl();
               uids
             );
 
-            if (
-              opened &&
-              generation === token
-            ) {
+            if (isCurrentPicker()) {
+
+              closePicker();
+
               await selectGroup(result.id);
+
             }
 
           }
 
-          picker.hidden = true;
+          if (isCurrentPicker()) {
+
+            closePicker(true);
+
+          }
+
+          } catch (err) {
+
+            if (isCurrentPicker() && !picker.hidden) {
+
+              const code = err?.message;
+
+              const entry = Object.hasOwn(errors, code)
+                ? errors[code]
+                : [
+                    "groupChat.error.generic",
+                    "Something went wrong. Please try again."
+                  ];
+
+              bindLanguageText(
+                pickerStatus,
+                () => gcT(entry[0], entry[1])
+              );
+
+              pickerStatus.hidden = false;
+
+            }
+
+          }
+
+        }).finally(() => {
+
+          if (
+            isCurrentPicker() &&
+            !picker.hidden
+          ) {
+
+            updatePickerSelection();
+
+          }
 
         });
 
       };
 
+      if (!isCurrentPicker()) return;
+
       picker.hidden = false;
+
+      if (id === null) {
+        name.focus();
+      } else {
+        search.focus();
+      }
 
     } catch (err) {
 
-      if (opened && generation === token) {
+      if (isCurrentPicker()) {
+
+        closePicker(true);
+
         showError(err);
+
       }
 
     }
-
   }
 
 $("lspGroupComposer").addEventListener("submit", event => {
@@ -798,7 +2604,10 @@ $("lspGroupComposer").addEventListener("submit", event => {
   const uid = api.getAccountUid();
 
   if (!uid || !bindPendingAccount(uid)) {
-    status("Vui lòng xác minh lại tài khoản.");
+    localizedStatus(
+      "groupChat.error.accountUnverified",
+      "Please verify your account again."
+    );
     return;
   }
 
@@ -816,8 +2625,9 @@ $("lspGroupComposer").addEventListener("submit", event => {
 
     input.value = message.text;
 
-    status(
-      "Cần xử lý tin nhắn đang chờ trước khi gửi tin nhắn mới."
+    localizedStatus(
+      "groupChat.error.pendingMessage",
+      "Resolve the pending message before sending a new one."
     );
 
     return;
@@ -832,7 +2642,10 @@ $("lspGroupComposer").addEventListener("submit", event => {
       !Number.isSafeInteger(baseSeq) ||
       baseSeq < 1
     ) {
-      status("Vui lòng tải lại trạng thái nhóm.");
+      localizedStatus(
+        "groupChat.error.reloadRequired",
+        "Please reload the group state."
+      );
       return;
     }
 
@@ -900,6 +2713,41 @@ $("lspGroupComposer").addEventListener("submit", event => {
 
   $("lspGroupCreate").onclick = () => openPicker();
 
+  /* ===== V1.1 INBOX CREATE GROUP ===== */
+
+  inboxCreateGroup.onclick = () => {
+
+    if (!openInboxGroup()) return;
+
+    openPicker();
+
+  };
+
+
+  /* ===== V1.1 GROUP INFORMATION EVENTS ===== */
+
+  $("lspGroupInfoOpen").onclick = () => {
+
+    if (!$("lspGroupInfoPanel").hidden) {
+
+      closeGroupInformation(true);
+
+      return;
+
+    }
+
+    openGroupInformation();
+
+  };
+
+  $("lspGroupInfoClose").onclick = () => {
+
+    closeGroupInformation(true);
+
+  };
+
+
+
   $("lspGroupInviteMore").onclick = () => {
 
     if (activeId && currentGroup?.owner) {
@@ -910,15 +2758,54 @@ $("lspGroupComposer").addEventListener("submit", event => {
 
   $("lspGroupPickerCancel").onclick = () => {
 
-    $("lspGroupPicker").hidden = true;
+    if (busy) return;
+
+    closePicker(true);
 
   };
+
+  $("lspGroupPickerClose").onclick = () => {
+
+    if (busy) return;
+
+    closePicker(true);
+
+  };
+
+  document.addEventListener(
+    "keydown",
+    event => {
+
+      if (
+        event.key !== "Escape" ||
+        !opened ||
+        $("lspGroupPicker").hidden
+      ) return;
+
+      event.preventDefault();
+
+      event.stopImmediatePropagation();
+
+      if (!busy) {
+
+        closePicker(true);
+
+      }
+
+    },
+    true
+  );
 
   $("lspGroupLeave").onclick = () => {
 
     if (!activeId) return;
 
-    if (!confirm("Bạn muốn rời nhóm này?")) return;
+    if (!confirm(
+      gcT(
+        "groupChat.leaveConfirm",
+        "Are you sure you want to leave this group?"
+      )
+    )) return;
 
     const id = activeId;
     const token = generation;
@@ -935,35 +2822,59 @@ $("lspGroupComposer").addEventListener("submit", event => {
 
   };
 
-  launch.onclick = () => {
+  /* ===== V1.1 UNIFIED INBOX NAVIGATION ===== */
 
-    if (opened) return;
+  inboxPrivateTab.onclick = () => {
 
-    opened = true;
-    generation++;
+    if (opened || busy) return;
 
-    root.hidden = false;
-
-    status();
-
-    refresh();
+    setInboxMode("private");
 
   };
 
-  $("lspGroupClose").onclick = () => {
+  launch.onclick = () => {
+
+    if (
+      opened ||
+      busy ||
+      !api.isEnabled() ||
+      !api.getAccountUid()
+    ) return;
+
+    if (inboxMode === "group") return;
+
+    setInboxMode("group");
+
+    refreshInboxGroups();
+
+  };
+
+  function closeGroupPanel() {
 
     opened = false;
 
     clearGroup();
 
-    $("lspGroupPicker").hidden = true;
-    $("lspGroupFriendList").replaceChildren();
     $("lspGroupList").replaceChildren();
     $("lspGroupInvitations").replaceChildren();
+
+    $("lspGroupInviteCount").textContent = "0";
 
     root.hidden = true;
 
     status();
+
+  }
+
+  $("lspGroupClose").onclick = () => {
+
+    closeGroupPanel();
+
+    if (inboxMode === "group") {
+
+      refreshInboxGroups();
+
+    }
 
   };
 
@@ -991,6 +2902,8 @@ if (
   type === "disabled"
 ) {
 
+  resetInboxGroups();
+
   clearPendingMessages();
 
   clearGroup();
@@ -1000,46 +2913,73 @@ if (
   root.hidden = true;
   launch.hidden = true;
 
-  $("lspGroupPicker").hidden = true;
-  $("lspGroupFriendList").replaceChildren();
   $("lspGroupList").replaceChildren();
   $("lspGroupInvitations").replaceChildren();
   $("lspGroupInviteCount").textContent = "0";
-  $("lspGroupName").value = "";
 
   return;
 
 }
 
 
+
+
     if (type === "disconnected") {
 
-      generation++;
+      resetInboxGroups();
+
+      closeGroupPanel();
 
       launch.hidden = true;
-
-      clearGroup();
-
-      $("lspGroupPicker").hidden = true;
-      $("lspGroupFriendList").replaceChildren();
-      $("lspGroupList").replaceChildren();
-      $("lspGroupInvitations").replaceChildren();
-
-      if (opened) status("Đang kết nối lại...");
 
       return;
 
     }
 
+
+
+
     if (type === "connected") {
 
       checkAvailability();
+
+      return;
+
+    }
+
+    if (inboxMode === "group" && !opened) {
+
+      refreshInboxGroups();
+
+      return;
 
     }
 
     if (opened) refresh();
 
   });
+
+  /* ==========================================
+     GROUP CHAT V1.1
+     LANGUAGE CHANGE INTEGRATION
+  ========================================== */
+
+  window.addEventListener(
+    "lsp:language-changed",
+    refreshGroupLanguage
+  );
+
+  window.addEventListener(
+    "lsp:account-context-changed",
+    refreshGroupLanguage
+  );
+
+  window.addEventListener(
+    "pageshow",
+    refreshGroupLanguage
+  );
+
+  refreshGroupLanguage();
 
   launch.hidden = true;
 
