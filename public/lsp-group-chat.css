@@ -2530,3 +2530,94 @@ body.page-messages #lspInboxGroups #lspInboxCreateGroup {
  #lspGroupChatPanel #lspGroupComposer{gap:6px;}
  #lspGroupChatPanel .gc15-attach{flex-basis:40px;width:40px;height:40px;}
 }
+
+/* V1.5.1 - Media presentation hotfix (Group Chat only). */
+#lspGroupChatPanel #lspGroupComposer .gc15-preview {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  flex: 0 0 100%;
+  gap: 8px;
+}
+#lspGroupChatPanel #lspGroupComposer .gc15-preview-visual {
+  flex: 0 0 52px;
+  width: 52px;
+  height: 44px;
+}
+#lspGroupChatPanel #lspGroupComposer .gc15-filename {
+  flex: 1 1 0%;
+  min-width: 0;
+}
+#lspGroupChatPanel #lspGroupComposer .gc15-remove {
+  box-sizing: border-box;
+  flex: 0 1 auto;
+  width: auto;
+  min-width: 0;
+  max-width: min(48%, 180px);
+  min-height: 40px;
+  height: auto;
+  padding: 6px 10px;
+  font-size: 13px;
+  line-height: 1.25;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+/* Do not remove padding from plain text or unavailable-media fallback. */
+#lspGroupChatPanel .lsp-gc-message .lsp-gc-bubble:has(> .gc15-media > a > img, > .gc15-media > video) {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  width: fit-content;
+  max-width: min(360px, 100%);
+  padding: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+}
+#lspGroupChatPanel .lsp-gc-message.mine .lsp-gc-bubble:has(> .gc15-media > a > img, > .gc15-media > video) {
+  align-items: flex-end;
+}
+#lspGroupChatPanel .lsp-gc-bubble .gc15-media:has(> a > img, > video) {
+  width: fit-content;
+  max-width: 100%;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 14px;
+  overflow: hidden;
+  background: transparent;
+}
+#lspGroupChatPanel .lsp-gc-bubble .gc15-media > a {
+  display: block;
+  max-width: 100%;
+  margin: 0;
+  padding: 0;
+}
+#lspGroupChatPanel .lsp-gc-bubble .gc15-media :is(img, video) {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  display: block;
+  max-width: 100%;
+  border-radius: 0;
+  object-fit: contain;
+}
+#lspGroupChatPanel .lsp-gc-bubble .gc15-media img {
+  background: transparent;
+}
+#lspGroupChatPanel .lsp-gc-bubble:has(> .gc15-media > a > img, > .gc15-media > video) > .lsp-gc-text {
+  box-sizing: border-box;
+  max-width: 100%;
+  margin: 0;
+  padding: 8px 12px;
+  border: 1px solid var(--gc-border);
+  border-radius: 12px;
+  background: var(--gc-surface);
+}
+#lspGroupChatPanel .lsp-gc-message.mine .lsp-gc-bubble:has(> .gc15-media > a > img, > .gc15-media > video) > .lsp-gc-text {
+  background: var(--gc-selected);
+  border-color: #E8D099;
+}
