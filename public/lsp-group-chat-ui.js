@@ -126,6 +126,8 @@ function getPendingMessage(id) {
   }
 
   const errors = Object.freeze({
+    GROUP_MEDIA_UPLOAD_FAILED: ["groupChat.mediaUploadFailed","Upload failed. Try sending again."],
+    GROUP_MEDIA_STALE: ["groupChat.mediaStale","Conversation changed. Select the attachment again."],
     GROUP_PHOTO_ERROR: ["groupChat.photoError","Cannot save this photo. Please try again."],
 
     MESSAGE_SEQUENCE_INVALID:
@@ -907,6 +909,8 @@ inboxSearchData = null;
 
 function clearGroup() {
 
+    clearAttachment();
+    renderedMessagesKey=null;
     closePicker();
 
     clearGroupInformation();
@@ -1083,6 +1087,134 @@ row.append(
   }
 
 
+// V1.5 attachment draft and upload live inside the active conversation.
+const attachmentMimes=Object.freeze({
+  "image/jpeg":"image","image/png":"image","image/webp":"image","image/gif":"image",
+  "video/mp4":"video","video/webm":"video","video/quicktime":"video"
+});
+const mediaComposer=$("lspGroupComposer");
+const attachButton=localizedButton("groupChat.attach","Attach photo or video",()=>{
+  if(!busy && opened && activeId && !getPendingMessage(activeId)) filePicker.click();
+},"gc15-attach");
+attachButton.type="button";
+const attachLabel=localizedElement("span","gc14-sr","groupChat.attach","Attach photo or video");
+const clip=document.createElementNS("http://www.w3.org/2000/svg","svg");
+clip.setAttribute("viewBox","0 0 24 24");
+clip.setAttribute("aria-hidden","true");
+const path=document.createElementNS("http://www.w3.org/2000/svg","path");
+path.setAttribute("d","M21 11.5 12 20.5a6 6 0 0 1-8.5-8.5L14 1.5a4 4 0 0 1 5.7 5.7L9.2 17.7a2 2 0 1 1-2.8-2.8l9-9");
+clip.append(path);attachButton.replaceChildren(clip,attachLabel);
+gcLanguageBindings.delete(attachButton);
+attachButton.removeAttribute("data-lsp-gc-language");
+const filePicker=el("input","gc15-file");
+filePicker.type="file";
+filePicker.accept=Object.keys(attachmentMimes).join(",");
+filePicker.hidden=true;
+const mediaPreview=el("div","gc15-preview");
+mediaPreview.hidden=true;
+const previewVisual=el("div","gc15-preview-visual");
+const previewName=el("span","gc15-filename");
+const cancelDraft=localizedButton("groupChat.removeAttachment","Remove attachment",()=>{
+  if(!busy && !getPendingMessage(activeId)){clearAttachment();renderAttachmentControls();attachButton.focus();}
+},"gc15-remove");
+cancelDraft.type="button";
+mediaPreview.append(previewVisual,previewName,cancelDraft);
+mediaComposer.prepend(mediaPreview,attachButton,filePicker);
+let mediaDraft=null,uploadController=null,previewSource=null,renderedMessagesKey=null;
+function clearAttachment(){
+  if(uploadController)uploadController.abort();
+  if(mediaDraft?.localURL)URL.revokeObjectURL(mediaDraft.localURL);
+  mediaDraft=null;
+  filePicker.value="";
+  previewVisual.replaceChildren();
+  previewSource=null;
+  mediaPreview.hidden=true;
+}
+function renderAttachmentControls(){
+  const pending=getPendingMessage(activeId);
+  const selected=pending?.media || mediaDraft;
+  attachButton.hidden=typeof api.sendMedia!=="function";
+  attachButton.disabled=busy || !!pending || !activeId;
+  mediaPreview.hidden=!selected;
+  cancelDraft.hidden=!!pending;
+  cancelDraft.disabled=busy;
+  if(!selected){previewVisual.replaceChildren();previewSource=null;return;}
+  previewName.textContent=selected.name;
+  const src=selected.localURL || selected.url;
+  if(src!==previewSource){
+    const element=el(selected.kind==="video"?"video":"img","");
+    if(selected.kind==="video"){element.muted=true;element.playsInline=true;element.preload="metadata";}
+    else element.alt="";
+    element.src=src;
+    previewVisual.replaceChildren(element);
+    previewSource=src;
+  }
+}
+filePicker.onchange=()=>{
+  const file=filePicker.files[0];
+  filePicker.value="";
+  if(!file || busy || !opened || !activeId || getPendingMessage(activeId) || !api.getAccountUid())return;
+  const kind=attachmentMimes[file.type];
+  const max=kind==="image"?5*1024*1024:20*1024*1024;
+  if(!Object.hasOwn(attachmentMimes,file.type) || !file.size || file.size>max){
+    localizedStatus("groupChat.mediaLimit","Choose a supported image up to 5 MB or video up to 20 MB.");
+    return;
+  }
+  clearAttachment();
+  mediaDraft={id:activeId,uid:api.getAccountUid(),name:file.name,kind,file,localURL:URL.createObjectURL(file),url:null};
+  renderAttachmentControls();
+  status();
+};
+function safeMediaURL(kind,value){
+  try{
+    if(!["image","video"].includes(kind) || typeof value!=="string")return "";
+    const u=new URL(value);
+    const ext=kind==="image"?"jpg|png|webp|gif":"mp4|webm|mov";
+    const pattern=new RegExp("^/lsp-user-media-v31/[a-f0-9]{64}/chat-"+kind+"/[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}\\.("+ext+")$");
+    return u.protocol==="https:" && !u.username && !u.password && !u.search && !u.hash && pattern.test(u.pathname)?u.href:"";
+  }catch{return "";}
+}
+function renderMedia(media){
+  const box=el("div","gc15-media");
+  const url=safeMediaURL(media.kind,media.url);
+  const fallback=()=>box.replaceChildren(localizedElement("span","","groupChat.mediaUnavailable","Attachment unavailable"));
+  if(!url){fallback();return box;}
+  if(media.kind==="video"){
+    const video=el("video","");
+    video.controls=true;video.playsInline=true;video.preload="metadata";
+    video.onerror=fallback;video.src=url;box.append(video);
+  }else{
+    const link=el("a","");
+    link.href=url;link.target="_blank";link.rel="noopener noreferrer";
+    const img=el("img","");
+    img.loading="lazy";img.referrerPolicy="no-referrer";
+    img.alt=gcT("groupChat.openImage","Open image");
+    img.onerror=fallback;img.src=url;link.append(img);box.append(link);
+  }
+  return box;
+}
+async function uploadAttachment(draft){
+  if(draft.url)return draft.url;
+  const form=new FormData();
+  form.append(draft.kind,draft.file);
+  const controller=new AbortController();
+  uploadController=controller;
+  localizedStatus("groupChat.mediaUploading","Uploading attachment…");
+  try{
+    const res=await fetch("/api/upload-chat-"+draft.kind,{method:"POST",
+      headers:{"x-uid":draft.uid},credentials:"same-origin",body:form,
+      signal:AbortSignal.any([controller.signal,AbortSignal.timeout(120000)])});
+    if(!res.ok)throw Error();
+    const result=await res.json();
+    const url=safeMediaURL(draft.kind,result.url);
+    if(!url)throw Error();
+    draft.url=url;return url;
+  }catch{
+    if(controller.signal.aborted)throw Error("GROUP_MEDIA_STALE");
+    throw Error("GROUP_MEDIA_UPLOAD_FAILED");
+  }finally{if(uploadController===controller)uploadController=null;}
+}
+
 function renderPendingControl() {
 
   const composer = $("lspGroupComposer");
@@ -1134,6 +1266,7 @@ function renderPendingControl() {
 
   control.hidden = !getPendingMessage(activeId);
   control.disabled = busy;
+  renderAttachmentControls();
 
 }
 
@@ -1574,6 +1707,9 @@ function renderGroup(group) {
       messages.scrollTop -
       messages.clientHeight < 100;
 
+    const messageKey=JSON.stringify([group.id,group.messages]);
+    if(renderedMessagesKey!==messageKey){
+    renderedMessagesKey=messageKey;
     messages.replaceChildren();
 
     for (const message of group.messages) {
@@ -1620,13 +1756,8 @@ row.append(avatar);
 
       }
 
-      bubble.append(
-        el(
-          "div",
-          "lsp-gc-text",
-          message.text
-        )
-      );
+      if(message.media)bubble.append(renderMedia(message.media));
+      if(message.text || !message.media)bubble.append(el("div","lsp-gc-text",message.text));
 
       content.append(
         bubble,
@@ -1664,6 +1795,7 @@ row.append(avatar);
 
     if (nearBottom) {
       messages.scrollTop = messages.scrollHeight;
+    }
     }
 
     renderMembers(group);
@@ -2892,125 +3024,58 @@ attachProfileAvatar(avatar, friend.avatar);
   }
 
 $("lspGroupComposer").addEventListener("submit", event => {
-
   event.preventDefault();
-
-  if (
-    !activeId ||
-    !currentGroup ||
-    currentGroup.id !== activeId ||
-    busy ||
-    !opened
-  ) return;
-
-  const uid = api.getAccountUid();
-
+  if(!activeId || !currentGroup || currentGroup.id!==activeId || busy || !opened)return;
+  const uid=api.getAccountUid();
   if (!uid || !bindPendingAccount(uid)) {
-    localizedStatus(
-      "groupChat.error.accountUnverified",
-      "Please verify your account again."
-    );
+    localizedStatus("groupChat.error.accountUnverified","Please verify your account again.");
     return;
   }
-
-  const input = $("lspGroupInput");
-  const text = input.value.trim();
-
-  if (!text || text.length > 2000) return;
-
-  const id = activeId;
-  const token = generation;
-
-  let message = getPendingMessage(id);
-
-  if (message && message.text !== text) {
-
-    input.value = message.text;
-
-    localizedStatus(
-      "groupChat.error.pendingMessage",
-      "Resolve the pending message before sending a new one."
-    );
-
+  const input=$("lspGroupInput"),text=input.value.trim(),id=activeId,token=generation;
+  let message=getPendingMessage(id);
+  const draft=mediaDraft;
+  if((!text && !draft && !message?.media) || text.length>2000)return;
+  if(message && message.text!==text){
+    input.value=message.text;
+    localizedStatus("groupChat.error.pendingMessage","Resolve the pending message before sending a new one.");
     return;
-
   }
-
-  if (!message) {
-
-    const baseSeq = currentGroup.nextSeq;
-
-    if (
-      !Number.isSafeInteger(baseSeq) ||
-      baseSeq < 1
-    ) {
-      localizedStatus(
-        "groupChat.error.reloadRequired",
-        "Please reload the group state."
-      );
-      return;
-    }
-
-    try {
-
-      message = Object.freeze({
-        uid,
-        id,
-        text,
-        clientId: api.createMessageId(),
-        baseSeq
-      });
-
-    } catch (err) {
-
-      showError(err);
-      return;
-
-    }
-
-    pendingMessages.set(id, message);
-
-  }
-
-  mutate(async () => {
-
-    if (
-      api.getAccountUid() !== message.uid ||
-      pendingAccountUid !== message.uid ||
-      pendingMessages.get(id) !== message
-    ) {
-      throw new Error("AUTH_REQUIRED");
-    }
-
-    await api.send(
-      message.id,
-      message.text,
-      message.clientId,
-      message.baseSeq
-    );
-
-    if (
-      pendingAccountUid === message.uid &&
-      pendingMessages.get(id) === message
-    ) {
-      pendingMessages.delete(id);
-    }
-
-    if (
-      opened &&
-      generation === token &&
-      activeId === id &&
-      api.getAccountUid() === message.uid
-    ) {
-
-      if (input.value.trim() === message.text) {
-        input.value = "";
+  const sameConversation=()=>opened && generation===token && activeId===id &&
+    api.getAccountUid()===uid && pendingAccountUid===uid && api.isConnected() && api.isEnabled();
+  if(draft && (draft.uid!==uid || draft.id!==id)){clearAttachment();return;}
+  mutate(async()=>{
+    if(!sameConversation())return;
+    if(!message){
+      const clientId=api.createMessageId();
+      let baseSeq=currentGroup.nextSeq,media;
+      if(draft){
+        let url;
+        try {url=await uploadAttachment(draft);}
+        catch(err){if(sameConversation())throw err;return;}
+        if(!sameConversation() || mediaDraft!==draft)return;
+        let latest;
+        try {latest=await api.view(id);}
+        catch(err){if(sameConversation())throw err;return;}
+        if(!sameConversation() || mediaDraft!==draft)return;
+        if(latest.id!==id || !latest.members.some(m=>m.me && m.uid===uid))throw Error("GROUP_DENIED");
+        baseSeq=latest.nextSeq;
+        media=Object.freeze({url,kind:draft.kind,name:draft.name});
       }
-
+      if(!Number.isSafeInteger(baseSeq) || baseSeq<1){
+        localizedStatus("groupChat.error.reloadRequired","Please reload the group state.");
+        return;
+      }
+      message=Object.freeze({uid,id,text,clientId,baseSeq,...(media?{media}:{})});
+      pendingMessages.set(id,message);
+      if(draft)clearAttachment();
+      renderPendingControl();
     }
-
+    if(!sameConversation() || pendingMessages.get(id)!==message)return;
+    if(message.media)await api.sendMedia(id,message.text,message.clientId,message.baseSeq,message.media.kind,message.media.url);
+    else await api.send(id,message.text,message.clientId,message.baseSeq);
+    if(pendingAccountUid===uid && pendingMessages.get(id)===message)pendingMessages.delete(id);
+    if(sameConversation() && input.value.trim()===message.text)input.value="";
   });
-
 });
 
   $("lspGroupCreate").onclick = () => openPicker();

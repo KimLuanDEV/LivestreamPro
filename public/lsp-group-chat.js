@@ -365,6 +365,11 @@ getAccountUid() {
 
     },
 
+sendMedia(id,text,clientId,baseSeq,kind,url) {
+  if (!Number.isSafeInteger(baseSeq) || baseSeq<1) return Promise.reject(error("MESSAGE_SEQUENCE_INVALID"));
+  return request("sendMedia",{id,text,clientId,baseSeq,kind,url});
+},
+
 send(id, text, clientId, baseSeq) {
 
   if (

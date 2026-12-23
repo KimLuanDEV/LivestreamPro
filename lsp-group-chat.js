@@ -44,13 +44,33 @@ function photoView(g) {
   return avatar ? {groupAvatar:avatar} : {};
 }
 
+// V1.5 attachment references use the existing authenticated chat upload routes.
+// Store only the object key and kind. Never accept another account's path or an arbitrary host.
+const mediaExts=Object.freeze({image:["jpg","png","webp","gif"],video:["mp4","webm","mov"]});
+function validMedia(kind,key) {
+  if (typeof kind!=="string" || !Object.hasOwn(mediaExts,kind) || typeof key!=="string") return false;
+  const dot=key.lastIndexOf(".");
+  return dot>0 && validId(key.slice(0,dot)) && mediaExts[kind].includes(key.slice(dot+1));
+}
+function mediaURL(uid,kind,key) {
+  if (!validMedia(kind,key)) return "";
+  const avatar=photoURL(uid,"placeholder.jpg");
+  return avatar ? avatar.replace(/avatar\/placeholder\.jpg$/, "chat-"+kind+"/"+key) : "";
+}
+function messageMedia(m) {
+  if (!m.media) return {};
+  const url=mediaURL(m.from,m.media.kind,m.media.key);
+  return url ? {media:{kind:m.media.kind,url}} : {media:{kind:m.media.kind,unavailable:true}};
+}
+const validCaption=t=>t==="" || validText(t);
+
 function validate(db) {
-  assert(exact(db, ["version", "groups"]) && [1,2].includes(db.version) && Array.isArray(db.groups) &&
+  assert(exact(db, ["version", "groups"]) && [1,2,3].includes(db.version) && Array.isArray(db.groups) &&
     db.groups.length <= LIMIT.groups && unique(db.groups.map(g => g?.id)));
   const counts = new Map();
   for (const g of db.groups) {
     const fields = ["id","name","owner","members","invites","messages","nextSeq"];
-    if (db.version === 2) {
+    if (db.version >= 2) {
       if (Object.hasOwn(g,"photo")) { fields.push("photo"); assert(validPhoto(g.photo)); }
       if (Object.hasOwn(g,"requests")) {
         fields.push("requests");
@@ -68,7 +88,7 @@ function validate(db) {
         m.since > 0 && m.since <= g.nextSeq);
     }
     for (const i of g.invites) {
-      const sponsored = db.version === 2 && Object.hasOwn(i,"by");
+      const sponsored = db.version >= 2 && Object.hasOwn(i,"by");
       if (sponsored) assert(i.by !== g.owner && g.members.some(m => m.uid === i.by));
       assert(exact(i, sponsored ? ["uid","expires","by"] : ["uid","expires"]) && uidOK(i.uid) && integer(i.expires) && i.expires > 0);
     }
@@ -87,9 +107,11 @@ function validate(db) {
     }
     let prev = 0;
     for (const m of g.messages) {
-      assert(exact(m, ["seq","from","clientId","text","time"]) &&
+      const attached=db.version===3 && Object.hasOwn(m,"media");
+      assert(exact(m, attached ? ["seq","from","clientId","text","time","media"] : ["seq","from","clientId","text","time"]) &&
         integer(m.seq) && m.seq > prev && m.seq < g.nextSeq &&
-        uidOK(m.from) && validId(m.clientId) && validText(m.text) && integer(m.time));
+        uidOK(m.from) && validId(m.clientId) && (attached ? validCaption(m.text) : validText(m.text)) && integer(m.time));
+      if (attached) assert(exact(m.media,["kind","key"]) && validMedia(m.media.kind,m.media.key));
       prev = m.seq;
     }
     assert(unique(g.messages.map(m => JSON.stringify([m.from,m.clientId]))));
@@ -116,7 +138,8 @@ function createGroupChat({ dataDir, loadUsers, isDeleted, enabled = () => false,
     return (cached = db);
   }
   function commit(db) {
-    if (db.groups.some(g=>g.photo || g.requests?.length || g.invites.some(i=>i.by))) db.version = 2;
+    if (db.groups.some(g=>g.messages.some(m=>m.media))) db.version=3;
+    else if (db.version<2 && db.groups.some(g=>g.photo || g.requests?.length || g.invites.some(i=>i.by))) db.version=2;
     validate(db);
     const raw = JSON.stringify(db);
     if (Buffer.byteLength(raw) > LIMIT.bytes) deny("GROUP_STORAGE_LIMIT");
@@ -321,7 +344,7 @@ function list(db, users, uid, now) {
       propose:["id","uids"], approve:["id","requestId"], reject:["id","requestId"],
       withdraw:["id","requestId"], groupPhoto:["id","url"],
       list:[],view:["id"],friends:["id"],create:["name","uids"],invite:["id","uids"],
-accept:["id"],decline:["id"],send:["id","text","clientId","baseSeq"],leave:["id"],remove:["id","uid"]
+accept:["id"],decline:["id"],send:["id","text","clientId","baseSeq"],sendMedia:["id","text","clientId","baseSeq","kind","url"],leave:["id"],remove:["id","uid"]
     };
     if (!Object.hasOwn(fields,op) || !exact(payload,["op",...fields[op]])) deny("INVALID_PAYLOAD");
     const users = loadUsers();
@@ -358,7 +381,7 @@ owner:m.uid===g.owner,me:m.uid===uid
           !blocked(users,uid,m.from)).map(m=>({
          seq:m.seq,name:display(users,m.from),
 ...profileAvatar(users,m.from),
-me:m.from===uid,text:m.text,time:m.time
+me:m.from===uid,text:m.text,time:m.time,...messageMedia(m)
         }))
       };
     }
@@ -453,10 +476,17 @@ me:m.from===uid,text:m.text,time:m.time
         remove(db,g,payload.uid);
       } else if (op === "leave") {
         remove(db,g,uid);
-} else if (op === "send") {
+} else if (op === "send" || op === "sendMedia") {
+
+  let media;
+  if(op==="sendMedia"){
+    const key=typeof payload.url==="string" ? payload.url.split("/").pop() : "";
+    if(!validMedia(payload.kind,key) || mediaURL(uid,payload.kind,key)!==payload.url) deny("INVALID_PAYLOAD");
+    media={kind:payload.kind,key};
+  }
 
   if (
-    !validText(payload.text) ||
+    !(media ? validCaption(payload.text) : validText(payload.text)) ||
     !validId(payload.clientId) ||
     !integer(payload.baseSeq) ||
     payload.baseSeq < 1
@@ -485,7 +515,7 @@ me:m.from===uid,text:m.text,time:m.time
       deny("MESSAGE_RETRY_EXPIRED");
     }
 
-    if (old.text !== payload.text) {
+    if (old.text !== payload.text || JSON.stringify(old.media)!==JSON.stringify(media)) {
       deny("MESSAGE_CONFLICT");
     }
 
@@ -510,7 +540,8 @@ me:m.from===uid,text:m.text,time:m.time
     from: uid,
     clientId: payload.clientId,
     text: payload.text,
-    time: now
+    time: now,
+    ...(media ? {media} : {})
   });
 
   if (g.messages.length > LIMIT.messages) {
