@@ -65,7 +65,7 @@ function messageMedia(m) {
 const validCaption=t=>t==="" || validText(t);
 
 function validate(db) {
-  assert(exact(db, ["version", "groups"]) && [1,2,3,4].includes(db.version) && Array.isArray(db.groups) &&
+ assert(exact(db, ["version", "groups"]) && [1,2,3,4,5].includes(db.version) && Array.isArray(db.groups) &&
     db.groups.length <= LIMIT.groups && unique(db.groups.map(g => g?.id)));
   const counts = new Map();
   for (const g of db.groups) {
@@ -107,19 +107,33 @@ function validate(db) {
     }
     let prev = 0;
     for (const m of g.messages) {
-      const attached=db.version>=3 && Object.hasOwn(m,"media");
-      const recalled=db.version===4 && Object.hasOwn(m,"recalled");
-      const hidden=db.version===4 && Object.hasOwn(m,"hiddenFor");
-      const keys=["seq","from","clientId","text","time"];
-      if(attached)keys.push("media");
-      if(recalled)keys.push("recalled");
-      if(hidden)keys.push("hiddenFor");
+
+const attached=db.version>=3 && Object.hasOwn(m,"media");
+const recalled=db.version>=4 && Object.hasOwn(m,"recalled");
+const hidden=db.version>=4 && Object.hasOwn(m,"hiddenFor");
+const reply=db.version>=5 && Object.hasOwn(m,"replyTo");
+const keys=["seq","from","clientId","text","time"];
+if(attached)keys.push("media");
+if(recalled)keys.push("recalled");
+if(hidden)keys.push("hiddenFor");
+if(reply)keys.push("replyTo");
+
       assert(exact(m,keys) &&
         integer(m.seq) && m.seq > prev && m.seq < g.nextSeq &&
         uidOK(m.from) && validId(m.clientId) && integer(m.time));
       if(recalled)assert(m.recalled===true && m.text==="" && !attached);
       else assert(attached ? validCaption(m.text) : validText(m.text));
+
       if(attached)assert(exact(m.media,["kind","key"]) && validMedia(m.media.kind,m.media.key));
+
+if(reply)assert(
+  integer(m.replyTo) &&
+  m.replyTo > 0 &&
+  m.replyTo < m.seq &&
+  !recalled
+);
+
+
       if(hidden)assert(Array.isArray(m.hiddenFor) && m.hiddenFor.length>0 &&
         m.hiddenFor.length<=LIMIT.members && unique(m.hiddenFor) &&
         m.hiddenFor.every(uid=>uidOK(uid) && g.members.some(x=>x.uid===uid && x.since<=m.seq)));
@@ -149,7 +163,9 @@ function createGroupChat({ dataDir, loadUsers, isDeleted, enabled = () => false,
     return (cached = db);
   }
   function commit(db) {
-    if (db.version<4 && db.groups.some(g=>g.messages.some(m=>m.recalled || m.hiddenFor))) db.version=4;
+if (db.version<5 && db.groups.some(g=>g.messages.some(m=>Object.hasOwn(m,"replyTo")))) db.version=5;
+else if (db.version<4 && db.groups.some(g=>g.messages.some(m=>m.recalled || m.hiddenFor))) db.version=4;
+
     else if (db.version<3 && db.groups.some(g=>g.messages.some(m=>m.media))) db.version=3;
     else if (db.version<2 && db.groups.some(g=>g.photo || g.requests?.length || g.invites.some(i=>i.by))) db.version=2;
     validate(db);
@@ -262,6 +278,38 @@ if (value.startsWith("/avatars/")) {
 
 
   const member = (g, uid) => g.members.find(m => m.uid === uid);
+
+const messageVisible = (g, users, uid, m) => {
+  const membership = member(g, uid);
+  return !!membership &&
+    m.seq >= membership.since &&
+    !!account(users, m.from) &&
+    !blocked(users, uid, m.from) &&
+    !m.hiddenFor?.includes(uid);
+};
+
+const replyProjection = (g, users, uid, m) => {
+  if (!Object.hasOwn(m, "replyTo") || m.recalled) return {};
+
+  const target = g.messages.find(x => x.seq === m.replyTo);
+
+  if (!target || target.recalled ||
+      !messageVisible(g, users, uid, target)) {
+    return {reply: {unavailable: true}};
+  }
+
+  return {
+    reply: {
+      seq: target.seq,
+      name: display(users, target.from),
+      text: target.text.slice(0, 200),
+      ...(target.media ? {kind: target.media.kind} : {})
+    }
+  };
+};
+
+
+
   const involved = (g, uid) => member(g, uid) || g.invites.some(i => i.uid === uid);
   const count = (db, uid) => db.groups.filter(g => involved(g, uid)).length;
   const eligible = (users, g, uid, by = g.owner) =>
@@ -363,7 +411,14 @@ function list(db, users, uid, now) {
       list:[],view:["id"],friends:["id"],create:["name","uids"],invite:["id","uids"],
 accept:["id"],decline:["id"],send:["id","text","clientId","baseSeq"],sendMedia:["id","text","clientId","baseSeq","kind","url"],recallMessage:["id","seq"],deleteMessage:["id","seq"],leave:["id"],remove:["id","uid"]
     };
-    if (!Object.hasOwn(fields,op) || !exact(payload,["op",...fields[op]])) deny("INVALID_PAYLOAD");
+  const hasReply =
+  (op === "send" || op === "sendMedia") &&
+  Object.hasOwn(payload, "replyTo");
+
+if (!Object.hasOwn(fields,op) ||
+    !exact(payload,["op",...fields[op],...(hasReply ? ["replyTo"] : [])])) {
+  deny("INVALID_PAYLOAD");
+}
     const users = loadUsers();
     if (!available(users,uid)) deny("AUTH_REQUIRED");
     const now = Date.now();
@@ -394,12 +449,17 @@ owner:m.uid===g.owner,me:m.uid===uid
   name:display(users,i.uid),
   ...profileAvatar(users,i.uid)
 })) : [],
-        messages:g.messages.filter(m => m.seq>=since && account(users,m.from) &&
-          !blocked(users,uid,m.from) && !m.hiddenFor?.includes(uid)).map(m=>({
+
+messages:g.messages.filter(m =>
+  messageVisible(g,users,uid,m)
+).map(m=>({
+
          seq:m.seq,name:display(users,m.from),
 ...profileAvatar(users,m.from),
 me:m.from===uid,text:m.text,time:m.time,
-...(m.recalled ? {recalled:true} : messageMedia(m))
+
+...(m.recalled ? {recalled:true} : messageMedia(m)),
+...replyProjection(g,users,uid,m)
         }))
       };
     }
@@ -452,7 +512,8 @@ me:m.from===uid,text:m.text,time:m.time,
           if(m.recalled)return {};
           // No original payload remains in retained history. Keep seq/clientId
           // to prevent retries or late membership from resurrecting content.
-          m.recalled=true; m.text=""; delete m.media;
+ m.recalled=true; m.text=""; delete m.media;
+delete m.replyTo;
           commit(db);
           signal(g.members.filter(x=>x.since<=m.seq && available(users,x.uid) &&
             !blocked(users,uid,x.uid) && !m.hiddenFor?.includes(x.uid)).map(x=>x.uid));
@@ -518,6 +579,12 @@ me:m.from===uid,text:m.text,time:m.time,
         remove(db,g,uid);
 } else if (op === "send" || op === "sendMedia") {
 
+  const replyTo = hasReply ? payload.replyTo : undefined;
+
+  if (hasReply && (!integer(replyTo) || replyTo < 1)) {
+    deny("INVALID_PAYLOAD");
+  }
+
   let media;
   if(op==="sendMedia"){
     const key=typeof payload.url==="string" ? payload.url.split("/").pop() : "";
@@ -556,7 +623,9 @@ me:m.from===uid,text:m.text,time:m.time,
     }
 
     if (old.recalled) deny("MESSAGE_RETRY_EXPIRED");
-    if (old.text !== payload.text || JSON.stringify(old.media)!==JSON.stringify(media)) {
+if (old.text !== payload.text ||
+    JSON.stringify(old.media)!==JSON.stringify(media) ||
+    old.replyTo !== replyTo) {
       deny("MESSAGE_CONFLICT");
     }
 
@@ -574,6 +643,17 @@ me:m.from===uid,text:m.text,time:m.time,
     deny("GROUP_LIMIT");
   }
 
+
+if (hasReply) {
+  const target = g.messages.find(m => m.seq === replyTo);
+
+  if (!target || target.recalled ||
+      !messageVisible(g, users, uid, target)) {
+    deny("GROUP_DENIED");
+  }
+}
+
+
   const seq = g.nextSeq++;
 
   g.messages.push({
@@ -581,8 +661,9 @@ me:m.from===uid,text:m.text,time:m.time,
     from: uid,
     clientId: payload.clientId,
     text: payload.text,
-    time: now,
-    ...(media ? {media} : {})
+time: now,
+...(media ? {media} : {}),
+...(hasReply ? {replyTo} : {})
   });
 
   if (g.messages.length > LIMIT.messages) {

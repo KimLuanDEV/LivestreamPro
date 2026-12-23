@@ -2727,3 +2727,158 @@ body.page-messages #lspInboxGroups #lspInboxCreateGroup {
   #lspGroupChatPanel .gc16-meta .gc16-trigger { height: 34px; min-height: 34px; width: 36px; min-width: 36px; flex-basis: 36px; }
   #lspGroupChatPanel .gc16-actionable:not(:has(video)) { -webkit-user-select: none; user-select: none; }
 }
+
+
+/* ===== GROUP CHAT V1.7 REPLY COMPOSER ===== */
+
+#lspGroupChatPanel .gc17-reply-preview {
+  flex: 0 0 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border: 1px solid #ead8ad;
+  border-left: 3px solid #c5a15b;
+  border-radius: 10px;
+  background: #faf3e3;
+  color: #624b2a;
+}
+
+#lspGroupChatPanel .gc17-reply-preview[hidden],
+#lspGroupChatPanel .gc17-reply-cancel[hidden] {
+  display: none !important;
+}
+
+#lspGroupChatPanel .gc17-reply-copy {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+}
+
+#lspGroupChatPanel .gc17-reply-heading,
+#lspGroupChatPanel .gc17-reply-snippet {
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+#lspGroupChatPanel .gc17-reply-heading {
+  font-size: 12px;
+  font-weight: 700;
+}
+
+#lspGroupChatPanel .gc17-reply-snippet {
+  font-size: 13px;
+  margin-top: 3px;
+}
+
+#lspGroupChatPanel .gc17-reply-cancel {
+  flex: none;
+  border: 0;
+  border-radius: 6px;
+  padding: 8px;
+  background: transparent;
+  color: #806337;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+#lspGroupChatPanel .gc17-reply-cancel:disabled {
+  opacity: .5;
+  cursor: default;
+}
+
+
+/* ===== V1.7 SWIPE TO REPLY ===== */
+
+#lspGroupChatPanel .gc17-swipeable:not(:has(video)),
+#lspGroupChatPanel .gc17-swipeable .lsp-gc-text {
+  touch-action: pan-y pinch-zoom;
+}
+
+#lspGroupChatPanel .gc17-swipeable {
+  transition: transform 150ms ease;
+}
+
+#lspGroupChatPanel .gc17-swiping {
+  transform: translateX(var(--gc17-swipe-x, 0px));
+  transition: none;
+  will-change: transform;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #lspGroupChatPanel .gc17-swipeable {
+    transition: none;
+  }
+}
+
+
+/* ===== V1.7 REPLY MESSAGE QUOTE ===== */
+
+#lspGroupChatPanel .gc17-quote {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  margin: 0 0 7px;
+  padding: 7px 9px;
+  overflow: hidden;
+  text-align: left;
+  font: inherit;
+  background: #faf3e3;
+  color: #624b2a;
+  border: 0;
+  border-left: 3px solid #c5a15b;
+  border-radius: 7px;
+}
+
+#lspGroupChatPanel button.gc17-quote {
+  cursor: pointer;
+}
+
+#lspGroupChatPanel button.gc17-quote:focus-visible {
+  outline: 2px solid #a17b37;
+  outline-offset: 2px;
+}
+
+#lspGroupChatPanel .gc17-quote-name,
+#lspGroupChatPanel .gc17-quote-text {
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+#lspGroupChatPanel .gc17-quote-name {
+  font-size: 12px;
+  font-weight: 700;
+}
+
+#lspGroupChatPanel .gc17-quote-text {
+  font-size: 12px;
+  margin-top: 3px;
+}
+
+#lspGroupChatPanel .gc17-quote-unavailable {
+  color: #88785e;
+  font-size: 12px;
+  font-style: italic;
+}
+
+#lspGroupChatPanel .gc17-reply-highlight .lsp-gc-bubble {
+  animation: gc17-reply-highlight 1.5s ease-out;
+}
+
+@keyframes gc17-reply-highlight {
+  0%, 60% {
+    outline: 2px solid #c5a15b;
+    outline-offset: 3px;
+  }
+  100% {
+    outline: 2px solid transparent;
+    outline-offset: 3px;
+  }
+}

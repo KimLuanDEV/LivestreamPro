@@ -373,12 +373,23 @@ deleteMessage(id,seq) {
   if(!Number.isSafeInteger(seq) || seq<1)return Promise.reject(error("INVALID_PAYLOAD"));
   return request("deleteMessage",{id,seq});
 },
-sendMedia(id,text,clientId,baseSeq,kind,url) {
-  if (!Number.isSafeInteger(baseSeq) || baseSeq<1) return Promise.reject(error("MESSAGE_SEQUENCE_INVALID"));
-  return request("sendMedia",{id,text,clientId,baseSeq,kind,url});
+sendMedia(id,text,clientId,baseSeq,kind,url,replyTo) {
+  if (!Number.isSafeInteger(baseSeq) || baseSeq<1) {
+    return Promise.reject(error("MESSAGE_SEQUENCE_INVALID"));
+  }
+
+  if (replyTo !== undefined &&
+      (!Number.isSafeInteger(replyTo) || replyTo < 1)) {
+    return Promise.reject(error("INVALID_PAYLOAD"));
+  }
+
+  return request("sendMedia",{
+    id,text,clientId,baseSeq,kind,url,
+    ...(replyTo !== undefined ? {replyTo} : {})
+  });
 },
 
-send(id, text, clientId, baseSeq) {
+send(id, text, clientId, baseSeq, replyTo) {
 
   if (
     !Number.isSafeInteger(baseSeq) ||
@@ -389,11 +400,17 @@ send(id, text, clientId, baseSeq) {
     );
   }
 
+  if (replyTo !== undefined &&
+      (!Number.isSafeInteger(replyTo) || replyTo < 1)) {
+    return Promise.reject(error("INVALID_PAYLOAD"));
+  }
+
   return request("send", {
     id,
     text,
     clientId,
-    baseSeq
+    baseSeq,
+    ...(replyTo !== undefined ? {replyTo} : {})
   });
 
 }

@@ -62,12 +62,13 @@ let activeId = null;
  const pendingMessages = new Map();
 
 let pendingAccountUid = null;
-
+let replyDraft = null;
 function clearPendingMessages() {
 
   pendingMessages.clear();
 
-  pendingAccountUid = null;
+pendingAccountUid = null;
+replyDraft = null;
 
 }
 
@@ -922,8 +923,10 @@ function clearGroup() {
 
     generation++;
 
-    activeId = null;
-    currentGroup = null;
+activeId = null;
+currentGroup = null;
+replyDraft = null;
+renderReplyComposer();
 
 
     bindLanguageText(
@@ -1123,6 +1126,141 @@ const cancelDraft=localizedButton("groupChat.removeAttachment","Remove attachmen
 cancelDraft.type="button";
 mediaPreview.append(previewVisual,previewName,cancelDraft);
 mediaComposer.prepend(mediaPreview,attachButton,filePicker);
+/* ===== V1.7 REPLY COMPOSER ===== */
+
+function replyComposerState(){
+  const uid=api.getAccountUid();
+
+  if(!opened || !activeId || !uid ||
+     currentGroup?.id!==activeId) return null;
+
+  const pending=getPendingMessage(activeId);
+
+  const seq=pending
+    ? pending.replyTo
+    : replyDraft?.id===activeId && replyDraft?.uid===uid
+      ? replyDraft.seq
+      : undefined;
+
+  if(!Number.isSafeInteger(seq) || seq<1) return null;
+
+  const target=currentGroup.messages.find(
+    m=>m.seq===seq && m.recalled!==true
+  );
+
+  return {seq,target,pending:!!pending};
+}
+
+function replyDescription(target){
+  if(!target || target.unavailable){
+    return gcT(
+      "groupChat.replyUnavailable",
+      "Original message unavailable"
+    );
+  }
+
+  const text=typeof target.text==="string"
+    ? target.text.slice(0,200)
+    : "";
+
+  const kind=target.media?.kind || target.kind;
+
+  if(kind==="image"){
+    return gcT("groupChat.replyPhoto","Photo")+
+      (text?": "+text:"");
+  }
+
+  if(kind==="video"){
+    return gcT("groupChat.replyVideo","Video")+
+      (text?": "+text:"");
+  }
+
+  return text;
+}
+
+function replyHeadingText(){
+  const state=replyComposerState();
+  if(!state)return "";
+
+  return gcT("groupChat.replyingTo","Replying to")+
+    (state.target?" "+state.target.name:"");
+}
+
+function replySnippetText(){
+  const state=replyComposerState();
+  return state?replyDescription(state.target):"";
+}
+
+const replyPreview=el("div","gc17-reply-preview");
+replyPreview.id="lspGroupReplyPreview";
+replyPreview.hidden=true;
+
+const replyCopy=el("div","gc17-reply-copy");
+replyCopy.setAttribute("aria-live","polite");
+
+const replyHeading=dynamicElement(
+  "strong","gc17-reply-heading",replyHeadingText
+);
+
+const replySnippet=dynamicElement(
+  "span","gc17-reply-snippet",replySnippetText
+);
+
+const cancelReply=localizedButton(
+  "groupChat.cancelReply",
+  "Cancel reply",
+  ()=>{
+    if(busy || getPendingMessage(activeId))return;
+    replyDraft=null;
+    renderReplyComposer();
+    $("lspGroupInput").focus();
+  },
+  "gc17-reply-cancel"
+);
+
+cancelReply.type="button";
+cancelReply.id="lspGroupReplyCancel";
+
+replyCopy.append(replyHeading,replySnippet);
+replyPreview.append(replyCopy,cancelReply);
+mediaComposer.prepend(replyPreview);
+
+function renderReplyComposer(){
+  const state=replyComposerState();
+
+  replyPreview.hidden=!state;
+  replyHeading.textContent=replyHeadingText();
+  replySnippet.textContent=replySnippetText();
+
+  cancelReply.hidden=!!state?.pending;
+  cancelReply.disabled=busy;
+}
+
+function selectReply(seq){
+  const uid=api.getAccountUid();
+
+  if(!opened || busy || !activeId || !uid ||
+     currentGroup?.id!==activeId ||
+     getPendingMessage(activeId) ||
+     !Number.isSafeInteger(seq) || seq<1){
+    return false;
+  }
+
+  const target=currentGroup.messages.find(
+    m=>m.seq===seq && m.recalled!==true
+  );
+
+  if(!target)return false;
+
+  replyDraft=Object.freeze({
+    id:activeId,uid,seq
+  });
+
+  renderReplyComposer();
+  $("lspGroupInput").focus();
+
+  return true;
+}
 let mediaDraft=null,uploadController=null,previewSource=null,renderedMessagesKey=null;
 function clearAttachment(){
   if(uploadController)uploadController.abort();
@@ -1268,9 +1406,9 @@ function renderPendingControl() {
   }
 
   control.hidden = !getPendingMessage(activeId);
-  control.disabled = busy;
-  renderAttachmentControls();
-
+control.disabled = busy;
+renderAttachmentControls();
+renderReplyComposer();
 }
 
 
@@ -1667,7 +1805,14 @@ messageMenu.setAttribute("role","menu");
 root.append(messageMenu);
 let messageAction=null, messagePress=null;
 function clearMessagePress(){
-  if(messagePress){clearTimeout(messagePress.timer);messagePress=null;}
+  const press=messagePress;
+  messagePress=null;
+
+  if(!press)return;
+
+  clearTimeout(press.timer);
+  press.ctx.bubble.classList.remove("gc17-swiping");
+  press.ctx.bubble.style.removeProperty("--gc17-swipe-x");
 }
 function closeMessageActions(restore=false){
   clearMessagePress();
@@ -1726,8 +1871,14 @@ function copyGroupMessage(text,valid){
 function activateMessageAction(ctx,op){
   const live=liveMessage(ctx);
   if(!live){closeMessageActions();return;}
-  closeMessageActions(true);
-  if(op==="copy"){
+closeMessageActions(op!=="reply");
+
+if(op==="reply"){
+  if(!live.recalled)selectReply(ctx.seq);
+  return;
+}
+
+if(op==="copy"){
     if(live.recalled || typeof live.text!=="string" || !live.text.trim())return;
     copyGroupMessage(live.text,()=>!!liveMessage(ctx)).then(()=>{
       if(liveMessage(ctx))localizedStatus("groupChat.messageCopied","Message copied.");
@@ -1752,6 +1903,12 @@ function openMessageActions(ctx){
     const b=localizedButton(key,fallback,()=>activateMessageAction(ctx,op), "gc16-action"+(danger?" gc16-danger":""));
     b.setAttribute("role","menuitem");messageMenu.append(b);
   };
+
+if(!live.recalled && !getPendingMessage(ctx.id)){
+  add("groupChat.messageReply","Reply","reply");
+}
+
+
   if(!live.recalled && typeof live.text==="string" && live.text.trim())add("groupChat.messageCopy","Copy", "copy");
   if(live.me===true && !live.recalled)add("groupChat.messageRecall","Recall for everyone","recall",true);
   add("groupChat.messageDelete","Delete for me","delete",true);
@@ -1770,35 +1927,147 @@ function installMessageActions(row,bubble,meta,message,group,uid){
   trigger.setAttribute("aria-expanded","false");
   const ctx={id:group.id,seq:message.seq,uid,generation,row,bubble,trigger};
   meta.append(trigger);bubble.classList.add("gc16-actionable");
+if(!message.recalled){
+  bubble.classList.add("gc17-swipeable");
+}
   // Right click works on images and text. Native video controls remain usable.
-  bubble.addEventListener("contextmenu",e=>{
-    if(e.target.closest("video"))return;
-    const fromPress=!!messagePress || e.pointerType==="touch" || e.sourceCapabilities?.firesTouchEvents;
-    if(openMessageActions(ctx)){if(fromPress)suppressClick=true;e.preventDefault();e.stopPropagation();}
-  });
-  let suppressClick=false;
-  bubble.addEventListener("pointerdown",e=>{
-    suppressClick=false;
-    if(e.pointerType==="mouse" || e.button!==0 || !e.isPrimary || e.target.closest("video"))return;
-    clearMessagePress();
-    const press={id:e.pointerId,x:e.clientX,y:e.clientY,ctx,timer:null};
-    messagePress=press;
-    press.timer=setTimeout(()=>{
-      if(messagePress!==press)return;
-      if(openMessageActions(ctx))suppressClick=true;
-    },500);
-  });
+
+let suppressClick=false;
+
+bubble.addEventListener("contextmenu",e=>{
+  if(e.target.closest("video"))return;
+
+  const fromPress=!!messagePress ||
+    e.pointerType==="touch" ||
+    e.sourceCapabilities?.firesTouchEvents;
+
+  if(fromPress && (
+    suppressClick ||
+    messagePress?.mode==="swipe"
+  )){
+    e.preventDefault();
+    e.stopPropagation();
+    return;
+  }
+
+  if(openMessageActions(ctx)){
+    if(fromPress)suppressClick=true;
+    e.preventDefault();
+    e.stopPropagation();
+  }
+});
+
+bubble.addEventListener("pointerdown",e=>{
+  suppressClick=false;
+
+  if(e.pointerType==="mouse" ||
+     e.button!==0 || !e.isPrimary ||
+     e.target.closest("video,button,a,input"))return;
+
+  const live=liveMessage(ctx);
+  if(!live)return;
+
+  clearMessagePress();
+
+  const press={
+    id:e.pointerId,
+    x:e.clientX,
+    y:e.clientY,
+    ctx,
+    timer:null,
+    mode:"press",
+    canReply:!live.recalled && !getPendingMessage(ctx.id),
+    suppress:()=>{suppressClick=true;}
+  };
+
+  messagePress=press;
+
+  press.timer=setTimeout(()=>{
+    if(messagePress!==press || press.mode!=="press")return;
+    if(openMessageActions(ctx))suppressClick=true;
+  },500);
+});
+
+
   bubble.addEventListener("click",e=>{
     if(suppressClick){suppressClick=false;e.preventDefault();e.stopImmediatePropagation();}
   },true);
 }
-document.addEventListener("pointerup",clearMessagePress,true);
-document.addEventListener("pointercancel",clearMessagePress,true);
-// Track movement even when the contact leaves the original message bubble.
-document.addEventListener("pointermove",e=>{
-  if(messagePress?.id===e.pointerId &&
-    Math.hypot(e.clientX-messagePress.x,e.clientY-messagePress.y)>10)clearMessagePress();
+
+
+document.addEventListener("pointerup",e=>{
+  const press=messagePress;
+  if(!press || press.id!==e.pointerId)return;
+
+  const dx=e.clientX-press.x;
+  const dy=e.clientY-press.y;
+
+  const activate=
+    press.mode==="swipe" &&
+    dx<=-64 &&
+    Math.abs(dx)>=Math.abs(dy)*1.35;
+
+  clearMessagePress();
+
+  if(activate){
+    const live=liveMessage(press.ctx);
+
+    if(live && !live.recalled &&
+       !getPendingMessage(press.ctx.id)){
+      press.suppress();
+      selectReply(press.ctx.seq);
+    }
+  }
 },true);
+
+document.addEventListener("pointercancel",e=>{
+  if(messagePress?.id===e.pointerId){
+    clearMessagePress();
+  }
+},true);
+
+document.addEventListener("pointermove",e=>{
+  const press=messagePress;
+  if(!press || press.id!==e.pointerId)return;
+
+  if(!liveMessage(press.ctx)){
+    clearMessagePress();
+    return;
+  }
+
+  const dx=e.clientX-press.x;
+  const dy=e.clientY-press.y;
+
+  if(press.mode==="press"){
+    if(Math.hypot(dx,dy)<=10)return;
+
+    clearTimeout(press.timer);
+
+    if(!press.canReply ||
+       dx>=0 ||
+       Math.abs(dx)<=Math.abs(dy)*1.35){
+      clearMessagePress();
+      return;
+    }
+
+    press.mode="swipe";
+    press.suppress();
+    press.ctx.bubble.classList.add("gc17-swiping");
+  }
+
+  if(Math.abs(dy)>Math.max(24,Math.abs(dx)*0.8)){
+    clearMessagePress();
+    return;
+  }
+
+  const distance=Math.min(84,Math.max(0,-dx));
+
+  press.ctx.bubble.style.setProperty(
+    "--gc17-swipe-x",
+    -distance+"px"
+  );
+},true);
+
 document.addEventListener("pointerdown",e=>{
   // A new contact cancels the previous press; the bubble may start a fresh one.
   clearMessagePress();
@@ -1840,6 +2109,124 @@ window.visualViewport?.addEventListener("scroll",refreshMessageMenuGeometry);
 document.addEventListener("visibilitychange",()=>{
   if(document.visibilityState==="hidden")closeMessageActions();
 });
+
+
+
+/* ===== V1.7 REPLY MESSAGE RENDERING ===== */
+
+function visibleReplyProjection(group,message){
+  const quote=message.reply;
+
+  if(message.recalled || !quote ||
+     quote.unavailable===true ||
+     !Number.isSafeInteger(quote.seq) ||
+     quote.seq<1 || quote.seq>=message.seq ||
+     typeof quote.name!=="string" ||
+     typeof quote.text!=="string"){
+    return null;
+  }
+
+  const target=group.messages.find(
+    m=>m.seq===quote.seq && m.recalled!==true
+  );
+
+  return target?quote:null;
+}
+
+function jumpToReply(id,uid,token,sourceSeq,targetSeq){
+  if(!opened || root.hidden ||
+     generation!==token || activeId!==id ||
+     currentGroup?.id!==id ||
+     api.getAccountUid()!==uid ||
+     !api.isConnected() || !api.isEnabled()){
+    return;
+  }
+
+  const source=currentGroup.messages.find(
+    m=>m.seq===sourceSeq
+  );
+
+  const quote=source
+    ? visibleReplyProjection(currentGroup,source)
+    : null;
+
+  if(!quote || quote.seq!==targetSeq){
+    localizedStatus(
+      "groupChat.replyUnavailable",
+      "Original message unavailable"
+    );
+    return;
+  }
+
+  const messages=$("lspGroupMessages");
+
+  const targetRow=messages.querySelector(
+    '[data-gc17-seq="'+targetSeq+'"]'
+  );
+
+  if(!targetRow)return;
+
+  const top=messages.scrollTop+
+    targetRow.getBoundingClientRect().top-
+    messages.getBoundingClientRect().top-
+    (messages.clientHeight-targetRow.offsetHeight)/2;
+
+  messages.scrollTop=Math.max(0,top);
+
+  targetRow.classList.remove("gc17-reply-highlight");
+  void targetRow.offsetWidth;
+  targetRow.classList.add("gc17-reply-highlight");
+}
+
+function renderReplyQuote(group,message,uid){
+  if(message.recalled || !Object.hasOwn(message,"reply")){
+    return null;
+  }
+
+  const quote=visibleReplyProjection(group,message);
+
+  if(!quote){
+    return localizedElement(
+      "div",
+      "gc17-quote gc17-quote-unavailable",
+      "groupChat.replyUnavailable",
+      "Original message unavailable"
+    );
+  }
+
+  const token=generation;
+
+  const preview=el("button","gc17-quote");
+  preview.type="button";
+
+  const label=localizedElement(
+    "span","gc14-sr",
+    "groupChat.replyJump","Go to original message"
+  );
+
+  const name=el(
+    "strong","gc17-quote-name",quote.name
+  );
+
+  const snippet=dynamicElement(
+    "span","gc17-quote-text",
+    ()=>replyDescription(quote)
+  );
+
+  preview.append(label,name,snippet);
+
+  preview.addEventListener("click",event=>{
+    event.preventDefault();
+    event.stopPropagation();
+
+    jumpToReply(
+      group.id,uid,token,message.seq,quote.seq
+    );
+  });
+
+  return preview;
+}
+
 
 function renderGroup(group) {
 
@@ -1907,6 +2294,12 @@ function renderGroup(group) {
         (message.me ? " mine" : "")
       );
 
+
+if(Number.isSafeInteger(message.seq) && message.seq>0){
+  row.setAttribute("data-gc17-seq",String(message.seq));
+}
+
+
             if (!message.me) {
 
         const avatar = createInboxGroupAvatar(
@@ -1944,10 +2337,13 @@ row.append(avatar);
       }
 
       if(message.recalled===true)bubble.append(localizedElement("div","lsp-gc-text gc16-recalled","groupChat.messageRecalled","Message recalled"));
-      else {
-        if(message.media)bubble.append(renderMedia(message.media));
-        if(message.text || !message.media)bubble.append(el("div","lsp-gc-text",message.text));
-      }
+else {
+  const quote=renderReplyQuote(group,message,uid);
+  if(quote)bubble.append(quote);
+
+  if(message.media)bubble.append(renderMedia(message.media));
+  if(message.text || !message.media)bubble.append(el("div","lsp-gc-text",message.text));
+}
       const meta=el("div","gc16-meta");
       meta.append(
         dynamicElement(
@@ -3223,8 +3619,20 @@ $("lspGroupComposer").addEventListener("submit", event => {
     return;
   }
   const input=$("lspGroupInput"),text=input.value.trim(),id=activeId,token=generation;
-  let message=getPendingMessage(id);
-  const draft=mediaDraft;
+let message=getPendingMessage(id);
+
+const replyState=replyComposerState();
+const replyTo=message ? message.replyTo : replyState?.seq;
+
+if(!message && replyState && !replyState.target){
+  localizedStatus(
+    "groupChat.replyUnavailable",
+    "Original message unavailable"
+  );
+  return;
+}
+
+const draft=mediaDraft;
   if((!text && !draft && !message?.media) || text.length>2000)return;
   if(message && message.text!==text){
     input.value=message.text;
@@ -3249,6 +3657,17 @@ $("lspGroupComposer").addEventListener("submit", event => {
         catch(err){if(sameConversation())throw err;return;}
         if(!sameConversation() || mediaDraft!==draft)return;
         if(latest.id!==id || !latest.members.some(m=>m.me && m.uid===uid))throw Error("GROUP_DENIED");
+
+if(replyTo!==undefined &&
+   !latest.messages.some(m=>m.seq===replyTo && m.recalled!==true)){
+  localizedStatus(
+    "groupChat.replyUnavailable",
+    "Original message unavailable"
+  );
+  return;
+}
+
+
         baseSeq=latest.nextSeq;
         media=Object.freeze({url,kind:draft.kind,name:draft.name});
       }
@@ -3256,14 +3675,32 @@ $("lspGroupComposer").addEventListener("submit", event => {
         localizedStatus("groupChat.error.reloadRequired","Please reload the group state.");
         return;
       }
-      message=Object.freeze({uid,id,text,clientId,baseSeq,...(media?{media}:{})});
-      pendingMessages.set(id,message);
+message=Object.freeze({
+  uid,id,text,clientId,baseSeq,
+  ...(media?{media}:{}),
+  ...(replyTo!==undefined?{replyTo}:{})
+});
+
+pendingMessages.set(id,message);
+replyDraft=null;
       if(draft)clearAttachment();
       renderPendingControl();
     }
     if(!sameConversation() || pendingMessages.get(id)!==message)return;
-    if(message.media)await api.sendMedia(id,message.text,message.clientId,message.baseSeq,message.media.kind,message.media.url);
-    else await api.send(id,message.text,message.clientId,message.baseSeq);
+const replyArgs=Object.hasOwn(message,"replyTo")
+  ? [message.replyTo]
+  : [];
+
+if(message.media){
+  await api.sendMedia(
+    id,message.text,message.clientId,message.baseSeq,
+    message.media.kind,message.media.url,...replyArgs
+  );
+}else{
+  await api.send(
+    id,message.text,message.clientId,message.baseSeq,...replyArgs
+  );
+}
     if(pendingAccountUid===uid && pendingMessages.get(id)===message)pendingMessages.delete(id);
     if(sameConversation() && input.value.trim()===message.text)input.value="";
   });
