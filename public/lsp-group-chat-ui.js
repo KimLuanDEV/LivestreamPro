@@ -1188,7 +1188,17 @@ function replyHeadingText(){
 
 function replySnippetText(){
   const state=replyComposerState();
-  return state?replyDescription(state.target):"";
+  if(!state)return "";
+
+  const text=replyDescription(state.target)
+    .replace(/\s+/g," ")
+    .trim();
+
+  const chars=Array.from(text);
+
+  return chars.length>80
+    ? chars.slice(0,79).join("")+"\u2026"
+    : text;
 }
 
 const replyPreview=el("div","gc17-reply-preview");
@@ -1206,9 +1216,8 @@ const replySnippet=dynamicElement(
   "span","gc17-reply-snippet",replySnippetText
 );
 
-const cancelReply=localizedButton(
-  "groupChat.cancelReply",
-  "Cancel reply",
+const cancelReply=button(
+  "\u00d7",
   ()=>{
     if(busy || getPendingMessage(activeId))return;
     replyDraft=null;
@@ -1221,6 +1230,24 @@ const cancelReply=localizedButton(
 cancelReply.type="button";
 cancelReply.id="lspGroupReplyCancel";
 
+function replyCancelLabel(){
+  const label=gcT(
+    "groupChat.cancelReply",
+    "Cancel reply"
+  );
+
+  cancelReply.setAttribute("aria-label",label);
+  cancelReply.title=label;
+
+  return "\u00d7";
+}
+
+cancelReply.textContent=replyCancelLabel();
+
+bindLanguageText(
+  cancelReply,
+  replyCancelLabel
+);
 replyCopy.append(replyHeading,replySnippet);
 replyPreview.append(replyCopy,cancelReply);
 mediaComposer.prepend(replyPreview);

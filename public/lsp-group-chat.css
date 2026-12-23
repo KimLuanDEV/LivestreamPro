@@ -2752,7 +2752,7 @@ body.page-messages #lspInboxGroups #lspInboxCreateGroup {
 }
 
 #lspGroupChatPanel .gc17-reply-copy {
-  flex: 1;
+  flex: 1 1 0%;
   min-width: 0;
   overflow: hidden;
 }
@@ -2775,14 +2775,25 @@ body.page-messages #lspInboxGroups #lspInboxCreateGroup {
   margin-top: 3px;
 }
 
-#lspGroupChatPanel .gc17-reply-cancel {
-  flex: none;
+#lspGroupChatPanel .lsp-gc-button.gc17-reply-cancel {
+  flex: 0 0 40px;
+  width: 40px;
+  min-width: 40px;
+  max-width: 40px;
+  height: 40px;
+  min-height: 40px;
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  padding: 0;
   border: 0;
-  border-radius: 6px;
-  padding: 8px;
+  border-radius: 50%;
   background: transparent;
+  box-shadow: none;
   color: #806337;
-  font-size: 12px;
+  font-size: 26px;
+  font-weight: 400;
+  line-height: 1;
   cursor: pointer;
 }
 
