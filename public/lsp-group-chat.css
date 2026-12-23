@@ -2453,3 +2453,49 @@ body.page-messages #lspInboxGroups #lspInboxCreateGroup {
   font-size: 11px;
   font-weight: 700;
 }
+/* V1.4 — group photo and invitation review */
+#lspGroupChatPanel .gc14-photo, #lspInboxGroups .gc14-photo,
+#lspGroupChatPanel .gc14-small img {
+  display:block; width:100%; height:100%; border-radius:50%; object-fit:cover;
+}
+#lspGroupChatPanel .gc14-small {
+  display:inline-flex; align-items:center; justify-content:center; vertical-align:middle;
+  width:34px; height:34px; flex:none; border-radius:50%; overflow:hidden;
+  background:#f9edcb; color:#725516; font-size:13px; font-weight:700;
+}
+#lspGroupList .gc14-small { margin-inline-end:8px; }
+#lspGroupChatPanel .gc14-photo-box { position:relative; }
+#lspGroupChatPanel .gc14-camera {
+  position:absolute; bottom:-4px; right:-8px; padding:0; width:40px; height:40px;
+  border-radius:50%; background:#efd492; border:2px solid #fffdf7;
+  display:grid; place-items:center; color:#563e0b; box-shadow:0 2px 6px #583f101f;
+}
+.gc14-camera svg { width:21px; height:21px; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linejoin:round; }
+.gc14-sr { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); }
+.gc14-editor,.gc14-decisions {
+  display:flex; flex-wrap:wrap; gap:8px; justify-content:center; max-width:100%;
+}
+.gc14-editor { margin-top:10px; flex-direction:column; align-items:stretch; width:min(100%,240px); }
+.gc14-preview { width:84px; height:84px; border-radius:50%; align-self:center; }
+#lspGroupChatPanel :is(.gc14-editor,.gc14-decisions) button,
+#lspGroupChatPanel .gc14-propose {
+  padding:8px 12px; border:1px solid #dfc990; color:#614914; background:#fffaf0;
+  font:inherit; font-size:14px; font-weight:600; border-radius:12px; min-height:44px;
+}
+#lspGroupChatPanel :is(.gc14-editor,.gc14-decisions) button.primary,
+#lspGroupChatPanel .gc14-propose { background:linear-gradient(110deg,#f9eabf,#eacb81); color:#493409; }
+#lspGroupChatPanel .gc14-editor button.danger { background:#fff1ec; color:#99382b; border-color:#f0d6ce; }
+#lspGroupChatPanel .gc14-notice { color:#99382b; font-size:14px; padding:8px; text-align:center; }
+.gc14-requests:empty,.gc14-notice:empty { display:none; }
+.gc14-requests h4 { margin:0 0 10px; font-size:15px; color:#493409; }
+.gc14-request {
+  display:grid; grid-template-columns:34px minmax(0,1fr); align-items:center;
+  padding:12px; margin-bottom:12px; gap:10px; background:#fffcf4;
+  border:1px solid #eaddb9; border-radius:16px; color:#28241a;
+}
+.gc14-person { overflow-wrap:anywhere; font-size:14px; }
+#lspGroupChatPanel .gc14-person .lsp-gc-muted { color:#685b42; margin-top:3px; font-size:13px; }
+.gc14-decisions { grid-column:1/-1; }
+.gc14-decisions button { flex:1 1 auto; }
+.gc14-count { display:block; width:fit-content; border-radius:10px; margin-top:4px; padding:2px 8px;
+  color:#664803; background:#f7e5ad; font-weight:600; font-size:12px; }

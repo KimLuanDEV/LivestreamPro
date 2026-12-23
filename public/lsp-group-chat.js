@@ -327,6 +327,12 @@ getAccountUid() {
       });
     },
 
+    propose(id, uids) { return request("propose", {id,uids}); },
+    approve(id, requestId) { return request("approve", {id,requestId}); },
+    reject(id, requestId) { return request("reject", {id,requestId}); },
+    withdraw(id, requestId) { return request("withdraw", {id,requestId}); },
+    groupPhoto(id, url) { return request("groupPhoto", {id,url}); },
+
     accept(id) {
       return request("accept", { id });
     },

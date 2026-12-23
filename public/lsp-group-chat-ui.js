@@ -126,6 +126,7 @@ function getPendingMessage(id) {
   }
 
   const errors = Object.freeze({
+    GROUP_PHOTO_ERROR: ["groupChat.photoError","Cannot save this photo. Please try again."],
 
     MESSAGE_SEQUENCE_INVALID:
       ["groupChat.error.stateChanged", "The group state has changed."],
@@ -539,6 +540,35 @@ function attachProfileAvatar(avatar, value) {
    GROUP CHAT V1.1 - SEARCH NORMALIZATION
 ========================================== */
 
+// Group photos have their own lifecycle. Never reuse a previous group's pending load.
+function paintGroupPhoto(node,group) {
+  node.textContent = createInboxGroupAvatar(group.name).textContent;
+  if (!group.groupAvatar) return;
+  const img = document.createElement("img");
+  img.alt = "";
+  img.className = "gc14-photo";
+  img.referrerPolicy = "no-referrer";
+  img.onerror = () => {
+    if (img.parentNode === node) node.textContent = createInboxGroupAvatar(group.name).textContent;
+  };
+  try {
+    const url = new URL(group.groupAvatar);
+    if (url.protocol !== "https:" || url.username || url.password ||
+        !/^\/lsp-user-media-v31\/[a-f0-9]{64}\/avatar\/[a-f0-9-]{36}\.jpg$/.test(url.pathname) ||
+        url.search || url.hash) return;
+    img.src = url.href;
+    node.replaceChildren(img);
+  } catch {}
+}
+function inboxAvatar(group) {
+  const a = createInboxGroupAvatar(group.name);
+  paintGroupPhoto(a,group);
+  return a;
+}
+function approvalBadge(group) {
+  const b = dynamicElement("span","gc14-count",()=>gcT("groupChat.approvalCount","{count} to review",{count:group.approvalCount}));
+  return b;
+}
 function normalizeInboxGroupSearch(value) {
 
   if (typeof value !== "string") {
@@ -638,7 +668,7 @@ function renderInboxGroups(data) {
 
     row.append(
 
-      createInboxGroupAvatar(group.name),
+      inboxAvatar(group),
 
       content,
 
@@ -656,6 +686,7 @@ function renderInboxGroups(data) {
 
     });
 
+    if (group.approvalCount) content.append(approvalBadge(group));
     inboxGroupList.append(row);
 
   }
@@ -956,6 +987,12 @@ function clearGroup() {
         row.classList.add("active");
       }
 
+      if (group.groupAvatar) {
+        const small = inboxAvatar(group);
+        small.className = "gc14-small";
+        row.prepend(small);
+      }
+      if (group.approvalCount) row.append(approvalBadge(group));
       groups.append(row);
 
     }
@@ -1111,7 +1148,179 @@ function renderPendingControl() {
    GROUP CHAT V1.1 - INFORMATION CONTROLLER
 ========================================== */
 
+// V1.4 controls live inside the existing Group Information panel.
+const profileNode = $("lspGroupInfoAvatar");
+const photoBox = el("div","gc14-photo-box");
+profileNode.before(photoBox);
+photoBox.append(profileNode);
+const camera = el("button","gc14-camera");
+camera.type = "button";
+camera.hidden = true;
+const cameraLabel = localizedElement("span","gc14-sr","groupChat.editPhoto","Edit group photo");
+camera.append(cameraLabel);
+const svgNS = "http://www.w3.org/2000/svg";
+const camIcon = document.createElementNS(svgNS,"svg");
+camIcon.setAttribute("viewBox","0 0 24 24");
+camIcon.setAttribute("aria-hidden","true");
+const camPath = document.createElementNS(svgNS,"path");
+camPath.setAttribute("d","M3 7h4l2-3h6l2 3h4v13H3Z M16 13a4 4 0 1 1-8 0 4 4 0 1 1 8 0");
+camIcon.append(camPath);
+camera.append(camIcon);
+photoBox.append(camera);
+const edit = el("div","gc14-editor");
+edit.hidden = true;
+photoBox.after(edit);
+const fileInput = el("input","");
+fileInput.type = "file";
+fileInput.accept = "image/png,image/jpeg,image/webp";
+fileInput.hidden = true;
+const preview = el("img","gc14-preview");
+preview.alt = "";
+preview.hidden = true;
+const notice = el("div","gc14-notice");
+notice.setAttribute("role","status");
+const requestsNode = el("div","gc14-requests");
+const proposeBtn = localizedButton("groupChat.propose","Suggest friends",()=> {
+  if (activeId && currentGroup?.canPropose) openPicker(activeId,true);
+},"gc14-propose");
+proposeBtn.hidden = true;
+$("lspGroupInviteMore").after(proposeBtn);
+$("lspGroupInviteMore").parentElement.after(notice,requestsNode);
+let draftPhoto = null, draftURL = null, photoSession = 0;
+function clearEdit() {
+  photoSession++;
+  edit.hidden = true;
+  preview.hidden = true;
+  preview.removeAttribute("src");
+  fileInput.value = "";
+  draftPhoto = null;
+  if (draftURL) URL.revokeObjectURL(draftURL);
+  draftURL = null;
+}
+function clearNotice() {
+  gcLanguageBindings.delete(notice);
+  notice.removeAttribute("data-lsp-gc-language");
+  notice.textContent = "";
+}
+function canEditPhoto() {
+  return opened && !root.hidden && !$("lspGroupInfoPanel").hidden &&
+    api.isEnabled() && api.isConnected() && !!activeId && activeId === currentGroup?.id &&
+    currentGroup.owner === true && currentGroup.members.some(m=>m.me && m.owner && m.uid===api.getAccountUid());
+}
+function infoAction(action) {
+  const session = generation, account = api.getAccountUid(), id = activeId;
+  if (!account || !id || !opened || busy || $("lspGroupInfoPanel").hidden) return;
+  clearNotice();
+  return mutate(async()=>{
+    try { await action(); }
+    catch(e) {
+      if (opened && generation===session && account===api.getAccountUid() && activeId===id) {
+        const [key,fallback] = Object.hasOwn(errors,e.message) ? errors[e.message] :
+          ["groupChat.error.generic","Please try again."];
+        bindLanguageText(notice,()=>gcT(key,fallback));
+      }
+    }
+  });
+}
+camera.onclick = () => {
+  if (!canEditPhoto() || busy) return;
+  if (!edit.hidden) {clearEdit();return;}
+  clearNotice();
+  edit.hidden=false;
+  savePhoto.hidden=true;
+  removePhoto.hidden=!currentGroup.groupAvatar;
+  choosePhoto.focus();
+};
+const choosePhoto = localizedButton("groupChat.choosePhoto","Choose photo",()=>{
+  if (!busy && canEditPhoto()) fileInput.click();
+});
+const cancelPhoto = localizedButton("common.cancel","Cancel",()=>{
+  if (!busy) {clearEdit();camera.focus();}
+});
+const savePhoto = localizedButton("groupChat.savePhoto","Save photo",()=>submitPhoto(false),"primary");
+const removePhoto = localizedButton("groupChat.removePhoto","Remove photo",()=>submitPhoto(true),"danger");
+edit.append(fileInput,preview,choosePhoto,savePhoto,removePhoto,cancelPhoto);
+fileInput.onchange = async () => {
+  const file = fileInput.files[0];
+  if (!file || busy || edit.hidden || !canEditPhoto()) return;
+  clearEdit(); clearNotice(); edit.hidden=false; savePhoto.hidden=true;
+  const session = photoSession;
+  try {
+    if (!["image/jpeg","image/png","image/webp"].includes(file.type) || file.size>5242880) throw Error();
+    const image = await createImageBitmap(file);
+    const edge = Math.min(image.width,image.height);
+    const canvas = document.createElement("canvas");
+    canvas.width = canvas.height = 512;
+    const ctx = canvas.getContext("2d");
+    ctx.fillStyle="#fff";
+    ctx.fillRect(0,0,512,512);
+    ctx.drawImage(image,(image.width-edge)/2,(image.height-edge)/2,edge,edge,0,0,512,512);
+    image.close();
+    const blob = await new Promise(resolve=>canvas.toBlob(resolve,"image/jpeg",0.88));
+    if (!blob) throw Error();
+    if (session!==photoSession || !canEditPhoto()) return;
+    draftPhoto=blob;
+    preview.src=draftURL=URL.createObjectURL(blob);
+    preview.hidden=false;
+    savePhoto.hidden=false;
+    savePhoto.focus();
+  } catch {
+    if (session===photoSession) bindLanguageText(notice,()=>gcT("groupChat.photoLimit","Choose a JPG, PNG or WebP up to 5 MB."));
+  }
+};
+function submitPhoto(remove) {
+  if (busy || !canEditPhoto() || edit.hidden || (!remove && !draftPhoto)) return;
+  if (remove && !confirm(gcT("groupChat.confirmPhoto","Remove the group photo?"))) return;
+  const session=photoSession, id=activeId, account=api.getAccountUid();
+  infoAction(async()=>{
+    let url=null;
+    if (!remove) {
+      const fd=new FormData();
+      fd.append("avatar",draftPhoto,"group.jpg");
+      try {
+        const response=await fetch("/api/upload-avatar",{method:"POST",headers:{"x-uid":account},body:fd,
+          credentials:"same-origin",signal:AbortSignal.timeout(65000)});
+        if (!response.ok) throw Error();
+        url=(await response.json()).url;
+        if (typeof url!=="string" || !url) throw Error();
+      } catch {throw Error("GROUP_PHOTO_ERROR");}
+    }
+    if (session!==photoSession || id!==activeId || account!==api.getAccountUid() || !canEditPhoto()) return;
+    await api.groupPhoto(id,url);
+    if (session===photoSession) {clearEdit();camera.focus();}
+  });
+}
+function renderGroupTools(group) {
+  const owner = group.owner && group.members.some(m=>m.me && m.owner && m.uid===api.getAccountUid());
+  camera.hidden = !owner || !api.groupPhoto;
+  if (!owner) clearEdit();
+  proposeBtn.hidden = !group.canPropose || !api.propose;
+  requestsNode.replaceChildren();
+  if (!group.requests?.length) return;
+  requestsNode.append(owner ? localizedElement("h4","","groupChat.review","Requests to review") :
+    localizedElement("h4","","groupChat.sent","Awaiting approval"));
+  for (const q of group.requests) {
+    const row=el("div","gc14-request"), avatar=createInboxGroupAvatar(q.name);
+    avatar.className="gc14-small";
+    attachProfileAvatar(avatar,q.avatar);
+    const details=el("div","gc14-person");
+    details.append(el("strong","",q.name));
+    if (owner) details.append(dynamicElement("div","lsp-gc-muted",()=>gcT("groupChat.suggestedBy","Suggested by {name}",{name:q.byName})));
+    const actions=el("div","gc14-decisions");
+    const decide=op=>()=>{
+      if (!row.isConnected || currentGroup?.id!==group.id || !currentGroup.requests?.some(x=>x.id===q.id)) return;
+      infoAction(()=>api[op](group.id,q.id));
+    };
+    if (owner) actions.append(
+      localizedButton("groupChat.approve","Approve",decide("approve"),"primary"),
+      localizedButton("groupChat.reject","Decline",decide("reject")));
+    else actions.append(localizedButton("groupChat.withdraw","Withdraw",decide("withdraw")));
+    row.append(avatar,details,actions);
+    requestsNode.append(row);
+  }
+}
 function closeGroupInformation(restoreFocus = false) {
+  clearEdit(); clearNotice();
 
   closeMemberActionMenu();
 
@@ -1136,6 +1345,8 @@ function closeGroupInformation(restoreFocus = false) {
 }
 
 function clearGroupInformation() {
+  requestsNode.replaceChildren();
+  camera.hidden = proposeBtn.hidden = true;
 
   closeGroupInformation();
 
@@ -1168,9 +1379,8 @@ function renderGroupInformation(group) {
   const name = $("lspGroupInfoName");
   const count = $("lspGroupInfoMemberCount");
 
-  avatar.textContent = createInboxGroupAvatar(
-    group.name
-  ).textContent;
+  paintGroupPhoto(avatar,group);
+  renderGroupTools(group);
 
   name.textContent = group.name;
 
@@ -1293,11 +1503,7 @@ function renderGroupHeader(group) {
     return;
   }
 
-  const initials = createInboxGroupAvatar(
-    group.name
-  ).textContent;
-
-  avatar.textContent = initials;
+  paintGroupPhoto(avatar,group);
 
   bindLanguageText(
     memberCount,
@@ -2274,7 +2480,7 @@ renderPendingControl();
   );
 
 
-  async function openPicker(id = null) {
+  async function openPicker(id = null, proposing = false) {
 
     if (
       busy ||
@@ -2295,11 +2501,11 @@ renderPendingControl();
           (
             activeId === id &&
             currentGroup?.id === id &&
-            currentGroup.owner === true &&
+            (proposing ? currentGroup.canPropose === true && !currentGroup.owner : currentGroup.owner === true) &&
             currentGroup.members.some(member =>
               member.uid === uid &&
               member.me === true &&
-              member.owner === true
+              (proposing ? !member.owner : member.owner === true)
             )
           )
         )
@@ -2505,7 +2711,7 @@ attachProfileAvatar(avatar, friend.avatar);
 
       bindLanguageText(
         $("lspGroupPickerTitle"),
-        () => id !== null
+        () => proposing ? gcT("groupChat.propose","Suggest friends") : id !== null
           ? gcT(
               "groupChat.inviteMore",
               "Invite more members"
@@ -2523,7 +2729,7 @@ attachProfileAvatar(avatar, friend.avatar);
 
       bindLanguageText(
         confirmButton,
-        () => id === null
+        () => proposing ? gcT("groupChat.sendRequest","Request approval") : id === null
           ? gcT(
               "groupChat.create",
               "Create group"
@@ -2597,7 +2803,8 @@ attachProfileAvatar(avatar, friend.avatar);
 
           if (id) {
 
-            await api.invite(id, uids);
+            if (proposing) await api.propose(id, uids);
+            else await api.invite(id, uids);
 
           } else {
 

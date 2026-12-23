@@ -27,12 +27,37 @@ class GroupError extends Error {}
 function deny(code) { throw new GroupError(code); }
 function assert(ok) { if (!ok) throw new Error("GROUP_STORAGE_INVALID"); }
 
+// V1.4: store only the opaque object name. No user-provided URL is rendered.
+function photoURL(owner, key) {
+  if (!key) return "";
+  try {
+    const origin = new URL(process.env.R2_PUBLIC_URL);
+    if (origin.protocol !== "https:" || origin.username || origin.password ||
+        origin.pathname !== "/" || origin.search || origin.hash) return "";
+    const prefix = crypto.createHash("sha256").update(owner).digest("hex");
+    return origin.origin + "/lsp-user-media-v31/" + prefix + "/avatar/" + key;
+  } catch { return ""; }
+}
+const validPhoto = key => typeof key === "string" && key.endsWith(".jpg") && validId(key.slice(0,-4));
+function photoView(g) {
+  const avatar = photoURL(g.owner,g.photo);
+  return avatar ? {groupAvatar:avatar} : {};
+}
+
 function validate(db) {
-  assert(exact(db, ["version", "groups"]) && db.version === 1 && Array.isArray(db.groups) &&
+  assert(exact(db, ["version", "groups"]) && [1,2].includes(db.version) && Array.isArray(db.groups) &&
     db.groups.length <= LIMIT.groups && unique(db.groups.map(g => g?.id)));
   const counts = new Map();
   for (const g of db.groups) {
-    assert(exact(g, ["id","name","owner","members","invites","messages","nextSeq"]) &&
+    const fields = ["id","name","owner","members","invites","messages","nextSeq"];
+    if (db.version === 2) {
+      if (Object.hasOwn(g,"photo")) { fields.push("photo"); assert(validPhoto(g.photo)); }
+      if (Object.hasOwn(g,"requests")) {
+        fields.push("requests");
+        assert(Array.isArray(g.requests) && g.requests.length <= 19);
+      }
+    }
+    assert(exact(g, fields) &&
       validId(g.id) && validName(g.name) && uidOK(g.owner) &&
       integer(g.nextSeq) && g.nextSeq > 0 &&
       Array.isArray(g.members) && g.members.length > 0 &&
@@ -43,10 +68,19 @@ function validate(db) {
         m.since > 0 && m.since <= g.nextSeq);
     }
     for (const i of g.invites) {
-      assert(exact(i, ["uid","expires"]) && uidOK(i.uid) && integer(i.expires) && i.expires > 0);
+      const sponsored = db.version === 2 && Object.hasOwn(i,"by");
+      if (sponsored) assert(i.by !== g.owner && g.members.some(m => m.uid === i.by));
+      assert(exact(i, sponsored ? ["uid","expires","by"] : ["uid","expires"]) && uidOK(i.uid) && integer(i.expires) && i.expires > 0);
     }
     const participants = [...g.members, ...g.invites].map(m => m.uid);
     assert(unique(participants) && g.members.some(m => m.uid === g.owner));
+    const queue = g.requests || [];
+    assert(unique(queue.map(q=>q.id)) && unique(queue.map(q=>q.uid)));
+    for (const q of queue) {
+      assert(exact(q,["id","uid","by","expires"]) && validId(q.id) && uidOK(q.uid) &&
+        integer(q.expires) && q.expires > 0 && !participants.includes(q.uid) &&
+        q.by !== g.owner && g.members.some(m=>m.uid===q.by));
+    }
     for (const uid of participants) {
       counts.set(uid, (counts.get(uid) || 0) + 1);
       assert(counts.get(uid) <= LIMIT.perAccount);
@@ -82,6 +116,7 @@ function createGroupChat({ dataDir, loadUsers, isDeleted, enabled = () => false,
     return (cached = db);
   }
   function commit(db) {
+    if (db.groups.some(g=>g.photo || g.requests?.length || g.invites.some(i=>i.by))) db.version = 2;
     validate(db);
     const raw = JSON.stringify(db);
     if (Buffer.byteLength(raw) > LIMIT.bytes) deny("GROUP_STORAGE_LIMIT");
@@ -194,16 +229,24 @@ if (value.startsWith("/avatars/")) {
   const member = (g, uid) => g.members.find(m => m.uid === uid);
   const involved = (g, uid) => member(g, uid) || g.invites.some(i => i.uid === uid);
   const count = (db, uid) => db.groups.filter(g => involved(g, uid)).length;
-  const eligible = (users, g, uid) => friends(users, g.owner, uid) &&
+  const eligible = (users, g, uid, by = g.owner) =>
+    !!member(g, by) && available(users,g.owner) && !blocked(users,g.owner,by) &&
+    friends(users, by, uid) &&
     g.members.every(m => !blocked(users, uid, m.uid));
+  const canReceive = (users,g,i) => eligible(users,g,i.uid,i.by || g.owner);
+  const queueFor = (users,g,uid,now) => (g.requests || []).filter(q =>
+    (uid === g.owner || uid === q.by) && q.expires > now && canReceive(users,g,q));
   const participants = g => [...g.members, ...g.invites].map(m => m.uid);
   function signal(uids) {
     for (const uid of new Set(uids)) {
       try { publish(uid); } catch { /* durable commit is authoritative */ }
     }
   }
-  function prune(db, now) {
-    for (const g of db.groups) g.invites = g.invites.filter(i => i.expires > now);
+  function prune(db, now, users) {
+    for (const g of db.groups) {
+      g.invites = g.invites.filter(i => i.expires > now && (!i.by || canReceive(users,g,i)));
+      if (g.requests) g.requests = g.requests.filter(q => q.expires > now && canReceive(users,g,q));
+    }
   }
   function rate(uid, op, now) {
     const key = uid + (op === "list" || op === "view" || op === "friends" ? ":read" : ":write");
@@ -231,16 +274,20 @@ if (value.startsWith("/avatars/")) {
       if (involved(g,uid) || !eligible(users,g,uid)) deny("INVITE_DENIED");
       if (count(db,uid) >= LIMIT.perAccount) deny("GROUP_LIMIT");
     }
+    if (g.requests) g.requests = g.requests.filter(q=>!ids.includes(q.uid));
     g.invites.push(...ids.map(uid => ({ uid, expires: now + LIMIT.inviteMs })));
   }
   function remove(db, g, uid, erase = false) {
     g.members = g.members.filter(m => m.uid !== uid);
-    g.invites = g.invites.filter(i => i.uid !== uid);
+    g.invites = g.invites.filter(i => i.uid !== uid && i.by !== uid);
+    if (g.requests) g.requests = g.requests.filter(q=>q.uid!==uid && q.by!==uid);
     if (erase) g.messages = g.messages.filter(m => m.from !== uid);
     if (!g.members.length) {
       db.groups = db.groups.filter(x => x !== g);
     } else if (g.owner === uid) {
       g.owner = g.members[0].uid;
+      delete g.photo;
+      delete g.requests;
       g.invites = [];
     }
   }
@@ -248,17 +295,19 @@ function list(db, users, uid, now) {
   return {
     accountUid: uid,
     groups: db.groups.filter(g => member(g,uid)).map(g => ({
-        id:g.id, name:g.name, owner:g.owner === uid,
+        id:g.id, name:g.name, owner:g.owner === uid, ...photoView(g),
+        ...(g.owner===uid && queueFor(users,g,uid,now).length ?
+          {approvalCount:queueFor(users,g,uid,now).length} : {}),
         memberCount:g.members.filter(m => available(users,m.uid) && !blocked(users,uid,m.uid)).length
       })),
-      invites: db.groups.filter(g => g.invites.some(i => i.uid === uid && i.expires > now) &&
-       eligible(users,g,uid)).map(g => {
-  const { avatar } = profileAvatar(users, g.owner);
+      invites: db.groups.filter(g => g.invites.some(i => i.uid === uid && i.expires > now && canReceive(users,g,i))).map(g => {
+  const inviter = g.invites.find(i=>i.uid===uid).by || g.owner;
+  const { avatar } = profileAvatar(users, inviter);
 
   return {
     id:g.id,
     name:g.name,
-    inviter:display(users,g.owner),
+    inviter:display(users,inviter),
     ...(avatar ? { inviterAvatar:avatar } : {})
   };
 })
@@ -269,6 +318,8 @@ function list(db, users, uid, now) {
     if (!record(payload) || typeof payload.op !== "string") deny("INVALID_PAYLOAD");
     const op = payload.op;
     const fields = {
+      propose:["id","uids"], approve:["id","requestId"], reject:["id","requestId"],
+      withdraw:["id","requestId"], groupPhoto:["id","url"],
       list:[],view:["id"],friends:["id"],create:["name","uids"],invite:["id","uids"],
 accept:["id"],decline:["id"],send:["id","text","clientId","baseSeq"],leave:["id"],remove:["id","uid"]
     };
@@ -286,13 +337,18 @@ accept:["id"],decline:["id"],send:["id","text","clientId","baseSeq"],leave:["id"
       const visible = x => available(users,x) && !blocked(users,uid,x);
       return {
 id:g.id,name:g.name,owner:g.owner === uid,
-nextSeq:g.nextSeq,
+nextSeq:g.nextSeq, ...photoView(g),
+        canPropose:uid !== g.owner && available(users,g.owner) && !blocked(users,uid,g.owner),
+        requests:queueFor(users,g,uid,now).map(q=>({
+          id:q.id, name:display(users,q.uid), ...profileAvatar(users,q.uid),
+          ...(uid===g.owner ? {byName:display(users,q.by)} : {})
+        })),
 members:g.members.filter(m => visible(m.uid)).map(m => ({
           uid:m.uid,name:display(users,m.uid),
 ...profileAvatar(users,m.uid),
 owner:m.uid===g.owner,me:m.uid===uid
         })),
-        pending:g.owner===uid ? g.invites.filter(i => i.expires>now && eligible(users,g,i.uid))
+        pending:g.owner===uid ? g.invites.filter(i => i.expires>now && canReceive(users,g,i))
           .map(i=>({
   uid:i.uid,
   name:display(users,i.uid),
@@ -308,11 +364,12 @@ me:m.from===uid,text:m.text,time:m.time
     }
     if (op === "friends") {
       let g = null;
-      if (payload.id !== null) { g = group(original,payload.id); requireOwner(g,uid); }
+      if (payload.id !== null) { g = group(original,payload.id); requireMember(g,uid); }
       const ids = account(users,uid).friends;
       const rows = Array.isArray(ids) ? [...new Set(ids)].filter(x => uidOK(x) &&
         friends(users,uid,x) && (!g || (!member(g,x) &&
-          !g.invites.some(i=>i.uid===x && i.expires>now) && eligible(users,g,x)))) : [];
+          !g.invites.some(i=>i.uid===x && i.expires>now && (!i.by || canReceive(users,g,i))) &&
+          !queueFor(users,g,uid,now).some(q=>q.uid===x) && eligible(users,g,x,uid)))) : [];
   return {
   friends: rows.slice(0,500).map(x => ({
     uid:x,
@@ -324,7 +381,7 @@ me:m.from===uid,text:m.text,time:m.time
 
     // Synchronous copy-on-write: no await between checks and fsync/rename.
     const db = structuredClone(original);
-    prune(db,now);
+    prune(db,now,users);
     if (op === "create") {
       if (!validName(payload.name)) deny("INVALID_PAYLOAD");
       if (db.groups.length >= LIMIT.groups || count(db,uid) >= LIMIT.perAccount) deny("GROUP_LIMIT");
@@ -338,12 +395,56 @@ me:m.from===uid,text:m.text,time:m.time
     if (op === "accept" || op === "decline") {
       if (!g.invites.some(i=>i.uid===uid)) deny("GROUP_DENIED");
       if (op === "accept") {
-        if (!eligible(users,g,uid)) deny("INVITE_DENIED");
+        if (!canReceive(users,g,g.invites.find(i=>i.uid===uid))) deny("INVITE_DENIED");
         g.members.push({uid,since:g.nextSeq});
       }
       g.invites = g.invites.filter(i=>i.uid!==uid);
     } else {
       requireMember(g,uid);
+      if (op === "groupPhoto") {
+        requireOwner(g,uid);
+        if (payload.url === null) delete g.photo;
+        else {
+          const key = typeof payload.url === "string" ? payload.url.split("/").pop() : "";
+          if (!validPhoto(key) || photoURL(uid,key) !== payload.url) deny("INVALID_PAYLOAD");
+          g.photo = key;
+        }
+        commit(db);
+        signal(g.members.map(m=>m.uid));
+        return {};
+      }
+      if (op === "propose") {
+        const ids = payload.uids;
+        if (uid === g.owner) deny("GROUP_DENIED");
+        if (!Array.isArray(ids) || !ids.length || ids.length > 19 ||
+            !ids.every(uidOK) || !unique(ids)) deny("INVALID_PAYLOAD");
+        const queue = g.requests ||= [];
+        if (queue.length + ids.length > 19 || g.members.length + g.invites.length + ids.length > LIMIT.members)
+          deny("GROUP_FULL");
+        for (const target of ids) {
+          if (involved(g,target) || queue.some(q=>q.uid===target) ||
+              !eligible(users,g,target,uid)) deny("INVITE_DENIED");
+          queue.push({id:crypto.randomUUID(),uid:target,by:uid,expires:now+LIMIT.inviteMs});
+        }
+        commit(db);
+        signal([uid,g.owner]);
+        return {};
+      }
+      if (["approve","reject","withdraw"].includes(op)) {
+        if (!validId(payload.requestId)) deny("INVALID_PAYLOAD");
+        const q = g.requests?.find(q=>q.id===payload.requestId);
+        if (!q || (op==="withdraw" ? uid!==q.by : uid!==g.owner)) deny("GROUP_DENIED");
+        g.requests = g.requests.filter(x=>x!==q);
+        if (op==="approve") {
+          if (!canReceive(users,g,q) || involved(g,q.uid)) deny("INVITE_DENIED");
+          if (g.members.length + g.invites.length >= LIMIT.members) deny("GROUP_FULL");
+          if (count(db,q.uid)>=LIMIT.perAccount) deny("GROUP_LIMIT");
+          g.invites.push({uid:q.uid,by:q.by,expires:now+LIMIT.inviteMs});
+        }
+        commit(db);
+        signal([g.owner,q.by,...(op==="approve"?[q.uid]:[])]);
+        return {};
+      }
       if (op === "invite") {
         requireOwner(g,uid); invite(db,g,users,payload.uids,now);
       } else if (op === "remove") {
@@ -476,7 +577,11 @@ profileAvatarChanged(uid, expectedAvatar) {
           i.uid === uid &&
           i.expires > now
         ) &&
-        eligible(users, g, uid);
+        canReceive(users,g,g.invites.find(i=>i.uid===uid));
+      if (g.requests?.some(q=>q.uid===uid && q.expires>now && canReceive(users,g,q))) {
+        recipients.add(g.owner);
+        for (const q of queueFor(users,g,g.owner,now)) if (q.uid===uid) recipients.add(q.by);
+      }
 
       for (const viewer of g.members) {
         if (
@@ -500,11 +605,11 @@ profileAvatarChanged(uid, expectedAvatar) {
         }
       }
 
-      if (g.owner === uid) {
+      if (member(g,uid)) {
         for (const invite of g.invites) {
           if (
             invite.expires > now &&
-            eligible(users, g, invite.uid)
+            (invite.by || g.owner) === uid && canReceive(users,g,invite)
           ) {
             recipients.add(invite.uid);
           }
@@ -530,7 +635,7 @@ profileAvatarChanged(uid, expectedAvatar) {
       const db = structuredClone(original);
       const changed = [];
       for (const g of [...db.groups]) {
-        if (!involved(g,uid) && !g.messages.some(m=>m.from===uid)) continue;
+        if (!involved(g,uid) && !g.messages.some(m=>m.from===uid) && !g.requests?.some(q=>q.uid===uid)) continue;
         changed.push(...participants(g));
         remove(db,g,uid,true);
       }
