@@ -2621,3 +2621,109 @@ body.page-messages #lspInboxGroups #lspInboxCreateGroup {
   background: var(--gc-selected);
   border-color: #E8D099;
 }
+
+/* V1.6 - Group message actions only. */
+#lspGroupChatPanel .gc16-meta {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 2px;
+  max-width: 100%;
+  min-width: 0;
+}
+#lspGroupChatPanel .lsp-gc-message.mine .gc16-meta { justify-content: flex-end; }
+#lspGroupChatPanel .gc16-meta .gc16-trigger {
+  display: grid;
+  place-items: center;
+  flex: 0 0 32px;
+  width: 32px;
+  min-width: 32px;
+  height: 28px;
+  min-height: 28px;
+  margin: 0;
+  padding: 0;
+  background: transparent;
+  border: 1px solid transparent;
+  color: var(--gc-muted);
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 1;
+  border-radius: 9px;
+}
+#lspGroupChatPanel .gc16-meta .gc16-trigger:hover,
+#lspGroupChatPanel .gc16-meta .gc16-trigger:focus-visible,
+#lspGroupChatPanel .gc16-meta .gc16-trigger[aria-expanded="true"] {
+  background: var(--gc-cream);
+  border-color: var(--gc-border);
+  color: var(--gc-gold);
+}
+#lspGroupChatPanel .gc16-actionable {
+  -webkit-touch-callout: none;
+}
+#lspGroupChatPanel .gc16-actionable img {
+  -webkit-touch-callout: none;
+}
+#lspGroupChatPanel .gc16-recalled {
+  color: var(--gc-muted);
+  font-style: italic;
+  font-size: 13px;
+  line-height: 1.4;
+}
+#lspGroupChatPanel .lsp-gc-bubble:has(> .gc16-recalled) {
+  background: var(--gc-cream);
+  border-color: var(--gc-border);
+}
+#lspGroupChatPanel .lsp-gc-message.mine .lsp-gc-bubble:has(> .gc16-recalled) {
+  background: var(--gc-cream);
+  border-color: var(--gc-border);
+}
+#lspGroupChatPanel .gc16-menu {
+  position: fixed;
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  box-sizing: border-box;
+  width: 218px;
+  padding: 6px;
+  margin: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  border-radius: 13px;
+  border: 1px solid var(--gc-border);
+  background: var(--gc-surface);
+  box-shadow: 0 7px 26px rgba(65,48,19,.18);
+}
+#lspGroupChatPanel .gc16-menu .gc16-action {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  min-height: 42px;
+  padding: 9px 12px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  text-align: start;
+  color: var(--gc-text);
+  font-size: 14px;
+  line-height: 1.35;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+#lspGroupChatPanel .gc16-menu .gc16-danger { color: var(--gc-danger); }
+#lspGroupChatPanel .gc16-menu .gc16-action:hover,
+#lspGroupChatPanel .gc16-menu .gc16-action:focus-visible { background: var(--gc-cream); }
+#lspGroupChatPanel .gc16-clipboard {
+  position: fixed;
+  left: 0;
+  top: 0;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
+}
+@media (max-width: 800px) {
+  #lspGroupChatPanel .gc16-meta .gc16-trigger { height: 34px; min-height: 34px; width: 36px; min-width: 36px; flex-basis: 36px; }
+  #lspGroupChatPanel .gc16-actionable:not(:has(video)) { -webkit-user-select: none; user-select: none; }
+}

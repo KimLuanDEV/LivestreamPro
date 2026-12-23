@@ -365,6 +365,14 @@ getAccountUid() {
 
     },
 
+recallMessage(id,seq) {
+  if(!Number.isSafeInteger(seq) || seq<1)return Promise.reject(error("INVALID_PAYLOAD"));
+  return request("recallMessage",{id,seq});
+},
+deleteMessage(id,seq) {
+  if(!Number.isSafeInteger(seq) || seq<1)return Promise.reject(error("INVALID_PAYLOAD"));
+  return request("deleteMessage",{id,seq});
+},
 sendMedia(id,text,clientId,baseSeq,kind,url) {
   if (!Number.isSafeInteger(baseSeq) || baseSeq<1) return Promise.reject(error("MESSAGE_SEQUENCE_INVALID"));
   return request("sendMedia",{id,text,clientId,baseSeq,kind,url});

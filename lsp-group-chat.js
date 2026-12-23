@@ -65,7 +65,7 @@ function messageMedia(m) {
 const validCaption=t=>t==="" || validText(t);
 
 function validate(db) {
-  assert(exact(db, ["version", "groups"]) && [1,2,3].includes(db.version) && Array.isArray(db.groups) &&
+  assert(exact(db, ["version", "groups"]) && [1,2,3,4].includes(db.version) && Array.isArray(db.groups) &&
     db.groups.length <= LIMIT.groups && unique(db.groups.map(g => g?.id)));
   const counts = new Map();
   for (const g of db.groups) {
@@ -107,11 +107,22 @@ function validate(db) {
     }
     let prev = 0;
     for (const m of g.messages) {
-      const attached=db.version===3 && Object.hasOwn(m,"media");
-      assert(exact(m, attached ? ["seq","from","clientId","text","time","media"] : ["seq","from","clientId","text","time"]) &&
+      const attached=db.version>=3 && Object.hasOwn(m,"media");
+      const recalled=db.version===4 && Object.hasOwn(m,"recalled");
+      const hidden=db.version===4 && Object.hasOwn(m,"hiddenFor");
+      const keys=["seq","from","clientId","text","time"];
+      if(attached)keys.push("media");
+      if(recalled)keys.push("recalled");
+      if(hidden)keys.push("hiddenFor");
+      assert(exact(m,keys) &&
         integer(m.seq) && m.seq > prev && m.seq < g.nextSeq &&
-        uidOK(m.from) && validId(m.clientId) && (attached ? validCaption(m.text) : validText(m.text)) && integer(m.time));
-      if (attached) assert(exact(m.media,["kind","key"]) && validMedia(m.media.kind,m.media.key));
+        uidOK(m.from) && validId(m.clientId) && integer(m.time));
+      if(recalled)assert(m.recalled===true && m.text==="" && !attached);
+      else assert(attached ? validCaption(m.text) : validText(m.text));
+      if(attached)assert(exact(m.media,["kind","key"]) && validMedia(m.media.kind,m.media.key));
+      if(hidden)assert(Array.isArray(m.hiddenFor) && m.hiddenFor.length>0 &&
+        m.hiddenFor.length<=LIMIT.members && unique(m.hiddenFor) &&
+        m.hiddenFor.every(uid=>uidOK(uid) && g.members.some(x=>x.uid===uid && x.since<=m.seq)));
       prev = m.seq;
     }
     assert(unique(g.messages.map(m => JSON.stringify([m.from,m.clientId]))));
@@ -138,7 +149,8 @@ function createGroupChat({ dataDir, loadUsers, isDeleted, enabled = () => false,
     return (cached = db);
   }
   function commit(db) {
-    if (db.groups.some(g=>g.messages.some(m=>m.media))) db.version=3;
+    if (db.version<4 && db.groups.some(g=>g.messages.some(m=>m.recalled || m.hiddenFor))) db.version=4;
+    else if (db.version<3 && db.groups.some(g=>g.messages.some(m=>m.media))) db.version=3;
     else if (db.version<2 && db.groups.some(g=>g.photo || g.requests?.length || g.invites.some(i=>i.by))) db.version=2;
     validate(db);
     const raw = JSON.stringify(db);
@@ -305,6 +317,11 @@ if (value.startsWith("/avatars/")) {
     g.invites = g.invites.filter(i => i.uid !== uid && i.by !== uid);
     if (g.requests) g.requests = g.requests.filter(q=>q.uid!==uid && q.by!==uid);
     if (erase) g.messages = g.messages.filter(m => m.from !== uid);
+    // A departed membership cannot leave hidden-state references behind.
+    for (const m of g.messages) if (m.hiddenFor?.includes(uid)) {
+      m.hiddenFor=m.hiddenFor.filter(x=>x!==uid);
+      if(!m.hiddenFor.length)delete m.hiddenFor;
+    }
     if (!g.members.length) {
       db.groups = db.groups.filter(x => x !== g);
     } else if (g.owner === uid) {
@@ -344,7 +361,7 @@ function list(db, users, uid, now) {
       propose:["id","uids"], approve:["id","requestId"], reject:["id","requestId"],
       withdraw:["id","requestId"], groupPhoto:["id","url"],
       list:[],view:["id"],friends:["id"],create:["name","uids"],invite:["id","uids"],
-accept:["id"],decline:["id"],send:["id","text","clientId","baseSeq"],sendMedia:["id","text","clientId","baseSeq","kind","url"],leave:["id"],remove:["id","uid"]
+accept:["id"],decline:["id"],send:["id","text","clientId","baseSeq"],sendMedia:["id","text","clientId","baseSeq","kind","url"],recallMessage:["id","seq"],deleteMessage:["id","seq"],leave:["id"],remove:["id","uid"]
     };
     if (!Object.hasOwn(fields,op) || !exact(payload,["op",...fields[op]])) deny("INVALID_PAYLOAD");
     const users = loadUsers();
@@ -378,10 +395,11 @@ owner:m.uid===g.owner,me:m.uid===uid
   ...profileAvatar(users,i.uid)
 })) : [],
         messages:g.messages.filter(m => m.seq>=since && account(users,m.from) &&
-          !blocked(users,uid,m.from)).map(m=>({
+          !blocked(users,uid,m.from) && !m.hiddenFor?.includes(uid)).map(m=>({
          seq:m.seq,name:display(users,m.from),
 ...profileAvatar(users,m.from),
-me:m.from===uid,text:m.text,time:m.time,...messageMedia(m)
+me:m.from===uid,text:m.text,time:m.time,
+...(m.recalled ? {recalled:true} : messageMedia(m))
         }))
       };
     }
@@ -424,6 +442,28 @@ me:m.from===uid,text:m.text,time:m.time,...messageMedia(m)
       g.invites = g.invites.filter(i=>i.uid!==uid);
     } else {
       requireMember(g,uid);
+      if (op === "recallMessage" || op === "deleteMessage") {
+        if (!integer(payload.seq) || payload.seq<1) deny("INVALID_PAYLOAD");
+        const membership=member(g,uid);
+        const m=g.messages.find(x=>x.seq===payload.seq);
+        if(!m || m.seq<membership.since || !account(users,m.from) || blocked(users,uid,m.from))deny("GROUP_DENIED");
+        if(op==="recallMessage"){
+          if(m.from!==uid || m.hiddenFor?.includes(uid))deny("GROUP_DENIED");
+          if(m.recalled)return {};
+          // No original payload remains in retained history. Keep seq/clientId
+          // to prevent retries or late membership from resurrecting content.
+          m.recalled=true; m.text=""; delete m.media;
+          commit(db);
+          signal(g.members.filter(x=>x.since<=m.seq && available(users,x.uid) &&
+            !blocked(users,uid,x.uid) && !m.hiddenFor?.includes(x.uid)).map(x=>x.uid));
+        }else{
+          if(m.hiddenFor?.includes(uid))return {};
+          (m.hiddenFor ||= []).push(uid);
+          commit(db);
+          signal([uid]); // User's other sessions only, not other members.
+        }
+        return {};
+      }
       if (op === "groupPhoto") {
         requireOwner(g,uid);
         if (payload.url === null) delete g.photo;
@@ -515,6 +555,7 @@ me:m.from===uid,text:m.text,time:m.time,...messageMedia(m)
       deny("MESSAGE_RETRY_EXPIRED");
     }
 
+    if (old.recalled) deny("MESSAGE_RETRY_EXPIRED");
     if (old.text !== payload.text || JSON.stringify(old.media)!==JSON.stringify(media)) {
       deny("MESSAGE_CONFLICT");
     }

@@ -276,6 +276,7 @@ function getPendingMessage(id) {
 
   function refreshGroupLanguage() {
 
+    updateMessageActionLanguage();
     for (const scope of [root, inboxGroups]) {
 
       const nodes = scope.querySelectorAll(
@@ -298,6 +299,7 @@ function getPendingMessage(id) {
 
     }
 
+    if(messageAction)positionMessageMenu(messageAction.bubble);
     if (currentStatusTranslation) {
 
       const { key, fallback, params } =
@@ -909,6 +911,7 @@ inboxSearchData = null;
 
 function clearGroup() {
 
+    closeMessageActions();
     clearAttachment();
     renderedMessagesKey=null;
     closePicker();
@@ -1533,6 +1536,7 @@ function renderGroupInformation(group) {
 }
 
 function openGroupInformation() {
+  closeMessageActions();
 
   const uid = api.getAccountUid();
 
@@ -1655,6 +1659,188 @@ function renderGroupHeader(group) {
 }
 
 
+/* V1.6 - message actions. Uses only the authenticated Group Chat transport. */
+const messageMenu=el("div","gc16-menu");
+messageMenu.id="lspGroupMessageActions";
+messageMenu.hidden=true;
+messageMenu.setAttribute("role","menu");
+root.append(messageMenu);
+let messageAction=null, messagePress=null;
+function clearMessagePress(){
+  if(messagePress){clearTimeout(messagePress.timer);messagePress=null;}
+}
+function closeMessageActions(restore=false){
+  clearMessagePress();
+  const prev=messageAction;messageAction=null;
+  messageMenu.hidden=true;messageMenu.replaceChildren();
+  if(prev?.trigger){
+    prev.trigger.setAttribute("aria-expanded","false");
+    if(restore && opened && !root.hidden && prev.trigger.isConnected)prev.trigger.focus({preventScroll:true});
+  }
+}
+function liveMessage(ctx){
+  if(!ctx || busy || !opened || root.hidden || !api.isEnabled() || !api.isConnected() ||
+      !ctx.row.isConnected || generation!==ctx.generation || activeId!==ctx.id ||
+      api.getAccountUid()!==ctx.uid || currentGroup?.id!==ctx.id ||
+      !$( "lspGroupPicker").hidden || !$( "lspGroupInfoPanel").hidden ||
+      !currentGroup.members.some(x=>x.me===true && x.uid===ctx.uid))return null;
+  return currentGroup.messages.find(x=>x.seq===ctx.seq) || null;
+}
+function positionMessageMenu(anchor){
+  const r=anchor.getBoundingClientRect(), win=window.visualViewport;
+  const left=win?.offsetLeft||0,top=win?.offsetTop||0;
+  const right=left+(win?.width||document.documentElement.clientWidth),bottom=top+(win?.height||window.innerHeight);
+  messageMenu.style.maxWidth=Math.max(0,right-left-16)+"px";
+  messageMenu.style.maxHeight=Math.max(0,bottom-top-16)+"px";
+  const w=messageMenu.offsetWidth,h=messageMenu.offsetHeight;
+  const x=Math.max(left+8,Math.min(r.right-w,right-w-8));
+  let y=r.top-h-6;
+  if(y<top+8)y=r.bottom+6;
+  y=Math.max(top+8,Math.min(y,bottom-h-8));
+  messageMenu.style.left=x+"px";messageMenu.style.top=y+"px";
+}
+function updateMessageActionLanguage(){
+  const label=gcT("groupChat.messageActions","Message actions");
+  messageMenu.setAttribute("aria-label",label);
+  for(const trigger of root.querySelectorAll(".gc16-trigger"))trigger.setAttribute("aria-label",label);
+}
+function copyGroupMessage(text,valid){
+  // Clipboard never goes through the transport. Fallback preserves the selection.
+  const legacy=()=>{
+    if(!valid())throw Error("COPY_STALE");
+    const selection=document.getSelection(),ranges=[];
+    if(selection)for(let i=0;i<selection.rangeCount;i++)ranges.push(selection.getRangeAt(i).cloneRange());
+    const previous=document.activeElement,field=el("textarea","gc16-clipboard");
+    field.value=text;field.readOnly=true;root.append(field);
+    try{
+      field.focus({preventScroll:true});field.select();field.setSelectionRange(0,text.length);
+      if(!document.execCommand("copy"))throw Error("COPY_FAILED");
+    }finally{
+      field.remove();if(previous?.isConnected)previous.focus({preventScroll:true});
+      if(selection){selection.removeAllRanges();for(const range of ranges)try{selection.addRange(range)}catch{}}
+    }
+  };
+  if(typeof navigator.clipboard?.writeText==="function")return navigator.clipboard.writeText(text).catch(()=>legacy());
+  try{legacy();return Promise.resolve()}catch(e){return Promise.reject(e)}
+}
+function activateMessageAction(ctx,op){
+  const live=liveMessage(ctx);
+  if(!live){closeMessageActions();return;}
+  closeMessageActions(true);
+  if(op==="copy"){
+    if(live.recalled || typeof live.text!=="string" || !live.text.trim())return;
+    copyGroupMessage(live.text,()=>!!liveMessage(ctx)).then(()=>{
+      if(liveMessage(ctx))localizedStatus("groupChat.messageCopied","Message copied.");
+    },()=>{
+      if(liveMessage(ctx))localizedStatus("groupChat.messageCopyFailed","Unable to copy the message.");
+    });
+    return;
+  }
+  if(op==="recall" && (live.me!==true || live.recalled))return;
+  if(op!=="recall" && op!=="delete")return;
+  const confirmText=op==="recall"?gcT("groupChat.messageRecallConfirm","Recall this message for everyone?"):
+    gcT("groupChat.messageDeleteConfirm","Delete this message for you only?");
+  if(!window.confirm(confirmText) || !liveMessage(ctx))return;
+  const call=op==="recall"?api.recallMessage:api.deleteMessage;
+  mutate(()=>call(ctx.id,ctx.seq));
+}
+function openMessageActions(ctx){
+  const live=liveMessage(ctx);
+  if(!live)return false;
+  closeMessageActions();messageAction=ctx;
+  const add=(key,fallback,op,danger=false)=>{
+    const b=localizedButton(key,fallback,()=>activateMessageAction(ctx,op), "gc16-action"+(danger?" gc16-danger":""));
+    b.setAttribute("role","menuitem");messageMenu.append(b);
+  };
+  if(!live.recalled && typeof live.text==="string" && live.text.trim())add("groupChat.messageCopy","Copy", "copy");
+  if(live.me===true && !live.recalled)add("groupChat.messageRecall","Recall for everyone","recall",true);
+  add("groupChat.messageDelete","Delete for me","delete",true);
+  updateMessageActionLanguage();
+  ctx.trigger.setAttribute("aria-expanded","true");
+  messageMenu.hidden=false;positionMessageMenu(ctx.bubble);
+  messageMenu.querySelector("button")?.focus({preventScroll:true});
+  return true;
+}
+function installMessageActions(row,bubble,meta,message,group,uid){
+  if(typeof api.recallMessage!=="function" || typeof api.deleteMessage!=="function" ||
+     !Number.isSafeInteger(message.seq) || message.seq<1)return;
+  const trigger=button("⋯",()=>openMessageActions(ctx),"gc16-trigger");
+  trigger.setAttribute("aria-label",gcT("groupChat.messageActions","Message actions"));
+  trigger.setAttribute("aria-haspopup","menu");trigger.setAttribute("aria-controls",messageMenu.id);
+  trigger.setAttribute("aria-expanded","false");
+  const ctx={id:group.id,seq:message.seq,uid,generation,row,bubble,trigger};
+  meta.append(trigger);bubble.classList.add("gc16-actionable");
+  // Right click works on images and text. Native video controls remain usable.
+  bubble.addEventListener("contextmenu",e=>{
+    if(e.target.closest("video"))return;
+    const fromPress=!!messagePress || e.pointerType==="touch" || e.sourceCapabilities?.firesTouchEvents;
+    if(openMessageActions(ctx)){if(fromPress)suppressClick=true;e.preventDefault();e.stopPropagation();}
+  });
+  let suppressClick=false;
+  bubble.addEventListener("pointerdown",e=>{
+    suppressClick=false;
+    if(e.pointerType==="mouse" || e.button!==0 || !e.isPrimary || e.target.closest("video"))return;
+    clearMessagePress();
+    const press={id:e.pointerId,x:e.clientX,y:e.clientY,ctx,timer:null};
+    messagePress=press;
+    press.timer=setTimeout(()=>{
+      if(messagePress!==press)return;
+      if(openMessageActions(ctx))suppressClick=true;
+    },500);
+  });
+  bubble.addEventListener("click",e=>{
+    if(suppressClick){suppressClick=false;e.preventDefault();e.stopImmediatePropagation();}
+  },true);
+}
+document.addEventListener("pointerup",clearMessagePress,true);
+document.addEventListener("pointercancel",clearMessagePress,true);
+// Track movement even when the contact leaves the original message bubble.
+document.addEventListener("pointermove",e=>{
+  if(messagePress?.id===e.pointerId &&
+    Math.hypot(e.clientX-messagePress.x,e.clientY-messagePress.y)>10)clearMessagePress();
+},true);
+document.addEventListener("pointerdown",e=>{
+  // A new contact cancels the previous press; the bubble may start a fresh one.
+  clearMessagePress();
+  if(messageAction && !messageMenu.contains(e.target) && !messageAction.trigger.contains(e.target))closeMessageActions();
+},true);
+document.addEventListener("focusin",e=>{
+  if(messageAction && !messageMenu.contains(e.target) && e.target!==messageAction.trigger)closeMessageActions();
+});
+document.addEventListener("keydown",e=>{
+  if(!messageAction)return;
+  if(e.key==="Escape"){e.preventDefault();e.stopImmediatePropagation();closeMessageActions(true);return;}
+  if(e.key==="Tab"){closeMessageActions(true);return;}
+  if(!["ArrowDown","ArrowUp","Home","End"].includes(e.key))return;
+  e.preventDefault();
+  const nodes=[...messageMenu.querySelectorAll("button")],i=nodes.indexOf(document.activeElement);
+  const next=e.key==="Home"?0:e.key==="End"?nodes.length-1:(i+(e.key==="ArrowDown"?1:nodes.length-1))%nodes.length;
+  nodes[next]?.focus({preventScroll:true});
+},true);
+// Scroll/resize can be queued by scrollIntoView, focus, image layout or status updates
+// even after a valid menu opens. Keep the same action nodes during geometry changes.
+function refreshMessageMenuGeometry(){
+  if(!messageAction){
+    // A late scroll/resize from scrollIntoView or layout is not a new touch gesture.
+    // Real drag, release, cancellation, wheel, or invalidation stop the pending press.
+    if(messagePress && !liveMessage(messagePress.ctx))clearMessagePress();
+    return;
+  }
+  if(!liveMessage(messageAction)){closeMessageActions();return;}
+  positionMessageMenu(messageAction.bubble);
+}
+$( "lspGroupMessages").addEventListener("scroll",refreshMessageMenuGeometry,{passive:true});
+// A deliberate wheel/touch interaction outside the menu dismisses it; layout scroll does not.
+$( "lspGroupMessages").addEventListener("wheel",()=>{
+  if(messageAction)closeMessageActions();else clearMessagePress();
+},{passive:true});
+window.addEventListener("resize",refreshMessageMenuGeometry);
+window.visualViewport?.addEventListener("resize",refreshMessageMenuGeometry);
+window.visualViewport?.addEventListener("scroll",refreshMessageMenuGeometry);
+document.addEventListener("visibilitychange",()=>{
+  if(document.visibilityState==="hidden")closeMessageActions();
+});
+
 function renderGroup(group) {
 
   const uid = api.getAccountUid();
@@ -1709,6 +1895,7 @@ function renderGroup(group) {
 
     const messageKey=JSON.stringify([group.id,group.messages]);
     if(renderedMessagesKey!==messageKey){
+    closeMessageActions();
     renderedMessagesKey=messageKey;
     messages.replaceChildren();
 
@@ -1756,12 +1943,13 @@ row.append(avatar);
 
       }
 
-      if(message.media)bubble.append(renderMedia(message.media));
-      if(message.text || !message.media)bubble.append(el("div","lsp-gc-text",message.text));
-
-      content.append(
-        bubble,
-
+      if(message.recalled===true)bubble.append(localizedElement("div","lsp-gc-text gc16-recalled","groupChat.messageRecalled","Message recalled"));
+      else {
+        if(message.media)bubble.append(renderMedia(message.media));
+        if(message.text || !message.media)bubble.append(el("div","lsp-gc-text",message.text));
+      }
+      const meta=el("div","gc16-meta");
+      meta.append(
         dynamicElement(
           "div",
           "lsp-gc-time",
@@ -1774,7 +1962,8 @@ row.append(avatar);
           )
         )
       );
-
+      installMessageActions(row,bubble,meta,message,group,uid);
+      content.append(bubble,meta.childElementCount===1?meta.firstChild:meta);
       row.append(content);
 
       messages.append(row);
@@ -2456,6 +2645,7 @@ attachProfileAvatar(avatar, invite.avatar);
 
     if (busy || !opened) return;
 
+    closeMessageActions();
     closeMemberActionMenu();
 
 busy = true;
@@ -2613,6 +2803,7 @@ renderPendingControl();
 
 
   async function openPicker(id = null, proposing = false) {
+    closeMessageActions();
 
     if (
       busy ||
