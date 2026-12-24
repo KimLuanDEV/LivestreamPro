@@ -143,7 +143,14 @@ if(reply)assert(
   }
 }
 
-function createGroupChat({ dataDir, loadUsers, isDeleted, enabled = () => false, publish = () => {} }) {
+function createGroupChat({
+  dataDir,
+  loadUsers,
+  isDeleted,
+  enabled = () => false,
+  publish = () => {},
+  notifyMessage = () => {}
+}) {
   const file = path.join(dataDir, "lsp-group-chat-v1.json");
   let cached, faulted = false;
   const buckets = new Map();
@@ -680,6 +687,53 @@ time: now,
     )
   );
 
+  /* ===== V1.8 GROUP MESSAGE NOTIFICATION ===== */
+
+  const committedMessage =
+    g.messages.find(m => m.seq === seq);
+
+  if (committedMessage) {
+
+    const recipients = new Set(
+      g.members.map(m => m.uid).filter(
+        x =>
+          x !== uid &&
+          available(users, x) &&
+          messageVisible(
+            g,
+            users,
+            x,
+            committedMessage
+          )
+      )
+    );
+
+    for (const recipientUid of recipients) {
+
+      try {
+
+        const notification = Object.freeze({
+          groupId: g.id,
+          seq,
+          fromUid: uid
+        });
+
+        Promise.resolve(
+          notifyMessage(
+            recipientUid,
+            notification
+          )
+        ).catch(() => {});
+
+      } catch {
+        /* Notification failure must not
+           invalidate a committed message. */
+      }
+
+    }
+
+  }
+
   return { seq };
 
 }
@@ -688,6 +742,73 @@ time: now,
   }
 
   return Object.freeze({
+
+    /* ===== V1.8 NOTIFICATION DELIVERY AUTHORIZATION ===== */
+
+    canDeliverNotification(uid, event) {
+
+      try {
+
+        if (
+          !enabled() ||
+          !uidOK(uid) ||
+          !event ||
+          !uidOK(event.fromUid) ||
+          !validId(event.groupId) ||
+          !integer(event.seq) ||
+          event.seq < 1 ||
+          uid === event.fromUid
+        ) {
+          return false;
+        }
+
+        const users = loadUsers();
+
+        if (
+          !available(users, uid) ||
+          !available(users, event.fromUid)
+        ) {
+          return false;
+        }
+
+        const db = read();
+
+        const g = db.groups.find(
+          group => group.id === event.groupId
+        );
+
+        if (
+          !g ||
+          !member(g, uid) ||
+          !member(g, event.fromUid)
+        ) {
+          return false;
+        }
+
+        const message = g.messages.find(
+          m => m.seq === event.seq
+        );
+
+        return (
+          !!message &&
+          message.from === event.fromUid &&
+          !message.recalled &&
+          messageVisible(
+            g,
+            users,
+            uid,
+            message
+          )
+        );
+
+      } catch {
+
+        return false;
+
+      }
+
+    },
+
     execute(uid,payload) {
       try { return {ok:true,...execute(uid,payload)}; }
       catch (e) {

@@ -63,6 +63,24 @@ let activeId = null;
 
 let pendingAccountUid = null;
 let replyDraft = null;
+
+/* ===== V1.8 GROUP PUSH NAVIGATION STATE ===== */
+
+let pendingGroupNavigation = null;
+let groupNavigationGeneration = 0;
+
+const GROUP_PUSH_UUID =
+  /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
+
+function clearGroupNavigation() {
+
+  pendingGroupNavigation = null;
+
+  groupNavigationGeneration++;
+
+}
+
+
 function clearPendingMessages() {
 
   pendingMessages.clear();
@@ -859,6 +877,348 @@ inboxSearchData = null;
   }
 
 }
+
+
+
+/* ===== V1.8 GROUP PUSH NAVIGATION CONTROLLER ===== */
+
+function validateGroupNavigation(groupId, targetUid) {
+
+  if (
+    typeof groupId !== "string" ||
+    !GROUP_PUSH_UUID.test(groupId) ||
+    typeof targetUid !== "string" ||
+    !targetUid ||
+    targetUid.length > 128 ||
+    /[\u0000-\u001f\u007f]/.test(targetUid)
+  ) return false;
+
+  const currentUid = api.getAccountUid();
+
+  if (currentUid && currentUid !== targetUid) {
+    return false;
+  }
+
+  return true;
+
+}
+
+function queueGroupNavigation(groupId, targetUid) {
+
+  if (
+    !validateGroupNavigation(groupId, targetUid)
+  ) return false;
+
+  clearGroupNavigation();
+
+  pendingGroupNavigation = Object.freeze({
+    groupId,
+    targetUid
+  });
+
+  return true;
+
+}
+
+async function processGroupNavigation() {
+
+  const request = pendingGroupNavigation;
+
+  if (
+    !request ||
+    busy ||
+    !api.isConnected() ||
+    !api.isEnabled()
+  ) return false;
+
+  const uid = api.getAccountUid();
+
+  if (!uid) return false;
+
+  if (uid !== request.targetUid) {
+
+    clearGroupNavigation();
+
+    return false;
+
+  }
+
+  pendingGroupNavigation = null;
+
+  const navigationToken =
+    ++groupNavigationGeneration;
+
+  const controllerToken = generation;
+
+  const inboxToken = inboxGeneration;
+
+  const isCurrent = () => (
+    navigationToken === groupNavigationGeneration &&
+    controllerToken === generation &&
+    inboxToken === inboxGeneration &&
+    api.isConnected() &&
+    api.isEnabled() &&
+    api.getAccountUid() === uid
+  );
+
+  try {
+
+    const data = await api.list();
+
+    if (!isCurrent()) return false;
+
+    if (
+      data.accountUid !== uid ||
+      !Array.isArray(data.groups) ||
+      !data.groups.some(
+        group => group.id === request.groupId
+      ) ||
+      busy
+    ) return false;
+
+    if (inboxMode !== "group") {
+
+      setInboxMode("group");
+
+    }
+
+    if (opened) {
+
+      await selectGroup(request.groupId);
+
+      return (
+        navigationToken === groupNavigationGeneration &&
+        api.getAccountUid() === uid &&
+        opened &&
+        activeId === request.groupId &&
+        currentGroup?.id === request.groupId
+      );
+
+    }
+
+    return openInboxGroup(request.groupId);
+
+  } catch {
+
+    return false;
+
+  }
+
+}
+
+/* ===== END V1.8 GROUP PUSH NAVIGATION CONTROLLER ===== */
+
+
+
+
+
+
+/* ===== V1.8 GROUP PUSH EVENT INTEGRATION ===== */
+
+function readGroupNavigationUrl() {
+
+  const url = new URL(window.location.href);
+
+  if (!url.searchParams.has("openGroup")) return;
+
+  const groupIds =
+    url.searchParams.getAll("openGroup");
+
+  const targetUids =
+    url.searchParams.getAll("pushAccount");
+
+  const hasPrivateNavigation =
+    url.searchParams.has("openChat");
+
+  url.searchParams.delete("openGroup");
+  url.searchParams.delete("pushAccount");
+
+  try {
+
+    window.history.replaceState(
+      window.history.state,
+      "",
+      url.pathname + url.search + url.hash
+    );
+
+  } catch {
+
+    return;
+
+  }
+
+  if (
+    hasPrivateNavigation ||
+    groupIds.length !== 1 ||
+    targetUids.length !== 1
+  ) return;
+
+  if (
+    queueGroupNavigation(
+      groupIds[0],
+      targetUids[0]
+    )
+  ) {
+
+    void processGroupNavigation();
+
+  }
+
+}
+
+function handleGroupPushNavigation(event) {
+
+  const worker = navigator.serviceWorker.controller;
+
+  if (!worker || event.source !== worker) return;
+
+  const data = event.data;
+
+  if (!data) return;
+
+  /* Legacy Service Worker compatibility */
+
+  if (data.type === "open-group") {
+
+    if (event.ports?.length) {
+
+      event.ports[0].close();
+
+      return;
+
+    }
+
+    if (
+      queueGroupNavigation(
+        data.groupId,
+        data.targetUid
+      )
+    ) {
+
+      void processGroupNavigation();
+
+    }
+
+    return;
+
+  }
+
+  if (data.type !== "open-group-prepare") return;
+
+  const port = event.ports?.[0];
+
+  if (!port) return;
+
+  const groupId = data.groupId;
+
+  const targetUid = data.targetUid;
+
+  const accepted = validateGroupNavigation(
+    groupId,
+    targetUid
+  );
+
+  let settled = false;
+
+  let timer = null;
+
+  function finish() {
+
+    if (settled) return false;
+
+    settled = true;
+
+    if (timer !== null) {
+      clearTimeout(timer);
+    }
+
+    port.onmessage = null;
+
+    port.close();
+
+    return true;
+
+  }
+
+  if (accepted) {
+
+    const navigationToken =
+      groupNavigationGeneration;
+
+    const controllerToken = generation;
+
+    const inboxToken = inboxGeneration;
+
+    port.onmessage = event => {
+
+      if (settled) return;
+
+      const commit = event.data;
+
+      const authorized = (
+        commit?.type === "open-group-commit" &&
+        commit?.groupId === groupId &&
+        commit?.targetUid === targetUid &&
+        navigator.serviceWorker.controller === worker &&
+        navigationToken === groupNavigationGeneration &&
+        controllerToken === generation &&
+        inboxToken === inboxGeneration &&
+        validateGroupNavigation(groupId, targetUid)
+      );
+
+      if (!finish()) return;
+
+      if (!authorized) return;
+
+      if (
+        queueGroupNavigation(groupId, targetUid)
+      ) {
+
+        void processGroupNavigation();
+
+      }
+
+    };
+
+    timer = setTimeout(
+      finish,
+      2000
+    );
+
+  }
+
+  try {
+
+    port.postMessage({
+
+      type: "open-group-ack",
+      groupId,
+      targetUid,
+      accepted
+
+    });
+
+  } catch {
+
+    finish();
+
+    return;
+
+  }
+
+  if (!accepted) {
+
+    finish();
+
+  }
+
+}
+
+
+
+/* ===== END V1.8 GROUP PUSH EVENT INTEGRATION ===== */
+
+
 
 
 function openInboxGroup(id = null) {
@@ -3093,6 +3453,10 @@ renderPendingControl();
 
       if (opened) await refresh();
 
+      /* V1.8 RESUME PENDING GROUP NAVIGATION */
+
+      await processGroupNavigation();
+
     }
 
   }
@@ -3908,9 +4272,23 @@ if(message.media){
 
       launch.hidden = !api.isEnabled();
 
+      /* V1.8 GROUP PUSH IDENTITY READY */
+
+      if (
+        api.isConnected() &&
+        api.isEnabled() &&
+        api.getAccountUid()
+      ) {
+
+        await processGroupNavigation();
+
+      }
+
     } catch {
 
       launch.hidden = true;
+
+      clearGroupNavigation();
 
     }
 
@@ -3923,6 +4301,8 @@ if (
   type === "identity-lost" ||
   type === "disabled"
 ) {
+
+  clearGroupNavigation();
 
   resetInboxGroups();
 
@@ -3947,6 +4327,8 @@ if (
 
 
     if (type === "disconnected") {
+
+      clearGroupNavigation();
 
       resetInboxGroups();
 
@@ -4004,6 +4386,21 @@ if (
   refreshGroupLanguage();
 
   launch.hidden = true;
+
+  /* ===== V1.8 GROUP PUSH INITIALIZATION ===== */
+
+  if ("serviceWorker" in navigator) {
+
+    navigator.serviceWorker.addEventListener(
+      "message",
+      handleGroupPushNavigation
+    );
+
+  }
+
+  readGroupNavigationUrl();
+
+  /* ===== END V1.8 GROUP PUSH INITIALIZATION ===== */
 
   if (api.isConnected()) {
     checkAvailability();

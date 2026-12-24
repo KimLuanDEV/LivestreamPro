@@ -160,6 +160,144 @@ await self.registration.showNotification(
    SECURE NOTIFICATION CLICK
 ========================================== */
 
+
+/* ===== V1.8 GROUP NAVIGATION ACK ===== */
+
+
+function requestGroupNavigationAck(
+  client,
+  groupId,
+  targetUid
+) {
+
+  return new Promise(resolve => {
+
+    let channel;
+
+    try {
+
+      channel = new MessageChannel();
+
+    } catch {
+
+      resolve(false);
+
+      return;
+
+    }
+
+    let settled = false;
+
+    let verifying = false;
+
+    let timer = null;
+
+    function finish(committed) {
+
+      if (settled) return;
+
+      settled = true;
+
+      if (timer !== null) {
+        clearTimeout(timer);
+      }
+
+      channel.port1.onmessage = null;
+      channel.port1.close();
+
+      resolve(committed === true);
+
+    }
+
+    channel.port1.onmessage = async event => {
+
+      if (settled || verifying) return;
+
+      const data = event.data;
+
+      if (
+        data?.type !== "open-group-ack" ||
+        data?.groupId !== groupId ||
+        data?.targetUid !== targetUid ||
+        data?.accepted !== true
+      ) {
+
+        finish(false);
+
+        return;
+
+      }
+
+      verifying = true;
+
+      try {
+
+        const verifiedUid =
+          await getCurrentPushAccount();
+
+        if (settled) return;
+
+        if (
+          !verifiedUid ||
+          verifiedUid !== targetUid
+        ) {
+
+          finish(false);
+
+          return;
+
+        }
+
+        channel.port1.postMessage({
+
+          type: "open-group-commit",
+          groupId,
+          targetUid
+
+        });
+
+        finish(true);
+
+      } catch {
+
+        finish(false);
+
+      }
+
+    };
+
+    timer = setTimeout(
+      () => finish(false),
+      1000
+    );
+
+    try {
+
+      client.postMessage(
+        {
+          type: "open-group-prepare",
+          groupId,
+          targetUid
+        },
+        [channel.port2]
+      );
+
+    } catch {
+
+      channel.port2.close();
+
+      finish(false);
+
+    }
+
+  });
+
+}
+
+
+/* ===== END V1.8 GROUP NAVIGATION ACK ===== */
+
+
 self.addEventListener(
   "notificationclick",
   event => {
@@ -222,6 +360,126 @@ self.addEventListener(
         );
 
       }
+
+    /* ===== V1.8 GROUP NOTIFICATION NAVIGATION ===== */
+
+    if (type === "group-chat") {
+
+      let destination;
+
+      try {
+
+        destination = new URL(
+          url,
+          self.location.origin
+        );
+
+      } catch {
+
+        return;
+
+      }
+
+      if (
+        destination.origin !== self.location.origin ||
+        destination.pathname !== "/messages.html"
+      ) return;
+
+      const groupIds =
+        destination.searchParams.getAll("openGroup");
+
+      if (groupIds.length !== 1) return;
+
+      const groupId = groupIds[0];
+
+      const validGroupId =
+        /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
+
+      if (!validGroupId.test(groupId)) return;
+
+      const groupUrl =
+        "/messages.html?openGroup=" +
+        encodeURIComponent(groupId) +
+        "&pushAccount=" +
+        encodeURIComponent(currentUid);
+
+      for (const client of clientList) {
+
+        let clientUrl;
+
+        try {
+
+          clientUrl = new URL(client.url);
+
+        } catch {
+
+          continue;
+
+        }
+
+        if (
+          clientUrl.origin !== self.location.origin ||
+          clientUrl.pathname !== "/messages.html"
+        ) continue;
+
+        let focused = false;
+
+        try {
+
+          await client.focus();
+
+          focused = true;
+
+        } catch {
+
+          // Client may have closed or lost focus permission.
+
+        }
+
+        if (!focused) continue;
+
+        const committed =
+          await requestGroupNavigationAck(
+            client,
+            groupId,
+            currentUid
+          );
+
+        if (committed) return;
+
+        /* V1.8 LEGACY CONTROLLER FALLBACK */
+
+        const verifiedUid =
+          await getCurrentPushAccount();
+
+        if (
+          !verifiedUid ||
+          verifiedUid !== currentUid
+        ) return;
+
+        return self.clients.openWindow(
+          groupUrl
+        );
+
+      }
+
+      /* V1.8 COLD CLIENT ACCOUNT REVALIDATION */
+
+      const verifiedUid =
+        await getCurrentPushAccount();
+
+      if (
+        !verifiedUid ||
+        verifiedUid !== currentUid
+      ) return;
+
+      return self.clients.openWindow(groupUrl);
+
+    }
+
+    /* ===== END V1.8 GROUP NOTIFICATION NAVIGATION ===== */
+
+
 
       const destination = new URL(
         url || "/messages.html",

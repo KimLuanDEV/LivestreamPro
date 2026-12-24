@@ -33157,6 +33157,33 @@ const lspGroupChat = createGroupChat({
   enabled: () =>
     process.env.LSP_GROUP_CHAT_ENABLED === "true",
 
+  /* ===== V1.8 GROUP MESSAGE PUSH ===== */
+
+  notifyMessage(uid, event) {
+
+    return sendPushToUser(
+      uid,
+      {
+        title: "Livestream Pro",
+        body: "You have a new group message.",
+        tag: `group-chat-${event.groupId}-${event.seq}`,
+        data: {
+          type: "group-chat",
+          groupId: event.groupId
+        },
+        url:
+          "/messages.html?openGroup=" +
+          encodeURIComponent(event.groupId)
+      },
+      () =>
+        lspGroupChat.canDeliverNotification(
+          uid,
+          event
+        )
+    );
+
+  },
+
   publish(uid) {
 
     for (const sid of activeUsers.get(uid) || []) {
@@ -36004,12 +36031,43 @@ client.emit("lobby-update", {
    SECURE PUSH DELIVERY V2.0
 ========================================== */
 
-async function sendPushToUser(uid, payload) {
+async function sendPushToUser(
+  uid,
+  payload,
+  authorizeDelivery = null
+) {
   lspDeletionAsyncInFlight++;
 
   try {
 
     uid = String(uid);
+
+    /* ===== V1.8 PUSH DELIVERY AUTHORIZATION ===== */
+
+    const deliveryAllowed = () => {
+
+      if (authorizeDelivery === null) {
+        return true;
+      }
+
+      try {
+
+        return (
+          typeof authorizeDelivery === "function" &&
+          authorizeDelivery() === true
+        );
+
+      } catch {
+
+        return false;
+
+      }
+
+    };
+
+    if (!deliveryAllowed()) {
+      return;
+    }
 
     /* NATIVE FCM DELIVERY V1.0 */
 
@@ -36049,6 +36107,12 @@ if (!lspNativePushStore.isCurrent(device)) {
     continue;
 }
 
+/* V1.8 GROUP NOTIFICATION REVALIDATION */
+
+if (!deliveryAllowed()) {
+    return;
+}
+
 const delivery =
   await lspNativePushEngine.send(device.token);
 
@@ -36081,6 +36145,12 @@ const delivery =
 
     if (!current.includes(sub)) {
       continue;
+    }
+
+    /* V1.8 GROUP NOTIFICATION REVALIDATION */
+
+    if (!deliveryAllowed()) {
+      return;
     }
 
     try {
